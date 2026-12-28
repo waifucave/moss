@@ -348,7 +348,7 @@ describe("Settings", () => {
     expect(row.getAttribute("aria-label")).toBe("Fish Audio");
     expect(r.container.querySelector("[data-key-row=\"fish-audio#1\"]")).toBeNull();
     const use = row.querySelector("[data-key-use=saved]")!;
-    expect(use.textContent).toBe("Use the key saved for Gemini");
+    expect(use.textContent).toBe("Use the key saved for Google Vertex AI");
     await act(async () => { fireEvent.click(use); });
     await until(() => r.container.querySelector("[data-key-row=\"fish-audio#0\"][data-connected]") !== null);
     expect(callsOf(e, "plugin.auth.signIn")).toEqual([{ id: "fish-audio", index: 1 }]);

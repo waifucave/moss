@@ -10,7 +10,7 @@ export const GEMINI_ON_GOOGLE = "vertex";
 /** The custom sign-in that takes that key over (the manifest's `auth`, the plugin's handler and the core flow it names). */
 export const SAVED_KEY_HANDLER = "savedKey";
 export const SAVED_KEY_FLOW = "google-cloud-key";
-export const SAVED_KEY_NAME = "The key saved for Gemini on Google Cloud";
+export const SAVED_KEY_NAME = "The key saved for Google Vertex AI";
 
 export const projectKey = "projectId";
 export const placeKey = "claudeLocation";
@@ -106,7 +106,7 @@ export function googleKeyToKeep(pasted: string): { key: string } | { refused: st
   return serviceAccountIn(pasted) === undefined ? { refused: words.notAKey } : { key: JSON.stringify(JSON.parse(pasted)) };
 }
 
-/** The key saved for Gemini on Google Cloud, as this provider keeps its own; undefined where there is none, or none that fits. */
+/** The key saved for Gemini on Google Cloud (Google Vertex AI in the lists), as this provider keeps its own; undefined where there is none, or none that fits. */
 export function keyFromGemini(raw: string | null): string | undefined {
   const a = raw === null ? undefined : serviceAccountIn(raw);
   return a === undefined ? undefined : JSON.stringify({ type: "service_account", ...(a.project_id !== undefined ? { project_id: a.project_id } : {}), private_key: a.private_key, client_email: a.client_email, token_uri: a.token_uri });

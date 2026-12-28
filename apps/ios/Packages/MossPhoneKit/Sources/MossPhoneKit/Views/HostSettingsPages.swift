@@ -616,7 +616,7 @@ struct ProviderKeyPage: View {
             } else if let provider {
                 if provider.saved != nil {
                     Section {
-                        PressRow(title: phoneText("Use the key saved for Gemini"), disabled: host.busy.contains("key"), id: "settings-key-use-saved") {
+                        PressRow(title: phoneText("Use the key saved for Google Vertex AI"), disabled: host.busy.contains("key"), id: "settings-key-use-saved") {
                             Task { if await host.useSavedKey(provider) { await model.reloadSettings(); onSaved() } }
                         }
                     }

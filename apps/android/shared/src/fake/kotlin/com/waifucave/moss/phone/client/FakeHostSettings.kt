@@ -178,7 +178,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                 json("index" to 0, "method" to "api-key", "secret" to "API key", "state" to if (it) "signed-in" else "signed-out")
             }, plugin?.takeIf { it.savedKey && it.stored == false }?.let {
                 // Listed as the engine lists it: only while this one has no key of its own.
-                json("index" to 1, "method" to "custom", "secret" to "savedKey", "name" to "The key saved for Gemini on Google Cloud", "state" to "signed-out")
+                json("index" to 1, "method" to "custom", "secret" to "savedKey", "name" to "The key saved for Google Vertex AI", "state" to "signed-out")
             })))
             "notify.mutes" -> answer("muted" to list(muted))
             "notify.setMuted" -> { val x = p.getString("pluginId"); muted.remove(x); if (p.getBoolean("muted")) muted.add(x); answer("ok" to true) }

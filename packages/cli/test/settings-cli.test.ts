@@ -35,11 +35,11 @@ test("a provider key goes to the Settings slot and disappears on logout", async 
 test("a key that is a JSON file is read from the file and kept on one line; pasted by its first line it says how", async () => {
   const sent: unknown[] = [];
   const call = async (method: string, params: unknown) => {
-    if (method === "plugin.auth.list") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Gemini on Google Cloud", state: "signed-out" }] };
+    if (method === "plugin.auth.list") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Google Vertex AI", state: "signed-out" }] };
     sent.push(params);
     return { state: "signed-in" };
   };
-  expect(await runAuth(["credentials", "list", "vertex-anthropic"], call, never)).toBe("moss/model-vertex-anthropic  0  api-key  signed-out\nmoss/model-vertex-anthropic  1  custom  signed-out  The key saved for Gemini on Google Cloud");
+  expect(await runAuth(["credentials", "list", "vertex-anthropic"], call, never)).toBe("moss/model-vertex-anthropic  0  api-key  signed-out\nmoss/model-vertex-anthropic  1  custom  signed-out  The key saved for Google Vertex AI");
   await expect(runAuth(["login", "vertex-anthropic", "0"], call, async () => "{")).rejects.toThrow("moss login vertex-anthropic 0 < key.json");
   await runAuth(["login", "vertex-anthropic", "0"], call, async () => '{\n  "type": "service_account"\n}\n');
   await runAuth(["login", "vertex-anthropic", "1"], call, never);

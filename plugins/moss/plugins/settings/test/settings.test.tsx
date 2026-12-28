@@ -710,8 +710,8 @@ describe("Keys and sign-ins", () => {
     setup({ section: "keys", keys: [rows[0]!, claude], onKeySave: async () => undefined, onKeySignIn });
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
     const row = within(screen.getByRole("group", { name: "Claude on Google Cloud" }));
-    expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Use the key saved for Gemini", "Add key"]);
-    fireEvent.click(row.getByRole("button", { name: "Use the key saved for Gemini" }));
+    expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Use the key saved for Google Vertex AI", "Add key"]);
+    fireEvent.click(row.getByRole("button", { name: "Use the key saved for Google Vertex AI" }));
     expect(onKeySignIn).toHaveBeenCalledWith("moss/model-vertex-anthropic#1");
   });
 

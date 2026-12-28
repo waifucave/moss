@@ -3053,7 +3053,7 @@
 "Use the agent’s helpers" = "エージェントのヘルパーを使う";
 "Use the default icon" = "既定のアイコンを使う";
 "Use the icon that comes with each update." = "更新ごとの標準アイコンを使う。";
-"Use the key saved for Gemini" = "Gemini用に保存済みのキーを使う";
+"Use the key saved for Google Vertex AI" = "Google Vertex AI用に保存済みのキーを使う";
 "Use the plugin’s default" = "プラグインの既定値を使う";
 "Use the screen?" = "画面を使用しますか？";
 "Use this folder" = "このフォルダを使う";

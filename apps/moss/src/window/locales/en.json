@@ -296,7 +296,7 @@
     "moss.bots.signedOut": "Signed out",
     "moss.bots.pasteAKey": "Paste a key",
     "moss.bots.replaceKey": "Replace key",
-    "moss.bots.useSavedKey": "Use the key saved for Gemini",
+    "moss.bots.useSavedKey": "Use the key saved for Google Vertex AI",
     "moss.bots.signIn": "Sign in…",
     "moss.bots.removeKey": "Remove key",
     "moss.bots.signOut": "Sign out",

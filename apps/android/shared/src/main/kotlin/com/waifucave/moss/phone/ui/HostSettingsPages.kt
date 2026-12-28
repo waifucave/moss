@@ -543,7 +543,7 @@ private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit)
     if (provider.onComputer) return SettingsGroup { HostNote(phoneText("Turn it on on a computer.")) }
     if (provider.saved != null) {
         SettingsGroup {
-            PressRow(phoneText("Use the key saved for Gemini"), "settings-key-use-saved", enabled = "key" !in host.busy) { scope.launch { if (host.useSavedKey(provider)) { model.reloadSettings(); saved() } } }
+            PressRow(phoneText("Use the key saved for Google Vertex AI"), "settings-key-use-saved", enabled = "key" !in host.busy) { scope.launch { if (host.useSavedKey(provider)) { model.reloadSettings(); saved() } } }
         }
         Spacer(Modifier.height(22.dp))
     }

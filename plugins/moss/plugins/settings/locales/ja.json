@@ -146,7 +146,7 @@
     "moss.settings.keysByAccount": "MOSSアカウントで無料で使えます。",
     "moss.settings.keysByAccountHelp": "MOSSのサーバーはメッセージをモデルのプロバイダーに転送し、保存しません。回答には誤りが含まれる場合があります。環境ごとにMOSSアカウントにログインしてください。",
     "moss.settings.keysUse": "{name}を使う",
-    "moss.settings.keysUseSaved": "Gemini用に保存済みのキーを使う",
+    "moss.settings.keysUseSaved": "Google Vertex AI用に保存済みのキーを使う",
     "moss.settings.keysTurnOff": "オフにする",
     "moss.settings.keysSaved": "キー保存済み",
     "moss.settings.keysSignedIn": "ログイン済み",
@@ -541,6 +541,6 @@
     "moss.settings.googleClaude.stepAccount": "同じプロジェクトでサービス アカウントを作り、「Agent Platform User」のロールを付けます。",
     "moss.settings.googleClaude.stepKey": "そのアカウントを開き、「キー」「鍵を追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。",
     "moss.settings.googleClaude.stepSharing": "Claude Opus 5.6 を使うには、プロジェクトで Anthropic とのデータ共有を有効にします。有効でない場合、Google はこのモデルだけを拒否します。",
-    "moss.settings.googleClaude.savedKey": "Google Cloud の Gemini 用に保存済みのキー"
+    "moss.settings.googleClaude.savedKey": "Google Vertex AI 用に保存済みのキー"
   }
 }

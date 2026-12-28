@@ -72,7 +72,7 @@ describe("a Google Cloud key, for Gemini and for Claude", () => {
     expect(await listed(w)).toEqual([[0, "api-key", "signed-out"]]);
     await w.auth.signIn(GEMINI.id, 0, FILE);
     expect(await listed(w)).toEqual([[0, "api-key", "signed-out"], [1, "custom", "signed-out"]]);
-    expect((await w.auth.list(CLAUDE_GOOGLE.id))[1]).toMatchObject({ secret: "savedKey", name: "The key saved for Gemini on Google Cloud" });
+    expect((await w.auth.list(CLAUDE_GOOGLE.id))[1]).toMatchObject({ secret: "savedKey", name: "The key saved for Google Vertex AI" });
     expect(await w.auth.signIn(CLAUDE_GOOGLE.id, 1)).toEqual({ state: "signed-in" });
     expect(await listed(w)).toEqual([[0, "api-key", "signed-in"]]);
     expect(w.refreshed).toContain("vertex-anthropic");

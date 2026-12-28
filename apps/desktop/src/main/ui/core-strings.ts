@@ -97,7 +97,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.how-none": "No key needed",
   "moss.core.welcome.how-account": "Free with a MOSS account",
   "moss.core.welcome.use-provider": "Use {provider}",
-  "moss.core.welcome.use-saved-key": "Use the key saved for Gemini",
+  "moss.core.welcome.use-saved-key": "Use the key saved for Google Vertex AI",
   "moss.core.welcome.account-discord": "Sign in with Discord",
   "moss.core.welcome.account-google": "Sign in with Google",
   "moss.core.welcome.signed-in": "Signed in",

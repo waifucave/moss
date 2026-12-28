@@ -36,7 +36,7 @@ export async function claudeOnGoogleScene({ rpc, cdp, press, key, doc, shoot, ty
   const saved = `[data-key-row="${id}#0"] [data-key-use=saved]`;
   await wait(saved);
   await shoot("claude-google-saved-key");
-  await press("Use the key saved for Gemini", saved);
+  await press("Use the key saved for Google Vertex AI", saved);
   await wait(`[data-key-row="${id}#0"][data-connected]`);
   await shoot("claude-google-key-kept");
 

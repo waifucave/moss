@@ -370,7 +370,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
   const runCoreFlow = async (id: string, index: number, flow: string, provider: string | undefined): Promise<{ state: PluginAuthView["state"]; authorizeUrl?: string }> => {
     if (flow === SAVED_KEY_FLOW) {
       const key = provider === CLAUDE_ON_GOOGLE ? keyFromGemini(await deps.secrets.get(modelPluginSlotFor(GEMINI_ON_GOOGLE).account)) : undefined;
-      if (key === undefined) throw new ContractError("refused", "There is no Google Cloud key saved for Gemini here.");
+      if (key === undefined) throw new ContractError("refused", "There is no key saved for Google Vertex AI here.");
       await writeCredentialMaterial(deps.secrets, modelPluginSlotFor(CLAUDE_ON_GOOGLE).account, { kind: "api-key", key });
       await afterKeyChange([CLAUDE_ON_GOOGLE]);
       for (const n of authEntriesOf(record(id))) await announce(id, n.index);

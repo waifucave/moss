@@ -189,7 +189,7 @@ struct FakeHostSettings {
                 }]))
             }
             // Listed as the engine lists it: only while this one has no key of its own.
-            let saved: [[String: Any]] = x?.savedKey == true && x?.keys.contains { $0.stored } == false ? [["index": 1, "method": "custom", "secret": "savedKey", "name": "The key saved for Gemini on Google Cloud", "state": "signed-out"]] : []
+            let saved: [[String: Any]] = x?.savedKey == true && x?.keys.contains { $0.stored } == false ? [["index": 1, "method": "custom", "secret": "savedKey", "name": "The key saved for Google Vertex AI", "state": "signed-out"]] : []
             return .json(json(["auth": (x?.keys ?? []).enumerated().map { ["index": $0.offset, "method": "api-key", "secret": $0.element.secret, "state": $0.element.stored ? "signed-in" : "signed-out"] as [String: Any] } + saved]))
         case "notify.mutes": return .json(json(["muted": muted]))
         case "notify.setMuted":
