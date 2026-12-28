@@ -251,6 +251,29 @@ describe("two viewers share one capture", () => {
     expect(b.kinds()).toEqual(["config", "key", "delta", "key"]);
   });
 
+  test("a full window times out even when the helper waits for an ack before sending another frame", async () => {
+    const clock = new FakeClock(), helper = new FakeHelper(), transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => clock.monotonic(), keyframeClock: clock, tuning: { ackTimeoutMs: 5000 } });
+    hosts.push(host);
+    await host.watch({ device: A, display: 1, window: 1 });
+    helper.video(configFrame());
+    helper.video(frameBytes(true, 1));
+    await flush();
+    clock.advance(4999);
+    expect(helper.ops("ack")).toHaveLength(0);
+    const asked = helper.ops("keyframe").length;
+    clock.advance(1);
+    expect(helper.ops("ack").map((o) => o.timestamp)).toEqual([1]);
+    expect(helper.ops("keyframe")).toHaveLength(asked + 1);
+    helper.video(frameBytes(true, 2));
+    await flush();
+    expect(transport.streams[0]!.kinds()).toEqual(["config", "key", "key"]);
+    host.close();
+    const ended = helper.ops("keyframe").length;
+    clock.advance(5000);
+    expect(helper.ops("keyframe")).toHaveLength(ended);
+  });
+
   test("a viewer whose acks stop for good has its window let go of after the timeout, and goes on from a keyframe", async () => {
     let now = 1_000;
     const helper = new FakeHelper();
