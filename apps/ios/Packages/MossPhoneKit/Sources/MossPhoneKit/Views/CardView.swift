@@ -299,7 +299,11 @@ public struct CardView: View {
                 }
             case .picture(let mime, let data):
                 if let image = UIImage(data: data) {
-                    Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 320, alignment: .leading)
+                    Group {
+                        if GIFInput.matches(data) {
+                            GIFFrames(id: name, load: { .bytes(data) }) { frame in Image(uiImage: frame ?? image).resizable().scaledToFit() }
+                        } else { Image(uiImage: image).resizable().scaledToFit() }
+                    }.frame(maxWidth: .infinity, maxHeight: 320, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .accessibilityLabel(Text(phoneText(card.label(name))))
                 } else {

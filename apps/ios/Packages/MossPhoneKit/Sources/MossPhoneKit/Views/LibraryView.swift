@@ -322,10 +322,10 @@ struct LibraryView: View {
     /// What a press shows whole; one that lies only on an environment that is off can't be opened now.
     private func whole(_ item: LibraryItem) -> ZoomedFile? {
         guard let kind = opensAs(item), !model.away(item) else { return nil }
-        return ZoomedFile(id: item.id, name: item.name, film: kind == .film, preview: { LibraryPreviews.had(item) }, look: { await LibraryPreviews.of(item, client: client) },
-                          kept: model.kept, key: LibraryModel.key(item)) { await model.open(item) }
+        return ZoomedFile(id: item.id, name: item.name, film: kind != .picture, preview: { LibraryPreviews.had(item) }, look: { await LibraryPreviews.of(item, client: client) },
+                          kept: model.kept, key: LibraryModel.key(item), sound: kind == .sound) { await model.open(item) }
     }
-    private func opensAs(_ item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
+    private func opensAs(_ item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : item.kind == "sound" ? .sound : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
     /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.
     @ViewBuilder private func more(_ item: LibraryItem) -> some View {
         if let id = item.session, let open = ways.session {
@@ -340,7 +340,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 let shape = RoundedRectangle(cornerRadius: strip ? 16 : 20, style: .continuous)
                 Color.clear.aspectRatio(1, contentMode: .fit)
-                    .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34, plays: true) }
+                    .overlay { Preview(item: item, client: client, model: model, sign: strip ? 28 : 34, plays: true) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
                 Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
@@ -361,7 +361,7 @@ struct LibraryView: View {
                 let away = model.away(item), coming = model.kept.coming[LibraryModel.key(item)]
                 Button { press(item) } label: {
                     HStack(spacing: strip ? 10 : 12) {
-                        Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, sign: 22) }
+                        Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, model: model, sign: 22) }
                             .clipShape(.rect(cornerRadius: 11, style: .continuous)).zoomSource(item.id, radius: 11)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: nil)
@@ -393,16 +393,26 @@ struct LibraryView: View {
     private struct Preview: View {
         let item: LibraryItem
         let client: any EngineClient
+        let model: LibraryModel
         let sign: CGFloat
         /// On a film's picture the sign that it plays.
         var plays = false
         @State private var image: UIImage?
         var body: some View {
             ZStack {
-                if let image { Image(uiImage: image).resizable().scaledToFill().overlay { if plays, item.kind == "video" { PlaySign(side: 36) } } }
-                else { Theme.fileGround; MossGlyph(AttachmentSymbol.forName(item.name), size: sign).foregroundStyle(Theme.fileInk) }
+                if GIFInput.matches(item.name) {
+                    GIFFrames(id: item.id, pixels: plays ? 800 : 144, enabled: !model.away(item), needsPoster: image == nil, load: {
+                        if let url = FetchedFiles.at(LibraryModel.key(item)) { return .file(url) }
+                        if (item.size ?? .max) > Fetches.large, await model.kept.metered() { return nil }
+                        return await model.open(item).map(GIFInput.file)
+                    }) { frame in picture(frame ?? image) }
+                } else { picture(image) }
             }
             .task(id: item.id) { image = await LibraryPreviews.of(item, client: client) }
+        }
+        @ViewBuilder private func picture(_ current: UIImage?) -> some View {
+            if let current { Image(uiImage: current).resizable().scaledToFill().overlay { if plays, item.kind == "video" { PlaySign(side: 36) } } }
+            else { Theme.fileGround; MossGlyph(AttachmentSymbol.forName(item.name), size: sign).foregroundStyle(Theme.fileInk) }
         }
     }
 }
@@ -422,7 +432,7 @@ struct LibraryView: View {
         return small
     }
     private static func bytes(_ item: LibraryItem, _ client: any EngineClient) async -> Data? {
-        if item.kind == "picture", let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
+        if item.kind == "picture", let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here, options: .mappedIfSafe) }
         return item.off ? nil : try? await client.libraryPreview(item.id)
     }
 }

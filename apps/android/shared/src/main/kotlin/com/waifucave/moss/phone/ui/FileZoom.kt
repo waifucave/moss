@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.MediaRouter2
+import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
@@ -86,12 +88,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class ZoomKind { Picture, Film }
+internal enum class ZoomKind { Picture, Film, Sound }
+private val SOUNDS = setOf("aiff", "mp3", "m4a", "aac", "wav", "flac", "oga", "ogg", "opus", "amr", "mid", "midi")
 private val FILMS = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "avi")
 private val PICTURES = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "avif", "bmp")
 /** Null for a file that is neither a picture nor a film: it opens as files do. */
 internal fun zoomKind(name: String, picture: Boolean = false): ZoomKind? = name.substringAfterLast('.', "").lowercase().let {
-    if (it in FILMS) ZoomKind.Film else if (it in PICTURES || picture && it != "svg") ZoomKind.Picture else null
+    if (it in FILMS) ZoomKind.Film else if (it in SOUNDS) ZoomKind.Sound else if (it in PICTURES || picture && it != "svg") ZoomKind.Picture else null
 }
 
 /**
@@ -202,7 +205,7 @@ private class ZoomedPage(val file: ZoomedFile) {
     var drag by mutableStateOf(Offset.Zero)
     var bigger by mutableFloatStateOf(1f)
     var moved by mutableStateOf(Offset.Zero)
-    private var stands = false
+    var stands by mutableStateOf(false); private set
     private var job: Job? = null
 
     val picture get() = whole ?: small
@@ -214,14 +217,14 @@ private class ZoomedPage(val file: ZoomedFile) {
     fun stand(scope: CoroutineScope, pressed: Boolean, gone: () -> Unit) {
         if (stands) return
         stands = true
-        if (here != null || left || !pressed && file.kind == ZoomKind.Film) return
+        if (here != null || left || !pressed && file.kind != ZoomKind.Picture) return
         // (Who swipes past several gets none of them.)
         get(scope, if (pressed) 0 else 250, if (pressed) gone else null)
     }
     /** Swiped away: a film stops, a picture is whole again, and what isn't here yet is not got any further. */
     fun leave() {
         stands = false
-        film?.pause()
+        film?.leave()
         bigger = 1f; moved = Offset.Zero; drag = Offset.Zero
         if (!comes) return
         job?.cancel(); job = null; comes = false
@@ -239,7 +242,7 @@ private class ZoomedPage(val file: ZoomedFile) {
             // Stopped, or not wanted over mobile data: there is nothing to show. Else why it didn't come stands here.
             if (got == null) { val why = file.kept?.refused?.get(file.key); if (why != null) lost = why else if (gone != null) gone() else left = true }
             else {
-                if (file.kind == ZoomKind.Film) film = Film(got) else {
+                if (file.kind != ZoomKind.Picture) film = Film(got, file.kind == ZoomKind.Sound) else {
                     whole = withContext(Dispatchers.IO) { wholePicture(got) }
                     if (picture == null) lost = phoneText("This picture can’t be shown here.")
                 }
@@ -328,6 +331,14 @@ private fun ZoomedFiles(zoom: FileZoom) {
             Row(Modifier.fillMaxWidth().graphicsLayer { alpha = out.value }.statusBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Sign(MossIcon.Close, phoneText("Close"), "zoom-close") { close() }
                 Spacer(Modifier.weight(1f))
+                if (now.film != null && Build.VERSION.SDK_INT >= 34) {
+                    Sign(MossIcon.Volume, phoneText("Audio output"), "player-routes") {
+                        if (!MediaRouter2.getInstance(context).showSystemOutputSwitcher()) {
+                            android.widget.Toast.makeText(context, phoneText("Audio output unavailable"), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 now.here?.let { got -> remember(got) { sharing(context, got) }?.let { send -> Sign(MossIcon.Share, phoneText("Share"), "zoom-share") { runCatching { context.startActivity(send) } } } }
             }
             now.film?.takeIf { it.ready }?.let { FilmBar(it, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = out.value }) }
@@ -347,7 +358,7 @@ private fun ZoomedPicture(page: ZoomedPage, from: FileZoom.Place?, room: IntSize
     Box(Modifier.fillMaxSize()
         .pointerInput(page) {
             detectTapGestures(onTap = { pressed() }, onDoubleTap = { at ->
-                if (file.kind == ZoomKind.Film) return@detectTapGestures
+                if (file.kind != ZoomKind.Picture) return@detectTapGestures
                 val middle = Offset(size.width / 2f, size.height / 2f)
                 if (page.bigger > 1.01f) { page.bigger = 1f; page.moved = Offset.Zero } else { page.bigger = 2.5f; page.moved = held((middle - at) * 1.5f, 2.5f, size, page.shape) }
             })
@@ -396,13 +407,25 @@ private fun ZoomedPicture(page: ZoomedPage, from: FileZoom.Place?, room: IntSize
             if (from == null) alpha = whole
             if (whole < 1f) { this.shape = RoundedCornerShape((from?.radius ?: 0f) * (1f - whole)); clip = true }
         }.semantics {
-            contentDescription = (if (file.kind == ZoomKind.Film) phoneText("Film: ") else phoneText("Picture: ")) + file.name
+            contentDescription = (when (file.kind) { ZoomKind.Sound -> phoneText("Sound: "); ZoomKind.Film -> phoneText("Film: "); ZoomKind.Picture -> phoneText("Picture: ") }) + file.name
             customActions = turns.map { (name, turn) -> CustomAccessibilityAction(name) { turn(); true } }
         }) {
             val picture = page.picture
-            if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val original = page.here
+            if (picture != null && original != null && (isGif(file.name) || isGif(original.name))) {
+                GifPicture(picture.asImageBitmap(), null, Modifier.fillMaxSize(), ContentScale.Crop, original,
+                    full = true, enabled = page.stands && !closing, pixels = 4096) { GifInput.Disk(original) }
+            } else if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else if (page.film == null) Box(Modifier.fillMaxSize().background(c.softButton))
-            page.film?.let { FilmPicture(it, Modifier.fillMaxSize()) }
+            page.film?.let {
+                if (file.kind == ZoomKind.Sound) {
+                    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(MossIcon.Waveform.vector, null, Modifier.size(64.dp), tint = c.text)
+                        Spacer(Modifier.height(16.dp))
+                        Text(file.name, style = MossType.title, color = c.text, textAlign = TextAlign.Center)
+                    }
+                } else FilmPicture(it, Modifier.fillMaxSize())
+            }
         }
         val film = page.film
         if ((page.comes || film?.ready == false && !film.failed) && !closing) Box(Modifier.align(Alignment.Center).size(52.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape), contentAlignment = Alignment.Center) {
@@ -414,7 +437,7 @@ private fun ZoomedPicture(page: ZoomedPage, from: FileZoom.Place?, room: IntSize
         else if (page.lost == null && !closing && page.left) Text(phoneText("Get it"), Modifier.align(Alignment.Center).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(role = Role.Button) { page.press(scope) }.testTag("zoom-get")
             .padding(horizontal = 20.dp, vertical = 14.dp), color = Color.White, style = MossType.line)
         // Swiped to, a film waits for a press.
-        else if (page.lost == null && !closing && file.kind == ZoomKind.Film && film == null) PlaySign(Modifier.align(Alignment.Center).clip(CircleShape).clickable(role = Role.Button) { page.press(scope) }.semantics { contentDescription = phoneText("Play") }.testTag("film-start"), 68.dp)
+        else if (page.lost == null && !closing && file.kind != ZoomKind.Picture && film == null) PlaySign(Modifier.align(Alignment.Center).clip(CircleShape).clickable(role = Role.Button) { page.press(scope) }.semantics { contentDescription = phoneText("Play") }.testTag("film-start"), 68.dp)
         page.lost?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp), color = Color.White, style = MossType.line, textAlign = TextAlign.Center) }
     }
 }
@@ -435,13 +458,14 @@ private fun Sign(icon: MossIcon, name: String, tag: String, press: () -> Unit) {
 }
 
 /** The picture itself, no larger in memory than a screen can show five times bigger. */
-internal fun wholePicture(file: File): Bitmap? = runCatching {
+internal fun wholePicture(file: File, maxPixels: Int = 4096): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var by = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / by > 4096) by *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / by > maxPixels) by *= 2
     val picture = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = by }) ?: return null
+    if (bounds.outMimeType == "image/gif") return picture
     // As the camera held it.
     val turn = when (android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) { 3 -> 180f; 6 -> 90f; 8 -> 270f; else -> 0f }
     if (turn == 0f) picture else Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, android.graphics.Matrix().apply { postRotate(turn) }, true)
@@ -456,7 +480,7 @@ private fun sharing(context: Context, file: File): Intent? = runCatching {
 
 /** A film that plays: where it is, how long it is. */
 @Stable
-internal class Film(file: File) {
+internal class Film(file: File, val soundOnly: Boolean = false) {
     private val player = MediaPlayer()
     var ready by mutableStateOf(false); private set
     var failed by mutableStateOf(false); private set
@@ -468,18 +492,20 @@ internal class Film(file: File) {
     private var held = false
     private var ran = false
     private var over = false
+    private var startWhenReady = true
 
     init {
-        player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+        player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(if (soundOnly) AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_MOVIE).build())
         player.setOnVideoSizeChangedListener { _, width, height -> if (width > 0 && height > 0) size = IntSize(width, height) }
-        player.setOnPreparedListener { length = it.duration.coerceAtLeast(0); ready = true; play() }
+        player.setOnPreparedListener { length = it.duration.coerceAtLeast(0); ready = true; if (startWhenReady) play() }
         player.setOnCompletionListener { runs = false; at = length }
         player.setOnErrorListener { _, _, _ -> failed = true; runs = false; true }
         try { player.setDataSource(file.path); player.prepareAsync() } catch (_: Exception) { failed = true }
     }
     fun on(surface: Surface?) { if (!over) player.setSurface(surface) }
     private fun play() { if (over) return; player.start(); runs = true }
-    fun pause() { if (over || !runs) return; player.pause(); runs = false }
+    fun pause() { startWhenReady = false; if (over || !runs) return; player.pause(); runs = false }
+    fun leave() { held = false; ran = false; pause() }
     /** At its end it begins again. */
     fun press() { if (!ready) return; if (runs) pause() else { if (at >= length - 100) go(0); play() } }
     fun hold(to: Int) { if (!held) { held = true; ran = runs; pause() }; at = to; go(to) }
@@ -513,7 +539,7 @@ private fun FilmBar(film: Film, modifier: Modifier) {
             Icon((if (film.runs) MossIcon.Pause else MossIcon.Play).vector, null, Modifier.size(22.dp), tint = c.text)
         }
         Text(filmClock(film.at), color = c.text, style = MossType.footnote)
-        Slider(film.at.coerceIn(0, film.length).toFloat(), { film.hold(it.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = phoneText("Place in the film"); stateDescription = phoneText("At {0} of {1}", filmClock(film.at), filmClock(film.length)) }, valueRange = 0f..film.length.coerceAtLeast(1).toFloat(), onValueChangeFinished = { film.letGo() },
+        Slider(film.at.coerceIn(0, film.length).toFloat(), { film.hold(it.roundToInt()) }, Modifier.weight(1f).semantics { contentDescription = if (film.soundOnly) phoneText("Playback position") else phoneText("Place in the film"); stateDescription = phoneText("At {0} of {1}", filmClock(film.at), filmClock(film.length)) }, valueRange = 0f..film.length.coerceAtLeast(1).toFloat(), onValueChangeFinished = { film.letGo() },
             colors = SliderDefaults.colors(thumbColor = c.text, activeTrackColor = c.text, inactiveTrackColor = c.stroke))
         Text("-" + filmClock(film.length - film.at), color = c.text, style = MossType.footnote)
     }

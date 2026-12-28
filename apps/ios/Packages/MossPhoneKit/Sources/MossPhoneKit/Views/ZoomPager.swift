@@ -65,8 +65,14 @@ struct ZoomRow {
             let here = await file.fetch()
             guard !Task.isCancelled else { return }
             if let here {
-                if file.film { let film = Film(here); playing = film; film.begin() }
-                else { whole = await Task.detached { UIImage(contentsOfFile: here.path)?.preparingForDisplay() }.value; lost = whole == nil && still == nil }
+                if file.film { let film = Film(here, soundOnly: file.sound); playing = film; film.begin() }
+                else {
+                    if GIFInput.matches(file.name) || GIFInput.matches(here.lastPathComponent) {
+                        whole = await GIFReader(.file(here), pixels: 4096).next()?.image
+                    } else { whole = await Task.detached { UIImage(contentsOfFile: here.path)?.preparingForDisplay() }.value }
+                    guard !Task.isCancelled else { return }
+                    lost = whole == nil && still == nil
+                }
                 url = here
             } else if no { if let gone { gone() } else { left = true } } else { lost = true }
             comes = false
@@ -232,20 +238,34 @@ struct ZoomedPageView: View {
 
     @ViewBuilder private var picture: some View {
         if let image = page.whole ?? page.still {
-            PinchedPicture(image: image, name: page.file.name, stands: page.stands, turns: turns) { pager.press() }
-                .overlay { if page.lost || page.left { says(over: true) } }
+            Group {
+                if let url = page.url, GIFInput.matches(page.file.name) || GIFInput.matches(url.lastPathComponent) {
+                    GIFFrames(id: url.path, pixels: 4096, enabled: page.stands, full: true, load: { .file(url) }) { frame in
+                        PinchedPicture(image: frame ?? image, name: page.file.name, stands: page.stands, turns: turns) { pager.press() }
+                    }
+                } else {
+                    PinchedPicture(image: image, name: page.file.name, stands: page.stands, turns: turns) { pager.press() }
+                }
+            }.overlay { if page.lost || page.left { says(over: true) } }
         } else { waiting }
     }
     @ViewBuilder private var film: some View {
         if let playing = page.playing {
-            FilmPicture(player: playing.player).contentShape(.rect).onTapGesture { pager.press() }
-                .modifier(Read(phoneText("Film: ") + page.file.name, turns))
+            Group {
+                if page.file.sound {
+                    VStack(spacing: 16) {
+                        MossGlyph(.waveform, size: 64)
+                        Text(verbatim: page.file.name).font(.headline).multilineTextAlignment(.center).fadesWhenLong(wrapLines: 3)
+                    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else { FilmPicture(player: playing.player) }
+            }.contentShape(.rect).onTapGesture { pager.press() }
+                .modifier(Read((page.file.sound ? phoneText("Sound: ") : phoneText("Film: ")) + page.file.name, turns))
         } else {
             ZStack {
                 if let still = page.still { Image(uiImage: still).resizable().scaledToFit() } else { Color.clear }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect).onTapGesture { pager.press() }
-            .modifier(Read(phoneText("Film: ") + page.file.name, turns))
+            .modifier(Read((page.file.sound ? phoneText("Sound: ") : phoneText("Film: ")) + page.file.name, turns))
             .overlay {
                 if page.lost || page.left { says(over: page.still != nil) }
                 else if page.comes { if page.still == nil { waits } else { waits.tint(.white).padding(14).background(.black.opacity(0.45), in: .circle).environment(\.colorScheme, .dark) } }

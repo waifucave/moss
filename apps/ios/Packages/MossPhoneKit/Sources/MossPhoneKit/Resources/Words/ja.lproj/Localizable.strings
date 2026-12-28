@@ -327,6 +327,8 @@
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "「接続先」では一度に1つの環境で作業し、別の環境に接続すると作業場所が移ります。「フォルダ別（ベータ1）」では、指定したフォルダがある環境で各コマンドを実行します。";
 "Attachment" = "添付ファイル";
 "Attachments" = "添付ファイル";
+"Audio output" = "音声の出力先";
+"Audio output unavailable" = "音声の出力先を選択できません";
 "Auto" = "自動";
 "Auto-compact at" = "自動要約のタイミング";
 "Automatic" = "自動";
@@ -2048,6 +2050,7 @@
 "Plan usage, " = "プランの使用状況、";
 "Plans" = "プラン";
 "Play" = "再生";
+"Playback position" = "再生位置";
 "Playback unavailable" = "再生できません";
 "Playing" = "再生中";
 "Plugin" = "プラグイン";
@@ -2559,6 +2562,7 @@
 "Sort by activity" = "アクティビティ順";
 "Sort by name" = "名前順";
 "Sound" = "サウンド";
+"Sound: " = "音声：";
 "Sounds" = "サウンド";
 "Source" = "ソース";
 "Sources" = "ソース";
