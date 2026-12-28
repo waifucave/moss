@@ -280,6 +280,8 @@ for AP in light dark; do
   for part in sessions-gone sessions-three code-short; do
     shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
+  shoot "$AP" moss "$MOSS" reply-read -screen conversation -scenario quiet -open alpha -settingsTab basic-reply-read
+  shoot "$AP" code "$CODE" reply-read -screen session -scenario quiet -open c2 -settingsTab answer-reply-read
   # Formulas in a bot's answer and in MOSS Code's.
   for part in grid gridwide gridwriting gridlargest gridheadlargest; do
     table_page="formulas-${part%largest}"
