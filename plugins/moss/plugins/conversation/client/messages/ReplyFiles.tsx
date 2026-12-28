@@ -1,6 +1,7 @@
 import { useMenu } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type MouseEvent } from "react";
 import type { MessageContext } from "../context";
+import { ReplyBoundary } from "../ReplyBoundary";
 import { IconDownload, IconFile, IconImage } from "../icons";
 import { safeAsset } from "../links";
 import { S } from "../strings";
@@ -14,7 +15,13 @@ const AGAIN_MS = 20_000;
  *  offers "Show in folder". A file that is gone — the host's `stat` says so, or an open found it gone — shows
  *  its name greyed with "not found". One that lies on another environment has the sign that a click gets it from there; while
  *  that one is off, or once the person deleted it from the library, the card says so. */
-export function ReplyFiles({ files, ctx, caption }: { files: readonly ReplyFileView[]; ctx: MessageContext; caption?: string }) {
+interface FilesProps { files: readonly ReplyFileView[]; ctx: MessageContext; caption?: string }
+export function ReplyFiles(props: FilesProps) {
+  const words = [props.caption, ...props.files.map(f => f.name)].filter(Boolean).join("\n");
+  return <ReplyBoundary part="pictures" text={words}><DrawFiles {...props} /></ReplyBoundary>;
+}
+
+function DrawFiles({ files, ctx, caption }: FilesProps) {
   const menu = useMenu();
   const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
   /** What the host last said of each: on which other environment it is, whether that is off, or that it was deleted. */

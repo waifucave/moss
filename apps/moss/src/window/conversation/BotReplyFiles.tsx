@@ -1,6 +1,7 @@
 import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import type { Attachment, OpenedReplyFile } from "../../shared/view";
+import { ReplyBoundary } from "../../../../../plugins/moss/plugins/conversation/client/ReplyBoundary";
 import { bridge } from "../bridge";
 import { dragOf, FilePreview } from "../drags";
 import { shortName } from "../fileName";
@@ -74,7 +75,13 @@ function PhotoOf({ file }: { file: Attachment }) {
  *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its
  *  name greyed with "not found". One on another environment has the sign that a click gets it from there; the card says when that one
  *  is off, and when the person deleted the file from the library. Two pictures or more are one row to swipe through, the other files under it. */
-export const BotReplyFiles = memo(function BotReplyFiles(props: { files: readonly Attachment[]; bot: string; seq?: number; caption?: string; /** Its pictures are a row even if there is one: a bot's `photos` block. */ row?: boolean }) {
+type FileProps = { files: readonly Attachment[]; bot: string; seq?: number; caption?: string; /** Its pictures are a row even if there is one: a bot's `photos` block. */ row?: boolean };
+export function BotReplyFiles(props: FileProps) {
+  const words = [props.caption, ...props.files.map(f => f.name)].filter(Boolean).join("\n");
+  return <ReplyBoundary part="pictures" text={words}><DrawFiles {...props} /></ReplyBoundary>;
+}
+
+const DrawFiles = memo(function DrawFiles(props: FileProps) {
   useContext(TranscriptLanguage);
   // (Pictures of a message with more files than one event holds stand together: each has its own `seq`.)
   const files = props.files.map((f) => (f.seq !== undefined || props.seq === undefined ? f : { ...f, seq: props.seq }));

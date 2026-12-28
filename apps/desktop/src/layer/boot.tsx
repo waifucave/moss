@@ -2,6 +2,7 @@
 // own origin (the `moss` layer: the bundle of everything under `moss`, built with the app), and renders the
 // entry's component. React and the UI API come from the layer's one copy, through the document's import map.
 import { createRoot } from "react-dom/client";
+import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { configureLayer, EMPTY_STRINGS, LayerRoot, setWindowStrings, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
 import type { MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { sayInPlace, sayPreparing } from "./place";
@@ -44,7 +45,7 @@ async function boot(): Promise<void> {
   const localizeBundle = info.pluginId.startsWith("moss/") && typeof mod.localizeBundle === "function" ? mod.localizeBundle as typeof setWindowStrings : undefined;
   localizeBundle?.(info.strings ?? EMPTY_STRINGS);
   configureLayer({ bridge, modules, ...(localizeBundle ? { localizeBundle } : {}), ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
-  createRoot(document.getElementById("moss-root")!).render(<LayerRoot info={info} />);
+  createRoot(document.getElementById("moss-root")!, { onCaughtError }).render(<LayerRoot info={info} />);
 }
 
 void boot();

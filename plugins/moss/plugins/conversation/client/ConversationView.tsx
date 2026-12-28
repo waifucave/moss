@@ -25,6 +25,7 @@ import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
+import { ReplyBoundary } from "./ReplyBoundary";
 import { LeftNote } from "./messages/LeftNote";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
@@ -280,7 +281,9 @@ function MessageUnit({
     }
     case "bot": {
       const R = renderers.bot;
-      return <R bot={{ id: ctx.botId, name: ctx.botName }} session={ctx.session} item={item} ctx={ctx} final={unit.final} {...(extra !== undefined ? { extra } : {})} />;
+      return <ReplyBoundary part="reply" text={item.text}>
+        <R bot={{ id: ctx.botId, name: ctx.botName }} session={ctx.session} item={item} ctx={ctx} final={unit.final} {...(extra !== undefined ? { extra } : {})} />
+      </ReplyBoundary>;
     }
     case "approval": {
       const R = renderers.approval;

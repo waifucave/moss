@@ -79,6 +79,12 @@ function read(id) {
 }
 
 const browser = await chromium.launch();
+if (asked === "reply-catch") {
+  const { replyPictures } = await import("./reply-pictures.mjs");
+  try { await replyPictures(browser, site, out, parseShard(process.env.MEASURE_PART)); }
+  finally { await browser.close(); }
+  process.exit(0);
+}
 const problems = [];
 const index = pathToFileURL(join(resolve(site), "index.html"));
 const ids = await (async () => {
