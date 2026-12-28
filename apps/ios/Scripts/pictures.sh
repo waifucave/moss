@@ -12,7 +12,12 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
-if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+readable=none
+case "${PICTURES_ONLY:-}" in
+  '^(moss|code)-readable-') readable=all ;;
+  '^(moss|code)-readable-phone-conversation$') readable=conversation ;;
+esac
+if [ "$readable" != none ]; then
   # One UI-test driver, including its checks, for both revisions of the fake apps.
   cp "$SCRIPT_DIR/ReadablePictures.swift" UITests/Shared/ReadablePictures.swift || exit 1
 fi
@@ -203,7 +208,7 @@ picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
-  if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+  if [ "$readable" = all ]; then
     shoot "$AP" moss "$MOSS" readable-cards -screen cards
     shoot "$AP" moss "$MOSS" readable-cardStates -screen cards -scenario cardStates
     shoot "$AP" moss "$MOSS" readable-providerConsent -screen cards -scenario providerConsent
@@ -896,9 +901,15 @@ alone() {
   xcrun simctl bootstatus "$2" -b >/dev/null
 }
 
-if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
-  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
-  for device in phone pad; do
+if [ "$readable" != none ]; then
+  devices=(phone)
+  test_path=ReadablePictures/testConversation
+  if [ "$readable" = all ]; then
+    PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+    devices+=(pad)
+    test_path=ReadablePictures
+  fi
+  for device in "${devices[@]}"; do
     if [ "$device" = pad ]; then
       alone "$SIM" "$PAD"
       target="$PAD"
@@ -913,16 +924,20 @@ if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
       xcrun simctl terminate "$target" "$bid" 2>/dev/null || true
       xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$target" \
         -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-        -parallel-testing-enabled NO "-only-testing:${S}UITests/ReadablePictures" > "$log" 2>&1 || picture_failure=1
+        -parallel-testing-enabled NO "-only-testing:${S}UITests/$test_path" > "$log" 2>&1 || picture_failure=1
       grep -E "Test Case|error:|Executed [0-9]+ tests|IW READ" "$log" | cut -c1-1200
       container="$(xcrun simctl get_app_container "$target" "$bid.uitests.xctrunner" data)" || { picture_failure=1; continue; }
-      if [ "$S" = MOSS ]; then pages=(waiting notifications); else pages=(steps notices command); fi
-      for page in settings library routines "${pages[@]}"; do
+      if [ "$S" = MOSS ]; then pages=(waiting); else pages=(steps command output); fi
+      if [ "$readable" = all ]; then
+        pages+=(settings library routines)
+        if [ "$S" = MOSS ]; then pages+=(notifications); else pages+=(notices); fi
+      fi
+      for page in "${pages[@]}"; do
         cp "$container/tmp/readable-$page.png" "$OUT/$prefix-readable-$device-$page-largest.png" || picture_failure=1
       done
     done
   done
-  alone "$PAD" "$SIM"
+  if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
 # MOSS on an iPad. The window comparison uses the same test and simulator model before and after.
