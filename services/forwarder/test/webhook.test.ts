@@ -18,6 +18,16 @@ async function heldCount(tag: string): Promise<number> {
 }
 
 describe("webhook ingress", () => {
+  it("uses a routine's new GET setting immediately after a POST", async () => {
+    const pc = await registerComputer(uniqueAccount(), "pc");
+    const { key, url } = await registeredRoutine(pc, "polling");
+    expect((await postHook(url, key, "first")).status).toBe(202);
+    const update = await apiCall(pc.token, "PUT", "/v1/routines/polling", { keyHash: b64u(await hookKeyHash(key)), allowGet: true });
+    expect(update.status).toBe(200);
+    expect((await postHook(url, key, null, { method: "GET" })).status).toBe(202);
+    expect(await heldCount(pc.tag)).toBe(2);
+  });
+
   it("takes the key as a bearer header or a ?key= parameter", async () => {
     const pc = await registerComputer(uniqueAccount(), "pc");
     const { key, url } = await registeredRoutine(pc, "both-ways");
