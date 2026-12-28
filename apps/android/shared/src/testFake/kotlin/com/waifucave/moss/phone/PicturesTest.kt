@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
@@ -1003,6 +1004,18 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
+        val lastFilter = when (picture.name) {
+            "moss-routines-largest" -> "routines-Done"
+            "moss-library-largest", "code-library-largest" -> "library-Other"
+            else -> null
+        }
+        if (lastFilter != null) {
+            val filter = compose.onNodeWithTag(lastFilter).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val page = compose.onNodeWithTag(lastFilter.substringBefore('-')).getUnclippedBoundsInRoot()
+            check(filter.left >= page.left && filter.right <= page.right) {
+                "$lastFilter is cut off at double size: $filter"
+            }
+        }
         if (picture.name in setOf("moss-kind-command-largest", "code-78-quiet-lines-largest", "code-steps-largest", "moss-settings-largest",
                 "code-settings-largest", "moss-library-largest", "code-library-largest", "moss-routines-largest",
                 "code-routines-largest", "moss-notifications-largest", "code-notices-largest")) {

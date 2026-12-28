@@ -147,7 +147,7 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
                     ?: rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { head + lines + (if (tiles.isNotEmpty()) 1 else 0) + it / beside }
             } }
             LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
-                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp)) { model.ask = ask.copy(kinds = it.asked) } }
+                item("kinds") { PlaceTabs(LibraryKind.entries.map { Triple(it, phoneText(it.title), "library-" + it.name) }, kind, Modifier.padding(bottom = 12.dp), wrap = large) { model.ask = ask.copy(kinds = it.asked) } }
                 model.error?.let { item("error") { Text(phoneText(it), Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
                 if (ask.by != null || ask.bot != null || ask.computer != null || ask.sort != LibraryAsk.Sort.newest) item("chips") {
                     Row(Modifier.padding(bottom = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

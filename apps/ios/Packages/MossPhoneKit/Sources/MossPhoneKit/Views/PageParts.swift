@@ -34,24 +34,32 @@ struct PageTabs<Choice: Hashable>: View {
     @Binding var picked: Choice
     /// In the strip beside a page.
     var small = false
-    var body: some View {
-        ScrollViewReader { at in
-            ScrollView(.horizontal) {
-                HStack(spacing: small ? 0 : 4) {
-                    ForEach(items, id: \.0) { choice, name in
-                        Button { withAnimation(.snappy(duration: 0.2)) { picked = choice; at.scrollTo(choice) } } label: {
-                            Text(name).font((small ? Font.subheadline : .body).weight(.medium)).foregroundStyle(picked == choice ? Color.primary : Theme.subtle)
-                                .padding(.horizontal, small ? 11 : 14).padding(.vertical, 4).frame(minWidth: 44, minHeight: 44)
-                                .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
-                        }
-                        .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)
-                    }
-                }
+    @Environment(\.dynamicTypeSize) private var letters
+
+    private func tabs(_ at: ScrollViewProxy?) -> some View {
+        ForEach(items, id: \.0) { choice, name in
+            Button { withAnimation(.snappy(duration: 0.2)) { picked = choice; at?.scrollTo(choice) } } label: {
+                Text(name).font((small ? Font.subheadline : .body).weight(.medium)).foregroundStyle(picked == choice ? Color.primary : Theme.subtle)
+                    .padding(.horizontal, small ? 11 : 14).padding(.vertical, 4).frame(minWidth: 44, minHeight: 44)
+                    .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
             }
-            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
-            // Where they go on past the strip's edge they fade there instead of being cut.
-            .contentMargins(.trailing, small ? 28 : 0, for: .scrollContent)
-            .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28) } } else { Rectangle().padding(-60) } }
+            .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)
+        }
+    }
+
+    var body: some View {
+        if letters.isAccessibilitySize {
+            VisualFlow(spacing: 4) { tabs(nil) }
+        } else {
+            ScrollViewReader { at in
+                ScrollView(.horizontal) {
+                    HStack(spacing: small ? 0 : 4) { tabs(at) }
+                }
+                .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
+                // Where they go on past the strip's edge they fade there instead of being cut.
+                .contentMargins(.trailing, small ? 28 : 0, for: .scrollContent)
+                .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28) } } else { Rectangle().padding(-60) } }
+            }
         }
     }
 }
