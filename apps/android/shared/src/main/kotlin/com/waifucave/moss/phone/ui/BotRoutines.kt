@@ -30,10 +30,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.RoutineEditModel
 import com.waifucave.moss.phone.vm.RoutinesModel
+import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.text.DateFormatSymbols
@@ -42,10 +46,12 @@ import java.util.Date
 
 /** Every bot's routines, a card for each bot in the order of the person's list: when each runs and how it stands, and what the person does with it. The iPhone's `BotRoutines`. */
 @Composable
-internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, nav: @Composable () -> Unit, onChat: () -> Unit = {}) {
+internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, settings: SettingsModel, cards: CardsModel, nav: @Composable () -> Unit, onChat: () -> Unit = {}) {
     val bots = if (all.any { it.id == bot.id }) all else listOf(bot) + all
     val models = remember(client, bots.map { it.id to it.name }) { bots.map { RoutinesModel(it, client) } }
     var editing by remember { mutableStateOf<RoutineEditModel?>(null) }
+    /** The page a service is connected on, over the form: what was typed stays under it. */
+    var connecting by remember { mutableStateOf<SetUpPlace?>(null) }
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
     suspend fun load() = kotlinx.coroutines.coroutineScope { models.forEach { m -> launch { m.load() } } }
@@ -68,7 +74,11 @@ internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, nav: @C
     }
     editing?.let { e ->
         val model = models.firstOrNull { it.bot.id == e.bot.id } ?: return@let
-        RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }, scope) { e.close(); if (editing === e) editing = null }
+        RoutineEditor(e, e.bot, { act -> editing = null; scope.launch { act(model, e.routine) } }, scope, onConnect = { scope.launch { connecting = e.connectPlace() } }) { e.close(); if (editing === e) editing = null }
+        connecting?.let { place ->
+            fun back() { connecting = null; scope.launch { e.look() } }
+            Dialog(::back, DialogProperties(usePlatformDefaultWidth = false)) { SettingsScreen(setUpModel(place, client, settings), "MOSS", onUnpaired = {}, onBack = ::back, cards = cards, plugin = place.plugin) }
+        }
     }
 }
 
@@ -116,6 +126,7 @@ private fun RoutineCard(model: RoutinesModel, rows: List<PhoneRoutine>, isOpen: 
             if (i > 0) RowLine(58.dp)
             RoutineRow(r, model, isOpen, { onEdit(r) }, onChat)
         }
+        model.notMade?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(start = 58.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("routine-not-made")) }
         model.away?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(start = 58.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("routines-away")) }
         Spacer(Modifier.height(6.dp))
     }
@@ -180,10 +191,14 @@ private fun AsksRemove(name: String, onNo: () -> Unit, onYes: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (RoutinesModel, PhoneRoutine) -> Unit) -> Unit = {},
-                           /** The page's own: a change goes on after the sheet is closed. */ scope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(), onDone: () -> Unit) {
+                           /** The page's own: a change goes on after the sheet is closed. */ scope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+                           /** Opens the page of the service that has to be connected first. */ onConnect: () -> Unit = {}, onDone: () -> Unit) {
     val c = MossTheme.colors
     val fields = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text)
     LaunchedEffect(model) { model.load() }
+    // Connecting ends outside the form: on the service's page here, or at the environment.
+    val waits = model.connect != null
+    LaunchedEffect(model, waits) { while (waits) { kotlinx.coroutines.delay(4_000); model.look() } }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().imePadding().testTag("routine-editor")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +217,12 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 NameField(model.name, { model.name = it }, phoneText("Name"), fields, Modifier.fillMaxWidth().testTag("routine-name"), enabled = !model.checking)
                 model.webhook?.let { Address(it.url) }
                 val trigger = model.trigger
-                if (trigger != null) Starts(model, trigger, fields)
+                if (model.isNew) {
+                    if (model.starts.isNotEmpty() || model.missing) WhatStartsIt(model, fields, onConnect)
+                    if (model.kind == RoutineEditModel.TIME) Schedule(model, fields)
+                } else model.connect?.let { Connecting(it, model.startsOn, onConnect) }
+                if (model.isNew) Unit
+                else if (trigger != null) Starts(model, trigger, fields)
                 else if (model.routine.schedule != null) Schedule(model, fields)
                 else if (model.webhook == null) model.routine.whens.forEach { Text(it, color = c.text) }
                 OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text(phoneText("What it does")) }, minLines = 4, enabled = !model.checking, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
@@ -255,21 +275,65 @@ private fun Address(url: String?) {
 /** What a plugin's trigger waits for: its fields under its title, as the plugin names them, and under them what came of a change. */
 @Composable
 private fun Starts(model: RoutineEditModel, trigger: RoutineTrigger, fields: TextFieldColors) {
-    val c = MossTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(phoneText(Sealed.visible(trigger.title)), style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
-        for (f in trigger.form) OutlinedTextField(model.values[f.key].orEmpty(), { typed -> model.values = model.values + (f.key to typed.replace('\n', ' ').take(f.max ?: 4096)) },
-            label = { Text(phoneText(Sealed.visible(f.title))) }, placeholder = f.example?.let { { Text(phoneText("For example, {0}", Sealed.visible(it)), color = c.quiet) } }, enabled = !model.saving, maxLines = 6,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth().testTag("routine-field-" + f.key), colors = fields)
-        trigger.note?.let { Text(phoneText(Sealed.visible(it)), style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-note")) }
-        val says = if (model.checking) phoneText("Checking that this works. It can take two minutes. You can close this.") else model.why
-        if (says != null) {
-            // Save stands over the page: what it comes to is brought into sight, wherever the page is.
-            val sight = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-            LaunchedEffect(says) { withFrameNanos { }; sight.bringIntoView() }
-            Text(says, style = MossType.footnote, color = c.secondary, modifier = Modifier.bringIntoViewRequester(sight).testTag("routine-why").semantics { liveRegion = LiveRegionMode.Polite })
-        }
+        Text(phoneText(Sealed.visible(trigger.title)), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.semantics { heading() })
+        TriggerFields(model, trigger, fields)
+        trigger.note?.let { Text(phoneText(Sealed.visible(it)), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.testTag("routine-note")) }
+        Says(model)
     }
+}
+
+/** What starts a new one: a time, or anything else its environment offers, with its fields or its service that has to be connected first. */
+@Composable
+private fun WhatStartsIt(model: RoutineEditModel, fields: TextFieldColors, onConnect: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val kinds = listOf(RoutineEditModel.TIME to phoneText("Schedule")) + model.starts.map { it.type to phoneText(Sealed.visible(it.title)) }
+        Picker(phoneText("What starts it"), kinds.firstOrNull { it.first == model.kind }?.second ?: phoneText("This trigger is no longer available here."), fields,
+            kinds.map { (id, words) -> words to { model.start(id) } }, Modifier.testTag("routine-start"), enabled = !model.saving, whole = true)
+        val connect = model.connect
+        val trigger = model.trigger
+        if (connect != null) Connecting(connect, model.startsOn, onConnect)
+        else if (model.kind == RoutineStart.WEBHOOK) Text(phoneText("Open the routine after creating it to copy its address."), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.testTag("routine-note"))
+        else if (trigger != null) TriggerFields(model, trigger, fields)
+        if (trigger != null) Says(model)
+    }
+}
+
+/** One line about the service that isn't connected, and the way to its page here. One of the Mac's own apps is connected at the environment, and the line says where. */
+@Composable
+private fun Connecting(connect: RoutineStart.Connect, on: String?, onConnect: () -> Unit) {
+    val c = MossTheme.colors
+    val name = Sealed.visible(connect.name)
+    val where = on ?: phoneText("your environment")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (connect.card) phoneText("Connect {0} on {1} to use this: MOSS, Settings, Plugins.", name, where) else phoneText("Connect {0} on {1} to use this.", name, where), color = c.text, modifier = Modifier.testTag("routine-connect-line"))
+        if (!connect.card) OutlinedButton(onClick = onConnect, modifier = Modifier.testTag("routine-connect")) { Text(phoneText("Connect"), color = c.text) }
+    }
+}
+
+@Composable
+private fun TriggerFields(model: RoutineEditModel, trigger: RoutineTrigger, fields: TextFieldColors) {
+    val c = MossTheme.colors
+    for (f in trigger.form) key(trigger.type, f.key) {
+        val title = phoneText(Sealed.visible(f.title))
+        if (f.only != null) Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MossType.chat, color = c.text, modifier = Modifier.weight(1f))
+            SettingsSwitch(model.values[f.key] == f.only, !model.saving, Modifier.testTag("routine-field-" + f.key).semantics { contentDescription = title }) { on -> model.values = model.values + (f.key to if (on) f.only else "") }
+        }
+        else OutlinedTextField(model.values[f.key].orEmpty(), { typed -> model.values = model.values + (f.key to typed.replace('\n', ' ').take(f.max ?: 4096)) },
+            label = { Text(title) }, placeholder = f.example?.let { { Text(phoneText("For example, {0}", Sealed.visible(it)), color = c.quiet) } }, enabled = !model.saving, maxLines = 6,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth().testTag("routine-field-" + f.key), colors = fields)
+    }
+}
+
+/** That the trigger is still checked, or why it was refused. */
+@Composable
+private fun Says(model: RoutineEditModel) {
+    val says = (if (model.checking) phoneText("Checking that this works. It can take two minutes. You can close this.") else model.why) ?: return
+    // Save stands over the page: what it comes to is brought into sight, wherever the page is.
+    val sight = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(says) { withFrameNanos { }; sight.bringIntoView() }
+    Text(says, style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.bringIntoViewRequester(sight).testTag("routine-why").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 /** The three places a routine can run, one of them chosen. */
@@ -305,12 +369,12 @@ private fun NowRow(words: String, icon: MossIcon, tag: String, enabled: Boolean,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Picker(label: String, value: String, fields: TextFieldColors, choices: List<Pair<String, () -> Unit>>) {
+private fun Picker(label: String, value: String, fields: TextFieldColors, choices: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier, enabled: Boolean = true, /** The value is read to its end, on as many lines as it takes. */ whole: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(open, { open = it }) {
-        OutlinedTextField(value, {}, readOnly = true, label = { Text(label) }, singleLine = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), colors = fields)
-        ExposedDropdownMenu(open, { open = false }) { choices.forEach { (title, pick) -> DropdownMenuItem({ Text(title) }, onClick = { open = false; pick() }) } }
+    ExposedDropdownMenuBox(open && enabled, { open = it && enabled }) {
+        OutlinedTextField(value, {}, readOnly = true, enabled = enabled, label = { Text(label) }, singleLine = !whole, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), colors = fields)
+        ExposedDropdownMenu(open && enabled, { open = false }) { choices.forEach { (title, pick) -> DropdownMenuItem({ Text(title) }, onClick = { open = false; pick() }) } }
     }
 }
 

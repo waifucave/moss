@@ -199,15 +199,18 @@ object HostCalls {
         fun name(key: String) = text(key) ?: throw NotSaved()
         return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
             text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible),
-            optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"), optBoolean("once"), RoutineThread.of(text("thread")), text("zone")?.let(visible))
+            optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"), optBoolean("once"), RoutineThread.of(text("thread")), text("zone")?.let(visible),
+            triggers.singleOrNull()?.text("type"), text("computer")?.let(visible))
     }
+    /** What can start one of the bot's beside a time. An environment from before 2026-12-28 doesn't know the call. */
+    fun routineStarts(bot: String) = HostRequest("routine.starts", of("bot" to bot)) { o, visible -> RoutineStarts(visible(o.getString("computer")), o.rows("starts").mapNotNull { RoutineStart.of(it) }) }
     fun routine(id: String, bot: String) = HostRequest("routine.get", of("bot" to bot, "id" to id)) { o, visible ->
         RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"), RoutineTrigger.of(o.optJSONObject("trigger")), o.optJSONObject("webhook")?.let { RoutineAddress(it.opt("url") as? String) })
     }
     fun editRoutine(id: String, bot: String, patch: RoutinePatch) = HostRequest("routine.edit", of("bot" to bot, "id" to id, "patch" to patch.json)) { o, visible ->
         o.getJSONObject("routine").routine(visible)
     }
-    /** One the person makes by hand (`routine.create`): [routine] has its name, schedule and instructions, and what else they chose. */
+    /** One the person makes by hand (`routine.create`): [routine] has its name, what starts it (a schedule or a trigger, never both) and its instructions, and what else they chose. */
     fun createRoutine(bot: String, routine: RoutinePatch) = HostRequest("routine.create", routine.json.put("bot", bot)) { o, visible -> o.getJSONObject("routine").routine(visible) }
     fun runRoutine(id: String) = HostRequest("routine.runNow", of("id" to id)) { _, _ -> }
     fun removeRoutine(id: String, bot: String) = HostRequest("routine.remove", of("bot" to bot, "id" to id)) { _, _ -> }

@@ -111,6 +111,10 @@ private fun claudeOnGoogle(name: String, code: Boolean, vararg path: String) =
 private fun trigger(state: String, routine: String = "anna", bot: String = "tansy") =
     Picture("moss-65-routine-trigger$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = bot).still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-$routine"))
 
+/** A new routine that something else than a time starts: [state] says what, and how far it is. */
+private fun starts(state: String) =
+    Picture("moss-routine-starts-$state", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), fontScale = if (state.endsWith("-largest")) 2f else 1f, press = "Routines", path = listOf("routine-new-alpha"))
+
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
     Picture("code-work-step", true, FakeLaunch.of(Screen.session, Scenario.work, openID = "c3").still(), waitFor = "Watch folder picker tests"),
@@ -294,6 +298,8 @@ val PICTURES = listOf(
     Picture("moss-65-routine-thread-largest", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper").still(), fontScale = 2f, press = "Routines", path = listOf("routine-fares", "routine-thread-new"), show = true),
     // One that a Slack message starts: its fields, a change that is still checked, one that was refused, and one whose trigger can only be read.
     trigger(""), trigger("-ja"), trigger("-largest"), trigger("-asks"), trigger("-asks-ja"), trigger("-refused"), trigger("-refused-largest"), trigger("-example-largest"), trigger("-read", "tickets"),
+    // What starts a new one: each kind, one whose service isn't connected with its page, one of the Mac's own apps, a check that goes on and a refusal.
+    starts("slack"), starts("page"), starts("page-ja"), starts("page-largest"), starts("address"), starts("unconnected"), starts("unconnected-ja"), starts("unconnected-largest"), starts("connect"), starts("calendar"), starts("asks"), starts("refused"), starts("menu"),
     // One a call of its web address starts, and one that has no address yet.
     trigger("-address", "orders", "ember"), trigger("-address-ja", "orders", "ember"), trigger("-address-largest", "orders", "ember"), trigger("-address-none", "door", "ember"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
@@ -1021,6 +1027,39 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
             // An empty field shows its example once one is about to write in it.
             if ("-example" in picture.name) compose.onNodeWithTag("routine-field-every").performScrollTo().performClick()
+            if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
+            compose.waitForIdle()
+        }
+        if (picture.name.startsWith("moss-routine-starts-")) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-start").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("routine-name").performScrollTo().performTextInput("Morning mail")
+            compose.onNodeWithTag("routine-instructions").performScrollTo().performTextInput("Tell me what it is about.")
+            compose.onNodeWithTag("routine-start").performScrollTo().performClick()
+            compose.waitForIdle()
+            val state = picture.name.removePrefix("moss-routine-starts-")
+            when (state.substringBefore('-')) {
+                "menu" -> null
+                "page" -> "When a web page changes"
+                "address" -> "Web address"
+                "unconnected", "connect" -> "When a mail comes in Gmail"
+                "calendar" -> "Before an appointment in Calendar"
+                else -> "When a Slack message comes"
+            }?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
+            fun type(field: String, words: String) = compose.onNodeWithTag("routine-field-$field").performScrollTo().performTextInput(words)
+            when (state.substringBefore('-')) {
+                "page" -> { type("url", "https://example.com/tickets"); compose.onNodeWithTag("routine-field-browser").performScrollTo().performClick() }
+                "slack" -> type("in", "Anna Example")
+                "asks", "refused" -> {
+                    if (state == "asks") sampleClient.checksHeld = kotlinx.coroutines.CompletableDeferred()
+                    type("in", "Anna")
+                    compose.onNodeWithText("Create").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-why").fetchSemanticsNodes().isNotEmpty() }
+                }
+                "connect" -> {
+                    compose.onNodeWithTag("routine-connect").performScrollTo().performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings-plugin-switch").fetchSemanticsNodes().isNotEmpty() }
+                }
+            }
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
