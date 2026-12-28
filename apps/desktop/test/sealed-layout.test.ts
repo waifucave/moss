@@ -109,3 +109,52 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
     }
   }, SHARDS * 240_000 + 60_000);
 });
+
+// The page of a card that waits while the look changes: its frame has no ground of its own at any moment of it, whichever of the two is told first, the
+// window or the page. (Where the frame and its page don't declare one colour scheme, Chromium lays an opaque ground behind the page, and it can stay.)
+describe.if(enabled)("a waiting card's page has the card's ground while the look changes (real Electron, offscreen)", () => {
+  test("in both looks, both ways, the window told first and the page told first", () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-sealed-look-"));
+    try {
+      // The frame's own scheme, as the plugin SDK's SealedFrame gives it.
+      const sdk = readFileSync(join(root, "../../packages/plugin-sdk/src/ui/index.tsx"), "utf8");
+      const frame = /const style: CSSProperties = \{ border: "none", display: "block", colorScheme: "([a-z ]+)" \}/.exec(sdk)?.[1];
+      expect(frame).toBeDefined();
+      const html = codePages.fieldPage({ cardId: "card_x", token: TOKEN, field: "title", value: { type: "text", text: "Allow?" }, titled: true });
+      const DARK = "rgb(242, 242, 242)", LIGHT = "rgb(31, 31, 31)";
+      const looks: { name: string; window: string; then?: string; before?: string; told?: string; text: string }[] = [
+        { name: "came in dark", window: "dark", told: "dark", text: DARK },
+        { name: "came in light", window: "light", told: "light", text: LIGHT },
+        { name: "light to dark, both told", window: "light", before: "light", then: "dark", told: "dark", text: DARK },
+        { name: "dark to light, both told", window: "dark", before: "dark", then: "light", told: "light", text: LIGHT },
+        { name: "light to dark, the page told first", window: "light", before: "light", told: "dark", text: DARK },
+        { name: "dark to light, the page told first", window: "dark", before: "dark", told: "light", text: LIGHT },
+        { name: "light to dark, the window told first", window: "light", before: "light", then: "dark", text: LIGHT },
+        { name: "dark to light, the window told first", window: "dark", before: "dark", then: "light", text: DARK },
+        { name: "a page not told yet, in dark", window: "dark", text: DARK },
+        { name: "a page not told yet, in light", window: "light", text: LIGHT },
+      ];
+      const input = join(dir, "in.json"), out = join(dir, "out.json");
+      writeFileSync(input, JSON.stringify({ cases: looks.map((l) => ({ ...l, kind: "look", frame, html })) }));
+      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" });
+      expect(existsSync(out), `status ${String(r.status)}, signal ${String(r.signal)}\n${`${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-2000)}`).toBe(true);
+      const got = JSON.parse(readFileSync(out, "utf8")) as { name: string; error?: string; inside: number[]; beside: number[]; text: string }[];
+      expect(got.map((g) => g.name)).toEqual(looks.map((l) => l.name));
+      const faults = got.flatMap((g, i) => {
+        if (g.error !== undefined) return [`${g.name}: ${g.error}`];
+        const apart = Math.max(...g.inside.map((v, j) => Math.abs(v - g.beside[j]!)));
+        return [
+          // The window's own ground was drawn at all (#336699, whatever the screen's profile makes of it: blue the strongest, red the weakest).
+          ...(g.beside[2]! > g.beside[1]! && g.beside[1]! > g.beside[0]! ? [] : [`${g.name}: the window's ground reads ${g.beside.join(",")}`]),
+          ...(apart > 2 ? [`${g.name}: the frame's ground is ${g.inside.join(",")} on ${g.beside.join(",")}`] : []),
+          ...(g.text === looks[i]!.text ? [] : [`${g.name}: the words are ${g.text}, not ${looks[i]!.text}`]),
+        ];
+      });
+      expect(faults, faults.join("\n")).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
+});

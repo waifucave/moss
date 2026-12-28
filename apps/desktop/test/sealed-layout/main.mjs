@@ -4,7 +4,7 @@
 // clamped as the app clamps it. Each is measured twice: as laid out, and with classic scroll bars forced on its own document
 // (`::-webkit-scrollbar` with a width, which makes Chromium draw space-taking bars as "Show scroll bars: Always" does), never
 // touching a system setting.
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, nativeTheme } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const input = JSON.parse(readFileSync(process.env.MOSS_LAYOUT_IN, "utf8"));
@@ -111,13 +111,37 @@ addEventListener("message", (e) => { const s = e.data && e.data.mossSealedSize; 
   return { frame: { width: 0, height: 0 }, ...outer, inside };
 }
 
+// A card's page in its frame while the look changes: the window's look and the app's word to the page come one after the other, so each is set apart from
+// the other here, both ways. Read off the drawn picture: the ground inside the frame, at its empty end, beside the window's own just past it.
+const GROUND = "#336699";
+async function asLook(win, c) {
+  win.setContentSize(600, 200);
+  nativeTheme.themeSource = c.window;
+  const parent = `<!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:light dark} html,body{margin:0;background:${GROUND}} iframe{position:absolute;left:20px;top:20px;width:400px;height:60px}</style></head><body><iframe id="f" style="border:none;display:block;color-scheme:${c.frame}"></iframe></body></html>`;
+  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(parent)}`);
+  await win.webContents.executeJavaScript(`new Promise((r) => { const f = document.getElementById("f"); f.onload = () => r(true); f.srcdoc = ${JSON.stringify(withStub(c.html))}; })`);
+  const frame = win.webContents.mainFrame.frames[0];
+  const tell = async (look) => { if (look !== undefined) await frame.executeJavaScript(`document.documentElement.setAttribute("data-scheme", ${JSON.stringify(look)})`); };
+  await tell(c.before);
+  await wait(200);
+  if (c.then !== undefined) nativeTheme.themeSource = c.then;
+  await tell(c.told);
+  const look = c.then ?? c.window;
+  for (let i = 0; i < 100 && (await win.webContents.executeJavaScript("matchMedia('(prefers-color-scheme: dark)').matches")) !== (look === "dark"); i++) await wait(20);
+  await wait(400);
+  const image = await win.webContents.capturePage();
+  const { width, height } = image.getSize(), bits = image.toBitmap(), scale = width / 600;
+  const at = (x, y) => { const i = (Math.round(y * scale) * width + Math.round(x * scale)) * 4; return [bits[i + 2], bits[i + 1], bits[i]]; };
+  return { size: [width, height], inside: at(410, 25), beside: at(430, 25), text: await frame.executeJavaScript(`getComputedStyle(document.body).color`) };
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1400, height: 1000, useContentSize: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true } });
   const results = [];
   for (const c of input.cases) {
-    for (const classic of c.kind === "row" ? [false] : [false, true]) {
+    for (const classic of c.kind === "row" || c.kind === "look" ? [false] : [false, true]) {
       try {
-        const m = c.kind === "row" ? await asRow(win, c, classic) : c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
+        const m = c.kind === "look" ? await asLook(win, c) : c.kind === "row" ? await asRow(win, c, classic) : c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
         results.push({ name: c.name, classic, ...m });
       } catch (err) {
         results.push({ name: c.name, classic, error: String(err) });
