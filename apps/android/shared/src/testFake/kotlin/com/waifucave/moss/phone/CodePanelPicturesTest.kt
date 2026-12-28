@@ -93,7 +93,14 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-c1#1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         val look = if (dark) "dark" else "light"
+        val table = compose.onNodeWithTag("code-table", useUnmergedTree = true)
+        table.assertExists()
         captureScreenRoboImage("build/outputs/roborazzi/code-table-$page-$look.png")
+        if (page == "seven") {
+            table.performTouchInput { swipeLeft() }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-table-scrolled-$look.png")
+        }
     }
 
 

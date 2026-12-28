@@ -205,7 +205,7 @@ object MarkdownParser {
     private val BULLET = Regex("""^( {0,3})([-*+])([ \t]+|$)""")
     private val ORDERED = Regex("""^( {0,3})(\d{1,9})([.)])([ \t]+|$)""")
 
-    /** [tables]: a bot's answer draws its tables; elsewhere (MOSS Code) their rows stay the lines they are. */
+    /** Table parsing is opt-in for answers and plans. Literal text and other Markdown callers keep their old rules. */
     fun parse(text: String, tables: Boolean = false): List<MdBlock> {
         if (text.isBlank()) return emptyList()
         // Past the cap the reply is text, so a huge one costs one pass and nothing more.
@@ -578,8 +578,12 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false, across: Boolean = false, bubble: Boolean = tables) =
-    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker, bubble = bubble, across = across)
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false, across: Boolean = false,
+                 bubble: Boolean = tables) =
+    MarkdownBlocks(androidx.compose.runtime.remember(text, tables, across) {
+        val source = if (tables && text.length <= MarkdownParser.MAX_CHARS) MarkdownTables.whole(text) else text
+        MarkdownParser.parse(source, tables = tables || across)
+    }, modifier, speaker, bubble = bubble, across = across)
 
 @Composable
 internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null, /** In a bot's bubble: a heading is as large as the words. */ bubble: Boolean = false,
@@ -587,13 +591,13 @@ internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier
     // A screen reader says the reply as it reads once drawn, not the Markdown marks. Where there is a heading it is one there too, so the
     // blocks are read one by one, the first led by who says it.
     val headed = bubble && blocks.any { it is MdBlock.Heading }
-    val said = if (speaker == null || headed) modifier else modifier.semantics(mergeDescendants = true) {
+    val said = if (speaker == null || headed || MarkdownTables.holds(blocks)) modifier else modifier.semantics(mergeDescendants = true) {
         contentDescription = "$speaker: ${MarkdownParser.plainText(blocks)}"
     }
     Column(said, verticalArrangement = Arrangement.spacedBy(if (across) 0.dp else 8.dp)) {
         blocks.forEachIndexed { n, block ->
             if (across) Box(Modifier.padding(top = if (n == 0) 0.dp else AnswerRhythm.gap(blocks[n - 1], block).dp)) { MarkdownBlockView(block, across = true) }
-            else if (!headed) MarkdownBlockView(block, bubble)
+            else if (!headed || block is MdBlock.Table) MarkdownBlockView(block, bubble)
             else Box(Modifier.semantics(mergeDescendants = true) {
                 contentDescription = (if (n == 0 && speaker != null) "$speaker: " else "") + MarkdownParser.plainText(listOf(block))
                 if (block is MdBlock.Heading) heading()
@@ -680,6 +684,6 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
             }
         }
         MdBlock.Rule -> HorizontalDivider(color = c.stroke)
-        is MdBlock.Table -> BotTable(tableWords(block))
+        is MdBlock.Table -> if (across || LocalCodePlan.current) CodeTable(block) else BotTable(tableWords(block))
     }
 }

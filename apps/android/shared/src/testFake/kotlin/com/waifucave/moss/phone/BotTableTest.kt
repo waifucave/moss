@@ -131,10 +131,48 @@ class BotTableTest {
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("|", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
-    /** MOSS Code reads a reply without tables: its rows stay the lines they were. */
-    @Test fun aCodingSessionsTableReadsAsBefore() {
+    @Test fun aCodingSessionDrawsAnAccessibleGridAndKeepsTheOriginalForCopy() {
         val text = "The fares:\n\n| Train | Price |\n|---|---|\n| Early | 20 |"
+        compose.setContent { MossTheme { MarkdownText(text, across = true, speaker = "Agent") } }
+        compose.onNodeWithTag("code-table", useUnmergedTree = true).assertExists()
+        compose.onNode(hasContentDescription("Table: Train, Price")).assertExists()
+        compose.onNode(hasContentDescription("Train: Early. Price: 20")).assertExists()
+        assertTrue(compose.onAllNodesWithTag("table", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("|", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(MarkdownTables.page(text)!!.contains("<td>Early</td><td>20</td>"))
+        // Plain Markdown outside a reply still opts in explicitly.
         assertEquals(listOf("The fares:", "| Train | Price |\n|---|---|\n| Early | 20 |"), MarkdownParser.parse(text).map { MarkdownParser.plainText(listOf(it)) })
+    }
+
+    @Test fun aPartialRowDoesNotResizeTheEarlierOnes() {
+        val stable = "| Page | Before | Now |\n|---|---|---|\n| Orders | 2.4 s | 0.6 s |"
+        val next = "| Checkout | 1.1 s | 1.0 s |"
+        for (n in 1 until next.length) assertEquals(stable, MarkdownTables.writing(stable + "\n" + next.take(n)))
+        assertEquals(stable + "\n" + next, MarkdownTables.writing(stable + "\n" + next))
+        val code = "~~~" + "\n" + stable + "\n| raw"
+        assertEquals(code, MarkdownTables.writing(code))
+        assertEquals("Above", MarkdownTables.writing("Above\n|"))
+        val heads = MarkdownParser.parse(MarkdownTables.writing("| A | B |\n|---|:"), tables = true)
+        assertTrue(heads.single() is MdBlock.Table)
+    }
+
+    @Test fun codeKeepsItsOwnHeaderAndMovesTheWideTableOnly() {
+        val message = tablePages.getValue("seven").last().copy(role = MessageRole.agent)
+        var replies = 0
+        compose.setContent { MossTheme { Column(Modifier.width(320.dp)) { MessageActions(message, { replies++ }) {
+            MarkdownText(message.text, across = true)
+        } } } }
+        val table = compose.onNodeWithTag("code-table", useUnmergedTree = true)
+        fun x() = compose.onAllNodesWithTag("table-row", useUnmergedTree = true)[0].fetchSemanticsNode().positionInRoot.x
+        val before = x()
+        table.performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertTrue(x() < before - 40)
+        assertEquals(0, replies)
+        val heads = KeptHeads().apply { limit = 100f; top = 40f; height = 180; this.heads = 44 }
+        assertEquals(60f, heads.down, 0.1f)
+        heads.top = -200f
+        assertEquals(136f, heads.down, 0.1f)
     }
 
     @Test fun columnsAreAsWideAsWhatIsInThemAndGiveWayByTheirWords() {
