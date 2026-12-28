@@ -399,13 +399,14 @@ dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 /** A card that asks with its title: the question in the text's colour and regular weight, as a tool card's question. The sentence under it is a field's plain text, on every card alike. */
 export const TITLED_STYLE = "<style>.seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }</style>\n";
 
-/** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
+/** A sealed page. With `scheme` it is born in that look (its root's `data-scheme`): a framed page can't read the window's, since its own
+ *  `prefers-color-scheme` follows the one word its frame declares. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */
-export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean }, body: string, extraClass: string, script = false, extra = ""): string {
+export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean; scheme?: "dark" | "light" }, body: string, extraClass: string, script = false, extra = ""): string {
   const style = tokenCss(input.tokens);
   const bars = input.bars === true;
   return `<!doctype html>
-<html lang="en" class="${extraClass}"${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
+<html lang="en" class="${extraClass}"${input.scheme === undefined ? "" : ` data-scheme="${input.scheme}"`}${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="${extraClass === "seal-own" ? "light dark" : "light"}">

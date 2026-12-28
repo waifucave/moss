@@ -19,13 +19,16 @@ import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SC
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
+import type { Scheme } from "./sealed-scheme";
 import { askedOf, mainFieldNames, mainView, questionOf, type CardSummary, type PreviewBlock } from "./card-summary";
 
 /** Whether the pages carry MOSS's thin scroll bars (`@waifucave/moss-plugin-sdk/scroll-bars`): main sets it at start, on every OS but macOS
  *  (`thinBarsOn(process.platform)`); off, a page is byte for byte what it was, as the tests draw it. */
 export const SEALED_BARS = { on: false };
+/** The look the app draws in now: main sets it at start, and every page is made in it (sealed-scheme.ts tells the page of each change after). */
+export const SEALED_LOOK_NOW: { read?: () => Scheme } = {};
 const page: typeof sealedPage = (input, body, ...rest) =>
-  sealedPage({ ...input, bars: SEALED_BARS.on }, body.includes('<dl class="rows">') || body.includes('class="note also"') ? ROWS_STYLE + body : body, ...rest);
+  sealedPage({ ...input, bars: SEALED_BARS.on, ...(SEALED_LOOK_NOW.read !== undefined ? { scheme: SEALED_LOOK_NOW.read() } : {}) }, body.includes('<dl class="rows">') || body.includes('class="note also"') ? ROWS_STYLE + body : body, ...rest);
 
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
 /** How long a press waits for the visibility report it asks for (a new observer made at the press) before it is refused as not checked:

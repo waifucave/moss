@@ -673,7 +673,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (runtime.sealedText !== undefined && given === undefined && element.startsWith("field:")) return "";
       const text = given ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
-      const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
+      const input = { cardId, token: "test", scheme: typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" as const : "light" as const, ...(tokens !== undefined ? { tokens } : {}) };
       // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.
       const about = runtime.approvals?.cards().find((c) => c.id === cardId);
       if (element === "field:summary" && about?.access !== undefined) {

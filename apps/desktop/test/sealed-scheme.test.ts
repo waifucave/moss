@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { fieldPage, SEALED_LOOK_NOW } from "../src/main/sealed-pages";
 import { cardPageScheme, SEALED_SCHEME_CHANNEL, isCardFrame, schemeOf, tellCardPages, type SchemeFrame } from "../src/main/sealed-scheme";
 
 const frame = (url: string, sent: string[], throws = false): SchemeFrame => ({ url, send: (c, s) => { if (throws) throw new Error("gone"); sent.push(`${url} ${c} ${s}`); } });
@@ -66,6 +67,14 @@ describe("a card page never waits for the scheme", () => {
     const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
     expect(main).toContain("tellCardPages([{ url: f.url");
     expect(main).not.toContain("SEALED_SCHEME_ASK");
+  });
+  test("a page is made in the look the app draws in at that moment, so it draws right before it is told anything", () => {
+    const made = () => fieldPage({ cardId: "c1", token: "t", field: "title", value: { type: "text", text: "Allow?" } });
+    expect(made()).not.toContain("data-scheme=\"dark\">");
+    try {
+      for (const look of ["dark", "light"] as const) { SEALED_LOOK_NOW.read = () => look; expect(made()).toContain(`<html lang="en" class="seal-title" data-scheme="${look}">`); }
+    } finally { delete SEALED_LOOK_NOW.read; }
+    expect(readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8")).toContain("SEALED_LOOK_NOW.read = () => schemeOf(nativeTheme.shouldUseDarkColors);");
   });
   test("a card pending while the theme changes is told on the change, and one whose frame loads later is told on load", () => {
     const sent: string[] = [];

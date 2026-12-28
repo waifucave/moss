@@ -120,9 +120,13 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
       const sdk = readFileSync(join(root, "../../packages/plugin-sdk/src/ui/index.tsx"), "utf8");
       const frame = /const style: CSSProperties = \{ border: "none", display: "block", colorScheme: "([a-z ]+)" \}/.exec(sdk)?.[1];
       expect(frame).toBeDefined();
-      const html = codePages.fieldPage({ cardId: "card_x", token: TOKEN, field: "title", value: { type: "text", text: "Allow?" }, titled: true });
+      // The page as the app makes it: in the look the app draws in at that moment.
+      const made = (look: "dark" | "light") => {
+        codePages.SEALED_LOOK_NOW.read = () => look;
+        try { return codePages.fieldPage({ cardId: "card_x", token: TOKEN, field: "title", value: { type: "text", text: "Allow?" }, titled: true }); } finally { delete codePages.SEALED_LOOK_NOW.read; }
+      };
       const DARK = "rgb(242, 242, 242)", LIGHT = "rgb(31, 31, 31)";
-      const looks: { name: string; window: string; then?: string; before?: string; told?: string; text: string }[] = [
+      const looks: { name: string; window: "dark" | "light"; then?: string; before?: string; told?: string; text: string }[] = [
         { name: "came in dark", window: "dark", told: "dark", text: DARK },
         { name: "came in light", window: "light", told: "light", text: LIGHT },
         { name: "light to dark, both told", window: "light", before: "light", then: "dark", told: "dark", text: DARK },
@@ -131,11 +135,11 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
         { name: "dark to light, the page told first", window: "dark", before: "dark", told: "light", text: LIGHT },
         { name: "light to dark, the window told first", window: "light", before: "light", then: "dark", text: LIGHT },
         { name: "dark to light, the window told first", window: "dark", before: "dark", then: "light", text: DARK },
-        { name: "a page not told yet, in dark", window: "dark", text: DARK },
-        { name: "a page not told yet, in light", window: "light", text: LIGHT },
+        { name: "a page just made, told nothing yet, in dark", window: "dark", text: DARK },
+        { name: "a page just made, told nothing yet, in light", window: "light", text: LIGHT },
       ];
       const input = join(dir, "in.json"), out = join(dir, "out.json");
-      writeFileSync(input, JSON.stringify({ cases: looks.map((l) => ({ ...l, kind: "look", frame, html })) }));
+      writeFileSync(input, JSON.stringify({ cases: looks.map((l) => ({ ...l, kind: "look", frame, html: made(l.window) })) }));
       const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
       delete env.ELECTRON_RUN_AS_NODE;
       const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" });
