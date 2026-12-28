@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { OwnToolAnswer, TriggerCame } from "../api/plugin-api";
 
 /** Why a look brought nothing. `now`: only the person can help, so it is said at once. `rate`: the service asks for rest. `connection`: it wasn't reached. */
-export interface LookFailure { why: string; now?: true; rate?: true; connection?: true }
+export interface LookFailure { why: string; now?: true; rate?: true; /** With `rate`: how long it said it wants to be left alone. */ restMs?: number; connection?: true }
 /** What a look found: the mark to go on from, and each new message in words. `more`: there were more than one look takes. */
 export interface LookFound<M> { mark: M; messages: string[]; more?: true; /** What the place is called, for the lists. */ label?: string }
 
@@ -36,6 +36,8 @@ export interface MessageSource<F, M> {
   everyMs(f: F, watches: number): number;
   /** The pause between two looks, whichever watches they are for. */
   betweenMs: number;
+  /** How long the service is left alone the first time it asks for rest; `REST_MS` where left out. */
+  restMs?: number;
   summary(f: F, label: string | undefined, everyMs: number): string;
   /** One look. Without a mark it is the first: it answers none of the messages that are there. `making`: the person or their bot makes or changes a routine
    *  right now; false in every look a waiting one takes by itself. */
@@ -104,6 +106,8 @@ export class MessageWatch<F, M> {
   /** What a place was called when a routine for it was checked, for the arm that follows. */
   readonly #labels = new Map<string, string>();
   #turn: Promise<unknown> = Promise.resolve();
+  /** The service asked for rest: no watch looks before. (They all look with the same sign-in.) */
+  #rest = 0;
   #closed = false;
 
   constructor(o: MessageWatchOptions<F, M>) {
@@ -165,10 +169,10 @@ export class MessageWatch<F, M> {
 
   #next(routine: string, w: Watch<F>): void {
     const k = this.#kept[routine], now = this.#o.now(), every = this.#o.source.everyMs(w.fields, this.#watches.size);
-    const due = k === undefined ? now : Math.max(k.at + every, k.restUntil ?? 0);
+    const due = Math.max(k === undefined ? now : k.at + every, k?.restUntil ?? 0, this.#rest);
     w.timer = this.#o.after(Math.max(0, due - now), () => {
       delete w.timer;
-      void this.#one(async () => { if (this.#watches.get(routine) === w) await this.#look(routine, w); })
+      void this.#one(async () => { if (this.#watches.get(routine) === w && this.#o.now() >= this.#rest) await this.#look(routine, w); })
         .catch((err: unknown) => this.#o.log?.(`${routine}: ${err instanceof Error ? err.message : String(err)}`))
         .finally(() => { if (this.#watches.get(routine) === w && !this.#closed) this.#next(routine, w); });
     });
@@ -182,8 +186,9 @@ export class MessageWatch<F, M> {
     const now = this.#o.now(), label = this.#labels.get(w.key), base: KeptWatch<M> = { ...(had ?? { key: w.key, ...(label === undefined ? {} : { label }) }), at: now };
     if (failed(look)) {
       const failing = had?.failing ?? { since: now }, { restUntil: _until, ...rest } = base;
-      const rests = look.rate === true ? (had?.rests ?? 0) + 1 : 0;
-      const k: KeptWatch<M> = this.#kept[routine] = { ...rest, failing, rests, ...(rests === 0 ? {} : { restUntil: now + Math.min(REST_MS * 2 ** (rests - 1), REST_MOST_MS) }) };
+      const rests = look.rate === true ? (had?.rests ?? 0) + 1 : 0, pause = rests === 0 ? 0 : Math.min(Math.max((source.restMs ?? REST_MS) * 2 ** (rests - 1), look.restMs ?? 0), REST_MOST_MS);
+      if (pause > 0) this.#rest = Math.max(this.#rest, now + pause);
+      const k: KeptWatch<M> = this.#kept[routine] = { ...rest, failing, rests, ...(rests === 0 ? {} : { restUntil: now + pause }) };
       this.#save();
       const say = look.now === true ? "now" : now - failing.since >= (look.connection === true ? UNREACHED_MS : UNREAD_MS) ? "later" : undefined;
       // Once: again only where it was said for another reason first, and now the person is needed.
@@ -231,7 +236,7 @@ export function readEvery(v: unknown, o: { usual: number; least: number }): numb
   const m = typeof v === "string" ? /^(?:every\s+)?(\d{1,4})\s*([mhd])$/.exec(v.trim()) : null;
   if (m === null) throw new Error(`\`every\` is how often to look, such as ${o.usual / UNIT.m}m, 2h or 1d`);
   const ms = Number(m[1]) * UNIT[m[2] as keyof typeof UNIT];
-  if (ms < o.least || ms > UNIT.d) throw new Error(`MOSS looks every ${o.least / UNIT.m} minutes at the closest, and once a day at least`);
+  if (ms < o.least || ms > UNIT.d) throw new Error(`MOSS looks ${often(o.least)} at the closest, and once a day at least`);
   return ms;
 }
 export const often = (ms: number): string => {
@@ -250,6 +255,11 @@ export const holdsWords = (text: string, words: string): boolean => { const t = 
 
 /** What a service's own words for a refusal mean, by codes and status numbers alone. */
 export const asksForRest = (said: string): boolean => /\b429\b|rate.?limit|too many requests|resource.?exhausted|quota/i.test(said);
+/** How long it asks for, where it says so: in its answer's words, or as the core passed on its Retry-After. */
+export function restAsked(said: string): { restMs?: number } {
+  const s = /(?:asks to wait|retry[ _-]?after\W{0,4})\s*(\d{1,6})/i.exec(said)?.[1];
+  return s === undefined ? {} : { restMs: Number(s) * 1000 };
+}
 
 /** What came, said by its shape alone, for a "can't be read": never a word of it. */
 export function shapeOf(text: string, structured?: unknown): string {

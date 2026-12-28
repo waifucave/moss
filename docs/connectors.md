@@ -128,8 +128,9 @@ Read on 2026-12-27 for the triggers of routines that wait for a message (`plugin
 
 * **Slack, one place:** `slack_read_channel` takes `oldest`; reading a channel is allowed 50 times a minute and more (https://docs.slack.dev/ai/slack-mcp-server/, "Rate limits").
   For an app that searches too, another page has 5 reads a minute of 100 messages, and that limits come quickly to calls made "outside of a user initiated action"
-  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). **Slack may slow down the person's sign-in, or their whole workspace, if it is read too often, which is why MOSS looks so seldom:** each routine every
-  15 minutes (10 at the closest), all of them together once a minute at most, each look one read unless more than 100 messages came, and with longer and longer rests when Slack asks for them.
+  (https://docs.slack.dev/reference/methods/assistant.search.context, "Rate limiting"). The tight limit of one a minute is for apps given out outside
+  the Marketplace; "internal apps", as the person's own is, keep 50 and more (https://docs.slack.dev/reference/methods/conversations.history, read on 2026-12-28). **Slack may still slow down the person's sign-in, or their whole workspace,**
+  so MOSS stays under the five: each routine every 2 minutes (1 at the closest), all of them together four times a minute at most, each look one read unless more than 100 messages came, and with longer and longer rests when Slack asks for them (its Retry-After at least).
 * **Slack, everywhere:** only by its search, which "is intended to be used in response to user interactions", isn't real-time and has a daily limit for each person
   (https://docs.slack.dev/apis/web-api/real-time-search-api, https://docs.slack.dev/reference/methods/assistant.search.context). So nothing looks with it again and again. It is asked who wrote
   `from:me` only while the person or their bot makes or changes such a routine, since Slack's server names nobody as the signed-in person. Without an answer a channel's routine must name
