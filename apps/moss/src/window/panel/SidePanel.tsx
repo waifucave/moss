@@ -455,7 +455,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const start = fresh ? props.starts.find((t) => t.type === kind) : undefined;
   const trigger: RoutineTrigger | undefined = fresh ? start && { ...start, fields: {} } : stored;
   const values = trigger ? drafts.get(trigger.type) ?? triggerShown(trigger) : {};
-  // (One that has its service no longer keeps its words and its name: they can be changed all the same.)
+  // (A routine that is there already can have its name and its words changed while its service isn't connected.)
   const connect = fresh ? start?.connect : props.starts.find((t) => t.type === r.trigger)?.connect;
   const missing = fresh && kind !== "schedule" && trigger === undefined;
   const [webhook, setWebhook] = useState<{ url?: string; keyGiven?: true } | undefined>(undefined);
@@ -535,7 +535,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
         </select>
       </label> : null}
       {(fresh ? kind === "schedule" : r.scheduleSpec !== undefined) && <WhenField spec={schedule} onSpec={setSchedule} />}
-      {connect ? <div className="routine__note" data-routine-connect>{connect.on === undefined ? windowText("moss.bots.routine.needs", { name: connect.name }) : windowText("moss.bots.routine.needsOn", { name: connect.name, on: connect.on })}{" "}
+      {connect ? <div className="routine__note routine__connect" data-routine-connect><span>{connect.on === undefined ? windowText("moss.bots.routine.needs", { name: connect.name }) : windowText("moss.bots.routine.needsOn", { name: connect.name, on: connect.on })}</span>
         {/* (Settings here connects what is here.) */}
         {props.onPlugin && connect.on === undefined && <button className="text-button" type="button" onClick={() => props.onPlugin!(`plugin:${connect.plugin}.`)}>{windowText("moss.bots.routine.connect")}</button>}
       </div> : null}

@@ -340,7 +340,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     const rows = routines.get(bot)!;
     for (const row of rows) {
       const trigger = routineTriggers.get(row.id);
-      if (trigger?.type === "page") row.triggers = [{ type: trigger.type, summary: trigger.title }];
+      if (trigger !== undefined) row.triggers = [{ type: trigger.type, summary: trigger.title }];
     }
     return rows;
   };

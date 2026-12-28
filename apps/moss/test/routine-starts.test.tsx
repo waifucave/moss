@@ -107,7 +107,7 @@ test("a service that isn't connected stands there with one line and the way to c
   await until(() => q("[data-routine-start]"));
   expect(kinds().at(-1)).toBe("slack");
   await change("[data-routine-start]", "slack");
-  expect([q("[data-routine-connect]")!.textContent, save().disabled, q("[data-routine-field]")]).toEqual(["Connect Slack to use this. Connect", true, null]);
+  expect([q("[data-routine-connect]")!.textContent, save().disabled, q("[data-routine-field]")]).toEqual(["Connect Slack to use this.Connect", true, null]);
   await press("[data-routine-connect] button");
   expect(plugins).toEqual(["plugin:moss/slack."]);
   o.routineStarts!.starts = sampleStarts();

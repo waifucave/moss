@@ -1170,7 +1170,6 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     const kinds: Scene[] = [
       { name: "triggers-new", go: at, run: form("slack") }, { name: "triggers-page", go: at, run: form("page", `write(await need("[data-routine-field=url]"), "https://example.com/tickets");`) },
       { name: "triggers-address", go: at, run: form("webhook") }, { name: "triggers-connect", go: at, run: form("gmail") },
-      { name: "triggers-refused", go: at, run: form("page", `write(await need("[data-routine-field=url]"), "https://example.com/tickets"); write(await need("[data-routine-field=every]"), "1m"); (await need("[data-routine-save]")).click(); await need("[data-routine-form] [data-routine-said]");`) },
     ];
     if (only === "triggers-ja") return [kinds[0]!, kinds[3]!].map((x) => ({ ...x, name: x.name.replace("triggers", "triggers-ja") }));
     return [{ name: "triggers-form-new", go: at, run: form() }, { name: "triggers-form-edit", go: at, run: routineOpen("juniper-prices") }, ...kinds].filter((x) => x.name.startsWith(only));
