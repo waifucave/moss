@@ -29,31 +29,26 @@ def error(message):
 def boot(sim, ui):
     # bootstatus can finish minutes before a command inside the device answers.
     defaults = ["write", "-g", "MossAttachedKeyboard", "none"] if ui else ["domains"]
-    # PhonePushDelegate.attach excludes simulators. On hosted Macs the simulator's
-    # push daemon continuously logs failed connections, even before XCTest starts.
-    # Only this UI boot omits it. Keep the same deadline for boot and bootstatus.
-    boot_commands = [["bootstatus", sim, "-b"]]
-    if ui:
-        boot_commands = [["boot", sim, "--disabledJob=com.apple.apsd"], ["bootstatus", sim]]
-    for phase, commands, limit in [
-        ("boot", boot_commands, BOOT),
-        ("defaults", [["spawn", sim, "defaults", *defaults]], DEFAULTS),
+    for phase, args, limit in [
+        ("boot", ["bootstatus", sim, "-b"], BOOT),
+        ("defaults", ["spawn", sim, "defaults", *defaults], DEFAULTS),
     ]:
         start = time.monotonic()
-        remaining = limit
         try:
-            for args in commands:
-                result = subprocess.run(["xcrun", "simctl", *args], stdout=subprocess.PIPE, timeout=remaining)
-                if result.returncode:
-                    break
-                remaining = max(0, limit - (time.monotonic() - start))
+            result = subprocess.run(["xcrun", "simctl", *args], stdout=subprocess.PIPE, timeout=limit)
         except subprocess.TimeoutExpired:
             return error(f"the simulator hung, no test ran ({phase} did not answer in {limit} s)")
-        if args[0] == "bootstatus" or result.returncode:
+        if phase == "boot" or result.returncode:
             print("\n".join(result.stdout.decode(errors="replace").splitlines()[-3:]))
         print(f"Simulator {phase} took {time.monotonic() - start:.1f} s", flush=True)
         if result.returncode:
             return error(f"simctl {phase} failed, no test ran (exit {result.returncode})")
+    if ui:
+        # PhonePushDelegate.attach excludes simulators. On hosted Macs the simulator's
+        # push daemon logs thousands of failed connection events a second. Unload
+        # only that job for this boot, leaving system logging and XCTest intact.
+        diagnostic("unload simulator push service", "spawn", sim, "launchctl", "remove", "com.apple.apsd",
+                   timeout=min(30, max(0, DEFAULTS - (time.monotonic() - start))))
     return 0
 
 
