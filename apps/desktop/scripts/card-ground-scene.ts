@@ -147,7 +147,8 @@ export async function cardGroundScene(t: Tools): Promise<void> {
   };
   const count = async (route: string, times: number, turn: (to: Look) => Promise<unknown>): Promise<void> => {
     const bad = { dark: 0, light: 0 };
-    for (let n = 1; n <= times; n++) for (const to of ["light", "dark"] as const) if (!await change(route, to, n, () => turn(to))) bad[to]++;
+    try { for (let n = 1; n <= times; n++) for (const to of ["light", "dark"] as const) if (!await change(route, to, n, () => turn(to))) bad[to]++; }
+    catch (e) { const why = `${route}: ${e instanceof Error ? e.message.slice(0, 300) : String(e)}`; t.say(`card-ground: NOT PICTURED ${why}`); problems.push(why); return; }
     t.say(`card-ground: ${route}: light to dark wrong ${bad.dark} of ${times} times, dark to light ${bad.light} of ${times}`);
     if (bad.dark + bad.light > 0) problems.push(`${route}: light to dark wrong ${bad.dark} of ${times} times, dark to light ${bad.light} of ${times}`);
   };
@@ -159,7 +160,7 @@ export async function cardGroundScene(t: Tools): Promise<void> {
     if (await t.doc("[data-code-settings]") === undefined) { await t.press("the person's row", ".cl-sidebar__account"); await t.press("Settings", "[data-menu-item=settings]"); }
     await t.until("Settings", 15_000, () => t.doc("[data-code-settings]"));
     await t.press("Appearance", "button.cl-settings__section", "Appearance");
-    await t.press(`Theme's ${to}`, `[role=radiogroup][aria-label="Theme"] [data-value="${to}"]`);
+    await t.press(`Theme's ${to}`, `[role=radiogroup][aria-label="Light or dark"] [data-value="${to}"]`);
     await is(to);
     await t.page("(document.querySelector('.cl-settings__close')?.click(), true)");
     await t.until("Settings closed", 15_000, async () => ((await t.doc("[data-code-settings]")) === undefined ? true : undefined));
