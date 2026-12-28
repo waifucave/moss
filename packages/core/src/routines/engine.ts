@@ -32,7 +32,7 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { botSegment, transcriptsDir } from "../sessions/ids";
 import type { SideThreadRun } from "../bots/service";
 import { readOwnFile } from "../bots/own-file";
-import { mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
+import { checkedFields, mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { callsText, entryText, heldIn, howMany, withCall, withCalls, type Brought, type WaitingCalls } from "./calls";
 import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Came, type Owed, type OwedRuns, type WhyNot } from "./not-run";
@@ -186,7 +186,7 @@ export interface RoutineEngineOptions {
     uses?(type: string, routine: string, on: boolean): void;
     /** The types a bot may name in `CreateRoutine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
     offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
-    check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
+    check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields?: Record<string, unknown> }>;
     onSaid?(fn: (routine: string, said: { summary?: string; why?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
@@ -519,8 +519,7 @@ export class RoutineEngine {
     if (only === undefined || only.type !== change.type || !("fields" in only)) throw new ContractError("conflict", "what starts the routine has changed meanwhile; open it again");
     const fields: Record<string, unknown> = { ...only.fields };
     for (const [k, v] of Object.entries(change.fields)) if (v.trim() === "") delete fields[k]; else fields[k] = v.trim();
-    await this.checkTrigger(change.type, fields);
-    return { type: change.type, fields };
+    return { type: change.type, fields: (await this.checkTrigger(change.type, fields)).fields };
   }
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
@@ -738,7 +737,11 @@ export class RoutineEngine {
 
   /** The triggers plugins add that a bot may give a routine, and whether one can work, asked before its file is written. */
   triggersOffered(): { type: string; title: string; fields?: Record<string, unknown> }[] { return this.#o.pluginTriggers?.offered?.() ?? []; }
-  async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }> { return await this.#o.pluginTriggers?.check?.(type, fields) ?? {}; }
+  /** `fields`: as they are to be written, which the plugin may have put right (`checkedFields`). */
+  async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string; fields: Record<string, unknown> }> {
+    const said = await this.#o.pluginTriggers?.check?.(type, fields) ?? {};
+    return { ...said, fields: checkedFields(fields, said.fields) };
+  }
 
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
   async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {

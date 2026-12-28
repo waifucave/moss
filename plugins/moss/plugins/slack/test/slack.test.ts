@@ -3,12 +3,15 @@
 import { describe, expect, test } from "bun:test";
 import type { OwnToolAnswer } from "@waifucave/moss-plugin-sdk";
 import { HOUR, MINUTE, watchWorld } from "@waifucave/moss-plugin-sdk/message-watch/testing";
-import { channelPage, oneWriter } from "../src/answer";
+import { channelPage, namedIn, oneWriter } from "../src/answer";
 import { slackSource } from "../src/source";
 import manifest from "../moss.json";
 
 const ANNA = "U0ANNA00001", BEN = "U0BEN000002", ME = "U0MYSELF003", CHANNEL = "C0GENERAL01";
 const NAMES: Record<string, string> = { [ANNA]: "Anna Example", [BEN]: "Ben Sample", [ME]: "Me Myself" };
+/** Who and what is in this Slack, for its searches by name or id. */
+const PEOPLE = [{ id: ANNA, name: "Anna Example" }, { id: "U0ANNA00009", name: "Anna Sample" }, { id: BEN, name: "Ben Sample" }, { id: ME, name: "Me Myself" }], CHANNELS = [{ id: CHANNEL, name: "general" }, { id: "C0GENERAL02", name: "general-chatter" }];
+const listed = (what: string, id: string, all: { id: string; name: string }[]): string => (all.length === 0 ? `# Search Results\n\nNo ${what} found.` : `# Search Results\n\n## ${what} (${all.length} results)\n${all.map((x, i) => `### Result ${i + 1} of ${all.length}\nName: ${x.name}\n${id}: ${x.id}\n`).join("\n")}`);
 type Said = { ts: string; user: string; text: string };
 
 const asText = (list: Said[], cursor?: string, head = "Channel: #general (C0GENERAL01)"): string => JSON.stringify({
@@ -17,10 +20,14 @@ const asText = (list: Said[], cursor?: string, head = "Channel: #general (C0GENE
 });
 
 /** One conversation, read as Slack's tool reads it: after `oldest`, the newest first. */
-function slack(o: { knowsMe?: boolean } = {}) {
+function slack(o: { knowsMe?: boolean; searches?: boolean } = {}) {
   const said: Said[] = [], state = { answer: undefined as OwnToolAnswer | undefined };
   const w = watchWorld(slackSource, (tool, input) => {
     if (state.answer !== undefined) return state.answer;
+    const q = String(input["query"]).toLowerCase(), hits = <T extends { id: string; name: string }>(all: T[]): T[] => all.filter((x) => x.id.toLowerCase() === q || x.name.toLowerCase().includes(q));
+    if (o.searches === false && /users|channels/.test(tool)) return { ok: true, text: "{}" };
+    if (tool === "slack_search_users") return { ok: true, text: JSON.stringify({ results: listed("users", "User ID", hits(PEOPLE)) }) };
+    if (tool === "slack_search_channels") return { ok: true, text: JSON.stringify({ results: listed("channels", "Channel ID", hits(CHANNELS)) }) };
     if (tool.startsWith("slack_search")) return { ok: true, text: JSON.stringify({ results: o.knowsMe === false ? "# Search Results for: from:me\n\nNo messages found." : `# Search Results for: from:me\n\n## Messages (1 results)\n### Result 1 of 1\nChannel: #general (ID: ${CHANNEL})\nFrom: Me Myself (ID: ${ME})\nTime: 2026-12-01 10:00:00 CET\nMessage_ts: 1796000000.000100\nText:\nhello` }) };
     const all = said.filter((m) => Number(m.ts) > Number(input["oldest"] ?? 0)).reverse(), size = Number(input["limit"]), from = Number(input["cursor"] ?? 0);
     return { ok: true, text: asText(all.slice(from, from + size), from + size < all.length ? String(from + size).padStart(4, "0") : undefined) };
@@ -73,8 +80,8 @@ describe("a routine that waits for a Slack message", () => {
   test("where Slack doesn't say who is signed in, a channel needs `from`; with it only that one's messages count", async () => {
     const s = slack({ knowsMe: false });
     await expect(s.watch.check({ in: CHANNEL })).rejects.toThrow("Name the one person to wait for in `from`");
-    await s.watch.check({ in: CHANNEL, from: "anna" });
-    s.watch.arm("r_1", { in: CHANNEL, from: "anna" });
+    const { fields } = await s.watch.check({ in: CHANNEL, from: "anna example" });
+    s.watch.arm("r_1", fields!);
     await s.pass(MINUTE);
     s.say(BEN, "not this one");
     s.say(ANNA, "this one");
@@ -139,13 +146,53 @@ describe("a routine that waits for a Slack message", () => {
 
   test("a person or words everywhere is refused with what can be watched instead", async () => {
     const s = slack();
-    for (const fields of [{}, { words: "parcel" }, { in: "Anna" }, { in: "#general" }, { in: "https://example.com/archives/C0GENERAL01" }]) {
+    for (const fields of [{}, { words: "parcel" }, { in: "https://example.com/archives/C0GENERAL01" }]) {
       await expect(s.watch.check(fields)).rejects.toThrow("Slack only lets MOSS watch one channel, or one person's direct messages");
     }
     expect(s.asked).toEqual([]);
     const { says } = await s.watch.check({ in: `https://example.slack.com/archives/${CHANNEL}/p1796000000000100` });
     expect(says).toContain("Slack only lets MOSS watch one channel");
     await expect(s.watch.check({ in: CHANNEL, every: "5m" })).rejects.toThrow("every 10 minutes at the closest");
+  });
+
+  test("a name is looked up while the routine is made, and kept beside its id: the calls take the id, the lists the name", async () => {
+    const s = slack();
+    for (const typed of ["Anna Example", "@anna example", "U0ANNA00001", "<@U0ANNA00001>", "Anna Example (U0ANNA00001)"]) {
+      const { fields, summary } = await s.watch.check({ in: typed, words: "parcel" });
+      expect([typed, fields]).toEqual([typed, { in: ANNA, words: "parcel", names: { [ANNA]: "Anna Example" } }]);
+      expect(summary).toStartWith("When Anna Example writes to you in Slack");
+    }
+    for (const typed of ["general", "#General", CHANNEL, `https://example.slack.com/archives/${CHANNEL}`]) {
+      const { fields, summary } = await s.watch.check({ in: typed, from: "Ben Sample" });
+      expect([typed, fields]).toEqual([typed, { in: CHANNEL, from: BEN, names: { [CHANNEL]: "#general", [BEN]: "Ben Sample" } }]);
+      expect(summary).toStartWith("When Ben Sample writes in #general in Slack");
+    }
+    // Read by the id, and said by the name at once, before any message came.
+    const { fields } = await s.watch.check({ in: "Anna Example" });
+    expect(s.watch.arm("r_1", fields!).summary).toStartWith("When Anna Example writes to you");
+    const before = s.asked.length;
+    s.say(BEN, "not hers");
+    await s.pass(HOUR);
+    s.say(ANNA, "hers");
+    await s.pass(HOUR);
+    expect(s.asked.slice(before).every((a) => a.tool === "slack_read_channel" && a.input["channel_id"] === ANNA)).toBe(true);
+    expect(s.runs).toHaveLength(1);
+    // What is known already isn't looked up again.
+    const users = s.looks("slack_search_users").length;
+    await s.watch.check(fields!);
+    expect(s.looks("slack_search_users")).toHaveLength(users);
+  });
+
+  test("several and none are said plainly, and nothing is guessed; an id goes on working where the names can't be looked up", async () => {
+    const s = slack();
+    await expect(s.watch.check({ in: "Anna" })).rejects.toThrow(`Slack finds several for “Anna”: Anna Example (${ANNA}), Anna Sample (U0ANNA00009). Write the whole name, or the id`);
+    await expect(s.watch.check({ in: "Clara" })).rejects.toThrow("Slack finds neither a person nor a channel called “Clara”");
+    await expect(s.watch.check({ in: "#lunch" })).rejects.toThrow("Slack finds no channel called “#lunch”");
+    await expect(s.watch.check({ in: CHANNEL, from: "Clara" })).rejects.toThrow("Slack finds nobody called “Clara”");
+    const odd = slack({ searches: false });
+    await expect(odd.watch.check({ in: "Anna Example" })).rejects.toThrow("a form MOSS doesn't know");
+    expect((await odd.watch.check({ in: ANNA })).fields).toEqual({ in: ANNA });
+    expect((await odd.watch.check({ in: CHANNEL })).fields).toEqual({ in: CHANNEL, names: { [CHANNEL]: "#general" } });
   });
 
   test("the more routines wait for Slack, the less often each looks: one a minute at most, all together", async () => {
@@ -239,6 +286,16 @@ describe("Slack's answers", () => {
   test("an empty channel is none; anything else isn't read", () => {
     for (const text of [asText([]), JSON.stringify({ messages: "Channel: #general (C0GENERAL01)\nNo messages found in this channel." }), JSON.stringify({ messages: [] })]) expect(channelPage(text)?.messages).toEqual([]);
     for (const text of ["", "{}", "[1, 2]", JSON.stringify({ messages: "Anna wrote something\nBen did too" }), JSON.stringify({ messages: [{ said: "hello" }] }), "Message TS: 1796000001.000200\nby nobody"]) expect([text, channelPage(text)]).toEqual([text, undefined]);
+  });
+  test("people and channels a search found read as text and as data; what names nobody isn't read", () => {
+    const anna = [{ id: ANNA, names: ["Anna Example"] }];
+    for (const text of [listed("users", "User ID", [{ id: ANNA, name: "Anna Example" }]), `- Anna Example (${ANNA})`, `Name: Anna Example\nID: ${ANNA}\nTitle: Makes things`, JSON.stringify({ results: { users: [{ id: ANNA, real_name: "Anna Example" }] } })]) expect([text, namedIn("person", text)]).toEqual([text, anna]);
+    expect(namedIn("person", "", { users: [{ id: ANNA, name: "anna.e", profile: { display_name: "Anna", real_name: "Anna Example" } }] })).toEqual([{ id: ANNA, names: ["Anna", "Anna Example", "anna.e"] }]);
+    expect(namedIn("person", `- Anna Example (${ANNA})\n- Ben Sample (${BEN})`)).toEqual([...anna, { id: BEN, names: ["Ben Sample"] }]);
+    // Who made a channel is no channel.
+    expect(namedIn("channel", `### Result 1 of 1\nName: #general\nCreator: Anna Example (${ANNA})\nPermalink: [link](https://example.slack.com/archives/${CHANNEL})`)).toEqual([{ id: CHANNEL, names: ["general"] }]);
+    for (const text of ["No users found.", JSON.stringify({ users: [] })]) expect(namedIn("person", text)).toEqual([]);
+    for (const text of ["", "{}", "Anna Example, somewhere"]) expect([text, namedIn("person", text)]).toEqual([text, undefined]);
   });
   test("the signed-in person is the one writer of all that was found, else nobody", () => {
     expect(oneWriter("", { results: { messages: [{ author_user_id: ME }, { author_user_id: ME }] } })).toBe(ME);

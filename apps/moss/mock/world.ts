@@ -65,14 +65,14 @@ const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Li
 const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
   luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"], ["Name new scans", "Every day at 20:00", "0 20 * * *"]],
   juniper: [["Watch train prices", "Every day at 7:00", "0 7 * * *"], ["Weather for the weekend", "Thursdays at 17:00", "0 17 * * 4"]],
-  tansy: [["Plan next week's dinners", "Saturdays at 10:00", "0 10 * * 6"], ["Anna's mails", "When Anna writes in Gmail, looked at every 15 minutes", ""]],
+  tansy: [["Plan next week's dinners", "Saturdays at 10:00", "0 10 * * 6"], ["Tell me when Anna writes", "When Anna Example writes to you in Slack, looked at every 15 minutes", ""]],
   ember: [["Tomorrow's calendar", "Every day at 21:00", "0 21 * * *"], ["Remind me of birthdays", "Mondays at 9:00", "0 9 * * 1"]],
   pip: [["Answer new invitations", "Weekdays at 12:00", "0 12 * * 1-5"]],
   wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
 };
 /** What a plugin's trigger waits for, for the samples it starts (the ones without a time). */
-const WAITS = new Map<string, RoutineTrigger>([["tansy-1", { type: "gmail", title: "When a mail comes in Gmail", fields: { from: "Anna" },
-  form: [{ key: "from", title: "From", example: "anna@example.com" }, { key: "subject", title: "Words in the subject" }, { key: "label", title: "Label" }, { key: "every", title: "Looks every", example: "15m" }] }]]);
+const WAITS = new Map<string, RoutineTrigger>([["tansy-1", { type: "slack", title: "When a Slack message comes", fields: { in: "U0ANNA00001" }, names: { in: "Anna Example" },
+  form: [{ key: "in", title: "Channel or person", required: true, example: "https://example.slack.com/archives/C0123456789" }, { key: "from", title: "From" }, { key: "words", title: "With the words" }, { key: "every", title: "Looks every", example: "30m" }] }]]);
 /** What was changed on a routine of the samples; one is paused from the start. */
 const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string; thread?: RoutineRow["thread"] }>([["luna-2", { paused: true }]]);
 /** The ones the person removed. */

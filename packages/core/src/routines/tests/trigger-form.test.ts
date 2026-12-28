@@ -11,6 +11,7 @@ import page from "../../../../../plugins/moss/plugins/trigger-page/moss.json";
 import slack from "../../../../../plugins/moss/plugins/slack/moss.json";
 import { RoutineEngine, routineFilePath } from "../engine";
 import { routineMethods } from "../rpc";
+import { routineToolDefs } from "../tool";
 
 const homes: string[] = [];
 afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
@@ -26,14 +27,17 @@ async function world(triggers: string, offered: { type: string; title: string; f
     bots: { has: (id: string) => id === "alpha", runSideThread: async () => { throw new Error("nothing runs here"); } },
     pluginTriggers: {
       arm: async (_t, _r, fields) => { armed.push(fields); }, disarm: async () => {}, offered: () => offered,
-      check: async (_t, fields) => { asked.push(fields); if (fields["from"] === "nobody") throw new Error("Gmail can't be watched: there is nobody."); return {}; },
+      check: async (_t, fields) => { asked.push(fields); if (fields["from"] === "nobody") throw new Error("Gmail can't be watched: there is nobody.");
+        // (As Slack's does: an id where a name was written, and what it is called.)
+        if (fields["in"] === "Ben Sample") return { fields: { ...fields, in: "U0BEN000002", names: { U0BEN000002: "Ben Sample", U0GONE00003: "Nobody's" } } };
+        return {}; },
     },
   });
   await engine.start();
   const methods = routineMethods({ routines: engine }), who = { caller: { kind: "user", client: "app" } as Caller } as never, M = SESSIONS_METHODS;
   return {
     asked, armed, text: () => readFileSync(path, "utf8"), stop: () => engine.stop(),
-    get: () => methods[M.routineGet.name]!({ bot: "alpha", id: "r_mail0001" }, who) as Promise<{ trigger?: unknown }>,
+    engine, get: () => methods[M.routineGet.name]!({ bot: "alpha", id: "r_mail0001" }, who) as Promise<{ trigger?: unknown }>,
     edit: (patch: Record<string, unknown>) => methods[M.routineEdit.name]!({ bot: "alpha", id: "r_mail0001", patch }, who),
   };
 }
@@ -69,6 +73,27 @@ describe("a plugin's trigger in the person's form", () => {
     await expect(w.edit({ trigger: { type: "slack", fields: { in: "C0GENERAL01" } } })).rejects.toThrow("has changed meanwhile");
     expect(w.text()).toBe(before);
     w.stop();
+  });
+
+  test("an id is shown by its name, and a name that was written is kept as the id with its name beside it", async () => {
+    const w = await world('  - {"type":"slack","in":"U0ANNA00001","words":"parcel","names":{"U0ANNA00001":"Anna Example"}}');
+    expect((await w.get()).trigger).toMatchObject({ fields: { in: "U0ANNA00001", words: "parcel" }, names: { in: "Anna Example" } });
+    // Another field changed: whom it waits for stays as it is.
+    await w.edit({ trigger: { type: "slack", fields: { words: "" } } });
+    expect(w.text()).toContain('  - {"type":"slack","in":"U0ANNA00001","names":{"U0ANNA00001":"Anna Example"}}\n');
+    await w.edit({ trigger: { type: "slack", fields: { in: "Ben Sample" } } });
+    expect(w.text()).toContain('  - {"type":"slack","in":"U0BEN000002","names":{"U0BEN000002":"Ben Sample"}}\n');
+    expect(w.armed.at(-1)).toEqual({ in: "U0BEN000002", names: { U0BEN000002: "Ben Sample" } });
+    expect((await w.get()).trigger).toMatchObject({ fields: { in: "U0BEN000002" }, names: { in: "Ben Sample" } });
+    // Its bot reads both, and may write it back so.
+    const list = routineToolDefs({ routines: w.engine, level: () => "ask" } as never, { bot: "alpha" }).find((t) => t.name === "ListRoutines")!;
+    expect((await list.run({ id: "r_mail0001" }) as { text: string }).text).toContain('Its trigger: {"type":"slack","in":"Ben Sample (U0BEN000002)"}');
+    expect((await list.run({}) as { text: string }).text).toContain("Ben Sample (U0BEN000002)");
+    w.stop();
+    // From before the names, or written by hand: the id alone, as it was.
+    const old = await world('  - {"type":"slack","in":"U0ANNA00001"}');
+    expect((await old.get()).trigger).not.toHaveProperty("names");
+    old.stop();
   });
 
   test("none for a schedule, for a trigger beside others, or where the plugin isn't on", async () => {

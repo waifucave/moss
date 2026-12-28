@@ -61,6 +61,14 @@ export function gmailSource(): MessageSource<MailFields, MailMark> {
     summary: (f, _label, every) => `When ${what(f)} in Gmail, looked at ${often(every)}`,
     says: (_f, _label, every) => `MOSS asks Gmail ${often(every)} for what is new, from now on; with more routines that wait for mail each looks less often. What the signed-in person sends never starts it. Google leaves out spam, and mail it finds confidential or suspicious.`,
 
+    /** A label given by its id is written by its name, which Gmail's search takes and the person knows. */
+    async resolve(raw, read) {
+      const id = raw["label"];
+      if (typeof id !== "string" || !/^Label_\w+$/.test(id.trim())) return raw;
+      const l = await asked(read, "list_labels", {}, labelsIn), one = "why" in l ? undefined : l.got.find((x) => x.id === id.trim());
+      return one === undefined ? raw : { ...raw, label: one.name };
+    },
+
     async look(f, mark, read, now): Promise<LookFound<MailMark> | LookFailure> {
       if (mark === undefined && f.label !== undefined) {
         const l = await asked(read, "list_labels", {}, labelsIn);

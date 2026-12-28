@@ -206,7 +206,7 @@ final class RoutineTests: XCTestCase {
         let fake = FakeEngineClient(scenario: .everything), (m, e) = await waiting(fake)
         XCTAssertEqual(e.trigger?.title, "When a Slack message comes")
         XCTAssertEqual(e.trigger?.form.map(\.key), ["in", "from", "words", "every"])
-        XCTAssertEqual(e.values, ["in": "U0ANNA00001"])
+        XCTAssertEqual(e.values, ["in": "Anna Example"], "whom it waits for by name, not by the id")
         XCTAssertFalse(e.canSave, "nothing is changed")
         e.values["from"] = "  "
         XCTAssertFalse(e.canSave, "an empty field that was empty is no change")
@@ -226,12 +226,26 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(again.canSave)
     }
 
+    func testANameThatIsWrittenGoesAsItIsAndComesBackAsWhomItMeant() async {
+        let fake = FakeEngineClient(scenario: .everything), (_, e) = await waiting(fake)
+        e.values["in"] = "Ben Sample"
+        XCTAssertEqual(e.patch, RoutinePatch(trigger: .init(type: "slack", fields: ["in": "Ben Sample"])))
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        let (_, again) = await waiting(fake)
+        XCTAssertEqual(again.trigger?.fields["in"], "U0BEN000002"); XCTAssertEqual(again.values["in"], "Ben Sample")
+        XCTAssertFalse(again.canSave)
+        // An older environment names nobody: the id, as it was.
+        let old = Data(#"{"type":"slack","title":"When a Slack message comes","fields":{"in":"U0ANNA00001"},"form":[{"key":"in","title":"Channel or person"}]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(RoutineTrigger.self, from: old).shown, ["in": "U0ANNA00001"])
+    }
+
     func testAPluginsRefusalIsShownInItsWordsAndWhatWasTypedStays() async {
         let (m, e) = await waiting(FakeEngineClient(scenario: .everything))
         e.values["in"] = "Anna"
         let saved = await e.save()
         XCTAssertFalse(saved)
-        XCTAssertTrue(e.why?.hasPrefix("\u{201C}Anna\u{201D} isn't one place in Slack.") == true)
+        XCTAssertTrue(e.why?.hasPrefix("Slack finds several for \u{201C}Anna\u{201D}: Anna Example (U0ANNA00001), Anna Sample") == true)
         XCTAssertEqual(e.values["in"], "Anna"); XCTAssertFalse(e.checking)
         XCTAssertNil(m.notes["tansy-anna"])
     }
@@ -239,7 +253,7 @@ final class RoutineTests: XCTestCase {
     func testAChangeThatIsStillCheckedSaysSoAndItsFormCanBeClosed() async {
         let fake = FakeEngineClient(scenario: .everything)
         await fake.holdChecks(true)
-        for (typed, note) in [("C0GENERAL01", nil), ("Anna", "isn't one place in Slack")] as [(String, String?)] {
+        for (typed, note) in [("C0GENERAL01", nil), ("Clara", "neither a person nor a channel called")] as [(String, String?)] {
             let (m, e) = await waiting(fake)
             e.values["in"] = typed
             await fake.holdChecks(true)

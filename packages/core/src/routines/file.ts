@@ -404,9 +404,27 @@ export function withId(text: string, id: string): string {
   return joinFrontmatter({ ...doc, lines: [`id: ${id}`, ...doc.lines] });
 }
 
+/** What a trigger's values are called where they are ids, by the value: the plugin says it, and the file keeps it as `names` beside them. */
+export function namesOf(fields: Record<string, unknown>): Record<string, string> {
+  const n = fields["names"];
+  return n === null || typeof n !== "object" || Array.isArray(n) ? {}
+    : Object.fromEntries(Object.entries(n).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== "").map(([id, name]) => [id, name.replace(/\s+/g, " ").trim().slice(0, 200).toWellFormed()]));
+}
+/** The fields as somebody reads them: "Anna Example (U0…)". The plugin takes that back too. */
+export function namedFields(fields: Record<string, unknown>): Record<string, unknown> {
+  const names = namesOf(fields), { names: _names, ...rest } = fields;
+  return Object.keys(names).length === 0 ? fields : Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, typeof v === "string" && Object.hasOwn(names, v) ? `${names[v]} (${v})` : v]));
+}
+/** The fields to write after the plugin's check: its own where it gave any it can be read by, else as they were written. */
+export function checkedFields(typed: Record<string, unknown>, checked: unknown): Record<string, unknown> {
+  if (checked === null || typeof checked !== "object" || Array.isArray(checked) || JSON.stringify(checked).length > 16_384) return typed;
+  const { type: _type, names: _names, ...fields } = checked as Record<string, unknown>, all = namesOf(checked as Record<string, unknown>), values = new Set(Object.values(fields));
+  const names = Object.fromEntries(Object.entries(all).filter(([id]) => values.has(id)));
+  return { ...fields, ...(Object.keys(names).length === 0 ? {} : { names }) };
+}
 /** A short summary of a trigger, for `RoutineView.triggers`. */
 export function triggerSummary(t: RoutineTrigger): { type: string; summary: string } {
   if (t.type === "schedule" && "spec" in t) return { type: "schedule", summary: t.spec };
   if (t.type === "webhook") return { type: "webhook", summary: `a webhook URL with its key${"ingress" in t && typeof t.ingress === "string" ? `, through ${t.ingress}` : ""}` };
-  return { type: t.type, summary: JSON.stringify("fields" in t ? t.fields : {}).slice(0, 500) };
+  return { type: t.type, summary: JSON.stringify("fields" in t ? namedFields(t.fields) : {}).slice(0, 500) };
 }

@@ -856,8 +856,10 @@ export interface TriggerHandler {
    *  ("When example.com changes"), for the lists. */
   arm(args: { routine: string; type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords | void | Promise<TriggerWords | void>;
   /** Asked while a bot makes such a routine, before its file is written: throws with why it would never fire, in words the bot can act on; `says` is what it
-   *  should know of it (what it watches, as it is now). A trigger without it is taken as it is. */
-  check?(args: { type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords & { says?: string } | Promise<TriggerWords & { says?: string }>;
+   *  should know of it (what it watches, as it is now). `fields`: what the routine's file is to have in place of what was written, where the plugin put an
+   *  id for a name; `names` in it says what an id is called, by the id (`{ in: "U0…", names: { "U0…": "Anna Example" } }`), and the lists and the person's form
+   *  show that. A trigger without it is taken as it is. */
+  check?(args: { type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords & { says?: string; fields?: Record<string, unknown> } | Promise<TriggerWords & { says?: string; fields?: Record<string, unknown> }>;
   /** Stop: the routine is gone, paused, changed (armed again after), or names the trigger no more. */
   disarm(args: { routine: string; type: string }, ctx: HandlerContext): Promise<void> | void;
 }

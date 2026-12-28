@@ -7,6 +7,7 @@
 // * The bot changes and deletes any of its routines, also one the person asked for, in every kind of turn (the owner, 2026-12-27).
 // * What it makes in a turn nobody asked for is marked by the engine (`byItself`): five at a time, a quarter of an hour apart at the closest, and none while the
 //   person has "Starts things by itself" off for it.
+import { namedFields } from "./file";
 import { levelAbove, ROUTINE_THREADS, type Level, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { CoreToolDef } from "../bots/tools";
 import { timeWords } from "../clock/time-words";
@@ -113,7 +114,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
     if (type === "webhook") return hooks ? { trigger: { type, fields: {} }, says: [] } : { refused: `${WEBHOOKS_UNAVAILABLE}: nothing would start it. Give it a schedule instead.` };
     if (!offered.some((o) => o.type === type)) return { refused: types.length === 0 ? "Only a schedule starts a routine here." : `The trigger's type is one of ${types.join(", ")}.` };
     const said = await routines.checkTrigger(type as string, fields);
-    return { trigger: { type: type as string, fields }, says: [...(said.summary === undefined ? [] : [`${said.summary}.`]), ...(said.says === undefined ? [] : [said.says.slice(0, 1_500)])] };
+    return { trigger: { type: type as string, fields: said.fields }, says: [...(said.summary === undefined ? [] : [`${said.summary}.`]), ...(said.says === undefined ? [] : [said.says.slice(0, 1_500)])] };
   };
   /** Its web address, where a call of one starts it; its key never reaches the model. */
   const address = async (id: string): Promise<string | undefined> => {
@@ -188,7 +189,8 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       const gone = routines.done(caller.bot).find((d) => d.id === id);
       if (gone !== undefined) return yes(`${id} ${quoted(gone.name, 200)} ran once and is gone from your list.`, runLines(routines.runs(id, { limit: 10 }).runs));
       const { routine, instructions } = routines.read(id, caller.bot), { runs, next } = routines.runs(id, { limit: 10 });
-      return yes([lineOf(routine, deps), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
+      const starts = (routines.file(id)?.triggers ?? []).flatMap((t) => ("fields" in t ? [`Its trigger: ${JSON.stringify({ type: t.type, ...namedFields(t.fields) })}`] : []));
+      return yes([[lineOf(routine, deps), ...starts].join("\n"), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
         : `Its runs, the latest first:\n${runLines(runs)}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
     }),
     def("DeleteRoutine", "Takes one of your routines away for good, also one the person asked for. Do it as soon as nobody needs it any more.", { id: { type: "string", description: ROUTINE_ID } }, ["id"], async (_i, words) => {

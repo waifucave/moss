@@ -146,7 +146,7 @@ public final class RoutineEditModel: Identifiable {
             if got.routine.thread != routine.thread { thread = got.routine.thread }
             routine = got.routine; list.keep(got.routine)
             instructions = got.instructions.trimmingCharacters(in: .newlines); loaded = instructions
-            trigger = got.trigger; values = got.trigger?.fields ?? [:]
+            trigger = got.trigger; values = got.trigger?.shown ?? [:]
         } catch is HostSettingsNotOffered { list.mustAsk(); why = "Update MOSS on \(list.place) to edit a routine here. Until then, ask \(list.bot.name)." }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch { why = "Couldn't read this routine." }
@@ -169,7 +169,7 @@ public final class RoutineEditModel: Identifiable {
         let said = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if let loaded, !said.isEmpty, said != loaded.trimmingCharacters(in: .whitespacesAndNewlines) { p.instructions = said }
         if let trigger {
-            let changed = trigger.form.filter { filled($0.key) != (trigger.fields[$0.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            let shown = trigger.shown, changed = trigger.form.filter { filled($0.key) != (shown[$0.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
             if !changed.isEmpty { p.trigger = .init(type: trigger.type, fields: Dictionary(changed.map { ($0.key, filled($0.key)) }) { a, _ in a }) }
         }
         return p
