@@ -68,13 +68,17 @@ export async function textSizeStep(ctx: ExampleCtx): Promise<string> {
   /** Where a press lands: DevTools' points may be the window's or the page's own pixels, which a larger text tells apart. Measured, not guessed. */
   let press = 1;
   const measurePress = async (): Promise<void> => {
-    const doc = (await treeDocs(ctx.cdp))[0]?.session ?? fail("the window has no part to press in");
-    await ctx.cdp.evaluate(doc, "(() => { window.__at = undefined; addEventListener('mousemove', (e) => { window.__at = e.clientX; }, { capture: true, once: true }); return true; })()");
+    // The window's own part: the pill and the island are parts too, and lower than the point.
+    let doc: string | undefined;
+    for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, "document.querySelector('.cl-window') !== null").catch(() => false)) === true) doc = d.session;
+    if (doc === undefined) return fail("the window has no part to press in");
+    const at = doc;
+    await ctx.cdp.evaluate(at, "(() => { window.__at = undefined; addEventListener('mousemove', (e) => { window.__at = e.clientX; }, { capture: true, once: true }); return true; })()");
     press = 1;
     await until("a move of the pointer in the window", 10_000, async () => {
-      await ctx.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 200, y: 200 }, doc);
+      await ctx.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 200, y: 200 }, at);
       await sleep(150);
-      const x = await ctx.cdp.evaluate(doc, "window.__at ?? null");
+      const x = await ctx.cdp.evaluate(at, "window.__at ?? null");
       if (typeof x !== "number" || x <= 0) return undefined;
       press = 200 / x;
       return true;
