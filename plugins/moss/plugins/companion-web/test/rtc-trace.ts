@@ -104,6 +104,18 @@ function dump(reason: string): void {
   console.error(`\n===== WebRTC trace (${reason}) =====\n${lines.join("\n")}\n===== end of WebRTC trace =====\n`);
 }
 
+let guardRow: <T>(promise: Promise<T>) => Promise<T> = (promise) => promise;
+
+/**
+ * Every traced row from now on runs through `guard` — the handshake harness's, in e2e.test.ts: when the Worker
+ * ends on its own mid-row, the row fails at once with why (its code or signal, how long it lived, its last
+ * lines) instead of waiting out its own time for a Worker that is gone. The body itself is not stopped; it is
+ * left to settle unheard, as a timed-out row's is.
+ */
+export function guardTracedRows(guard: <T>(promise: Promise<T>) => Promise<T>): void {
+  guardRow = guard;
+}
+
 /**
  * `test`, with the trace of that test's peer connections printed if it fails or is still running `dumpBeforeMs` before
  * its own timeout (a hung test is cut off from outside, where nothing could print). A passing test prints nothing.
@@ -120,7 +132,7 @@ export function tracedTest(name: string, body: () => Promise<void>, timeoutMs: n
         if (!finished) dump(`"${name}" still running after ${Math.round(performance.now() - startedAt)} ms`);
       }, Math.max(1000, timeoutMs - 3000));
       try {
-        await body();
+        await guardRow(body());
       } catch (error) {
         dump(`"${name}" failed: ${error instanceof Error ? error.message : String(error)}`);
         throw error;

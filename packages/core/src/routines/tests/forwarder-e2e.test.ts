@@ -24,6 +24,7 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakePluginHost } from "../../contracts/fakes/plugin-host";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
+import { watchWorkerChild } from "@waifucave/moss-service-shared/testing/worker-child";
 import * as forwarder from "../../../../../plugins/moss/plugins/forwarder/host/index";
 import type { HostApi } from "../../../../../plugins/moss/plugins/forwarder/host/api";
 import { memoryKeys } from "../../../../../plugins/moss/plugins/forwarder/src/keys";
@@ -43,6 +44,8 @@ const utf8 = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode
 interface Harness {
   url: string;
   stop(): Promise<void>;
+  guard<T>(promise: Promise<T>): Promise<T>;
+  failure(): Error | null;
 }
 
 async function startHarness(jwks: string, issuer: string): Promise<Harness> {
@@ -57,25 +60,26 @@ async function startHarness(jwks: string, issuer: string): Promise<Harness> {
     },
     stdin: "pipe",
     stdout: "pipe",
-    stderr: "inherit",
+    stderr: "pipe",
   });
-  const reader = child.stdout.getReader();
-  let buffered = "";
-  for (;;) {
-    const newline = buffered.indexOf("\n");
-    if (newline >= 0) break;
-    const { done, value } = await reader.read();
-    if (done) throw new Error("the forwarder harness exited");
-    buffered += new TextDecoder().decode(value);
+  // Both streams are read to their end, always (the stdout pipe used to be read only as far as the first line, so
+  // everything wrangler and workerd wrote to it after that was lost), and when the child ends on its own the
+  // watcher says so at once — its code or signal, how long it lived, its last lines — and fails every
+  // `guard()`ed promise with that reason. See services/shared/testing/worker-child.ts.
+  const watch = watchWorkerChild(child, { label: "forwarder" });
+  let url: string;
+  try {
+    ({ url } = JSON.parse(await watch.nextLine()) as { url: string });
+  } catch (err) {
+    if (!watch.failure()) watch.report(`the start failed: ${err instanceof Error ? err.message : String(err)}`);
+    await watch.stop();
+    throw err;
   }
-  const { url } = JSON.parse(buffered.slice(0, buffered.indexOf("\n"))) as { url: string };
   return {
     url,
-    async stop() {
-      await child.stdin.end();
-      const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => null)]);
-      if (exited === null) child.kill();
-    },
+    stop: () => watch.stop(),
+    guard: (promise) => watch.guard(promise),
+    failure: () => watch.failure(),
   };
 }
 
@@ -132,7 +136,14 @@ describe.skipIf(!runs)("a webhook through the forwarder Worker to its routine", 
     return `${header}.${claims}.${b64u(new Uint8Array(signature))}`;
   }
 
-  test("routine A's key fires A alone, once; wrong keys and made-up tags reach nothing; no key is ever logged", async () => {
+  // The row, guarded by the harness: a Worker that ends mid-row fails it at once with why, not at its timeout.
+  function row(name: string, body: () => Promise<void>, timeoutMs?: number): void {
+    test(name, async () => {
+      await harness!.guard(body());
+    }, timeoutMs);
+  }
+
+  row("routine A's key fires A alone, once; wrong keys and made-up tags reach nothing; no key is ever logged", async () => {
     if (!ready) {
       // A proof that didn't run is no proof: on CI, a missing wrangler or Node fails here.
       if (process.env.CI !== undefined) throw new Error("services/forwarder's wrangler or Node is missing, so the webhook proof didn't run");

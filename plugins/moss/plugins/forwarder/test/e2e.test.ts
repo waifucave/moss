@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { watchWorkerChild } from "@waifucave/moss-service-shared/testing/worker-child";
 import { ForwarderClient, type ClientState, type Delivery } from "../src/client";
 import { memoryKeys, type ForwarderKeys } from "../src/keys";
 import { b64u, fromUtf8, utf8 } from "../src/wire/bytes";
@@ -23,6 +24,8 @@ interface Harness {
   url: string;
   command(op: Record<string, unknown>): Promise<{ ok: boolean; error?: string }>;
   stop(): Promise<void>;
+  guard<T>(promise: Promise<T>): Promise<T>;
+  failure(): Error | null;
 }
 
 let harness: Harness;
@@ -41,37 +44,35 @@ async function startHarness(jwks: string): Promise<Harness> {
     },
     stdin: "pipe",
     stdout: "pipe",
-    stderr: "inherit",
+    stderr: "pipe",
   });
-  const reader = child.stdout.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  async function line(): Promise<string> {
-    for (;;) {
-      const newline = buffered.indexOf("\n");
-      if (newline >= 0) {
-        const out = buffered.slice(0, newline);
-        buffered = buffered.slice(newline + 1);
-        return out;
-      }
-      const { done, value } = await reader.read();
-      if (done) throw new Error("the forwarder harness exited");
-      buffered += decoder.decode(value);
-    }
+  // Both streams are read to their end, always (the stdout pipe used to be read only when a command answered, so
+  // everything wrangler and workerd wrote to it between commands was lost), and when the child ends on its own
+  // the watcher says so at once — its code or signal, how long it lived, its last lines — and fails every
+  // `guard()`ed promise with that reason. See services/shared/testing/worker-child.ts.
+  const watch = watchWorkerChild(child, { label: "forwarder" });
+  let url: string;
+  try {
+    ({ url } = JSON.parse(await watch.nextLine()) as { url: string });
+  } catch (err) {
+    if (!watch.failure()) watch.report(`the start failed: ${err instanceof Error ? err.message : String(err)}`);
+    await watch.stop();
+    throw err;
   }
-  const { url } = JSON.parse(await line()) as { url: string };
   return {
     url,
     async command(op) {
-      child.stdin.write(`${JSON.stringify(op)}\n`);
-      await child.stdin.flush();
-      return JSON.parse(await line()) as { ok: boolean; error?: string };
+      return watch.guard(
+        (async () => {
+          child.stdin.write(`${JSON.stringify(op)}\n`);
+          await child.stdin.flush();
+          return JSON.parse(await watch.nextLine()) as { ok: boolean; error?: string };
+        })(),
+      );
     },
-    async stop() {
-      await child.stdin.end();
-      const exited = await Promise.race([child.exited, Bun.sleep(10_000).then(() => null)]);
-      if (exited === null) child.kill();
-    },
+    stop: () => watch.stop(),
+    guard: (promise) => watch.guard(promise),
+    failure: () => watch.failure(),
   };
 }
 
@@ -129,6 +130,13 @@ function hook(url: string, key: string, body: string | Uint8Array<ArrayBuffer>):
 
 const key = () => b64u(crypto.getRandomValues(new Uint8Array(32)));
 
+/** A row, guarded by the harness: a Worker that ends mid-row fails the row at once with why, not at its timeout. */
+function row(name: string, body: () => Promise<void>, timeoutMs?: number): void {
+  test(name, async () => {
+    await harness.guard(body());
+  }, timeoutMs);
+}
+
 describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", () => {
   beforeAll(async () => {
     const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -153,7 +161,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     }
   }, 30_000);
 
-  test("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
+  row("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
     const { client, deliveries, states, answered } = computer("e2e-account-1", "laptop", memoryKeys());
     await client.start();
     await until(() => client.state === "open", "the connection");
@@ -175,7 +183,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await client.stop();
   }, 30_000);
 
-  test("holds webhooks while the environment is away, and hands them over when it reconnects", async () => {
+  row("holds webhooks while the environment is away, and hands them over when it reconnects", async () => {
     const keys = memoryKeys();
     const first = computer("e2e-account-2", "desktop", keys);
     await first.client.start();
@@ -195,7 +203,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await again.client.stop();
   }, 30_000);
 
-  test("delivers through a socket that stayed open while the Durable Object was evicted", async () => {
+  row("delivers through a socket that stayed open while the Durable Object was evicted", async () => {
     const { client, deliveries } = computer("e2e-account-3", "pc", memoryKeys());
     await client.start();
     await until(() => client.state === "open", "the connection");
@@ -209,7 +217,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await client.stop();
   }, 30_000);
 
-  test("reconnects after eviction closes its socket, and the webhook waits for it", async () => {
+  row("reconnects after eviction closes its socket, and the webhook waits for it", async () => {
     const { client, deliveries } = computer("e2e-account-4", "pc", memoryKeys());
     await client.start();
     await until(() => client.state === "open", "the connection");
@@ -222,7 +230,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await client.stop();
   }, 30_000);
 
-  test("a webhook at the production cap (1 MiB) reaches the environment, with two environments on the account", async () => {
+  row("a webhook at the production cap (1 MiB) reaches the environment, with two environments on the account", async () => {
     const laptop = computer("e2e-account-5", "laptop", memoryKeys());
     const desktop = computer("e2e-account-5", "desktop", memoryKeys());
     await laptop.client.start();
