@@ -699,13 +699,15 @@ public struct MossRoot: View {
                 await cards.load(); cards.start(); notices.start()
             }
             let stream = await client.events()
-            for await event in stream {
-                if Task.isCancelled { break }
-                switch event {
-                case .hostChanged(let active): switchToHost(active)
-                case .answerFinished where UIApplication.shared.applicationState == .active:
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                default: break
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await event in stream {
+                    if Task.isCancelled { break }
+                    switch event {
+                    case .hostChanged(let active): switchToHost(active)
+                    case .answerFinished where UIApplication.shared.applicationState == .active:
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    default: break
+                    }
                 }
             }
         }
@@ -1279,13 +1281,15 @@ public struct MossCodeRoot: View {
                 await cards.load(); cards.start(); notices.start()
             }
             let stream = await client.events()
-            for await event in stream {
-                if Task.isCancelled { break }
-                switch event {
-                case .hostChanged(let active): switchToHost(active)
-                case .answerFinished where UIApplication.shared.applicationState == .active:
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                default: break
+            await withTaskExecutorPreference(OwnQueue.link) {
+                for await event in stream {
+                    if Task.isCancelled { break }
+                    switch event {
+                    case .hostChanged(let active): switchToHost(active)
+                    case .answerFinished where UIApplication.shared.applicationState == .active:
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    default: break
+                    }
                 }
             }
         }

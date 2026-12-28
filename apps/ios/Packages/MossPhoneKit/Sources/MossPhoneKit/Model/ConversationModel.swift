@@ -59,7 +59,7 @@ public final class ConversationModel {
         guard let now else { return }
         let holds = now.holds(retryAnswers)
         retryEnds = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(holds))
+            await OwnQueue.link.pause(for: .milliseconds(holds))
             if !Task.isCancelled { self?.retries(nil) }
         }
     }
@@ -375,7 +375,7 @@ public final class ConversationModel {
     public func start() {
         if ownerDriven { Task { await self.prepare() }; return }
         guard listener == nil else { return }
-        listener = Task { [weak self] in
+        listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
             await self.load()
@@ -441,7 +441,7 @@ public final class ConversationModel {
             if let show { apply(show); continue }
             guard let wait else { return }
             paceTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(wait))
+                await OwnQueue.link.pause(for: .milliseconds(wait))
                 if !Task.isCancelled { self?.lookAtPace() }
             }
             return
@@ -646,7 +646,7 @@ public final class ConversationModel {
         if line != thinking { thinking = line }
         guard let next else { return }
         thinkingTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(next + 1))
+            await OwnQueue.link.pause(for: .milliseconds(next + 1))
             if !Task.isCancelled { self?.think { $0.look($1) } }
         }
     }

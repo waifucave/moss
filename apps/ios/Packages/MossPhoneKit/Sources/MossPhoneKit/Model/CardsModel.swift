@@ -258,7 +258,7 @@ public final class CardsModel {
             settling.insert(id)
             let wait = settleWait
             settleTasks[id] = Task { [weak self] in
-                try? await Task.sleep(for: wait)
+                await OwnQueue.link.pause(for: wait)
                 guard !Task.isCancelled else { return }
                 self?.settling.remove(id); self?.settleTasks[id] = nil
             }
@@ -310,7 +310,7 @@ public final class CardsModel {
 
     public func start() {
         guard listener == nil else { return }
-        listener = Task { [weak self] in
+        listener = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
             guard let self else { return }
             let stream = await client.events()
             if app == .moss { privateEntries.reload() }

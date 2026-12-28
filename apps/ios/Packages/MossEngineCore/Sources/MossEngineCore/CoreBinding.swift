@@ -47,7 +47,11 @@ func linkError(_ e: Error) -> Error {
     }
 }
 func mapped<T>(_ f: () async throws -> T) async throws -> T {
-    do { return try await f() } catch { throw linkError(error) }
+    do { return try await own(f) } catch { throw linkError(error) }
+}
+/// What the core answers is taken in the link's own queue: every call goes through here.
+func own<T>(_ f: () async throws -> T) async rethrows -> T {
+    try await withTaskExecutorPreference(OwnQueue.link) { try await f() }
 }
 
 extension MossPhoneCore.PairedComputer {
@@ -101,7 +105,7 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
     func forgetComputer(_ id: String) throws {
         do { try core.forgetComputer(id: id) } catch { throw linkError(error) }
     }
-    func shutdown() async { await core.shutdown() }
+    func shutdown() async { await own { await core.shutdown() } }
 }
 
 final class PairingImpl: PairingLink, @unchecked Sendable {
@@ -110,7 +114,7 @@ final class PairingImpl: PairingLink, @unchecked Sendable {
     var words: [String] { p.words() }
     var computerName: String { p.computerName() }
     func confirm() async throws -> LinkComputer { try await mapped { try await p.confirm().link } }
-    func reject() async { await p.reject() }
+    func reject() async { await own { await p.reject() } }
 }
 
 // MARK: The core's records onto the screens' models (field for field; an unknown kind keeps its own word or a neutral one)
@@ -630,7 +634,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func secretSubmit(request: String, value: String) async throws -> Bool {
-        do { return try await c.secretSubmit(request: request, value: value) }
+        do { return try await own { try await c.secretSubmit(request: request, value: value) } }
         catch { throw PrivateEntryUnavailable() }
     }
     func unlockAbout(card: String) async throws -> MossPhoneKit.UnlockAbout? {
@@ -638,7 +642,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func unlockEnter(card: String, about: MossPhoneKit.UnlockAbout, password: String, keep: Bool) async throws -> String? {
         do {
-            let r = try await c.unlockEnter(card: card, about: .init(computer: about.computer, field: about.field, ask: about.ask, key: about.key), password: password, keep: keep)
+            let r = try await own { try await c.unlockEnter(card: card, about: .init(computer: about.computer, field: about.field, ask: about.ask, key: about.key), password: password, keep: keep) }
             return r.ok ? nil : r.say ?? "The password wasn’t taken. Try again."
         } catch { throw PrivateEntryUnavailable() }
     }
@@ -653,17 +657,17 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func hostCall(method: String, params: String) async throws -> String { try await mapped { try await c.call(method: method, paramsJson: params) } }
     func secretSave(name: String, purpose: String, value: String) async throws {
-        do { try await c.secretSave(name: name, purpose: purpose, value: value) } catch { throw NotSaved() }
+        do { try await own { try await c.secretSave(name: name, purpose: purpose, value: value) } } catch { throw NotSaved() }
     }
     func settingsSecret(computer: String, id: String, value: String?) async throws -> MossPhoneKit.SettingsEntry {
-        do { return Records.settingsEntry(try await c.settingsSecret(computer: computer, id: id, value: value)) } catch { throw NotSaved() }
+        do { return Records.settingsEntry(try await own { try await c.settingsSecret(computer: computer, id: id, value: value) }) } catch { throw NotSaved() }
     }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
-        do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
+        do { return try await own { try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } } catch { throw NotSaved() }
     }
     func providerBrowser(plugin: String, index: Int) async throws -> String? {
         guard let n = UInt32(exactly: index), n < 32 else { throw NotSaved() }
-        do { return try await c.providerBrowser(plugin: plugin, index: n) } catch { throw NotSaved() }
+        do { return try await own { try await c.providerBrowser(plugin: plugin, index: n) } } catch { throw NotSaved() }
     }
     func createBot(name: String, model: String?, instructions: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model, instructions: instructions)) } }
     private struct Links: Decodable { let pairs: [SessionConnection] }

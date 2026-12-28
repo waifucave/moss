@@ -210,12 +210,19 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var createTimesOut = false
     var creates = 0
     func answer(_ card: ShownCard, option: String, children: [String]) async throws -> (accepted: Bool, reason: String?) {
+        await answersLate()
         answered.append((card, option))
         if answerTimesOut { throw LinkError.timeout("no answer") }
         return (accept, accept ? nil : "the card was already answered, or its time ran out")
     }
     var sent: [(String, String, [String])] = []
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
+    /// Answers from a thread of its own a moment later, as the core does, and goes on in the link's queue, as every call through the binding does.
+    var late = false
+    private func answersLate() async {
+        guard late else { return }
+        await withTaskExecutorPreference(OwnQueue.link) { await withCheckedContinuation { k in Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.02); k.resume() } } }
+    }
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
     var replies: [(text: String, to: String, on: HeldBubble?)] = []
     var reactions: [String] = []
@@ -228,7 +235,9 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
-    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
+    /// What is done with a piece before it is handed on, when a test says so: the unpacking of a large one.
+    var unpacks: (() -> Void)?
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { unpacks?(); return FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
     func bots() async throws -> [Bot] { botList }
     func botSummaries() async throws -> [BotSummary] { [] }
     /// When set, the conversation's pages by where they start (nil: the newest): an answer in the newest, its question
@@ -370,7 +379,14 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var linkState: LinkState = .up
     func state() -> LinkState { linkState }
     func networkChanged() {}
-    func disconnect() { lock.withLock { disconnected += 1 } }
+    /// Its events end when it is let go, as the core's do.
+    var ends = false
+    func disconnect() {
+        lock.lock(); disconnected += 1
+        let k = ends ? waiter : nil
+        if ends { waiter = nil }
+        lock.unlock(); k?.resume(returning: nil)
+    }
 }
 
 final class FakePairing: PairingLink, @unchecked Sendable {
@@ -458,6 +474,103 @@ final class ClientTests: XCTestCase {
             if case .sessionRemoved = event { break }
         }
         XCTAssertEqual(pairs, [try XCTUnwrap(SessionConnection.live(wire))])
+    }
+
+    /// What a person waits for, with none of Swift's shared threads free: a reply's text comes, in its order; a message is sent; a card comes and is
+    /// answered; the link comes back; the phone is unpaired.
+    @MainActor
+    func testTextSendingCardsReconnectingAndUnpairingGoOnWhileTheSystemHoldsEveryOneOfSwiftsThreads() throws {
+        let conn = FakeConnection()
+        conn.late = true
+        let alpha = Bot(id: "alpha", name: "Alpha", mainSession: "s1")
+        conn.botList = [alpha]
+        conn.answers["session.attach"] = #"{"lastSeq":3}"#
+        conn.answers["card.list"] = #"{"cards":[]}"#
+        conn.pages = [nil: LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, core) = client(conn)
+        let chat = ConversationModel(source: .bot(alpha), client: c), cards = CardsModel(client: c, app: .moss, settleWait: .milliseconds(50))
+        let keeper = LinkKeeper(client: c, window: .seconds(60))
+        chat.start(); cards.start(); keeper.start()
+        conn.push(.up)
+        XCTAssertTrue(ThreadsWaiting.main(20) { chat.messages.map(\.text) == ["Hi"] && cards.loaded && !keeper.reconnecting })
+        ThreadsWaiting().during {
+            for n in 4...23 { conn.push(.sessionItem(session: "s1", seq: UInt64(n), item: .message(ChatMessage(id: "s1#\(n)", role: .agent, text: "Part \(n)", at: Int64(n))))) }
+            XCTAssertTrue(ThreadsWaiting.main(10) { chat.messages.count == 21 }, "the reply's text")
+            XCTAssertEqual(chat.messages.map(\.text), ["Hi"] + (4...23).map { "Part \($0)" }, "in its order")
+
+            var sent: Bool?
+            chat.draft = "On my way"
+            Task { sent = await chat.send() }
+            XCTAssertTrue(ThreadsWaiting.main(10) { sent != nil }, "a message is sent")
+            XCTAssertEqual(sent, true)
+            XCTAssertEqual(conn.sent.map(\.1), ["On my way"])
+            XCTAssertEqual(chat.draft, "")
+
+            conn.push(.cardRequested(shown("card_hhhhhh")))
+            XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.first.map { card in card.options.contains { $0.kind == .deny && cards.mayAnswer(card, with: $0) } } == true }, "a card comes")
+            if let card = cards.cards.first, let deny = card.options.first(where: { $0.kind == .deny }) {
+                Task { await cards.answer(card, with: deny) }
+                XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.isEmpty }, "it is answered")
+                XCTAssertEqual(conn.answered.map(\.1), ["deny"])
+            }
+
+            conn.push(.down(reason: "no network"))
+            XCTAssertTrue(ThreadsWaiting.main(10) { keeper.reconnecting }, "the link is away")
+            conn.push(.up)
+            XCTAssertTrue(ThreadsWaiting.main(10) { !keeper.reconnecting }, "and back")
+
+            var unpaired = false
+            Task { await c.unpair(); unpaired = true }
+            XCTAssertTrue(ThreadsWaiting.main(10) { unpaired }, "the phone is unpaired")
+            XCTAssertTrue(core.computers.isEmpty)
+        }
+        chat.stopListening(); cards.stopListening(); keeper.stop()
+    }
+
+    /// A large file is unpacked in the link's own queue: the main thread, and with it scrolling and typing, goes on.
+    @MainActor
+    func testUnpackingALargeFileDoesntStopTheMainThread() {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let steps = Count(), offMain = Count()
+        // It isn't done before the main thread went on twenty times.
+        conn.unpacks = {
+            guard !Thread.isMainThread else { return }
+            offMain.add()
+            let end = Date(timeIntervalSinceNow: 20)
+            while steps.now < 20, Date() < end { usleep(1_000) }
+        }
+        var got: Data?
+        Task { got = try? await c.filePiece(.library(id: "f1"), offset: 0).bytes }
+        XCTAssertTrue(ThreadsWaiting.main(30) { steps.add(); return got != nil })
+        XCTAssertEqual(got, Data("bytes".utf8))
+        XCTAssertEqual(offMain.now, 1, "not on the main thread")
+        XCTAssertGreaterThanOrEqual(steps.now, 20)
+    }
+
+    /// Paired and unpaired again and again: no link, no client and nothing that listens to them stays.
+    @MainActor
+    func testPairingAndUnpairingManyTimesLeavesNothingBehind() async {
+        final class Weak { weak var client: CoreEngineClient?; weak var conn: FakeConnection?; weak var core: FakeCore? }
+        var were: [Weak] = []
+        for _ in 0..<30 {
+            let w = Weak()
+            were.append(w)
+            let conn = FakeConnection()
+            conn.ends = true
+            let (c, core) = client(conn)
+            w.client = c; w.conn = conn; w.core = core
+            let keeper = LinkKeeper(client: c), cards = CardsModel(client: c, app: .moss)
+            keeper.start(); cards.start()
+            _ = await c.pairedComputer
+            conn.push(.up)
+            await c.unpair()
+            keeper.stop(); cards.stopListening()
+        }
+        for _ in 0..<400 where were.contains(where: { $0.client != nil || $0.conn != nil || $0.core != nil }) { try? await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(were.filter { $0.client != nil }.count, 0, "clients")
+        XCTAssertEqual(were.filter { $0.conn != nil }.count, 0, "links")
+        XCTAssertEqual(were.filter { $0.core != nil }.count, 0, "cores")
     }
 
     /// What the computer asks of the phone's browser is taken from the link and answered, with none of Swift's shared threads free.
@@ -1851,4 +1964,11 @@ final class ThreadsWaiting: @unchecked Sendable {
         while Date() < end { if condition() { return true }; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
         return condition()
     }
+}
+
+private final class Count: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func add() { lock.withLock { n += 1 } }
+    var now: Int { lock.withLock { n } }
 }

@@ -11,6 +11,8 @@ public struct CardNotShown: Error, Equatable, Sendable { public init() {} }
 /// each app holds its own keys and shares only enrollment grants. It keeps no key and no secret: the
 /// core keeps them in the host's store, and signs card answers and the person's messages itself.
 public actor CoreEngineClient: EngineClient {
+    /// Not Swift's shared threads, which the system can hold: what is sent and heard goes on.
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { OwnQueue.link.asUnownedSerialExecutor() }
     /// (An older MOSS gives its messages no id: then nothing of it is offered for them.)
     public nonisolated var keepsReplies: Bool { true }
     private let factory: CoreFactory
@@ -68,7 +70,7 @@ public actor CoreEngineClient: EngineClient {
                let link = try? await other.connect(computerId: peer.id, clientName: clientName, areas: []) {
                 for _ in 0..<50 where link.state() != .up {
                     if Task.isCancelled || hostIndex?.activeId == slot.id { break }
-                    try? await Task.sleep(for: .milliseconds(200))
+                    await OwnQueue.link.pause(for: .milliseconds(200))
                 }
                 if link.state() == .up && hostIndex?.slots.contains(slot) == true { await push.register(link, host: slot.id) }
                 link.disconnect()
@@ -241,7 +243,7 @@ public actor CoreEngineClient: EngineClient {
                 idx.slots[i].environmentID = c.id
                 pairedAt[idx.slots[i].id] = c.pairedAt
             }
-            Task { await core.shutdown() }
+            Task(executorPreference: OwnQueue.link) { await core.shutdown() }
         }
         var dropped: [HostIndex.Slot] = []
         for same in Dictionary(grouping: idx.slots.filter { $0.environmentID != nil }, by: { $0.environmentID! }).values where same.count > 1 {
@@ -319,11 +321,11 @@ public actor CoreEngineClient: EngineClient {
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
-        if let opening, opening.core === core { await opening.task.value; return }
+        if let opening, opening.core === core { await withTaskExecutorPreference(OwnQueue.link) { await opening.task.value }; return }
         // The task sets the connection itself, so whoever waited for it finds it there.
         let task = Task { await open(core, c) }
         opening = (core, task)
-        await task.value
+        await withTaskExecutorPreference(OwnQueue.link) { await task.value }
         if let now = opening, now.core === core { opening = nil }
     }
 
@@ -337,7 +339,7 @@ public actor CoreEngineClient: EngineClient {
             generation += 1
             conn = link
             let gen = generation
-            Task { [weak self] in
+            Task(executorPreference: OwnQueue.link) { [weak self] in
                 while let e = await link.nextEvent() {
                     guard let self else { return }
                     await self.handle(e, gen: gen)
@@ -348,7 +350,7 @@ public actor CoreEngineClient: EngineClient {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
                 browserServer = server
                 await server.inFront(inView)
-                Task(executorPreference: BrowserLane.shared) {
+                Task(executorPreference: OwnQueue.browser) {
                     await server.start()
                     while let item = await link.nextPhoneItem() {
                         switch item {
@@ -376,7 +378,7 @@ public actor CoreEngineClient: EngineClient {
             stream.onTermination = { _ in monitor.cancel() }
         }
         monitor.start(queue: DispatchQueue(label: "moss.phone.link.network"))
-        Task { [weak self] in
+        Task(executorPreference: OwnQueue.link) { [weak self] in
             var last: String?
             for await now in changes {
                 // The first is the network as it is; losing it is nothing to dial on.
@@ -789,7 +791,7 @@ public actor CoreEngineClient: EngineClient {
     public func events() async -> AsyncStream<EngineEvent> {
         let id = UUID()
         let (stream, continuation) = AsyncStream<EngineEvent>.makeStream()
-        continuation.onTermination = { [weak self] _ in Task { await self?.drop(id) } }
+        continuation.onTermination = { [weak self] _ in Task(executorPreference: OwnQueue.link) { await self?.drop(id) } }
         subscribers[id] = continuation
         if conn != nil, !up { continuation.yield(.connection(.unreachable(since: lastUp))) }
         if storeLocked { continuation.yield(.connection(.unreachable(since: nil))) }
@@ -823,7 +825,7 @@ public actor CoreEngineClient: EngineClient {
     public func watchTerminal(_ id: String, tab: String) async throws -> (TerminalText, AsyncStream<TerminalText>) {
         let c = try await link(), key = UUID()
         let (stream, reader) = AsyncStream<TerminalText>.makeStream(bufferingPolicy: .bufferingOldest(64))
-        reader.onTermination = { [weak self] _ in Task { await self?.stopReading(id, tab: tab, key: key) } }
+        reader.onTermination = { [weak self] _ in Task(executorPreference: OwnQueue.link) { await self?.stopReading(id, tab: tab, key: key) } }
         terminalReaders[tab, default: [:]][key] = reader
         do {
             let kept = try await boxCall("terminal.join", ["session": id, "terminalId": tab], c)
@@ -1245,7 +1247,7 @@ public actor CoreEngineClient: EngineClient {
             switch link.state() {
             case .up: return true
             case .unpaired, .revoked, .closed: return false
-            default: try? await Task.sleep(for: .milliseconds(200))
+            default: await OwnQueue.link.pause(for: .milliseconds(200))
             }
         }
         return nil
