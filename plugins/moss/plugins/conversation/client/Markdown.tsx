@@ -5,7 +5,7 @@
 // A fenced block can be drawn by the host instead (`renderFence`): the conversation draws a block tagged `openui-lang`
 // as live interface (`openui/`), streamed as it comes. This file imports none of that, so a client that doesn't pass
 // `renderFence` (MOSS's window today) shows every block as the code it is.
-import { memo, useContext, useMemo, type ReactNode } from "react";
+import { createContext, memo, useContext, useMemo, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeColours, coloured } from "@waifucave/moss-plugin-sdk/code-colours";
@@ -93,7 +93,8 @@ function closedAt(text: string, node: { position?: { start?: { offset?: number }
   return CLOSING_FENCE.test(text.slice(start, end).trimEnd());
 }
 
-function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, renderFence, onAction, bare }: Omit<MarkdownProps, "text">): Components {
+const Source = createContext("");
+function components({ onOpenLink, onOpenFile, onCopy, streaming, renderFence, onAction, bare }: Omit<MarkdownProps, "text">): Components {
   return {
     span: ({ node, children }) => {
       const source = node?.properties["data-formula"];
@@ -109,7 +110,8 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
         {S.imageLink(alt ?? "")}
       </Link>
     ),
-    pre: ({ node, children }) => {
+    pre: function Pre({ node, children }) {
+      const text = useContext(Source);
       const code = (node as HastNode | undefined)?.children?.find((c) => c.type === "element");
       const language = languageOf(code);
       const shown = <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>;
@@ -141,7 +143,8 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
         return path === undefined ? <code className={className}>{children}</code> : <code className="cl-conv-md__path" {...opensFile(path, onOpenFile)}>{children}</code>;
       },
     }),
-    table: ({ node, children }) => {
+    table: function Table({ node, children }) {
+      const text = useContext(Source);
       const start = node?.position?.start.offset, end = node?.position?.end.offset;
       const table = <div className="cl-conv-md__table"><table>{children}</table></div>;
       return start === undefined || end === undefined ? table : <ReplyBoundary part="table" text={text.slice(start, end)}>{table}</ReplyBoundary>;
@@ -166,10 +169,16 @@ function Coloured({ code, language, children }: { code: string; language: string
 const linksAsWritten = (url: string, key: string): string => (key === "href" ? url : defaultUrlTransform(url));
 
 const Reader = memo(function Reader({ text, rehypePlugins, ...rest }: MarkdownProps) {
+  // The same element types keep a wide block's scroll position while its source grows.
+  const { onOpenLink, onOpenFile, onCopy, streaming, renderFence, onAction, bare } = rest;
+  const parts = useMemo(() => components({ onOpenLink, onOpenFile, onCopy, streaming, renderFence, onAction, bare }),
+    [onOpenLink, onOpenFile, onCopy, streaming, renderFence, onAction, bare]);
   return (
-    <Markdown remarkPlugins={[remarkGfm, replyMath]} rehypePlugins={rehypePlugins} components={components(text, rest)} {...(rest.onOpenFile === undefined ? {} : { urlTransform: linksAsWritten })}>
+    <Source.Provider value={text}>
+    <Markdown remarkPlugins={[remarkGfm, replyMath]} rehypePlugins={rehypePlugins} components={parts} {...(rest.onOpenFile === undefined ? {} : { urlTransform: linksAsWritten })}>
       {text}
     </Markdown>
+    </Source.Provider>
   );
 });
 

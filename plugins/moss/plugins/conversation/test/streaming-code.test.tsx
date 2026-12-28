@@ -16,3 +16,14 @@ test("a blank line after an example fence stays inside the longer block as it st
     r.unmount();
   }
 });
+
+test("a reader's sideways scroll stays on the same table and code as more words arrive", () => {
+  for (const [text, selector] of [["a | b\n---|---\na | b", ".cl-conv-md__table"], ["```js\nlong line", "pre"]] as const) {
+    const r = render(<StreamingMarkdown text={text} />);
+    const block = r.container.querySelector<HTMLElement>(selector)!;
+    block.scrollLeft = 120;
+    r.rerender(<StreamingMarkdown text={text + " and more"} />);
+    expect(r.container.querySelector<HTMLElement>(selector)?.scrollLeft).toBe(120);
+    r.unmount();
+  }
+});
