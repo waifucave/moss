@@ -114,6 +114,21 @@ async function free(path: string): Promise<string> {
   for (let n = 1; ; n++) { const at = n === 1 ? path : `${path}-${n}`; if (await lstat(at).then(() => false, () => true)) return at; }
 }
 
+/** Only absence means there is nothing to restore. A sharing error must stop the move before any cleanup is armed.
+ *  A short sibling of our own also leaves a person's file called `name.moving` alone, even at the name length limit. */
+async function stepAside(path: string, folder: boolean): Promise<string | undefined> {
+  const aside = join(dirname(path), `.moving-${randomBytes(12).toString("hex")}`);
+  try {
+    const st = await lstat(path);
+    if (folder ? !st.isDirectory() : !st.isFile()) throw refuse(`${basename(path)} can't be replaced here.`);
+    await rename(path, aside);
+    return aside;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw refuse(`${basename(path)} can't be set aside here. Close it if it is open and try again.`);
+  }
+}
+
 export class MoveHalves {
   readonly #leaving = new Map<string, Leaving>();
   readonly #coming = new Map<string, Coming>();
@@ -355,7 +370,13 @@ export class MoveHalves {
     if (c.joins === undefined && (c.stays !== undefined || (carried === undefined && c.chat !== true))) return this.#placeBeside(c);
     const home = await realpath(this.o.userHome);
     const pack = join(c.dir, "0");
-    const put = async (from: string, to: string, mode: number) => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, 1); const h = await open(to, "r+"); try { await h.chmod(mode | 0o600); } finally { await h.close(); } };
+    const put = async (from: string, to: string, mode: number, made?: () => void) => {
+      await mkdir(dirname(to), { recursive: true });
+      await copyFile(from, to, 1);
+      made?.();
+      const h = await open(to, "r+");
+      try { await h.chmod(mode | 0o600); } finally { await h.close(); }
+    };
     try {
       const at = c.joins !== undefined ? await this.#joined(c) : carried === undefined ? await this.#placeChat(c, put) : c.clone === undefined ? await placeFolder(carried, pack, join(home, "MOSS")).then((x) => ({ ...x, branch: undefined, undo: () => rm(x.top, { recursive: true, force: true }) }))
         : await placeWorktree(carried, pack, c.clone, join(home, "MOSS", "worktrees", basename(c.clone)));
@@ -419,14 +440,14 @@ export class MoveHalves {
 
   /** A chat's folder, in the one place a chat's folder has here. */
   async #placeChat(c: Coming, put: (from: string, to: string, mode: number) => Promise<void>): Promise<{ top: string; path: string; branch: undefined; undo(): Promise<void> }> {
-    const top = chatFolderOf(await realpath(this.o.mossHome), c.session!), aside = `${top}.moving`;
+    const top = chatFolderOf(await realpath(this.o.mossHome), c.session!);
     await mkdir(dirname(top), { recursive: true, mode: 0o700 });
-    // (One a stop of the engine left there is older than what lies in its place.)
-    await rm(aside, { recursive: true, force: true });
-    const was = await rename(top, aside).then(() => true, () => false);
-    const undo = async () => { await rm(top, { recursive: true, force: true }); if (was) await rename(aside, top); };
+    const aside = await stepAside(top, true);
+    let made = false;
+    const undo = async () => { if (made) await rm(top, { recursive: true, force: true }); if (aside) await rename(aside, top); };
     try {
       await mkdir(top, { mode: 0o700 });
+      made = true;
       const links: { to: string; link: string }[] = [];
       for (const [i, f] of c.files.entries()) {
         if (f.kind !== "chat") continue;
@@ -439,10 +460,10 @@ export class MoveHalves {
       }
       // Last, so that nothing is written through one.
       for (const l of links) { await mkdir(dirname(l.to), { recursive: true }); await symlink(l.link, l.to); }
+      const path = await realpath(top);
+      if (aside) (c.put ??= []).push(() => rm(aside, { recursive: true, force: true }));
+      return { top: path, path, branch: undefined, undo };
     } catch (err) { await undo().catch(() => {}); throw err; }
-    if (was) (c.put ??= []).push(() => rm(aside, { recursive: true, force: true }));
-    const path = await realpath(top);
-    return { top: path, path, branch: undefined, undo };
   }
 
   /** The folder another session of the project brought, and this one's place in it (one git carries nothing of is made). */
@@ -489,12 +510,12 @@ export class MoveHalves {
   }
 
   /** A session that comes back finds its own files from before: the one that is there steps aside until the move is done. */
-  async #putAgain(c: Coming, from: string, to: string, mode: number, put: (from: string, to: string, mode: number) => Promise<void>): Promise<void> {
-    const aside = `${to}.moving`;
-    const was = await rename(to, aside).then(() => true, () => false);
-    c.undo.push(async () => { await rm(to, { force: true }); if (was) await rename(aside, to); });
-    if (was) (c.put ??= []).push(() => rm(aside, { force: true }));
-    await put(from, to, mode);
+  async #putAgain(c: Coming, from: string, to: string, mode: number, put: (from: string, to: string, mode: number, made: () => void) => Promise<void>): Promise<void> {
+    const aside = await stepAside(to, false);
+    let made = false;
+    c.undo.push(async () => { if (made) await rm(to, { force: true }); if (aside) await rename(aside, to); });
+    if (aside) (c.put ??= []).push(() => rm(aside, { force: true }));
+    await put(from, to, mode, () => { made = true; });
   }
 
   // -- handing over ---------------------------------------------------------------------------------------------------
