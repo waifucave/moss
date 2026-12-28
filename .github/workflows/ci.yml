@@ -1777,6 +1777,10 @@ jobs:
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
+      # Its own tests: the congestion controller, and what a connection does where a network takes no batches.
+      - name: The link's own tests
+        run: cargo test --release --locked --manifest-path native/link/Cargo.toml -- --nocapture
+
       - name: Install dependencies
         shell: bash
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
