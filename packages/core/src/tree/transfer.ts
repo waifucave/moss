@@ -25,7 +25,7 @@
 //   peer whether its level needs the user's answer (`tree.judge`, which takes no answer and so spends none). If any
 //   does, the user sees one card naming both computers and the whole operation, and its answer goes with the call.
 import { randomUUID } from "node:crypto";
-import { constants as FS, promises as fsp } from "node:fs";
+import { constants as FS, promises as fsp, type BigIntStats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { z } from "zod";
@@ -94,7 +94,16 @@ export interface Entry {
 /** The source's own record of an entry: what it was when sent. */
 interface Sent extends Entry {
   mtimeMs: number;
+  mtimeNs: bigint;
   ino: bigint;
+}
+
+function unchanged(e: Sent, st: BigIntStats): boolean {
+  return st.ino === e.ino && st.mtimeNs === e.mtimeNs && (e.kind !== "file" || Number(st.size) === e.size);
+}
+
+async function checkSource(fh: FileHandle, root: string, e: Sent): Promise<void> {
+  if (!unchanged(e, await fh.stat({ bigint: true }))) throw new ContractError("conflict", `${e.rel || basename(root)} changed while it was being sent`);
 }
 
 // ---- framing: 1 byte type, 4 bytes length, payload ------------------------------------------------------------------
@@ -158,7 +167,7 @@ async function walk(holder: LocalHolder, root: string, call: HolderCall, move: b
       return;
     }
     if (move && !holder.changeable(real, call)) throw new ContractError("fenced", `${name} is fenced; it can't move`);
-    const base = { rel, mode: Number(st.mode) & 0o777, mtimeMs: Number(st.mtimeMs), ino: st.ino };
+    const base = { rel, mode: Number(st.mode) & 0o777, mtimeMs: Number(st.mtimeMs), mtimeNs: st.mtimeNs, ino: st.ino };
     if (st.isDirectory()) {
       out.push({ kind: "dir", ...base });
       for (const child of (await fsp.readdir(real)).sort()) await visit(join(real, child), rel === "" ? child : `${rel}/${child}`);
@@ -188,7 +197,7 @@ async function send(stream: LinkStream, root: string, entries: readonly Sent[], 
     if (e.kind !== "file") continue;
     const fh = await fsp.open(at(root, e.rel), FS.O_RDONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW ?? 0));
     try {
-      if ((await fh.stat({ bigint: true })).ino !== e.ino) throw new ContractError("conflict", `${e.rel || basename(root)} changed while it was being sent`);
+      await checkSource(fh, root, e);
       const buf = new Uint8Array(CHUNK);
       let left = e.size ?? 0;
       let pos = 0;
@@ -199,6 +208,7 @@ async function send(stream: LinkStream, root: string, entries: readonly Sent[], 
         left -= bytesRead;
         pos += bytesRead;
       }
+      await checkSource(fh, root, e);
     } finally {
       await fh.close();
     }
@@ -221,8 +231,7 @@ async function removeSent(root: string, entries: readonly Sent[], may?: (path: s
     if (stopped !== undefined) { kept++; continue; }
     const st = await fsp.lstat(p, { bigint: true }).catch(() => null);
     if (!st) continue;
-    const same = st.ino === e.ino && Number(st.mtimeMs) === e.mtimeMs && (e.kind !== "file" || Number(st.size) === e.size);
-    if (!same) {
+    if (!unchanged(e, st)) {
       kept++;
       continue;
     }
@@ -254,9 +263,10 @@ export async function sourceHere(holder: LocalHolder, call: HolderCall, from: st
       if (sent === undefined) throw new ContractError("invalid", `${e.rel} isn't one of what is sent`);
       const fh = await fsp.open(at(src.real, e.rel), FS.O_RDONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW ?? 0));
       try {
-        if ((await fh.stat({ bigint: true })).ino !== sent.ino) throw new ContractError("conflict", `${e.rel || basename(src.real)} changed while it was being sent`);
+        await checkSource(fh, src.real, sent);
         const buf = new Uint8Array(length);
         const { bytesRead } = await fh.read(buf, 0, length, offset);
+        await checkSource(fh, src.real, sent);
         return buf.subarray(0, bytesRead);
       } finally {
         await fh.close();
@@ -415,7 +425,7 @@ function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise
 async function copyInto(root: string, e: Sent, fh: FileHandle): Promise<void> {
   const src = await fsp.open(at(root, e.rel), FS.O_RDONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW ?? 0));
   try {
-    if ((await src.stat({ bigint: true })).ino !== e.ino) throw new ContractError("conflict", `${e.rel || basename(root)} changed while it was being copied`);
+    await checkSource(src, root, e);
     const buf = new Uint8Array(CHUNK);
     let left = e.size ?? 0;
     let pos = 0;
@@ -427,6 +437,7 @@ async function copyInto(root: string, e: Sent, fh: FileHandle): Promise<void> {
       left -= bytesRead;
       pos += bytesRead;
     }
+    await checkSource(src, root, e);
   } finally {
     await src.close();
   }
