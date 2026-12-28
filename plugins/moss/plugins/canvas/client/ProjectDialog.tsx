@@ -28,12 +28,16 @@ export interface ProjectDialogProps {
 }
 
 export function ProjectDialog({ source, projects, project, onDone, onClose, ...p }: ProjectDialogProps) {
+  // The list keeps updating behind this dialog. Compare the draft with what the person opened,
+  // so an edit elsewhere doesn't look like a local request to undo it.
+  const [original] = useState(project);
   const [name, setName] = useState(project?.name ?? "");
   const [icon, setIcon] = useState<string | undefined>(project === undefined ? "rocket" : project.icon);
   const [colour, setColour] = useState<ProjectColour | undefined>(project === undefined ? "green" : project.colour);
   const [goal, setGoal] = useState(project?.goal ?? p.goal ?? "");
   const [told, setTold] = useState(project?.instructions ?? "");
-  const [kept, setKept] = useState<readonly string[]>(project?.folders ?? []);
+  const [removed, setRemoved] = useState<readonly string[]>([]);
+  const kept = (project?.folders ?? []).filter((path) => !removed.includes(path));
   const [choosing, setChoosing] = useState(p.choosing === true);
   const at = useStarting(source, project === undefined ? {} : { still: true }, true);
   const { environments, on, root, setRoot, more, setMore, recents, setRecents, agent, agentOk, pick, choices } = at;
@@ -53,8 +57,8 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
     const going = project === undefined
       ? projects.create({ name: name.trim(), ...(icon ? { icon } : {}), ...(colour ? { colour } : {}), goal: goal.trim(), instructions: told.trim(), agent: agent!, computer: root!.environment, folder: root!.folder, folders: tokens, ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}) })
       : projects.edit(project.id, {
-        ...(name.trim() !== project.name ? { name: name.trim() } : {}), ...(icon !== project.icon ? { icon: icon ?? null } : {}), ...(colour !== project.colour ? { colour: colour ?? null } : {}),
-        ...(goal.trim() !== (project.goal ?? "") ? { goal: goal.trim() || null } : {}), ...(told.trim() !== (project.instructions ?? "") ? { instructions: told.trim() || null } : {}),
+        ...(name.trim() !== original!.name.trim() ? { name: name.trim() } : {}), ...(icon !== original!.icon ? { icon: icon ?? null } : {}), ...(colour !== original!.colour ? { colour: colour ?? null } : {}),
+        ...(goal.trim() !== (original!.goal ?? "").trim() ? { goal: goal.trim() || null } : {}), ...(told.trim() !== (original!.instructions ?? "").trim() ? { instructions: told.trim() || null } : {}),
         ...(tokens.length > 0 || kept.length !== (project.folders?.length ?? 0) ? { folders: [...kept, ...tokens] } : {}),
       }).then(() => ({ project: project.id }));
     void going.then((r: { project: string; note?: string }) => { if (r.note === undefined) return onDone(r.project); setMade(r.note); setBusy(false); }, (err: unknown) => {
@@ -116,7 +120,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
                 : <span className="cv-project__folder"><MossIcon name="folder" size={16} /><span className="cv-start__word">{placeOf(project.root).name}</span><span className="cv-project__where">{project.computer}</span></span>}
               <span className="cv-project__where">{S.mainFolder}</span>
             </li>
-            {[...kept.map((path) => ({ key: path, ...placeOf(path), drop: () => setKept((l) => l.filter((x) => x !== path)) })), ...more.map((x) => ({ key: x.folder.token, name: x.folder.name, environment: x.environment, drop: () => setMore((l) => l.filter((y) => y !== x)) }))].map((f) => (
+            {[...kept.map((path) => ({ key: path, ...placeOf(path), drop: () => setRemoved((l) => [...l, path]) })), ...more.map((x) => ({ key: x.folder.token, name: x.folder.name, environment: x.environment, drop: () => setMore((l) => l.filter((y) => y !== x)) }))].map((f) => (
               <li key={f.key}>
                 <span className="cv-project__folder"><MossIcon name="folder" size={16} /><span className="cv-start__word">{f.name}</span>{where(f.environment)}</span>
                 <button type="button" className="cv-start__icon" disabled={busy} aria-label={S.leaveOut(f.name)} title={S.leaveOut(f.name)} onClick={f.drop}><MossIcon name="close" size={14} /></button>
