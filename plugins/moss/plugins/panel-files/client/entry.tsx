@@ -12,7 +12,7 @@ import { previewTypeOf } from "./media";
 import { CommandOutput } from "./CommandOutput";
 import { FilesPanel, FilesTitle, openersFor } from "./FilesPanel";
 import { S } from "./strings";
-import type { FileEntry, FilesTitleProps } from "./types";
+import type { FileEntry, FilesPanelProps, FilesTitleProps } from "./types";
 
 export interface FilesEntryProps {
   /** One saved stream, opened in its own tab without the folder tree. */
@@ -45,7 +45,7 @@ function SessionFiles({ props }: { props: FilesEntryProps }) {
   const { entries: openers } = useSpotEntries("file.open");
   const [where, setWhere] = useState<FilesTitleProps | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
-  const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string; binary?: true } | undefined>(undefined);
+  const [open, setOpen] = useState<FilesPanelProps["open"]>();
   const selection = useRef(0);
   const [matches, setMatches] = useState<{ query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean } | undefined>(undefined);
 
@@ -107,7 +107,7 @@ function SessionFiles({ props }: { props: FilesEntryProps }) {
     if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
     // A file the read refuses as not text opens only where a plugin offers to open its extension (`file.open`): its ways in show.
     else files.readText(path).then((text) => { if (selection.current === n) setOpen({ path, text }); }, () => {
-      if (selection.current === n && openersFor(path, openers).length > 0) setOpen({ path, text: "", binary: true });
+      if (selection.current === n) setOpen(openersFor(path, openers).length > 0 ? { path, text: "", binary: true } : { path, text: "", failed: true });
     });
   };
   useEffect(() => {
