@@ -4,19 +4,17 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.ui.KeepNotification
 import com.waifucave.moss.phone.ui.ReplyNotification
 import org.junit.Assert.*
-import org.junit.Rule
+import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -74,28 +72,33 @@ class KeepNotificationPictureTest(private val dark: Boolean) {
         }
     }
 
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @OptIn(ExperimentalRoborazziApi::class)
     private fun capture(name: String, build: (Context) -> Notification.Builder) {
         val base = ApplicationProvider.getApplicationContext<Context>()
         val config = Configuration(base.resources.configuration)
         config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
         val context = base.createConfigurationContext(config)
         val views = build(context).createContentView()
-        compose.runOnUiThread {
-            compose.activity.actionBar?.hide()
-            val shade = FrameLayout(ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_DayNight))
-            shade.setBackgroundColor(if (dark) 0xFF1B1B1D.toInt() else 0xFFE9E9EC.toInt())
-            shade.setPadding(32, 160, 32, 0)
-            val card = FrameLayout(shade.context)
-            card.setBackgroundColor(if (dark) 0xFF2B2B2E.toInt() else 0xFFFFFFFF.toInt())
-            card.addView(views.apply(shade.context, card))
-            shade.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            compose.activity.setContentView(shade)
+        val shade = FrameLayout(ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_DayNight))
+        shade.setBackgroundColor(if (dark) 0xFF1B1B1D.toInt() else 0xFFE9E9EC.toInt())
+        shade.setPadding(32, 160, 32, 0)
+        val card = FrameLayout(shade.context)
+        card.setBackgroundColor(if (dark) 0xFF2B2B2E.toInt() else 0xFFFFFFFF.toInt())
+        card.addView(views.apply(shade.context, card))
+        shade.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // This is a platform RemoteViews template with no Compose or window content. Lay it out
+        // and draw it synchronously into one owned bitmap, without a hardware window readback.
+        val metrics = context.resources.displayMetrics
+        fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+        shade.measure(exact(metrics.widthPixels), exact(metrics.heightPixels))
+        shade.layout(0, 0, shade.measuredWidth, shade.measuredHeight)
+        check(card.width > 0 && card.height > 0)
+        val bitmap = Bitmap.createBitmap(metrics, shade.width, shade.height, Bitmap.Config.ARGB_8888)
+        shade.draw(Canvas(bitmap))
+        val out = File("build/outputs/roborazzi").apply { mkdirs() }
+        File(out, "$name-${if (dark) "dark" else "light"}.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
-        compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/$name-${if (dark) "dark" else "light"}.png")
     }
 
     @Test fun replyPicture() {
