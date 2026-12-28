@@ -263,7 +263,8 @@ final class FormulaDrawing {
         // Where `MathImage` puts the line, from the picture's foot.
         let high = max(layout.ascent + layout.descent, size / 2)
         let below = (picture.size.height - 2 * edge - high) / 2 + layout.descent + edge
-        return FormulaDrawing(picture.withRenderingMode(ink == nil ? .alwaysTemplate : .alwaysOriginal), below)
+        // The picture knows its own line: lowered with `baselineOffset`, it would keep its whole height above the words' line as well.
+        return FormulaDrawing(picture.withRenderingMode(ink == nil ? .alwaysTemplate : .alwaysOriginal).withBaselineOffset(fromBottom: below), below)
     }
 
     /// One nested past what anyone writes, or that asks for a size of pages, stays as typed.
@@ -366,7 +367,7 @@ extension Text {
         var all = Text(verbatim: "")
         for (formula, range) in words.runs[ReplyFormulaKey.self] {
             if let formula, let drawing = FormulaDrawing.of(formula, letters: letters, dark: dark) {
-                all = Text("\(all)\(Text(Image(uiImage: drawing.image)).baselineOffset(-drawing.below))")
+                all = Text("\(all)\(Text(Image(uiImage: drawing.image)))")
             } else { all = Text("\(all)\(plain(AttributedString(words[range])))") }
         }
         return all
