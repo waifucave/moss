@@ -338,14 +338,19 @@ class CodePanelPicturesTest(private val dark: Boolean) {
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
-    fun codeSettingsSnapshot() {
+    fun codeSettingsSnapshot() = codeSettingsSnapshot(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun codeSettingsSnapshotLargest() = codeSettingsSnapshot(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun codeSettingsSnapshot(scale: Float) {
         val fields = listOf("ui.codeTheme" to "warm", "ui.codeFont" to "monospace").map { (id, value) ->
             com.waifucave.moss.phone.model.SettingsEntry(id, "appearance", id, apps = listOf("moss-code"), kind = "text",
                 value = com.waifucave.moss.phone.model.SettingValue.Text(value))
         }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
-                Themed(dark, 1f) { MossTheme(dark) {
+                Themed(dark, scale) { MossTheme(dark) {
                     Surface(Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
                         Column {
                             com.waifucave.moss.phone.ui.WorkHeading(phoneText("Settings as JSON"))
@@ -356,16 +361,21 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             }
         }
         compose.onNodeWithTag("settings-json").assertIsDisplayed()
-        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (dark) "dark" else "light"}.png")
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-settings-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
-    fun saveWithoutOpeningViewer() {
+    fun saveWithoutOpeningViewer() = saveWithoutOpeningViewer(1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun saveWithoutOpeningViewerLargest() = saveWithoutOpeningViewer(2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun saveWithoutOpeningViewer(scale: Float) {
         val client = com.waifucave.moss.phone.client.FakeEngineClient()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
-                Themed(dark, 1f) { MossTheme(dark) {
+                Themed(dark, scale) { MossTheme(dark) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MossTheme.colors.background, contentColor = MossTheme.colors.text) {
                         Column {
                             com.waifucave.moss.phone.ui.WorkHeading(phoneText("Outputs"))
@@ -376,7 +386,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             }
         }
         compose.onNodeWithTag("save-output").assertIsDisplayed().assertIsEnabled()
-        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (dark) "dark" else "light"}.png")
+        captureScreenRoboImage("build/outputs/roborazzi/last-gaps-output-${if (scale > 1f) "largest-" else ""}${if (dark) "dark" else "light"}.png")
     }
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletOutput() = output("tablet")
