@@ -943,3 +943,59 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertFalse(ScreenInput.text("a\nb").json.contains("\n"), "one line: a newline in the text is escaped")
     }
 }
+
+extension ScreenWatchTests {
+    func testFanStaysOutOnTheWayBackToEitherEndAtEveryHeight() {
+        let actions = ScreenFanAct.allCases
+        for y in [CGFloat(0), 400, 800] {
+            for (dy, end) in [(CGFloat(-136), ScreenFanAct.search), (136, .screenshot)] {
+                var fan = ScreenFanPull()
+                let start = CGPoint(x: 4, y: y)
+                fan.move(from: start, to: CGPoint(x: 84, y: y), height: 800, acts: actions)
+                guard let center = fan.middle else { return XCTFail("closed") }
+                XCTAssertTrue((165...635).contains(center))
+                fan.move(from: start, to: CGPoint(x: 12, y: center + dy), height: 800, acts: actions)
+                XCTAssertEqual(fan.out, 1)
+                XCTAssertEqual(fan.release(), end)
+                XCTAssertNil(fan.middle)
+            }
+        }
+        var fan = ScreenFanPull()
+        fan.move(from: .zero, to: CGPoint(x: 40, y: 1), height: 390, acts: actions)
+        XCTAssertNil(fan.release())
+        XCTAssertTrue(fan.stays)
+        XCTAssertEqual(fan.out, 1)
+    }
+
+    func testFanUsesTheWatchedSystemsShortcutsAndCurrentFrame() async {
+        for os in [ComputerOs.macos, .windows, .linux] {
+            let client = fake()
+            var display = main
+            display.os = os
+            let model = ScreenWatchModel(display: display, client: client)
+            XCTAssertTrue(model.fanActions.isEmpty)
+            model.start()
+            await until("the picture and clipboard") { model.seen && model.canShareClipboard }
+            let watch = (await client.screenWatches)[0]
+            XCTAssertEqual(model.fanActions, ScreenFanAct.allCases)
+            XCTAssertNotNil(model.screenshot())
+            model.toggle(.shift)
+            for action in [ScreenFanAct.search, .windows, .undo] { model.shortcut(action) }
+            let keys: [(UInt16, [ScreenModifier])]
+            switch os {
+            case .macos: keys = [(49, [.command]), (126, [.control]), (6, [.command])]
+            case .windows: keys = [(1, [.command]), (48, [.command]), (6, [.control])]
+            case .linux: keys = [(55, []), (55, []), (6, [.control])]
+            }
+            XCTAssertEqual(watch.inputs, keys.flatMap { [ScreenInput.keyDown(code: $0.0, flags: $0.1), .keyUp(code: $0.0, flags: $0.1)] })
+            XCTAssertTrue(model.heldForNext.contains(.shift))
+            watch.say(.session(ScreenSession()))
+            await until("without clipboard") { model.session?.clip == false }
+            XCTAssertEqual(model.fanActions, [.search, .windows, .keyboard, .undo, .screenshot])
+            watch.say(.session(ScreenSession(locked: true)))
+            await until("locked") { model.session?.locked == true }
+            XCTAssertEqual(model.fanActions, [.keyboard])
+            model.stop()
+        }
+    }
+}

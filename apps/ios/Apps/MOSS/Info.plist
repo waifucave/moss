@@ -43,6 +43,8 @@
 	<string>MOSS finds your own environments on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>MOSS uses the microphone for on-device dictation or, when you start a voice conversation, to send your voice through the linked environment to the voice provider you chose.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>MOSS adds a picture to your photos only when you choose to save it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.</string>
 	<key>MossBuiltAt</key>

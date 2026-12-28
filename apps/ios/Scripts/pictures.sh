@@ -984,6 +984,37 @@ print_new() {
   done
 }
 
+# Hold each end of the fan for a picture. Record the actual slide to Search on the phone.
+if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    if [ "$device" = ipad ]; then alone "$SIM" "$TABLET"; fi
+    xcrun simctl ui "$udid" appearance light
+    log="$DD/fan-$device.log"
+    TEST_RUNNER_MOSS_FAN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/ScreenFanUITests > "$log" 2>&1 &
+    test_pid=$!
+    while [ "$device" = iphone ] && kill -0 "$test_pid" 2>/dev/null; do
+      container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+      if [ -n "$container" ] && [ -f "$container/tmp/fan-film" ]; then
+        xcrun simctl io "$udid" recordVideo --codec=h264 --force "$OUT/moss-fan-slide.mp4" >/dev/null 2>&1 &
+        video_pid=$!
+        while [ -f "$container/tmp/fan-film" ] && kill -0 "$test_pid" 2>/dev/null; do sleep 0.5; done
+        kill -INT "$video_pid" 2>/dev/null || true
+        wait "$video_pid" || true
+        break
+      fi
+      sleep 0.5
+    done
+    wait "$test_pid" || picture_failure=1
+    grep -E 'Test Case|error:|Executed' "$log" | cut -c1-500 | tail -30
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-fan-"$device"-*.png "$OUT/" || picture_failure=1
+    print_new
+  done
+  alone "$TABLET" "$SIM"
+fi
+
 # A computer's screen in both apps (UITests/Shared/RemoteScreenUITests.swift): on the phone, on the largest one, whose width is a tablet's to iOS once it is
 # turned (there also the turning itself), and on an iPad.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then

@@ -91,6 +91,9 @@ public struct ScreenWatchScreen: View {
     @State private var shown = false
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
+    @State private var searching = false
+    @State private var shot: UIImage?
+    @State private var shotFailed = false
     /// The buttons that lie over the picture's edge are there.
     @State private var buttonsOver = true
     @Environment(\.dismiss) private var dismiss
@@ -106,9 +109,19 @@ public struct ScreenWatchScreen: View {
             Group {
                 if !shown, !model.seen { opening } else if wide { lying(page) } else { upright(page.size) }
             }
+            .overlay {
+                if !model.fanActions.isEmpty, model.seen {
+                    ScreenFan(acts: model.fanActions, typing: typing, act: fan)
+                        .id(model.fanActions)
+                }
+            }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
         }
+        .sheet(isPresented: Binding(get: { shot != nil }, set: { if !$0 { shot = nil } })) {
+            if let shot { ScreenShotSheet(image: shot).presentationDetents([.medium, .large]) }
+        }
+        .alert(phoneText("Couldn’t share this file."), isPresented: $shotFailed) {}
         .onChange(of: model.seen, initial: true) { _, came in
             // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
             if came, !shown { shown = true; PhoneOrientation.tell() }
@@ -123,6 +136,22 @@ public struct ScreenWatchScreen: View {
         .onChange(of: scenePhase == .active && model.state == .live, initial: true) { _, seen in PhoneAwake.keep(seen) }
         .onAppear { PhoneOrientation.mayTurn(true) }
         .onDisappear { model.stop(); PhoneAwake.keep(false); PhoneOrientation.mayTurn(false) }
+    }
+
+    private func fan(_ action: ScreenFanAct) {
+        guard model.fanActions.contains(action) else { return }
+        switch action {
+        case .keyboard: searching = false; typing.toggle()
+        case .search: model.shortcut(action); searching = true; typing = true
+        case .windows, .undo: model.shortcut(action)
+        case .copy: model.copy()
+        case .paste:
+            let given = UIPasteboard.general.itemProviders
+            Task { [model] in model.paste(await ScreenClipboard.clip(from: given)) }
+        case .screenshot:
+            shot = model.screenshot()
+            shotFailed = shot == nil
+        }
     }
 
     /// Until the first picture there is the page that opened, and what went wrong.
@@ -298,7 +327,7 @@ public struct ScreenWatchScreen: View {
             .onChange(of: geo.size, initial: true) { _, size in
                 zoom.lay(room: size, display: model.display.size)
                 // The keyboard took its room: the last place he clicked, where he writes, stays in sight.
-                if typing { zoom.follow(model.pointer.position, display: model.display.size) }
+                if typing { zoom.follow(searching ? CGPoint(x: model.display.width / 2, y: model.display.height * 0.2) : model.pointer.position, display: model.display.size) }
             }
             .onChange(of: ObjectIdentifier(model)) { _, _ in
                 zoom = ScreenZoom()
@@ -375,7 +404,7 @@ public struct ScreenWatchScreen: View {
     // MARK: The controls
 
     private var keyboardButton: some View {
-        control(typing ? .hideKeyboard : .keyboard, typing ? phoneText("Hide keyboard") : phoneText("Keyboard"), "screen-keyboard") { typing.toggle() }
+        control(typing ? .hideKeyboard : .keyboard, typing ? phoneText("Hide keyboard") : phoneText("Keyboard"), "screen-keyboard") { searching = false; typing.toggle() }
     }
 
     /// Upright, in a row under the picture.
