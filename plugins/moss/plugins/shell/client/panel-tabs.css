@@ -19,11 +19,14 @@
      and, in MOSS Code's window, the same middle. */
   padding: 0 var(--moss-space-s) 2px;
   overflow-x: auto;
-  /* What is brought into view (a tab the keyboard reaches) stands clear of + and the signs, which lie over the row's end. */
-  scroll-padding: 0 calc(var(--moss-space-s) + var(--cl-row-end, 0px) + 36px) 0 var(--moss-space-s);
+  /* What is brought into view (a tab the keyboard reaches) stands clear of the list's arrow, + and the signs, which lie over the row's end. */
+  scroll-padding: 0 calc(var(--moss-space-s) + var(--cl-row-end, 0px) + var(--cl-row-list, 0px) + 36px) 0 var(--moss-space-s);
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-plugin-moss-bar-tint);
   scrollbar-width: none;
+  /* Nothing of a name is drawn under a cross that lies over it (26 from the tab's end); one that is cut fades out before that. */
+  --cl-under-cross: linear-gradient(to left, transparent 26px, var(--moss-color-text) 29px);
+  --cl-before-cross: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px - var(--cl-fade) / 2), transparent calc(100% - 18px));
 }
 
 /* This window's bar has its content in the middle of the 44 over its line (styles.css, .cl-window__bar): so has the panel's row. */
@@ -34,7 +37,7 @@
 /* With the panel open its row is the one beside the window's own buttons (Windows and Linux). */
 .cl-window__panel .cl-panel-tabs {
   padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
-  scroll-padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px) + var(--cl-row-end, 0px) + 36px);
+  scroll-padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px) + var(--cl-row-end, 0px) + var(--cl-row-list, 0px) + 36px);
 }
 
 .cl-panel-tabs::-webkit-scrollbar {
@@ -50,7 +53,7 @@
   background: var(--moss-color-text-muted);
 }
 
-/* + stands beside the tabs: as high as a tab, square, with a tab's corner. */
+/* + and the list's arrow before it stand beside the tabs: as high as a tab, square, with a tab's corner. */
 .cl-panel-tabs__new {
   display: inline-flex;
   flex: none;
@@ -67,7 +70,7 @@
 }
 
 .cl-panel-tabs__new:hover,
-.cl-panel-tabs__new[data-active] {
+.cl-panel-tabs__new:is([data-active], [data-open-tabs][aria-expanded="true"]) {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
 }
@@ -259,11 +262,56 @@
   margin-right: -1.5px;
 }
 
-/* A panel tab is as wide as its name, between 120 and 220 px, and the tabs give way together when the row is full: a short name
-   ("moss") does not keep a wide box while its neighbour is cut. The session strip's tabs keep their own sizes. */
+/* A panel tab is as wide as its name, from 120 px. The one in front shows its whole name (up to a tab's widest in the window, 360 px); another is 134 at
+   most, and a longer name fades at its end. When the row is full the others give way first. The session strip's tabs keep their own sizes. */
 .cl-panel-tabs .cl-tab:not([data-compact]) {
   flex: 0 1 auto;
-  max-width: 220px;
+}
+
+.cl-panel-tabs .cl-tab:not([data-compact], [data-active]) {
+  flex-shrink: 1000;
+  max-width: 134px;
+}
+
+/* A tab behind has no cross at rest, so a long name has the cross's room too, up to as far from the tab's end as its picture is from its start. The
+   room the cross takes is the name's last neighbour (::after) and the first to give way: a short name's tab is as wide as it is in front. Under the
+   pointer or the keyboard the cross comes over the name's end, and the name fades out before it: neither the tab nor its name moves. */
+.cl-panel-tabs .cl-tab:not([data-compact], [data-active]) .cl-tab__close {
+  z-index: 1;
+  margin-left: -26px;
+}
+
+.cl-panel-tabs .cl-tab:not([data-compact], [data-active]) .cl-tab__main {
+  padding-right: var(--moss-control-tab-padding);
+}
+
+.cl-panel-tabs .cl-tab:not([data-compact], [data-active]) .cl-tab__main::after {
+  flex: 0 1000 19px;
+  min-width: 0;
+  margin-left: -6px;
+  content: "";
+}
+
+@media (hover: hover) {
+  .cl-panel-tabs .cl-tab:not([data-compact], [data-active]):hover .cl-tab__main {
+    -webkit-mask-image: var(--cl-under-cross);
+    mask-image: var(--cl-under-cross);
+  }
+
+  .cl-panel-tabs .cl-tab:not([data-compact], [data-active]):hover .cl-tab__title:is([data-cut], :has([data-cut])) {
+    -webkit-mask-image: var(--cl-before-cross);
+    mask-image: var(--cl-before-cross);
+  }
+}
+
+.cl-panel-tabs .cl-tab:not([data-compact], [data-active]):has(:focus-visible) .cl-tab__main {
+  -webkit-mask-image: var(--cl-under-cross);
+  mask-image: var(--cl-under-cross);
+}
+
+.cl-panel-tabs .cl-tab:not([data-compact], [data-active]):has(:focus-visible) .cl-tab__title:is([data-cut], :has([data-cut])) {
+  -webkit-mask-image: var(--cl-before-cross);
+  mask-image: var(--cl-before-cross);
 }
 
 /* A tab with no room left for a readable name (layoutFor): its icon alone (its name is on hover and for a screen reader). */
@@ -277,7 +325,7 @@
   width: 14px;
 }
 
-/* + stays in view: beside the last tab while there is room, else before the signs at the row's end, over the tabs scrolling past. */
+/* + stays in view, and the list's arrow before it: beside the last tab while there is room, else before the signs at the row's end, over the tabs scrolling past. */
 .cl-panel-tabs__new-wrap {
   position: sticky;
   right: var(--cl-row-end, 0px);

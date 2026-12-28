@@ -65,7 +65,8 @@ export function Name({ title, others, className, onCut }: { title: string; other
   const a = useCut(split ? stem : whole, [title, split?.stem]);
   const b = useCut(tail, [title, split?.tail]);
   const cut = a || b;
-  useEffect(() => { onCut?.(cut); }, [cut, onCut]);
+  // Before the picture is drawn: what follows from a cut name (the arrow of the row's list) comes with it, not a moment after.
+  useLayoutEffect(() => { onCut?.(cut); }, [cut, onCut]);
   if (split === undefined) return <span className={className} ref={whole}>{title}</span>;
   return (
     <span className={`${className} cl-tab__title--split`}>
@@ -89,6 +90,8 @@ export interface TabPillProps {
   /** Too narrow for a readable name: the icon alone, the name on hover and for a screen reader. */
   compact?: boolean;
   closeLabel: string;
+  /** Told whether the name is cut, whenever that changes. */
+  onCut?: (cut: boolean) => void;
   onSelect: () => void;
   onClose?: () => void;
   tabIndex?: number;
@@ -97,10 +100,11 @@ export interface TabPillProps {
   outer?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | undefined>;
 }
 
-export function TabPill({ row, title, others, selected, icon, lead, mark, compact = false, closeLabel, onSelect, onClose, tabIndex, onKeyDown, outer }: TabPillProps) {
+export function TabPill({ row, title, others, selected, icon, lead, mark, compact = false, closeLabel, onCut, onSelect, onClose, tabIndex, onKeyDown, outer }: TabPillProps) {
   const panel = row === "panel";
   const pill = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
+  useLayoutEffect(() => { onCut?.(cut); }, [cut]);
   // The copy over the neighbours: where the pill is, in the window's coordinates, and the window it is drawn into.
   const [float, setFloat] = useState<{ host: HTMLElement; left: number; top: number; width: number; height: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

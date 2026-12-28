@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
+import { contrast } from "../../base-theme/src/index";
+import { TAB_READABLE, TAB_WIDEST } from "../client/PanelTabRow";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
 const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
@@ -317,12 +319,39 @@ describe("the line and the handle (docs/brand.md)", () => {
     expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
     expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
     expect(decl(rules, ".cl-window .cl-tab + .cl-tab::before", "content")).toBe("none");
-    // The open tab alone has a ground, a rim of the line's width and, at rest, its close mark.
+    // The open tab alone has a ground, a rim and, at rest, its close mark.
     const of = (prelude: string, property: string) => rules.find((r) => r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
     const OPEN = ".cl-window .cl-tab:is([data-selected], [data-active], [data-on])";
-    expect([of(OPEN, "background"), of(".cl-window .cl-tab", "background")]).toEqual(["var(--moss-color-control)", undefined]);
-    expect(of(OPEN, "box-shadow")).toContain("inset 0 0 0 var(--moss-line-width)");
+    expect([of(OPEN, "background"), of(OPEN, "box-shadow"), of(".cl-window .cl-tab", "background")]).toEqual(["var(--cl-tab-ground)", "var(--cl-tab-edge)", undefined]);
     expect(of(".cl-window .cl-tab:not([data-selected], [data-active], .cl-tab-float, :hover, :has(:focus-visible)) .cl-tab__close", "visibility")).toBe("hidden");
+  });
+
+  test("the window's tabs, the sessions' and the panel's: in light a white one in front with a fine rim and a soft shadow and the others in the quiet grey; in dark a raised one with a rim of one line and all in the text's colour", () => {
+    const root = Object.fromEntries(rules.filter((r) => r.prelude === ".cl-window" && r.context.length === 0).flatMap((r) => r.declarations).map((d) => [d.property, d.value.replace(/\s+/g, " ")]));
+    const mix = (n: number, on: string) => `color-mix(in srgb, var(--moss-color-text) ${n}%, ${on})`;
+    expect([root["--cl-tab-ground"], root["--cl-tab-quiet"]]).toEqual(["light-dark(var(--moss-color-surface), var(--moss-color-control))", "light-dark(var(--moss-color-text-muted), var(--moss-color-text))"]);
+    expect(root["--cl-tab-edge"]).toBe([
+      `inset 0 0 0 var(--moss-line-width) light-dark(transparent, ${mix(12, "var(--moss-color-control)")})`,
+      `0 0 0 0.5px light-dark(${mix(11, "transparent")}, transparent)`,
+      `0 1px 3px light-dark(${mix(11, "transparent")}, transparent)`,
+    ].join(", "));
+    expect(decl(rules, ".cl-window .cl-tab", "color")).toBe("var(--cl-tab-quiet)");
+    // The one in front, a hovered one and its copy are the text's colour; the panel's sheet gives a tab no ground, rim or colour of its own.
+    expect(rules.find((r) => r.prelude === ".cl-window .cl-tab:is([data-selected], [data-active], .cl-tab-float, :hover)")?.declarations).toContainEqual(expect.objectContaining({ property: "color", value: "var(--moss-color-text)" }));
+    expect(rules.find((r) => r.prelude === ".cl-window .cl-tab:is([data-selected], [data-active], .cl-tab-float, :hover)")?.declarations.length).toBe(1);
+    expect(tabsCss.filter((r) => /\.cl-tab\b/.test(r.prelude)).flatMap((r) => r.declarations.map((d) => d.property)).filter((p) => ["background", "box-shadow", "color"].includes(p))).toEqual([]);
+    // The strip clips what stands outside its tabs: room for the shadow, given back.
+    expect([decl(rules, ".cl-window .cl-tabs__scroll", "padding"), decl(rules, ".cl-window .cl-tabs__scroll", "margin")]).toEqual(["5px 2px", "-5px -2px"]);
+  });
+
+  test("a tab behind reads at 4.5:1 or more in light and dark, at rest and under the pointer", () => {
+    const resolved = JSON.parse(readFileSync(join(import.meta.dir, "../../base-theme/tokens.resolved.json"), "utf8")) as Record<"light" | "dark", Record<string, string>>;
+    const low = (["light", "dark"] as const).flatMap((s) => {
+      const t = resolved[s], ink = s === "light" ? t["plugin.moss.quiet"]! : t["color.text"]!;
+      return [[ink, t["color.surface"]!], [t["color.text"]!, t["state.hover.background"]!], [t["color.text"]!, s === "light" ? t["color.surface"]! : t["color.control"]!]]
+        .filter(([a, b]) => contrast(a!, b!) < 4.5).map((p) => `${s} ${p.join(" on ")}`);
+    });
+    expect(low).toEqual([]);
   });
 
   test("another tab's close mark comes under the pointer and with the keyboard's focus, never for a finger; a narrow tab's comes over its name, which fades before it, and moves nothing", () => {
@@ -436,10 +465,23 @@ describe("the panel filling the area", () => {
     expect(rules.filter((r) => r.prelude.includes("[data-panel-full]")).flatMap((r) => r.declarations).map((d) => `${d.property}:${d.value}`)).not.toContain("display:none");
   });
 
-  test("a panel tab is as wide as its name, 120 to 220 px, and the tabs give way together; the session strip's are unchanged", () => {
+  const BEHIND = ".cl-panel-tabs .cl-tab:not([data-compact], [data-active])";
+  test("a panel tab is as wide as its name from 120 px: the one in front whole, another 134 at most and the first to give way; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
-    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBe("220px");
-    expect(decl(rules, ".cl-tab", "min-width")).toBe("120px");
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBeUndefined();
+    expect([decl(tabsCss, BEHIND, "max-width"), decl(tabsCss, BEHIND, "flex-shrink")]).toEqual(["134px", "1000"]);
+    expect([decl(rules, ".cl-tab", "min-width"), decl(rules, ".cl-window .cl-tab", "max-width")]).toEqual([`${TAB_READABLE}px`, `${TAB_WIDEST}px`]);
+  });
+
+  test("a panel tab behind gives a long name the hidden cross's room and a short one keeps it: the cross takes no width, comes over the name's end, and moves nothing", () => {
+    // 20 wide and 6 after it, as the window's tabs have it: given back by the margin before it.
+    expect([decl(rules, ".cl-tab__close", "width"), decl(rules, ".cl-window .cl-tab__close", "margin")]).toEqual(["20px", "0 6px 0 3px"]);
+    expect([decl(tabsCss, `${BEHIND} .cl-tab__close`, "margin-left"), decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")]).toEqual(["-26px", "1"]);
+    // The room itself (10 + 19 = 3 + 20 + 6) is the first to give way.
+    expect([decl(tabsCss, `${BEHIND} .cl-tab__main::after`, "flex"), decl(tabsCss, `${BEHIND} .cl-tab__main::after`, "margin-left"), decl(rules, ".cl-tab__main", "gap")]).toEqual(["0 1000 19px", "-6px", "6px"]);
+    // The pointer and the keyboard change only what is painted.
+    expect([...new Set(tabsCss.filter((r) => r.prelude.startsWith(BEHIND) && /:hover|:focus/.test(r.prelude)).flatMap((r) => r.declarations.map((d) => d.property)))].sort()).toEqual(["-webkit-mask-image", "mask-image"]);
+    expect(tabsCss.filter((r) => r.prelude.startsWith(BEHIND) && r.prelude.includes(":hover")).map((r) => r.context.join())).toEqual(["@media (hover: hover)", "@media (hover: hover)"]);
   });
 
   test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {

@@ -327,6 +327,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   const panel = "button.cl-panel-toggle[aria-label=Panel]";
   if (ONLY.includes("bedrock")) await scene("bedrock", 120_000, async () => (await import("./bedrock-scene")).bedrockScene({ cdp, rpc, key, press, doc, shoot, type, dummyKey: ctx.dummyKey }));
   if (ONLY.includes("claude-on-google")) await scene("claude-on-google", 180_000, async () => (await import("./claude-on-google-scene")).claudeOnGoogleScene({ cdp, rpc, key, press, doc, shoot, type }));
+  if (ONLY.includes("panel-tabs")) await scene("panel-tabs", 420_000, async () => (await import("./tabs-scene")).tabsScene({ cdp, press, shoot, doc, key, point, page }));
   if (ONLY.includes("whiteboard")) await scene("whiteboard", 180_000, async () => (await import("./whiteboard-scene")).whiteboardScene({ cdp, press, doc, shoot }));
   if (ONLY.includes("data-page")) await scene("data-page", 240_000, async () => (await import("./data-page-scene")).dataPageScene({
     cdp, press, doc, shoot, turns, shop, computer, ask: async (words, n) => { await send(work, words); await ended(work, n); await end(); },

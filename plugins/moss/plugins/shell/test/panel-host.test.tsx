@@ -4,7 +4,7 @@ import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
 import { firstOf, type PanelOption, PanelOptions } from "../client/PanelOptions";
-import { FULL_SLOT, layoutFor, PanelTabRow, revealFront, roomOf, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
+import { FULL_SLOT, layoutFor, LIST_SLOT, listComes, PanelTabRow, revealFront, roomOf, TAB_GAP, TAB_ICON, TAB_READABLE, wholeWidth } from "../client/PanelTabRow";
 import { belongsIn, PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
 import type { PanelView } from "../client/panel-types";
@@ -176,7 +176,60 @@ describe("the row, the options page and the host", () => {
     }
   });
 
-  test("the list at the end of a narrow row names and selects the open tabs in their order", () => {
+  test("the tab in front keeps its whole name while the row has the room: the others go to their icons first, and it never takes more than those leave", () => {
+    const front = 220, others = 2 * TAB_READABLE, rest = 52 + 3 * TAB_GAP;
+    expect(layoutFor(front + others + rest, 3, 1, 0, front)).toEqual({ compact: false, icons: [] });
+    expect(layoutFor(front + others + rest - 1, 3, 1, 0, front)).toEqual({ compact: false, icons: [2] });
+    expect(layoutFor(front + 2 * TAB_ICON + rest, 3, 1, 0, front)).toEqual({ compact: false, icons: [0, 2] });
+    // Less than its name and two icons: it keeps the rest of the room, and its name fades there.
+    expect(layoutFor(TAB_READABLE + 2 * TAB_ICON + rest, 3, 1, 0, front)).toEqual({ compact: false, icons: [0, 2] });
+    expect(layoutFor(TAB_READABLE + 2 * TAB_ICON + rest - 1, 3, 1, 0, front)).toEqual({ compact: true, icons: [0, 1, 2] });
+    // What it takes is its width now and what its name lacks (of one in two parts, what each lacks).
+    const tab = document.createElement("div");
+    tab.innerHTML = '<span class="cl-tab__title cl-tab__title--split"><span class="cl-tab__stem"></span><span class="cl-tab__tail"></span></span>';
+    const sized = (e: Element, o: Record<string, number>) => { for (const [k, value] of Object.entries(o)) Object.defineProperty(e, k, { value }); };
+    sized(tab, { offsetWidth: 140 }); sized(tab.children[0]!, { scrollWidth: 300, clientWidth: 90 }); sized(tab.querySelector(".cl-tab__stem")!, { scrollWidth: 110, clientWidth: 40 }); sized(tab.querySelector(".cl-tab__tail")!, { scrollWidth: 50, clientWidth: 50 });
+    expect(wholeWidth(tab)).toBe(210);
+  });
+
+  /** The row with names of which those in `cut` do not fit, as a layout would measure them. */
+  const withCut = (px: number, cut: readonly string[], ui: ReactElement) => {
+    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get(this: HTMLElement) { return cut.includes(this.textContent ?? "") ? px + 40 : px; } });
+    try { return widthed(px, ui); } finally { if (was) Object.defineProperty(HTMLElement.prototype, "scrollWidth", was); else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth; }
+  };
+
+  test("the list's arrow comes when a name is cut or a tab is its icon alone, right after the last tab and before +; with short names, or one tab, there is none", () => {
+    expect([listComes(1, 0, 0), listComes(2, 0, 0), listComes(1, 0, 1), listComes(3, 0, 1), listComes(3, 1, 0)]).toEqual([false, false, false, true, true]);
+    const arrow = () => document.querySelector<HTMLElement>("[data-open-tabs]");
+    widthed(900, row());
+    expect(arrow()).toBeNull();
+    cleanup();
+    withCut(900, ["Terminal"], row({ onHide: none }));
+    const strip = document.querySelector(".cl-panel-tabs")!;
+    expect([...strip.children].map((e) => e.className.split(" ")[0])).toEqual(["cl-tab", "cl-tab", "cl-panel-tabs__new-wrap", "cl-panel-tabs__end"]);
+    // One group that stays in view: the arrow, then +, of one size.
+    const wrap = strip.querySelector(".cl-panel-tabs__new-wrap")!;
+    expect([...wrap.querySelectorAll("button")].map((b) => [b.className, b.getAttribute("aria-label")])).toEqual([["cl-panel-tabs__new", "Panel tabs"], ["cl-panel-tabs__new", "New tab"]]);
+    expect(strip.querySelector(".cl-panel-tabs__end")!.contains(arrow())).toBe(false);
+    expect((strip as HTMLElement).style.getPropertyValue("--cl-row-list")).toBe(`${LIST_SLOT}px`);
+    cleanup();
+    // Two tabs with room for one name: the other is its icon, and the arrow is there.
+    widthed(2 * (TAB_READABLE + TAB_GAP) + 51, row());
+    expect(arrow()).not.toBeNull();
+  });
+
+  test("a tab whose name was cut and is closed takes the arrow with it", () => {
+    let three = T.EMPTY_TABS;
+    for (const kind of ["terminal", "diff", "files"]) three = T.openTab(three, kind);
+    const names = (m: T.PanelTabs) => <PanelTabRow model={m} look={(t) => ({ title: t.kind, icon: <i /> })} onFront={none} onClose={none} onNew={none} />;
+    const { rerender } = withCut(900, ["diff"], names(three));
+    expect(document.querySelector("[data-open-tabs]")).not.toBeNull();
+    rerender(names(T.closeTab(three, three.tabs[1]!.id)));
+    expect(document.querySelector("[data-open-tabs]")).toBeNull();
+  });
+
+  test("the list of a narrow row names and selects the open tabs in their order", () => {
     const onFront = mock((_id: string) => undefined);
     widthed(182, row({ onFront }));
     fireEvent.click(screen.getByRole("button", { name: "Panel tabs" }));
@@ -198,7 +251,7 @@ describe("the row, the options page and the host", () => {
     // One name (the front tab's) and four icons. One more name would need 372 px.
     expect(pills.filter((p) => p.hasAttribute("data-compact"))).toHaveLength(4);
     expect(pills[frontAt]!.hasAttribute("data-compact")).toBe(false);
-    expect(pills.map((p) => p.hasAttribute("data-compact"))).toEqual(five.tabs.map((_, i) => layoutFor(450, 5, frontAt, FULL_SLOT).icons.includes(i)));
+    expect(pills.map((p) => p.hasAttribute("data-compact"))).toEqual(five.tabs.map((_, i) => layoutFor(450, 5, frontAt, LIST_SLOT).icons.includes(i)));
   });
 
   test("the room kept for the window's own buttons is no room of the tabs': a narrow panel's one tab is its icon there, and keeps its name without them", () => {
@@ -230,7 +283,8 @@ describe("the row, the options page and the host", () => {
     const at = (left: number, scrolled = 0) => {
       const el = document.createElement("div");
       el.style.cssText = "padding: 0 146px 2px 8px";
-      el.innerHTML = '<div class="cl-tab" data-selected=""></div>';
+      // (As the row draws it: TabPill's mark of the panel's tab in front.)
+      el.innerHTML = '<div class="cl-tab" data-active=""></div>';
       Object.defineProperty(el, "clientWidth", { value: 378 });
       el.getBoundingClientRect = () => ({ left: 646, right: 1024 }) as DOMRect;
       (el.firstElementChild as HTMLElement).getBoundingClientRect = () => ({ left, right: left + 44 }) as DOMRect;
