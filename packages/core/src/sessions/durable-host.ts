@@ -690,6 +690,8 @@ interface Hosted {
   /** A finished reply naming Markdown pictures, held while its files are checked (`reply-files.ts`): records after
    *  it wait in `replyQueued`, in order, until it lands. */
   replyPending?: Promise<void>;
+  /** The finished text itself, in case the turn has to close before its pictures are ready. */
+  replyHeld?: { running: Running; event: { type: string; [key: string]: unknown } };
   replyQueued: ({ event: { type: string; [key: string]: unknown }; running: Running } | { replyFiles: () => void })[];
 }
 
@@ -2179,6 +2181,7 @@ export class DurableSessionHost implements SessionHost {
     this.#approvals?.cancelSession(id);
     if (s.driver) await this.#bounded(s, s.driver, (d) => d.stop(), "stop");
     if (running && s.running === running) {
+      this.#finishReplies(s);
       // What the turn held and never handed (or, for an acking driver, never took) goes in line first, so the drop
       // below answers its senders too.
       this.#putBack(s, this.#untaken(s, running, { reason: "stopped" }, { start: true }));
@@ -2430,6 +2433,7 @@ export class DurableSessionHost implements SessionHost {
       this.#cancelDeferred(s);
       running.abort.abort("released");
       this.#approvals?.withdrawSession(s.meta.id);
+      this.#finishReplies(s);
       this.#closeOpenCalls(s, running.openCalls);
       this.#closeOpenQuestions(s);
       this.#ended(s, running, { reason: "interrupted" });
@@ -2450,6 +2454,7 @@ export class DurableSessionHost implements SessionHost {
         this.#setStatus(s, "cancelling");
         running.abort.abort("released");
         this.#approvals?.withdrawSession(id);
+        this.#finishReplies(s);
         // Recorded before the driver's interrupt is awaited (see `release`), with what it hadn't taken put back in line.
         // Each call still open gets its interrupted result first, as a restart's would (`#load`): the turn has ended,
         // so no boot repair closes it later, and a result the driver sends late is dropped (`ctl.record`).
@@ -4866,6 +4871,7 @@ export class DurableSessionHost implements SessionHost {
    *  its files are checked (`reply-files.ts`, bounded, off the main loop): records after it wait in the session's
    *  queue, in order, and the turn's end waits too (`#ended`), so the log keeps the order the driver said. */
   #recordDriver(s: Hosted, running: Running, event: { type: string; [key: string]: unknown }): void {
+    if (s.running !== running) return;
     if (s.replyPending !== undefined) {
       s.replyQueued.push({ event: structuredClone(event), running });
       return;
@@ -4877,16 +4883,33 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     const held = structuredClone(event);
+    s.replyHeld = { running, event: held };
     s.replyPending = (async () => {
       let enriched = held;
       try {
         const files = await replyFilesOf(text, deps);
         if (files !== undefined && files.length > 0) enriched = { ...held, files };
       } catch { /* stands as written */ }
+      if (s.replyHeld?.event !== held) return;
+      delete s.replyHeld;
       s.replyPending = undefined;
       this.#recordDriverNow(s, running, enriched);
       this.#drainReplyQueue(s);
     })();
+  }
+
+  /** A forced end cannot wait for previews. Keep the driver's words in order without attaching any unchecked file.
+   *  A check finishing later sees that its reply is no longer held. */
+  #finishReplies(s: Hosted): void {
+    const held = s.replyHeld;
+    if (!held) return;
+    delete s.replyHeld;
+    delete s.replyPending;
+    this.#recordDriverNow(s, held.running, held.event);
+    for (const q of s.replyQueued.splice(0)) {
+      if ("replyFiles" in q) q.replyFiles();
+      else this.#recordDriverNow(s, q.running, q.event);
+    }
   }
 
   /** What waits behind a held reply, oldest first; a queued picture reply may hold the rest behind its own check. */

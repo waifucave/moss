@@ -201,6 +201,25 @@ describe("the host records a reply's pictures before what follows it", () => {
     });
   }
 
+  for (const how of ["stop", "release", "shutdown"] as const) test(`${how} while a picture is checked keeps the answer and what followed it before the turn end`, async () => {
+    const picture = Promise.withResolvers<string>();
+    const host = new DurableSessionHost({ home: tempDir("moss-reply-stop-"), clock: new FakeClock(), replyFiles: () => fakeDeps({ preview: () => picture.promise }) });
+    const driver = new FakeSessionDriver(), id = "c_files";
+    host.open({ id, kind: "coding", computer: "Studio" }, driver);
+    await host.sendUser(id, { text: "show me", device: "desk", sentAt: 1, clientMessageId: "m1" });
+    const text = "Here it is ![cat](/ok/cat.png)";
+    driver.emit({ type: "agent_text", text });
+    driver.emit({ type: "agent_text", text: "Done." });
+    const stop = how === "shutdown" ? host.endTurnsForStop() : how === "release" ? host.release(id) : host.stop(id);
+    await flush();
+    expect(host.history(id).filter((r) => r.type === "driver")).toMatchObject([{ event: { text } }, { event: { text: "Done." } }]);
+    picture.resolve("QUJD");
+    await stop;
+    await flush();
+    expect(host.history(id).flatMap((r) => r.type === "driver" ? [r.event.text] : r.type === "turn_ended" ? ["end"] : [])).toEqual([text, "Done.", "end"]);
+    await host.close();
+  });
+
   test("files ride the assistant_message in the log and on the wire, in order", async () => {
     const home = tempDir("moss-reply-host-");
     const clock = new FakeClock();
