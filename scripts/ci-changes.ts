@@ -65,6 +65,8 @@ export const CI_INERT: readonly Pattern[] = ["docs/", "*.md", "LICENSE", ".gitig
 /** What the tests READ outside their own folder (scripts/ci/test-reads.ts finds them; scripts/ci/test-reads.test.ts holds this to it): each
  *  list is added to the area whose job runs those tests, so a change to a file a test reads starts the test. */
 const READ_BY_CORE_MAC: readonly Pattern[] = [
+  // the person's own apps on a Mac: each part's server is started there under the plugin fence (mac-parts-servers.test.ts)
+  "plugins/moss/plugins/mac-*/**/*",
   // what the core's macOS tests read (the `*.darwin.test.ts` files and the ones marked with the darwin-only helper; the macOS legs run no other file):
   // the launcher's code identity, the app's file grants, the entitlements; and, on purpose, all of apple/ and the Cowork specs and notes (Cowork is
   // paused: nothing reaches a macOS leg by accident, a Cowork read keeps the leg it had)

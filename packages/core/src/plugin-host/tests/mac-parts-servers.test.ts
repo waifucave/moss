@@ -17,7 +17,7 @@ import { ensurePluginRunFiles } from "../../registry/plugin-run";
 import { PluginSecretFiles } from "../../registry/secret-files";
 import { darwinTest } from "../../../test/helpers/darwin-only";
 
-const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss"), temps: string[] = [];
+const CONNECT = join(import.meta.dir, "../../../../../plugins/moss/plugins/mac-connect"), PLUGINS = join(CONNECT, "../.."), temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
 
 let nextId = 1;
@@ -34,10 +34,10 @@ darwinTest("each lists its tools from a process under the fence, and a call of i
   // A short home: the socket's path must fit a socket address.
   const home = realpathSync(mkdtempSync("/tmp/mp-")), sources = realpathSync(mkdtempSync(join(tmpdir(), "moss-mac-parts-"))), userHome = realpathSync(mkdtempSync(join(tmpdir(), "moss-mac-parts-user-")));
   temps.push(home, sources, userHome);
-  const parts = (JSON.parse(readFileSync(join(PLUGINS, "plugins/mac-connect/moss.json"), "utf8")) as { helper: { clients: string[] } }).helper.clients;
+  const parts = (JSON.parse(readFileSync(join(CONNECT, "moss.json"), "utf8")) as { helper: { clients: string[] } }).helper.clients;
   cpSync(join(PLUGINS, "moss.json"), join(sources, "moss", "moss.json"), { recursive: true });
   for (const id of [...parts.map((p) => p.slice("moss/".length)), "mac-connect"]) cpSync(join(PLUGINS, "plugins", id), join(sources, "moss", "plugins", id), { recursive: true, filter: (from) => !/node_modules|\/test$|\/helper$|moss\.build\.json$/.test(from) });
-  symlinkSync(realpathSync(join(PLUGINS, "plugins/mac-connect/node_modules")), join(sources, "node_modules"), "junction");
+  symlinkSync(realpathSync(join(CONNECT, "node_modules")), join(sources, "node_modules"), "junction");
   const app = join(sources, "moss", "plugins", "mac-connect", "helper", "MOSS Connect.app", "Contents");
   mkdirSync(join(app, "MacOS"), { recursive: true });
   writeFileSync(join(app, "Info.plist"), "<plist/>");
