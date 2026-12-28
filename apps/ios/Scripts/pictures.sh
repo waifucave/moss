@@ -12,6 +12,10 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 cd "$IOS"
+if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+  # One UI-test driver, including its checks, for both revisions of the fake apps.
+  cp "$SCRIPT_DIR/ReadablePictures.swift" UITests/Shared/ReadablePictures.swift || exit 1
+fi
 if [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
   [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
   # Apply the same window constraint to both fake hosts, without touching either revision's package.
@@ -199,6 +203,18 @@ picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+    shoot "$AP" moss "$MOSS" readable-cards -screen cards
+    shoot "$AP" moss "$MOSS" readable-cardStates -screen cards -scenario cardStates
+    shoot "$AP" moss "$MOSS" readable-providerConsent -screen cards -scenario providerConsent
+    shoot "$AP" moss "$MOSS" readable-manyPaths -screen cards -scenario manyPaths
+    shoot "$AP" moss "$MOSS" readable-settings -screen settings
+    shoot "$AP" code "$CODE" readable-settings -screen settings
+    shoot "$AP" code "$CODE" readable-newSession -screen newSession
+    shoot "$AP" code "$CODE" readable-empty -screen sessions -scenario empty
+    shoot "$AP" code "$CODE" readable-session -screen session
+    shoot "$AP" code "$CODE" readable-newSession-largest -screen newSession -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
   shoot $AP moss $MOSS daybreak-welcome -screen home -scenario unpaired
   shoot $AP moss $MOSS daybreak-pair -screen pairScan
   shoot $AP moss $MOSS daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
@@ -879,6 +895,35 @@ alone() {
   xcrun simctl boot "$2" 2>/dev/null || true
   xcrun simctl bootstatus "$2" -b >/dev/null
 }
+
+if [ "${PICTURES_ONLY:-}" = '^(moss|code)-readable-' ]; then
+  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  for device in phone pad; do
+    if [ "$device" = pad ]; then
+      alone "$SIM" "$PAD"
+      target="$PAD"
+    else
+      target="$SIM"
+    fi
+    xcrun simctl ui "$target" appearance light || exit 1
+    xcrun simctl status_bar "$target" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+    for S in MOSS MOSSCode; do
+      if [ "$S" = MOSS ]; then bid="$MOSS"; prefix=moss; else bid="$CODE"; prefix=code; fi
+      log="$DD/readable-$S-$device.log"
+      xcrun simctl terminate "$target" "$bid" 2>/dev/null || true
+      xcodebuild test -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$target" \
+        -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+        -parallel-testing-enabled NO "-only-testing:${S}UITests/ReadablePictures" > "$log" 2>&1 || picture_failure=1
+      grep -E "Test Case|error:|Executed [0-9]+ tests|IW READ" "$log" | cut -c1-1200
+      container="$(xcrun simctl get_app_container "$target" "$bid.uitests.xctrunner" data)" || { picture_failure=1; continue; }
+      if [ "$S" = MOSS ]; then pages=(waiting notifications); else pages=(steps notices command); fi
+      for page in settings library routines "${pages[@]}"; do
+        cp "$container/tmp/readable-$page.png" "$OUT/$prefix-readable-$device-$page-largest.png" || picture_failure=1
+      done
+    done
+  done
+  alone "$PAD" "$SIM"
+fi
 
 # MOSS on an iPad. The window comparison uses the same test and simulator model before and after.
 if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PICTURES_ONLY:-}" = '^moss-wide-window$' ]; then
