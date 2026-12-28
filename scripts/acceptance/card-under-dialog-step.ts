@@ -117,6 +117,8 @@ export async function cardUnderDialogStep(ctx: UnderDialogCtx): Promise<string> 
     };
     await until("the bell under Settings, dimmed with the window", 60_000, async () => ((await floats()) === "away" ? await read<boolean>(`(() => { const b = document.querySelector(".cl-bell__button"); if (b === null) return false; const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".cl-window__dialog") != null; })()`) : undefined), async () => `the app's bell: ${await floats()}; ${await seen()}`);
     await follow(asks, ".cl-window__dialog");
+    // Settings stands aside and nothing dims the window, the question still waiting: the app's own bell is back.
+    await until("the app's own bell with Settings aside", 20_000, async () => ((await floats()) === "over the window" ? true : undefined), async () => `the app's bell: ${await floats()}; ${await seen()}`);
     await until("the question in its conversation", 30_000, () => read<boolean>(`[...document.querySelectorAll(".cl-conv-question[data-state=pending]")].some((q) => q.textContent.includes(${JSON.stringify(which)}))`), seen);
     await press("an answer", ".cl-conv-question[data-state=pending] .cl-conv-question__option", choice);
     await back("Settings back with the words in its search", search, words);

@@ -159,7 +159,6 @@ button.cl-window__title:hover {
   white-space: nowrap;
 }
 
-/* Why a dialog didn't open: a card waits. Empty otherwise, but always there, so it is announced. */
 /* The bar's empty room: what stands after it keeps to the bar's end. */
 .cl-window__room {
   flex: 1 1 auto;
@@ -176,8 +175,7 @@ button.cl-window__title:hover {
   height: 100%;
 }
 
-/* With a page's own line in the title's place, the line takes the room (its controls at the bar's right end): the note
-   (empty unless a card holds a dialog back) keeps only what it says. */
+/* With a page's own line in the title's place, the line takes the room (its controls at the bar's right end). */
 .cl-window__page-bar + .cl-window__room {
   flex: 0 1 auto;
 }
@@ -1606,7 +1604,10 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-skin~="bar"] .cl-window__title,
-.cl-window[data-skin~="bar"] .cl-window__bar .cl-panel-toggle,
+.cl-window[data-skin~="bar"] .cl-window__bar .cl-panel-toggle {
+  color: var(--cl-skin-bar-text);
+}
+
 /* The accent reaches the bar and the right panels only (the stock column and a layout's panel sheet): the sidebar, the dialog
    layer (Settings, key dialogs, OK cards), the plugin manager's page and the sealed frames keep MOSS's own look whatever a
    bot's skin says. */

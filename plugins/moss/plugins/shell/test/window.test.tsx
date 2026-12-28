@@ -20,7 +20,7 @@ function frame(props: Partial<WindowProps> = {}) {
       panel={<div>panel</div>}
       {...props}
     >
-      <BotTab conversation={<div>conversation</div>} composer={<div>composer</div>} />
+      {props.children ?? <BotTab conversation={<div>conversation</div>} composer={<div>composer</div>} />}
     </Window>
   );
 }
