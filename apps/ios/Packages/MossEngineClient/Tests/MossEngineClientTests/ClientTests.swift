@@ -524,7 +524,7 @@ final class ClientTests: XCTestCase {
             conn.push(.cardRequested(shown("card_iiiiii")))
             XCTAssertTrue(ThreadsWaiting.main(10) { cards.cards.map(\.id) == ["card_iiiiii"] && cards.settling.isEmpty }, "the next card")
             cards.surface("here", inFront: true)
-            cards.layout("here", SurfaceLayout(contentSize: CGSize(width: 1, height: 1), visible: CGRect(x: 0, y: 0, width: 1, height: 1)), userScrolling: false)
+            cards.layout("here", CardsModel.SurfaceLayout(contentSize: CGSize(width: 1, height: 1), visible: CGRect(x: 0, y: 0, width: 1, height: 1)), userScrolling: false)
             frames()
             XCTAssertTrue(ThreadsWaiting.main(10) { cards.isPresented("here") }, "its place is drawn")
             if let card = cards.cards.first, let approve = card.options.first(where: { $0.kind == .approve }) {
