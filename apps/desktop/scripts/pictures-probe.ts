@@ -1084,6 +1084,8 @@ export async function run(ctx: Ctx): Promise<void> {
       await sleep(600);
       await shoot(cdp, "08", "look-bell-list", undefined, ...LOOK);
       await press(cdp, "the bell again", "[data-notices-row]");
+      // The pointer goes on, as a person's does: left there, the bell stayed marked in every picture after this one.
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 640, y: 400 }, (await rootDoc(cdp)).session).catch(() => undefined);
       await sleep(300);
       await shoot(cdp, "08", "look-bell-seen", undefined, ...LOOK);
     }

@@ -30,6 +30,12 @@ const OUT_OF_FLOW = /^(fixed|absolute|sticky)$/;
 const bodyIds = [...(/<body>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "").matchAll(/<div id="([^"]+)"/g)].map((m) => m[1]!);
 
 describe("what the root document draws beside the shell's frame", () => {
+  test("one of the core's pages veils the window, and the bell over it is as faint as what lies under the veil", () => {
+    const shows = /Canvas (\d+)%/.exec(declarations("#moss-page").background!)![1]!;
+    const bell = /#moss-main:has\(> #moss-page:not\(\[hidden\], \[data-aside\]\)\) ~ #moss-notices\[data-floating\] > \.moss-notices__pill[^{]*\{ opacity: ([\d.]+); \}/.exec(css)?.[1];
+    expect(Number(bell)).toBeCloseTo(1 - Number(shows) / 100);
+  });
+
   test("every element the root document holds is in the flow, except the three that cannot cover a showing shell", () => {
     expect(bodyIds).toContain("moss-stage");
     // Why each of these may be out of the flow; a new overlay is not on this list and fails here.
@@ -156,6 +162,12 @@ describe("the drag strip, the one fixed element, is off wherever the shell's fra
     expect(strip.hasAttribute("data-floating")).toBe(true);
     onMessage!({ type: "core-notices-placement", floating: false });
     expect(strip.hasAttribute("data-floating")).toBe(false);
+    // A list that was open is shut with it, and doesn't come back by itself.
+    onMessage!({ type: "core-notices-placement", floating: true });
+    strip.querySelector<HTMLElement>("[data-notices-row]")!.click();
+    expect(strip.querySelector("[data-notices-list]")).not.toBeNull();
+    onMessage!({ type: "core-notices-placement", floating: false });
+    expect(strip.querySelector("[data-notices-list]")).toBeNull();
     // MOSS's own shell draws the bell inside its frame meanwhile: the root takes no room for one, so nothing in the window moves.
     expect(strip.hasAttribute("data-in-shell")).toBe(true);
     expect(declarations("#moss-notices[data-in-shell]").display).toBe("none");
