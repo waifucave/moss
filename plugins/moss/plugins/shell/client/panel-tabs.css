@@ -342,8 +342,9 @@
   right: var(--cl-row-end, 0px);
   display: flex;
   flex: none;
-  border-radius: var(--moss-control-tab-radius);
   background: var(--moss-color-surface);
+  /* The row's gap after it too: a tab scrolling past shows nowhere between + and the signs. */
+  box-shadow: 2px 0 0 var(--moss-color-surface);
 }
 
 .cl-panel-tabs__list {

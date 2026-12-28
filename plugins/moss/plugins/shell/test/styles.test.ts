@@ -470,6 +470,8 @@ describe("the panel filling the area", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBeUndefined();
     expect(decl(tabsCss, BEHIND, "max-width")).toBe("134px");
+    // What stays over the row's end leaves no gap a passing tab shows through: + with the row's own gap after it, then the signs.
+    expect([decl(tabsCss, ".cl-panel-tabs", "gap"), decl(tabsCss, ".cl-panel-tabs__new-wrap", "box-shadow"), decl(tabsCss, ".cl-panel-tabs__new-wrap", "border-radius")]).toEqual(["2px", "2px 0 0 var(--moss-color-surface)", undefined]);
     // The one in front never gives way: past its limit, or what the row can show beside the arrow, + and the signs, its name fades.
     const FRONT = ".cl-panel-tabs .cl-tab[data-active]:not([data-compact])";
     expect([decl(tabsCss, FRONT, "flex-shrink"), decl(tabsCss, FRONT, "max-width")]).toEqual(["0", "min(var(--cl-tab-hover-max), 100% - var(--cl-row-end, 0px) - var(--cl-row-list, 0px) - 36px)"]);
