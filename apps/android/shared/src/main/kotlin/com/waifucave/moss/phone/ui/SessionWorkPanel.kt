@@ -113,7 +113,7 @@ internal fun WorkName(board: WorkBoard?, key: String?, fallback: String, modifie
         }
     }
     FadingText(label ?: fallback, MossType.body, MossTheme.colors.text,
-        modifier.then(if (key == null) Modifier else Modifier.trackVisibility { visible = it }), maxLines = 2)
+        modifier.then(if (key == null) Modifier else Modifier.trackVisibility { visible = it }), maxLines = if (largeText()) Int.MAX_VALUE else 2)
 }
 
 @Composable

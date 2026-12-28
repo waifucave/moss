@@ -293,6 +293,7 @@ val PICTURES = listOf(
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
     Picture("code-53-script-open", true, FakeLaunch.of(Screen.session, openID = "c1").still(), press = "Script"),
     Picture("code-67-tool-sets", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still(), waitFor = "Browser"),
+    code("steps-largest", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1"), fontScale = 2f, waitFor = "Browser"),
     moss("63-stored-seed", FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost, openID = "alpha")),
     moss("61-first-conversation", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("50-first-session", FakeLaunch.of(scenario = Scenario.multiHost)),
@@ -734,7 +735,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     files = listOf(ChatReplyFile(1, "Weekly totals.jpg", true, "ok", preview = preview),
                                         ChatReplyFile(2, "Weekly report.pdf", false, "ok", 42000L)))))
                             }
-                            if (picture.name == "code-67-tool-sets") {
+                            if (picture.name == "code-67-tool-sets" || picture.name == "code-steps-largest") {
                                 val sample = listOf("attach_environment", "Read", "Edit", "Browser", "WebSearch", "Agent", "TaskList")
                                 fake.setConversation("c1", sample.flatMapIndexed { i, name ->
                                     val id = "tool-$i"
@@ -776,7 +777,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
             compose.waitForIdle()
         }
-        if (picture.name == "code-67-tool-sets") {
+        if (picture.name == "code-67-tool-sets" || picture.name == "code-steps-largest") {
             val group = "step-run-c1#1"
             compose.waitUntil(10_000) { compose.onAllNodesWithTag(group).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag(group).performClick()
@@ -1002,7 +1003,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
-        if (picture.name in setOf("moss-kind-command-largest", "code-78-quiet-lines-largest", "moss-settings-largest",
+        if (picture.name in setOf("moss-kind-command-largest", "code-78-quiet-lines-largest", "code-steps-largest", "moss-settings-largest",
                 "code-settings-largest", "moss-library-largest", "code-library-largest", "moss-routines-largest",
                 "code-routines-largest", "moss-notifications-largest", "code-notices-largest")) {
             // Read the merged tree that supplies TalkBack. A test tag is never a spoken name.
