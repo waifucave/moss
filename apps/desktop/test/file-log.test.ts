@@ -401,6 +401,7 @@ const REDUCED: [string, string][] = [
   [`layers: moss:ui.open failed: token abc failed: ${SECRET}`, "layers: moss:ui.open failed"],
   [`layers: token abc failed: ${SECRET}`, "layers: (text not kept in the file)"],
   [`layers: a call from frame 3:4 (${BOT}) that is bound to no mount`, "layers: a call from a frame bound to no mount"],
+  [`layers: the part main:new of moss/shell stopped: the app refused it (${SECRET})`, "layers: the part main:new of moss/shell stopped: the app refused it"],
   [`layers: a message to m3 was lost: ${SECRET}`, "layers: a message to a mount was lost"],
   [`layers: m3 (moss/shell): refused a document load (${SECRET}; a fresh address went less than a second ago)`, "layers: a document load was refused (a fresh address went less than a second ago)"],
   [`layers: m3 loads again (${SECRET})`, "layers: a mount loads again"],

@@ -155,6 +155,7 @@ await build({ ...browser, entrypoints: [sdkUi], outdir: layerOut, naming: "sdk-u
 await build({ ...browser, entrypoints: [join(root, "src", "layer", "boot.tsx")], outdir: layerOut, external: LAYER_EXTERNALS }, "the layer boot");
 writeFileSync(join(layerOut, "layer.css"), [
   readFileSync(join(root, "src/layer/layer.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "part-lines.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "ultra-thin-material.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "choice-menu", "choice-menu.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "page", "page.css"), "utf8"),

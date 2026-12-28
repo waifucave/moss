@@ -77,6 +77,8 @@ export interface TestRuntime {
   /** The component an entry names, by its plugin and name. */
   component(pluginId: string, name: string): UiComponent<EntryProps<any>> | undefined;
   uiSettings?(): TestUiSettings;
+  /** Whether the app refuses this spot for good. */
+  refuses?(spot: string, key?: string): boolean;
   /** A session's kind, for `when.session`. */
   sessionKind?(session: string): string | undefined;
   /** The plugin API of a plugin's parts (`usePluginApi`): its members, called by path (`files.list`, `settings.get`…). */
@@ -566,6 +568,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     describe: async () => info,
     async resolve(mount, spot, key, hints) {
       note("resolve", mount, [spot, key, hints]);
+      if (runtime.refuses?.(spot, key) === true) throw new Error("refused");
       const decl = runtime.spot(spot);
       if (decl === undefined) return { spot, ...(key !== undefined ? { key } : {}), shape: "single", items: [], hidden: false, conflict: false, undeclared: true } satisfies SpotView;
       const ctx = ctxOf(mount, hints);

@@ -550,6 +550,10 @@ function newInstanceId(): string {
   return `s${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** The spots big enough for a sentence: a page, a column, a box the person looks for. When the app refuses one for good it says so there; any other spot
+ *  is a control in a row, a corner, a line of a message: it stays empty, and the log has it. */
+const SAYS_SPOTS: ReadonlySet<string> = new Set(["sidebar", "main", "panel", "settings.section", "conversation", "composer", "file.preview"]);
+
 /** `<Spot name spotKey props>`: shows a spot this part declares (§5.5). */
 export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, forBot, fill, stopped }: SpotProps) {
   const entry = entryRef ?? only;
@@ -571,16 +575,32 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   const latest = useRef(0);
   const tries = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** An ask is on its way (or waits to be made again), and the places left since that none of its answers may name yet. The app keeps a place until this
+   *  document lets it go, and hands the same one out again when it is asked for again: a page left and come back to at once, whose place was let go after
+   *  the second ask, stood on a place the app no longer had, and everything in it was refused for good. */
+  const asking = useRef(false);
+  const left = useRef<string[]>([]);
+  const letGo = useCallback((mounts: readonly string[]) => {
+    left.current.push(...mounts);
+    if (asking.current) return;
+    const gone = [...new Set(left.current)].filter((m) => !answered.current.includes(m));
+    left.current = [];
+    if (gone.length > 0) r.bridge.release(gone);
+  }, [r]);
+  const question = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
+  /** The question the app refused, no more asked by itself: another one asked here since has nothing of it. */
+  const [refused, setRefused] = useState<string | undefined>(undefined);
   /** What the places shown now were asked for: they answer that, and nothing else (another session's, another bot's). */
   const shownFor = useRef<string | undefined>(undefined);
   /** No answer yet, and none refused for good. */
   const [unanswered, setUnanswered] = useState(true);
   useDrawing(unanswered);
   const resolve = useCallback(() => {
-    const asked = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
+    const asked = question;
     if (again.current !== undefined) clearTimeout(again.current);
     again.current = undefined;
     const mine = ++latest.current;
+    asking.current = true;
     const h = { instance, ...(session !== undefined ? { session } : {}), ...(entry !== undefined ? { entry } : {}), ...(forBot !== undefined ? { bot: forBot } : {}) };
     void r.bridge.resolve(part.mount, name, spotKey, h)
       .then((v) => {
@@ -589,8 +609,9 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           if (v.items.length > 0) r.bridge.release(v.items.map((i) => i.mount));
           return;
         }
-        // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
-        if (mine !== latest.current) return;
+        // An older ask: the newer one's answer has the places now, and what this one was given beside them is let go.
+        if (mine !== latest.current) return letGo(v.items.map((i) => i.mount));
+        asking.current = false;
         // This very ask has the document loaded anew: as with the asks refused then (below), what shows stays. Drawn here, the new part would be a tall
         // empty box: this document can't frame it.
         if (v.loadsAnew === true) {
@@ -601,7 +622,9 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         answered.current = v.items.map((i) => i.mount);
         shownFor.current = asked;
         setUnanswered(false);
+        setRefused(undefined);
         setView((old) => (sameView(old, v) ? old : v));
+        letGo([]);
       }, (err: unknown) => {
         if (!mounted.current || mine !== latest.current) return;
         // Asked while the document was loading again (not bound), or its connection not open: no answer. It is asked again, and what shows for this very
@@ -612,10 +635,19 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           shownFor.current = undefined;
           setView(undefined);
         }
-        if (waits) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
-        else setUnanswered(false);
+        if (waits) {
+          again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+          return;
+        }
+        const had = answered.current;
+        answered.current = [];
+        asking.current = false;
+        letGo(had);
+        setUnanswered(false);
+        setRefused(asked);
+        console.warn(`the part ${name}${spotKey === undefined ? "" : `:${spotKey}`} of ${part.entry.pluginId} stopped: the app refused it (${err instanceof Error ? err.message : String(err)})`);
       });
-  }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
+  }, [r, part.mount, part.entry.pluginId, name, spotKey, session, entry, forBot, question, instance, letGo]);
   useEffect(() => {
     tries.current = 0;
     resolve();
@@ -636,18 +668,28 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   useEffect(() => {
     const now = view?.items.map((i) => i.mount) ?? [];
     const gone = shown.current.filter((m) => !now.includes(m));
-    if (gone.length > 0) r.bridge.release(gone);
+    if (gone.length > 0) letGo(gone);
     shown.current = now;
-  }, [view, r]);
+  }, [view, letGo]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       // What it showed and what it was last answered with (each mount once).
-      const all = [...new Set([...shown.current, ...answered.current])];
+      const all = [...new Set([...shown.current, ...answered.current, ...left.current])];
       if (all.length > 0) r.bridge.release(all);
     };
   }, [r]);
+  if (view === undefined && refused === question && (fill === true || SAYS_SPOTS.has(name))) {
+    return (
+      <div data-moss-spot={name} data-moss-key={spotKey} data-moss-refused="" style={{ display: "contents" }}>
+        <div className="moss-part-missing" role="status">
+          {kitText("moss.kit.part.refused")}{" "}
+          <button type="button" onClick={() => { tries.current = 0; resolve(); }}>{kitText("moss.kit.part.tryAgain")}</button>
+        </div>
+      </div>
+    );
+  }
   if (view === undefined || view.hidden || view.items.length === 0) {
     // `data-moss-pending`: not resolved yet (a host that holds a tab until it is drawn reads it, the shell's KeptTab).
     return <div data-moss-spot={name} data-moss-key={spotKey} data-moss-empty={view?.hidden ? "hidden" : view?.undeclared ? "waiting" : ""} data-moss-pending={view === undefined ? "" : undefined} style={{ display: "contents" }}>{view !== undefined && !view.hidden ? fallback : null}</div>;

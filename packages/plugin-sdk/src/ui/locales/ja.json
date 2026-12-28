@@ -275,6 +275,8 @@
     "moss.kit.part.stopped": "このパーツは停止しました。",
     "moss.kit.part.reload": "再読み込み",
     "moss.kit.part.missing": "このパーツには{name}がありません。",
+    "moss.kit.part.refused": "このパーツを読み込めませんでした。",
+    "moss.kit.part.tryAgain": "再試行",
     "moss.kit.part.retired": "ボットのタブは廃止されたため、このレイアウトは表示できません。",
     "moss.kit.part.plugin": "プラグイン",
     "moss.card.fieldLabel": "質問内容",

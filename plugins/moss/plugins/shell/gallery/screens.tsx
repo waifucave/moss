@@ -438,6 +438,8 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
   "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
+  "refused-page": ".cl-window__main .moss-part-missing",
+  "refused-panel": ".cl-window__panel .moss-part-missing",
   "chrome-card": ".cl-conv__unit[data-pending]", "chrome-refused": ".cl-conv__unit[data-pending]", "chrome-permissions": ".cl-conv__unit[data-pending]", "chrome-connect": ".cl-conv__unit[data-pending]", "chrome-add": ".cl-conv__unit[data-pending]", "chrome-in-use": ".cl-conv__viewport",
   "browser-servers": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
@@ -538,6 +540,18 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
     title: "The browser panel, the session's dev servers",
     notes: "Detect dev server was pressed on the empty page: what the session serves here opens with a press; one on another environment says where it runs.",
     config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] }, act: { kind: "press", target: ".cl-browser__detect-button" } },
+  },
+  {
+    id: "refused-page",
+    title: "A page the app didn't give",
+    notes: "One line and a button that asks for it again; the sidebar beside it works on.",
+    config: { start: { route: { route: "plugins", params: {} } }, world: { refuses: "main:plugins" } },
+  },
+  {
+    id: "refused-panel",
+    title: "The side panel, a part the app didn't give",
+    notes: "The same line in the panel, beside a conversation that goes on.",
+    config: { start: { route: CODE_TAB, panels: ["files"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, refuses: "panel:files" } },
   },
   {
     id: "browser-did-not-load",
