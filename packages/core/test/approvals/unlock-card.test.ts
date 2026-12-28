@@ -17,7 +17,9 @@ import type { ScreenOpener, UnlockEnd } from "../../src/screen/unlock";
 const PASSWORD = "made up for this row";
 const closing: (() => void)[] = [];
 afterEach(() => { for (const c of closing.splice(0)) c(); });
-const settle = () => Bun.sleep(8);
+/** At least `ms`, in as many turns of the loop: on a busy machine one long wait is over before the steps that follow each other had theirs (52191405273). */
+const turns = async (ms: number) => { for (let i = 0; i < ms; i++) await Bun.sleep(1); };
+const settle = () => turns(8);
 
 /** A Mac with a lock screen that opens for one password, and what MOSS Screen does there. */
 class FakeMac implements ScreenOpener {
@@ -201,7 +203,7 @@ describe("a locked Mac asks the person", () => {
     expect(e.told).toEqual([["s_alpha", unlockedLine("Delta")], ["s_beta", unlockedLine("Delta")]]);
     expect(await e.lock.ready(APP, bot)).toBeUndefined();
     e.lock.turnEnded("s_alpha");
-    await Bun.sleep(20);
+    await turns(20);
     expect([mac.steps, mac.locked]).toEqual([[], false]);
   });
 
@@ -237,16 +239,16 @@ describe("locked again after", () => {
     await e.answer(e.cards[0]!, "unlock");
     // The turn that was refused ends; the bot hasn't used it yet.
     expect(e.access.turnEnded("s_alpha")).toBe(true);
-    await Bun.sleep(15);
+    await turns(15);
     expect(mac.locked).toBe(false);
     await e.lock.ready(APP, bot);
     await e.lock.ready(APP, agent);
     expect(e.lock.callOver("s_alpha")).toBe(true);
     expect(e.access.turnEnded("s_alpha")).toBe(false);
-    await Bun.sleep(15);
+    await turns(15);
     expect(mac.locked).toBe(false);
     e.access.turnEnded("s_code");
-    await Bun.sleep(15);
+    await turns(15);
     expect([mac.locked, mac.steps]).toEqual([true, ["unlock", "lock"]]);
     expect(e.lock.callOver("s_code")).toBe(false);
   });
@@ -265,7 +267,7 @@ describe("the screen is locked again at every end", () => {
       const { mac, e } = await open();
       await e.lock.ready(APP, bot);
       end(e);
-      await Bun.sleep(15);
+      await turns(15);
       expect([mac.locked, mac.steps.at(-1)]).toEqual([true, "lock"]);
     }
   });
@@ -280,7 +282,7 @@ describe("the screen is locked again at every end", () => {
   test("its conversation gone before it used the screen", async () => {
     const { mac, e } = await open();
     e.lock.sessionEnded("s_alpha");
-    await Bun.sleep(10);
+    await turns(10);
     expect(mac.locked).toBe(true);
   });
 });
@@ -341,7 +343,7 @@ describe("a conversation on another environment", () => {
     // Its turn there is over: locked again here.
     await w.act();
     w.beta.link.turnEnded("s_alpha");
-    await Bun.sleep(25);
+    await turns(25);
     expect(w.mac.locked).toBe(true);
   });
 
