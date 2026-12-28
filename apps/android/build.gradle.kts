@@ -26,37 +26,34 @@ subprojects {
     val app = name
     val kept = projectDir.resolve("parts.txt")
     val made = layout.buildDirectory.file("phone-parts.txt")
-    afterEvaluate {
-        val classpath = configurations.getByName("realReleaseRuntimeClasspath").incoming.resolutionResult.rootComponent
-        val parts = classpath.map { root ->
-            val seen = sortedSetOf<String>()
-            val met = hashSetOf<Any>()
-            val open = ArrayDeque(listOf(root))
-            while (open.isNotEmpty()) {
-                val one = open.removeFirst()
-                if (!met.add(one.id)) continue
-                (one.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)?.let { seen.add("${it.group}:${it.module}:${it.version}") }
-                for (d in one.dependencies) if (d is org.gradle.api.artifacts.result.ResolvedDependencyResult) open.add(d.selected)
-            }
-            seen.toList()
+    // (The Android plugin adds a variant's configurations and tasks last, so both are looked for when they are needed.)
+    val parts = provider {
+        val root = configurations.getByName("realReleaseRuntimeClasspath").incoming.resolutionResult.root
+        val seen = sortedSetOf<String>()
+        val met = hashSetOf<Any>()
+        val open = ArrayDeque(listOf(root))
+        while (open.isNotEmpty()) {
+            val one = open.removeFirst()
+            if (!met.add(one.id)) continue
+            (one.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)?.let { seen.add("${it.group}:${it.module}:${it.version}") }
+            for (d in one.dependencies) if (d is org.gradle.api.artifacts.result.ResolvedDependencyResult) open.add(d.selected)
         }
-        tasks.register("phoneParts") {
-            inputs.property("parts", parts)
-            outputs.file(made)
-            doLast { made.get().asFile.writeText(parts.get().joinToString("\n", postfix = "\n")) }
-        }
-        val check = tasks.register("checkLicences") {
-            inputs.property("parts", parts)
-            inputs.files(kept)
-            doLast {
-                val now = parts.get()
-                val then = if (kept.exists()) kept.readLines().filter { it.isNotBlank() } else emptyList()
-                val new = now - then.toSet()
-                val gone = then - now.toSet()
-                if (new.isNotEmpty() || gone.isNotEmpty()) throw GradleException("The licences of $app are not the ones of what it is built from. New: ${new.ifEmpty { listOf("none") }.joinToString()}. Gone: ${gone.ifEmpty { listOf("none") }.joinToString()}. " +
-                    "Run the workflow \"phone licences\" on this branch and commit the lists it prints.")
-            }
-        }
-        for (build in listOf("preRealReleaseBuild", "preRealDebugBuild")) tasks.named(build) { dependsOn(check) }
+        seen.toList()
     }
+    tasks.register("phoneParts") {
+        outputs.file(made)
+        outputs.upToDateWhen { false }
+        doLast { made.get().asFile.writeText(parts.get().joinToString("\n", postfix = "\n")) }
+    }
+    val check = tasks.register("checkLicences") {
+        doLast {
+            val now = parts.get()
+            val then = if (kept.exists()) kept.readLines().filter { it.isNotBlank() } else emptyList()
+            val new = now - then.toSet()
+            val gone = then - now.toSet()
+            if (new.isNotEmpty() || gone.isNotEmpty()) throw GradleException("The licences of $app are not the ones of what it is built from. New: ${new.ifEmpty { listOf("none") }.joinToString()}. Gone: ${gone.ifEmpty { listOf("none") }.joinToString()}. " +
+                "Run the workflow \"phone licences\" on this branch and commit the lists it prints.")
+        }
+    }
+    tasks.matching { it.name == "preRealReleaseBuild" || it.name == "preRealDebugBuild" }.configureEach { dependsOn(check) }
 }
