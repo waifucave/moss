@@ -312,6 +312,35 @@ test("a file that still waits on another environment: the main one finds it, cou
   expect([await studio.where(sent), await laptop.where(sent), (await studio.list()).files, await studio.waiting()]).toEqual([{ gone: true }, { gone: true }, [], []]);
 });
 
+test("a deletion that can't be recorded leaves the copy in place and tells the caller", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const sent = id(await studio.take({ from: { path: g.file("note.txt", "keep") }, name: "note.txt", by: "person" }));
+  const journal = join(g.home("Studio"), "library", "kept.jsonl");
+  renameSync(journal, journal + ".saved");
+  mkdirSync(journal);
+  await expect(studio.remove([sent])).rejects.toThrow("couldn't");
+  expect(await text(studio, sent)).toBe("keep");
+  rmSync(journal, { recursive: true });
+  renameSync(journal + ".saved", journal);
+  await studio.remove([sent]);
+  expect(await studio.where(sent)).toEqual({ gone: true });
+});
+
+test("a deletion while a copy is arriving survives that copy failing and a restart", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const sent = "file_" + "b".repeat(32);
+  let release!: () => void, copying!: () => void;
+  const started = new Promise<void>((r) => { copying = r; });
+  const resume = new Promise<void>((r) => { release = r; });
+  const incoming = studio.take({ from: { size: 3, fill: async () => { copying(); await resume; throw new Error("link went away"); } }, name: "note.txt", by: "person" }, 8_000, sent);
+  await started;
+  await studio.remove([sent]);
+  release();
+  expect(await incoming).toEqual({ why: "missing" });
+  await g.stop("Studio");
+  expect(await g.start("Studio").where(sent)).toEqual({ gone: true });
+});
+
 test("the same file sent again and again while it goes over: every sending opens, and it lies there once", async () => {
   const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!, path = g.file("again.txt", "the same");
   const sent: string[] = [];

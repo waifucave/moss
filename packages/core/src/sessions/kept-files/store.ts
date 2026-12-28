@@ -12,6 +12,7 @@ import { chmod, copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, 
 import { join } from "node:path";
 import { z } from "zod";
 import { KEPT_FILE_MAX, KeptFileId } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
 
 /** The largest file the library takes, and what it leaves free on the disk. */
 export const KEPT_LEAVES_FREE = 5 * 1024 ** 3;
@@ -190,19 +191,27 @@ export class KeptStore {
   /** The person deleted these. The content goes with the last id that has it. */
   async remove(ids: readonly string[], at = this.o.now()): Promise<void> {
     await this.ready;
-    for (const id of ids) {
-      if (this.#gone.has(id)) continue;
-      this.#gone.set(id, at);
-      await this.#write({ gone: { id, at } });
-      await this.#let(id);
-    }
-    if (ids.length > 0) this.o.changed?.(true);
+    try {
+      for (const id of ids) await this.#inTurn(async () => {
+        if (this.#gone.has(id)) return;
+        if (!(await this.#write({ gone: { id, at } }))) throw new ContractError("failed", "The Library couldn't save the deletion. Try again.");
+        this.#gone.set(id, at);
+        await this.#let(id);
+      });
+    } finally { if (ids.length > 0) this.o.changed?.(true); }
   }
 
   /** The main environment has these, or knows they are deleted: nothing of them stays here. */
-  async handedOn(ids: readonly string[]): Promise<void> {
-    for (const id of ids) { this.#gone.delete(id); await this.#write({ drop: id }); await this.#let(id); }
-    if (ids.length > 0) this.o.changed?.(false);
+  async handedOn(ids: readonly string[], deletions: readonly string[] = []): Promise<void> {
+    try {
+      for (const id of [...ids, ...deletions]) await this.#inTurn(async () => {
+        // A receipt for an earlier offer of the file doesn't cover a deletion made meanwhile.
+        if (this.#gone.has(id) && !deletions.includes(id)) return;
+        if (!(await this.#write({ drop: id }))) throw new ContractError("failed", "The Library couldn't save the handover.");
+        this.#gone.delete(id);
+        await this.#let(id);
+      });
+    } finally { if (ids.length > 0 || deletions.length > 0) this.o.changed?.(false); }
   }
 
   async read(k: Kept, offset: number, max: number): Promise<Buffer> {
@@ -218,12 +227,11 @@ export class KeptStore {
     return done;
   }
 
-  #let(id: string): Promise<void> {
-    return this.#inTurn(async () => {
-      const k = this.#kept.get(id);
-      this.#kept.delete(id);
-      if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await this.#clear(k); }
-    });
+  /** Inside the same turn as the journal entry that let this id go. */
+  async #let(id: string): Promise<void> {
+    const k = this.#kept.get(id);
+    this.#kept.delete(id);
+    if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await this.#clear(k); }
   }
 
   /** A content nobody has any more. False: the system still holds it (on Windows a file somebody reads), and the next start takes it away. */
@@ -246,7 +254,9 @@ export class KeptStore {
       } catch (err) {
         this.#log(`a file wasn't kept: ${said(err)}`);
         await rm(part, { force: true }).catch(() => {});
-        await this.#write({ drop: c.id });
+        await this.#inTurn(async () => {
+          if (!this.#gone.has(c.id)) await this.#write({ drop: c.id });
+        });
         return undefined;
       } finally { this.#copying.delete(c.id); }
     })();

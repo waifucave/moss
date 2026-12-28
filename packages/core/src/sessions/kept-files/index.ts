@@ -261,7 +261,7 @@ export class KeptFiles {
       const r = Offered.parse(raw);
       if (!r.main) return this.o.waits?.laterMs ?? 60_000;
       const has = files.filter((f) => r.kept.includes(f.id)).map((f) => f.id);
-      await this.#store.handedOn([...has, ...damaged.filter((f) => r.kept.includes(f.id) || r.gone.includes(f.id)).map((f) => f.id), ...told.map((g) => g.id), ...files.filter((f) => r.gone.includes(f.id)).map((f) => f.id)]);
+      await this.#store.handedOn([...has, ...damaged.filter((f) => r.kept.includes(f.id) || r.gone.includes(f.id)).map((f) => f.id), ...files.filter((f) => r.gone.includes(f.id)).map((f) => f.id)], told.map((g) => g.id));
       this.#full += r.full.length;
       for (const f of files.filter((x) => r.failed.includes(x.id))) if (await this.#store.check(f)) retry = Math.min(retry ?? Infinity, r.wait ?? LONGEST_WAIT_MS);
       if (files.some((f) => ![r.kept, r.gone, r.full, r.failed].some((ids) => ids.includes(f.id)))) coming = true;
