@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone
 
 import android.graphics.BitmapFactory
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.clickable
@@ -143,7 +144,7 @@ class MediaPicturesTest(private val dark: Boolean) {
         val gif = ChatReplyFile(1, "Sunrise.gif", true, "ok", preview = lake, shown = ChatReplyFile.Shown(120, 76))
         val next = photoRowPages.getValue("rowtwo")().last().files.last()
         fake.setConversation("s_alpha", listOf(
-            ChatMessage("s_alpha#1", MessageRole.bot, "Sunrise at the lake", 1, files = listOf(gif)),
+            ChatMessage("s_alpha#1", MessageRole.bot, "Sunrise at the lake", 1, files = listOf(gif.copy(name = "Lake.gif"))),
             ChatMessage("s_alpha#2", MessageRole.bot, "Both views", 2, files = listOf(gif, next))))
         fake.replyFileBytes["s_alpha#1#1"] = bytes
         fake.replyFileBytes["s_alpha#2#1"] = bytes
@@ -183,24 +184,30 @@ class MediaPicturesTest(private val dark: Boolean) {
         val data = bytes
         assertTrue(gifBytes(data))
         val first = BitmapFactory.decodeByteArray(data, 0, data.size).asImageBitmap()
-        var still by mutableStateOf(true)
+        val resolver = compose.activity.contentResolver
+        val scale = Settings.Global.ANIMATOR_DURATION_SCALE
+        val previous = Settings.Global.getString(resolver, scale)
         var visible by mutableStateOf(true)
         var requested = 0
-        compose.setContent {
-            CompositionLocalProvider(LocalStill provides still) {
+        try {
+            // Drive the same setting as Accessibility, inside this Robolectric application.
+            Settings.Global.putFloat(resolver, scale, 0f)
+            compose.setContent {
                 if (visible) GifPicture(first, "Lake", Modifier.size(160.dp), ContentScale.Fit, "lake") {
                     requested++
                     GifInput.Bytes(data)
                 }
             }
+            compose.onNodeWithContentDescription("Lake").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, requested); Settings.Global.putFloat(resolver, scale, 1f) }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(1, requested); visible = false }
+            compose.waitForIdle()
+            compose.runOnIdle { Settings.Global.putFloat(resolver, scale, 0f); visible = true }
+            compose.onNodeWithContentDescription("Lake").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(1, requested) }
+        } finally {
+            Settings.Global.putString(resolver, scale, previous)
         }
-        compose.onNodeWithContentDescription("Lake").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(0, requested); still = false }
-        compose.waitUntil(10_000) { requested == 1 }
-        compose.runOnIdle { visible = false }
-        compose.waitForIdle()
-        compose.runOnIdle { still = true; visible = true }
-        compose.onNodeWithContentDescription("Lake").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(1, requested) }
     }
 }
