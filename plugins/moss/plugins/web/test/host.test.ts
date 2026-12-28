@@ -3,6 +3,8 @@
 // (an unhandled rejection ends the worker, a crash, which took the server down at every boot); the setting, a string
 // of domains, applies before each call.
 import { afterEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { domainList, mcp, stop } from "../host/index";
 import type { McpServerTransport } from "../src/server";
 
@@ -28,6 +30,23 @@ const unhandled: unknown[] = [];
 process.on("unhandledRejection", (e) => void unhandled.push(e));
 
 describe("the web plugin's host half", () => {
+  test("only the requested X reply search names the X credential", async () => {
+    const { transport, ask } = pair();
+    const calls: [string, string | boolean | undefined][] = [];
+    await mcp.web(transport, { net: { fetch: async (url, _init, opts) => {
+      const { hostname } = new URL(url);
+      calls.push([hostname, opts?.auth]);
+      if (hostname === "publish.x.com") return Response.json({ html: "<blockquote><p>Hello</p></blockquote>" });
+      if (hostname === "cdn.syndication.twimg.com") return Response.json({ id_str: "20", reply_count: 2 });
+      return new Response(null, { status: 401 });
+    } } });
+    const result = await ask({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "WebFetch", arguments: { url: "https://x.com/u/status/20", comments: true } } });
+    const { content } = result.result as { content: { text?: string; uri?: string }[] };
+    for (const item of content) if (item.uri) rmSync(fileURLToPath(item.uri));
+    expect(content[0]?.text).toContain("X reports 2 replies that could not be read");
+    expect(calls).toEqual([["publish.x.com", false], ["cdn.syndication.twimg.com", false], ["api.x.com", "x-replies"]]);
+  });
+
   test("a settings read the daemon refuses: the server answers initialize and tools/list, and nothing rejects unawaited", async () => {
     unhandled.length = 0;
     const { transport, ask } = pair();
