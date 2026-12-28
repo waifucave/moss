@@ -229,7 +229,11 @@ export class FakeHolder {
         return { attr: this.attrOf(await lstat(this.#at(path))) };
       }
       case "mount.readlink": return { target: await readlink(this.#at(p["path"])) };
-      case "mount.fsync": return { ok: true };
+      case "mount.fsync": {
+        this.#writable();
+        const f = await open(this.#at(p["path"]), "r+");
+        try { await f.sync(); return { ok: true }; } finally { await f.close(); }
+      }
       // The launcher's word that its mount is made (Linux, 1.3): taken when it names this mount (`mountId` above).
       case "mount.mounted": {
         if (p["source"] !== "host-mount:fake-mount-0001") throw new MountRefusal("EINVAL", "not this mount's source");

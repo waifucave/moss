@@ -1,3 +1,4 @@
+// MOSS: preserve the holder's file and grant errors on WRITE and COMMIT.
 package nfs
 
 import (
@@ -234,6 +235,15 @@ var (
 func statusFromWriteError(err error) NFSStatus {
 	if err == nil {
 		return NFSStatusOk
+	}
+	if errors.Is(err, syscall.EROFS) {
+		return NFSStatusROFS
+	}
+	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+		return NFSStatusAccess
+	}
+	if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ESTALE) {
+		return NFSStatusStale
 	}
 	if errors.Is(err, syscall.ENOSPC) {
 		return NFSStatusNoSPC

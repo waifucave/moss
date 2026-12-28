@@ -36,6 +36,8 @@ describe("the mount link's fake holder", () => {
     const made = await h.handle("mount.create", { path: "a.txt", exclusive: true }) as { attr: { id: string } };
     expect(await errnoOf(h.handle("mount.create", { path: "a.txt", exclusive: true }))).toBe("EEXIST");
     await h.handle("mount.write", { path: "a.txt", offset: 4, data: Buffer.from("hey").toString("base64") });
+    expect(await h.handle("mount.fsync", { path: "a.txt" })).toEqual({ ok: true });
+    expect(await errnoOf(h.handle("mount.fsync", { path: "absent.txt" }))).toBe("ENOENT");
     expect([...readFileSync(join(root, "a.txt"))]).toEqual([0, 0, 0, 0, 104, 101, 121]);
     const r = await h.handle("mount.read", { path: "a.txt", offset: 4, length: 10 }) as { data: string; eof: boolean };
     expect([Buffer.from(r.data, "base64").toString(), r.eof]).toEqual(["hey", true]);
@@ -73,6 +75,7 @@ describe("the mount link's fake holder", () => {
   test("no write grant: every change EROFS, reads still work", async () => {
     const { root, h } = await ready({ readOnly: true });
     writeFileSync(join(root, "r"), "R");
+    expect(await errnoOf(h.handle("mount.fsync", { path: "r" }))).toBe("EROFS");
     for (const [m, params] of [["mount.create", { path: "n", exclusive: true }], ["mount.write", { path: "r", offset: 0, data: "" }], ["mount.mkdir", { path: "d" }], ["mount.unlink", { path: "r" }], ["mount.rename", { from: "r", to: "s" }], ["mount.setattr", { path: "r", size: 0 }], ["mount.symlink", { path: "l", target: "r" }]] as const) {
       expect([m, await errnoOf(h.handle(m, params))]).toEqual([m, "EROFS"]);
     }

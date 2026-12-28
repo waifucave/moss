@@ -4,7 +4,7 @@
 
 [github.com/willscott/go-nfs](https://github.com/willscott/go-nfs) at v0.0.4, Apache-2.0 (its
 `LICENSE` is kept beside it), without its examples and tests. `go.mod` replaces the module with
-this copy. Five files are changed, each marked at its top, and `helpers/` has one test file of
+this copy. Changed files are marked at the top, and `helpers/` has one test file of
 ours (`cachinghandler_moss_test.go`):
 
 * `conn.go`: an error from a computer that is offline (EHOSTDOWN, EHOSTUNREACH, ETIMEDOUT)
@@ -69,6 +69,8 @@ ours (`cachinghandler_moss_test.go`):
   presented a handle this run made. The helper's listener, at its bound of 8 connections, makes
   room by closing the oldest connection never so told.
 
-Known gaps, for M2 (the report's rules): WRITE always answers FILE_SYNC and COMMIT never
-reaches the holder, so an fsync on the Mac does not sync the holder's disk; each WRITE costs a
-second round trip to the holder for its post-op attributes.
+* `nfs_onwrite.go`, `nfs_oncommit.go` and `errors.go` implement the NFSv3 stability requests.
+  An UNSTABLE write lets the client request COMMIT. COMMIT, DATA_SYNC and FILE_SYNC wait for
+  `mount.fsync` and pass failures back in the NFS reply. This sync covers the whole file.
+  The engine sends a zero-byte `tree.writeAt` under the write grant. A current holder syncs
+  data and metadata on the checked handle. Earlier holders perform their usual data sync.
