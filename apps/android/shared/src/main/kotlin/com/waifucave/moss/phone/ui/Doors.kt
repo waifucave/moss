@@ -92,8 +92,9 @@ class Landing {
         taken = put
         job = scope.launch {
             // What the conversation takes is read as it opens; words go in without it.
-            withTimeoutOrNull(OFFERS_WAIT) { snapshotFlow { into.offers }.first { it != null } }
-            into.takeIn(what, from, put)
+            into.takeIn(what, from, put) {
+                withTimeoutOrNull(OFFERS_WAIT) { snapshotFlow { into.offers }.first { it != null } }
+            }
         }
     }
 

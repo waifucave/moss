@@ -62,6 +62,8 @@ import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.vm.CodeQuestionRun
 import com.waifucave.moss.phone.vm.BoxPicture
+import com.waifucave.moss.phone.vm.HandedReader
+import com.waifucave.moss.phone.vm.PICTURES_MOST
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
 
@@ -378,9 +380,13 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         val picture = BoxPicture.of(bmp)
         scope.launch { model.stage(picture.full, picture.small) }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)
+    fun picked(uris: List<android.net.Uri>, media: Boolean) {
+        if (uris.isNotEmpty()) scope.launch { model.pick(uris, HandedReader(context.contentResolver), media) }
     }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PICTURES_MOST)) { picked(it, true) }
+    fun pickMedia() = photos.launch(PickVisualMediaRequest(
+        if (offers.files) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly
+    ))
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
     // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
     // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
@@ -389,19 +395,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
         else askCamera.launch(android.Manifest.permission.CAMERA)
     }
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val resolver = context.contentResolver
-        var name = uri.lastPathSegment ?: "File"; var size = -1L
-        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cur ->
-            if (cur.moveToFirst()) {
-                cur.getString(0)?.let { name = it }
-                if (!cur.isNull(1)) size = cur.getLong(1)
-            }
-        }
-        // The size is checked before anything is read: a file over the limit is never loaded.
-        scope.launch { model.stageFile(name, size) { resolver.openInputStream(uri)?.use { it.readBytes() } } }
-    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it, false) }
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
@@ -411,7 +405,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         }
         if (offers.pictures && camera) DropdownMenuItem({ Text(phoneText("Camera")) }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
         if (offers.pictures) DropdownMenuItem({ Text(phoneText("Photos")) }, {
-            onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            onClose(); pickMedia()
         }, leadingIcon = { Icon(MossIcon.Image.vector, null) })
         if (offers.files) DropdownMenuItem({ Text(phoneText("Files")) }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
         offers.commands.forEach { command ->
@@ -440,7 +434,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                     }
                     if (offers.pictures && camera) PickerRow(phoneText("Camera"), MossIcon.Camera.vector) { onClose(); takePhoto() }
                     if (offers.pictures) PickerRow(phoneText("Photos"), MossIcon.Image.vector) {
-                        onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        onClose(); pickMedia()
                     }
                     if (offers.files) PickerRow(phoneText("Files"), MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
                     if (offers.commands.isNotEmpty()) PickerRow(phoneText("Plugins"), MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }

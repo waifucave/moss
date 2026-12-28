@@ -177,6 +177,24 @@ class HandedTest {
         assertEquals(1568, height(picture.full))
     }
 
+    @Test fun severalPickedItemsKeepTheirOrderAndAMissingOneDoesNotLoseTheRest() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c); m.loadComposer()
+        val sunset = other("sized/sunset.png")
+        val first = other("sized/first.txt")
+        val last = other("unsized/last.mp4")
+        m.pick(listOf(first, other("gone/lost.txt"), last), reader, media = false)
+        assertEquals(listOf("first.txt", "last.mp4"), m.stagedFiles.map { it.name })
+        assertEquals("That file couldn't be read.", m.errorText)
+        m.pick(listOf(sunset, other("sized/walk.mp4")), reader, media = true)
+        assertEquals(1, m.staged.size)
+        assertEquals("walk.mp4", m.stagedFiles.last().name)
+        assertTrue(m.copy(m.stagedFiles.last().path)!!.isFile)
+        assertNull(m.errorText)
+        assertTrue(c.sent.isEmpty())
+        assertTrue(m.send())
+    }
+
     @Test fun aBigPictureIsReadSmaller() {
         assertEquals(1, HandedReader.sample(4000, 3000))
         assertEquals(4, HandedReader.sample(12000, 9000))

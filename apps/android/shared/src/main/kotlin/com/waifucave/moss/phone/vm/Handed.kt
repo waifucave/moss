@@ -12,6 +12,8 @@ import androidx.core.content.IntentCompat
 import com.waifucave.moss.phone.model.SlashCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -79,8 +81,8 @@ class HandedReader(private val resolver: ContentResolver) {
         var name: String? = null; var size = -1L
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
-                name = c.getString(0)
-                if (!c.isNull(1)) size = c.getLong(1)
+                c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) }
+                c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
             }
         }
         About(clean(name) ?: clean(uri.lastPathSegment) ?: "File", size, resolver.getType(uri)?.startsWith("image/") == true)
@@ -100,16 +102,31 @@ class HandedReader(private val resolver: ContentResolver) {
     }
 
     /** At most one byte more than [limit]: then it is too big, whatever that app said of its size. */
-    suspend fun bytes(uri: Uri, limit: Long): ByteArray? = off {
+    suspend fun bytes(uri: Uri, limit: Long, known: Long = -1): ByteArray? = off {
+        val context = currentCoroutineContext()
         resolver.openInputStream(uri)?.use { from ->
-            val out = ByteArrayOutputStream()
-            val piece = ByteArray(64 * 1024)
-            while (out.size() <= limit) {
-                val n = from.read(piece, 0, minOf(piece.size.toLong(), limit + 1 - out.size()).toInt())
-                if (n < 0) break
-                out.write(piece, 0, n)
+            // A film with a known size normally fits in one allocation. Check the end even then.
+            val pieces = ArrayList<ByteArray>()
+            var total = 0
+            while (total <= limit) {
+                val want = if (total == 0 && known in 1..limit) known else minOf(64 * 1024L, limit + 1 - total)
+                val piece = ByteArray(want.toInt())
+                var used = 0
+                while (used < piece.size) {
+                    context.ensureActive()
+                    val n = from.read(piece, used, minOf(64 * 1024, piece.size - used))
+                    if (n < 0) break
+                    if (n == 0) throw java.io.IOException()
+                    used += n
+                }
+                total += used
+                if (used != 0) pieces.add(if (used == piece.size) piece else piece.copyOf(used))
+                if (used < piece.size) break
             }
-            out.toByteArray()
+            pieces.singleOrNull() ?: ByteArray(total).also { result ->
+                var offset = 0
+                for (piece in pieces) { piece.copyInto(result, offset); offset += piece.size }
+            }
         }
     }
 
@@ -139,7 +156,7 @@ class HandedReader(private val resolver: ContentResolver) {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true)
     }
 
-    private suspend fun <T> off(read: () -> T): T? = withContext(Dispatchers.IO) {
+    private suspend fun <T> off(read: suspend () -> T): T? = withContext(Dispatchers.IO) {
         try { read() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 

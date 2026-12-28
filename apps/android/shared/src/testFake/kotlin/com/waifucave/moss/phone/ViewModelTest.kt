@@ -660,6 +660,45 @@ class ViewModelTest {
         assertEquals(listOf("staged/s_alpha/Quarterly report.pdf"), c.stagedFiles)
     }
 
+    @Test fun sendingWaitsForEveryFileAndCancellationFreesTheComposer() = runTest {
+        val c = fake(Scenario.quiet)
+        val waiting = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : EngineClient by c {
+            override suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile {
+                waiting.await()
+                return c.stageFile(session, name, data)
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        m.draft = "Check both"
+        val first = backgroundScope.launch { m.stageFile("one.txt", 1) { byteArrayOf(1) } }
+        val second = backgroundScope.launch { m.stageFile("two.txt", 1) { byteArrayOf(2) } }
+        testScheduler.runCurrent()
+        assertFalse(m.send())
+        first.cancel(); first.join()
+        assertFalse(m.canSend)
+        waiting.complete(Unit)
+        second.join()
+        assertTrue(m.canSend)
+        assertEquals("two.txt", m.stagedFiles.single().name)
+        assertTrue(c.sent.isEmpty())
+    }
+
+    @Test fun aProviderThatDoesNotKnowTheSizeStillRespectsTheOfferedLimit() = runTest {
+        val c = fake(Scenario.quiet)
+        val small = object : EngineClient by c {
+            override suspend fun composerOffers(session: String, kind: ConversationKind) = ComposerOffers(files = true, fileLimit = 5)
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), small)
+        m.loadComposer()
+        m.stageFile("big.txt", -1) { ByteArray(6) }
+        assertTrue(c.stagedFiles.isEmpty())
+        assertTrue(m.errorText!!.startsWith("That file is too big."))
+        m.stageFile("gone.txt", -1) { throw java.io.FileNotFoundException() }
+        assertEquals("That file couldn't be read.", m.errorText)
+        assertTrue(m.stagedFiles.isEmpty())
+    }
+
     @Test fun fileOverTheLimitIsRefusedBeforeItIsRead() = runTest {
         val c = fake()
         val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)

@@ -31,7 +31,8 @@ private const val NOT_WAITING = "That message isn't waiting any more."
 /** Said when a press of a reply's interface did not go. */
 const val PRESS_FAILED = "Your choice wasn't sent."
 /** The most one message carries of pictures, and of one file where the environment doesn't say (the engine's own bounds). */
-private const val PICTURES_MOST = 20
+internal const val PICTURES_MOST = 20
+private const val FILES_MOST = 10
 private const val FILE_MOST = 50L * 1024 * 1024
 
 /** The cards of a bot's chat, errors and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands. */
@@ -276,7 +277,7 @@ class ConversationModel(
     }
     val isRunning: Boolean get() = turnLine != null
     val attached: Boolean get() = staged.isNotEmpty() || stagedFiles.isNotEmpty()
-    val canSend: Boolean get() = !gone && !sending &&
+    val canSend: Boolean get() = !gone && !sending && adding == 0 &&
         (draft.isNotBlank() || (attached && quote == null && anew == null))
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
@@ -1189,21 +1190,37 @@ class ConversationModel(
         dropCopies()
     }
     private fun dropCopies() { (copies.keys - staged.map { it.path }.toSet() - stagedFiles.map { it.path }.toSet()).forEach { copies.remove(it)?.delete() } }
-    suspend fun stage(data: ByteArray, thumbnail: ByteArray) {
+    // Include queued picks and the gaps between items. A press never races the last file into the message.
+    private var adding by mutableStateOf(0)
+    private val picking = Mutex()
+    private suspend fun addingFiles(add: suspend () -> Unit) {
+        adding++
+        try { picking.withLock { add() } } finally { adding-- }
+    }
+
+    suspend fun stage(data: ByteArray, thumbnail: ByteArray) = addingFiles { addPicture(data, thumbnail) }
+    private suspend fun addPicture(data: ByteArray, thumbnail: ByteArray) {
+        if (staged.size >= PICTURES_MOST) { errorText = "A message can carry $PICTURES_MOST pictures. Send these first."; return }
         try {
             val image = StagedImage(client.stageImage(sessionID, data), thumbnail)
             staged = staged + image
+            errorText = null
             keepCopy(image.path, if (com.waifucave.moss.phone.ui.gifBytes(data)) "picture.gif" else "picture", data)
         }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That picture couldn't be added." }
     }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
-    suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) {
-        val count = offers?.fileCount
-        if (count != null && stagedFiles.size >= count) { errorText = "A message can carry $count files. Send these first."; return }
-        val limit = offers?.fileLimit
-        if (limit != null && size > limit) { errorText = "That file is too big. The limit is ${byteCount(limit)}."; return }
-        val d = data() ?: run { errorText = "That file couldn't be read."; return }
+    suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { addFile(name, size) { data() } }
+    private suspend fun addFile(name: String, size: Long, data: suspend (Long) -> ByteArray?) {
+        val count = minOf(offers?.fileCount ?: FILES_MOST, FILES_MOST)
+        if (stagedFiles.size >= count) { errorText = "A message can carry $count files. Send these first."; return }
+        val limit = minOf(offers?.fileLimit ?: FILE_MOST, FILE_MOST)
+        if (size > limit) { errorText = "That file is too big. The limit is ${byteCount(limit)}."; return }
+        val d = try { data(limit) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        if (d == null) { errorText = "That file couldn't be read."; return }
+        if (d.size > limit) { errorText = "That file is too big. The limit is ${byteCount(limit)}."; return }
         try {
             val file = client.stageFile(sessionID, name, d)
             stagedFiles = stagedFiles + file; errorText = null
@@ -1224,31 +1241,48 @@ class ConversationModel(
      * Something another app shared goes into the box behind what stands there already, unsent: its words, then each file as a picked one
      * would (a picture as a picture where the conversation takes them). What doesn't go in is said, and the rest goes in all the same.
      */
-    suspend fun takeIn(what: Handed, from: HandedReader, put: TakenIn) {
+    suspend fun takeIn(what: Handed, from: HandedReader, put: TakenIn, whenReady: suspend () -> Unit = {}) {
         val words = what.words(first = draft.isBlank())
         if (words.isNotEmpty()) {
             put.words = words
             draft = if (draft.isBlank()) words else "$draft\n$words"
         }
         if (what.files.isEmpty()) return
+        addingFiles {
+            whenReady()
+            addPicked(what.files, from, media = true, put = put)
+        }
+    }
+
+    /** Photos can include a film where files are offered. The Files picker always keeps the original file. */
+    suspend fun pick(uris: List<android.net.Uri>, from: HandedReader, media: Boolean) = addingFiles {
+        addPicked(uris, from, media, null)
+    }
+
+    private suspend fun addPicked(uris: List<android.net.Uri>, from: HandedReader, media: Boolean, put: TakenIn?) {
         val takes = offers ?: ComposerOffers()
-        val limit = takes.fileLimit ?: FILE_MOST
+        val limit = minOf(takes.fileLimit ?: FILE_MOST, FILE_MOST)
         var said: String? = null
-        for (uri in what.files) {
+        for (uri in uris) {
             errorText = null
             val about = from.about(uri)
-            val picture = if (about.picture && takes.pictures && staged.size < PICTURES_MOST) from.picture(uri, limit) else null
+            val asPicture = media && about.picture && takes.pictures
+            val picture = if (asPicture && staged.size < PICTURES_MOST && about.size <= limit) from.picture(uri, limit) else null
             if (picture != null) {
                 val had = staged.size
-                stage(picture.full, picture.small)
-                put.pictures += staged.drop(had)
+                addPicture(picture.full, picture.small)
+                put?.pictures?.addAll(staged.drop(had))
+            } else if (asPicture && put == null) {
+                errorText = when {
+                    staged.size >= PICTURES_MOST -> "A message can carry $PICTURES_MOST pictures. Send these first."
+                    about.size > limit -> "That file is too big. The limit is ${byteCount(limit)}."
+                    else -> "That picture couldn't be added."
+                }
             } else if (!takes.files) errorText = "Files can't be added here."
             else {
-                val full = takes.fileCount?.let { stagedFiles.size >= it } == true
-                val data = if (full || about.size > limit) null else from.bytes(uri, limit)
                 val had = stagedFiles.size
-                stageFile(about.name, data?.size?.toLong() ?: about.size) { data }
-                put.files += stagedFiles.drop(had)
+                addFile(about.name, about.size) { from.bytes(uri, it, about.size) }
+                put?.files?.addAll(stagedFiles.drop(had))
             }
             said = said ?: errorText
         }
