@@ -71,6 +71,29 @@ describe("behind the bell", () => {
   });
 });
 
+const { StreamingMarkdown } = await import("../../../plugins/moss/plugins/conversation/client/Markdown");
+
+test("the next words retry the same reply, with one diagnostic and no message or stack", () => {
+  const part = "**Late train**";
+  const broken = breakMarkdown(part, part + " at");
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const view = (words: string) => h(StreamingMarkdown, { text: words });
+    const r = render(view(part), { onCaughtError });
+    expect(r.container.textContent).toBe(part);
+    expect(r.container.querySelector("strong")).toBeNull();
+    r.rerender(view(part));
+    r.rerender(view(part + " at"));
+    expect(r.container.querySelector("[data-reply-plain]")?.textContent).toBe(part + " at");
+    expect(warn.mock.calls).toEqual([["reply: Markdown failed (RangeError)"]]);
+    expect(error.mock.calls).toEqual([]);
+    r.rerender(view(part + " at noon"));
+    expect(r.container.querySelector("strong")?.textContent).toBe("Late train");
+    expect(r.container.querySelector("[data-reply-plain]")).toBeNull();
+  } finally { warn.mockRestore(); error.mockRestore(); broken.mockRestore(); }
+});
+
 describe("the window's delivery marks", () => {
   for (const place of ["chat", "thread", "small window", "file chat"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
     const text = "**Late train**\n\nPlatform 3 <b>east</b>";
