@@ -288,6 +288,9 @@ public struct ConversationScreen: View {
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .inReadingColumn()
+                .modifier(CodeSend(last: topBot == nil ? messages.last { $0.role == .user }?.id : nil,
+                                   enabled: topBot == nil && followsEnd && !userScrolling && !reduceMotion && !Motion.stillForTests && waitingCards.isEmpty,
+                                   room: room))
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
                 .environment(\.connectorPages, model.pages)
@@ -382,12 +385,11 @@ public struct ConversationScreen: View {
                 atTarget = true
                 if model.pinnedTarget == target { model.pinnedTarget = nil }
             }
-            // The person's own message always brings the end into view; anything else (an answer, a status line) only when
-            // they were at the end already, so reading further up is never pulled away.
-            // Their own message takes them to the end as they send it; it is drawn at once. (One that waited over the box comes in here later, when
-            // the agent takes it: they may be reading again by then.)
+            // Only a bot's conversation brings the person back from further up on send.
+            // Code follows the row below when it actually enters the transcript.
             .onChange(of: model.sentRevision) { _, _ in
-                if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
+                guard topBot != nil else { return }
+                if followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
                 gliding = ProcessInfo.processInfo.systemUptime + 0.6
                 leftInitialPosition = true
                 atEnd = true
@@ -401,7 +403,7 @@ public struct ConversationScreen: View {
                 if followsEnd {
                     // On its way there already for the message just sent.
                     if last.role == .user, ProcessInfo.processInfo.systemUptime < gliding { return }
-                    withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(last.role == .user ? nil : following) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
                 }
@@ -1086,7 +1088,8 @@ struct MessageRow: View, Equatable {
                     // In a bot's conversation the person's bubble wears the bot's face colour, with white words (the neutral one's flip);
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
-                    .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
+                    .modifier(CodeSendBubble(id: message.id, color: visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble,
+                                             radius: style.hasBubble ? ChatRhythm.radius : 20, coding: !style.hasBubble))
                     .holds().environment(\.heldPiece, HeldPiece(message, "0", words: parts.body, outgoing: true, theirs: message.reaction))
                 }
                 if let mark {

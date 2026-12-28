@@ -1,7 +1,8 @@
 import { Component, type RefObject } from "react";
-import type { UserItem } from "./types";
+import type { ConversationItem, UserItem } from "./types";
 
 export type Motion = "Lift" | "Slide" | "Unfold";
+// Change this word, then run scripts/pinned-bun scripts/code-send.ts to refresh both phones.
 export const choice: Motion = "Slide";
 const duration = { Lift: 280, Slide: 220, Unfold: 180 };
 const easing = "cubic-bezier(.22,.72,.24,1)";
@@ -9,6 +10,7 @@ const easing = "cubic-bezier(.22,.72,.24,1)";
 interface Props {
   viewport: RefObject<HTMLElement | null>;
   last?: UserItem;
+  items: readonly ConversationItem[];
   following: () => boolean;
   pin: (el: HTMLElement) => void;
 }
@@ -25,6 +27,10 @@ export class SendMotion extends Component<Props> {
     const { viewport, last, following } = this.props;
     const el = viewport.current;
     if (!el || !last || was.last?.id === last.id || !following() || !el.clientHeight || typeof el.animate !== "function") return null;
+    // A page consisting entirely of tools can acquire its first user row by
+    // loading older history. Likewise, taking a message back reveals an old row.
+    if ((!was.last && was.items.length && was.items[0]?.id !== this.props.items[0]?.id) ||
+        was.items.some(i => i.id === last.id)) return null;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
     return { scroll: el.scrollTop, field: el.closest(".cl-agent-tab")?.querySelector(".cl-composer__field")?.getBoundingClientRect() };
   }

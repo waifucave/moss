@@ -352,6 +352,7 @@ fun ConversationScreen(
     // A bot's conversation moves: what comes takes its place, and the bubbles above make room (`MessageMotion`).
     val still = LocalStill.current || animationsOff()
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
+    val codeSend = remember(model, still) { if (bot == null && !still) CodeSend(newestUser) else null }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
     // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
     // finger, not by `following`, which any scrolling away from the end turns off.
@@ -410,7 +411,8 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
+        val incoming = codeSend?.changed(newestUser) == true
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -423,7 +425,7 @@ fun ConversationScreen(
             scrollToEnd()
             return@LaunchedEffect
         }
-        if (handledSend != model.sentRevision) {
+        if (bot != null && handledSend != model.sentRevision) {
             handledSend = model.sentRevision
             positioned = true
             scrollToEnd()
@@ -448,7 +450,13 @@ fun ConversationScreen(
             following = !startsAtTop && scrollTo == null && !list.canScrollForward
             return@LaunchedEffect
         }
-        if (following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+        if (following && !list.isScrollInProgress && !liveCardShown()) {
+            scrollToEnd()
+            if (incoming && newestUser != null && cardPlaces.isEmpty()) {
+                val sent = rows.lastOrNull { it is Item.Msg && it.m.id == newestUser }
+                if (sent != null) codeSend?.start(scope, newestUser, rowKey(sent), list.layoutInfo)
+            }
+        }
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { event ->
@@ -628,7 +636,8 @@ fun ConversationScreen(
                             if (!connectorPages.typedInto) { focusManager.clearFocus(); keyboard?.hide() }
                         }
                     }
-                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight)).testTag("conversation-list"),
+                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight))
+                        .then(if (codeSend == null) Modifier else Modifier.graphicsLayer { translationY = codeSend.distance() }).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
                     // A short conversation stands at the foot, above the box (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, if (startsAtTop) Alignment.Top else Alignment.Bottom),
@@ -695,7 +704,7 @@ fun ConversationScreen(
                                     }
                                 }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.asksBeside && (item.m.role == MessageRole.agent || item.m.role == MessageRole.bot) && item.m.text.isNotBlank()) ({ model.opens = BoxPanel.Ask(item.m.text) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.role == MessageRole.agent && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, codeSend = codeSend, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.role == MessageRole.agent && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     openFile(item.m, f)
                                 })
                             }
@@ -1137,6 +1146,7 @@ internal fun MessageRow(
     modifier: Modifier = Modifier,
     /** The open conversation's motion, and how many bubbles stand after this row; none where nothing moves. */
     room: ChatRoom? = null,
+    codeSend: CodeSend? = null,
     after: Int = 0,
     /** What the person said next: the option of a choice they took. */
     replied: String? = null,
@@ -1156,7 +1166,7 @@ internal fun MessageRow(
     val own = remember { Moves() }
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.moves(room, after, comes, message.sent, end = true, moves = own).fillMaxWidth().layout { measurable, bounds ->
+            modifier.moves(room, after, comes, message.sent, end = true, moves = own).codeLift(codeSend, message.id, own).fillMaxWidth().layout { measurable, bounds ->
                 val width = minOf(bounds.maxWidth, ((bounds.maxWidth + 44.dp.roundToPx()) * .70f).toInt())
                 val child = measurable.measure(bounds.copy(minWidth = width, maxWidth = width))
                 layout(bounds.maxWidth, child.height) { child.placeRelative(bounds.maxWidth - width, 0) }
@@ -1177,7 +1187,7 @@ internal fun MessageRow(
             }
             if (quote != null) QuoteStrip(quote)
             val ink = if (tint == null || accent == null) c.userBubbleText else CardPalette.bubbleInk(accent, c.dark)
-            val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, BUBBLE_SHAPE).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
+            val bubble = Modifier.onSizeChanged { own.bubble = it.width }.codeBubble(codeSend, message.id, tint ?: c.userBubble).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
             if (several == null) { if (body.isNotBlank()) Held(message, "0", body, outgoing = true, theirs = message.reaction) {
                 val lines = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }

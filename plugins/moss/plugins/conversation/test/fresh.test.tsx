@@ -73,7 +73,7 @@ test("Code moves a queued message only as it enters the log, composes a second s
   const first = [...items, asked(4)];
   set({ items: first });
   expect(top).toBe(400);
-  const out = () => calls.filter(c => c.el.dataset.key === "u4");
+  const out = () => calls.filter(c => c.el.closest('[data-key="u4"]') && (choice === "Unfold" || c.frames[0]?.translate !== undefined));
   expect(out()).toHaveLength(1);
   set({ items: [...first] });
   expect(out()).toHaveLength(1);

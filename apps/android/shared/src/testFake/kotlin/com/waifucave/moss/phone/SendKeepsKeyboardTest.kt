@@ -37,14 +37,15 @@ class SendKeepsKeyboardTest {
     private lateinit var model: ConversationModel
     private val field get() = compose.onNodeWithTag("composer-input", useUnmergedTree = true)
 
-    private fun show(code: Boolean, scenario: Scenario = Scenario.quiet) {
+    private fun show(code: Boolean, scenario: Scenario = Scenario.quiet, reading: Boolean = false) {
         val client = FakeEngineClient(scenario)
-        val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) else ConversationModel.Source.OfBot(SampleData.bots.first())
+        val session = if (reading) "c1" else "c2"
+        val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == session }) else ConversationModel.Source.OfBot(SampleData.bots.first())
         model = ConversationModel(source, client)
         val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss, now = { SampleData.now })
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalSoftwareKeyboardController provides keyboard, LocalStill provides true) {
-                MossTheme(false) { ConversationScreen(model, cards, onBack = {}) }
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalSoftwareKeyboardController provides keyboard, LocalStill provides !reading) {
+                MossTheme(false) { ConversationScreen(model, cards, onBack = {}, startsAtTop = reading) }
             }
         }
         compose.waitUntil(20_000) { model.offers != null }
@@ -66,6 +67,18 @@ class SendKeepsKeyboardTest {
     }
     @Test fun aBotsComposerStaysOpen() = theFocusStays(code = false)
     @Test fun aSessionsComposerStaysOpen() = theFocusStays(code = true)
+
+    @Test fun sendingKeepsTheMessageBeingRead() {
+        show(code = true, scenario = Scenario.newRepliesDone, reading = true)
+        val first = compose.onNodeWithTag("transcript-c1#2", useUnmergedTree = true)
+        compose.runOnUiThread { model.draft = "Please check the totals again." }
+        compose.waitForIdle()
+        val top = first.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        send()
+        compose.waitUntil(10_000) { model.draft.isEmpty() }
+        compose.waitForIdle()
+        assertEquals(top, first.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+    }
 
     @Test fun withTheKeyboardDownASendOpensNothing() {
         show(code = false)
