@@ -3473,6 +3473,12 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Simulator tool types and focused tests
+        working-directory: plugins/preview
+        run: |
+          bun run typecheck
+          bun test test/simulator.test.ts
+
       - name: Acceptance · preview-device
         run: bun scripts/ci/acceptance-unit.ts preview-device "$RUNNER_TEMP/acceptance-preview-device"
 

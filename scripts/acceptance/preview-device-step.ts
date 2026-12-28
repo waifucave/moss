@@ -54,8 +54,9 @@ export async function previewHardwareUnit(): Promise<void> {
   try {
     const simctl = (...args: string[]) => promisify(execFile)("/usr/bin/xcrun", ["simctl", ...args], { timeout: 420_000, maxBuffer: 8 * 1024 * 1024 });
     const result = await simctl("list", "devices", "available", "-j");
-    const phone = previewPhone(JSON.parse(result.stdout).devices);
-    if (!phone || phone.state === "Booted") return;
+    const devices: Parameters<typeof previewPhone>[0] = JSON.parse(result.stdout).devices;
+    const phone = previewPhone(devices);
+    if (!phone || phone.state === "Booted") return fail("preview-device needs a stopped iPhone on its own runner");
     const started = Date.now();
     await simctl("boot", phone.udid);
     try {
@@ -101,11 +102,18 @@ export async function previewHardwareUnit(): Promise<void> {
       row("runtime shutdown=confirmed");
     }
     // The agents' tool on the same helper, through the plugin's own code: a small app read as text, tapped by name, typed into, turned and left.
-    const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid], { stdout: "inherit", stderr: "inherit" });
-    const limit = setTimeout(() => tool.kill("SIGKILL"), 15 * 60_000);
-    const code = await tool.exited;
-    clearTimeout(limit);
-    if (code !== 0) fail("the Simulator tool's checks ended with " + code + ": its FAIL lines are above");
+    const tablet = Object.values(devices).find(list => list.some(d => d.udid === phone.udid))
+      ?.find(d => d.name.startsWith("iPad") && d.state === "Shutdown" && /^[0-9a-f-]{36}$/i.test(d.udid));
+    const failed: string[] = [];
+    for (const [family, device, minutes] of [["iPhone", phone, 15], ["iPad", tablet, 8]] as const) {
+      if (!device) fail("No stopped iPad on the iPhone's runtime");
+      const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, device!.udid, family], { stdout: "inherit", stderr: "inherit" });
+      const limit = setTimeout(() => tool.kill("SIGKILL"), minutes * 60_000);
+      const code = await tool.exited;
+      clearTimeout(limit);
+      if (code !== 0) failed.push(`${family} ended with ${code}`);
+    }
+    if (failed.length) fail(`Simulator checks: ${failed.join(", ")}. See the FAIL lines above.`);
   } finally {
     if (helperCopy) rmSync(helperCopy, { recursive: true, force: true });
     helperCopy = undefined;
