@@ -52,7 +52,15 @@ An AppImage needs FUSE. On a system without it, start the AppImage with `--appim
 
 ## Updates
 
-Both apps update themselves, on every system. They check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
+On macOS, Windows and Linux AppImage installs, each app checks GitHub at startup and every 4 hours. MOSS installs a downloaded update when work finishes. In MOSS Code, press **Relaunch to update** or leave the environment idle for 30 minutes. Save your edits first. The AppImage keeps its filename, even if it contains an older version number.
+
+**Deb and RPM packages** update through apt or dnf when the MOSS repository is configured. If you installed a package file directly without a repository, download and install its replacement. Update both apps together if you use both.
+
+The two apps on one environment share an engine. An older app needs to catch up before it can connect. A newer app waits for running work before switching engines. Choose **Keep waiting** to let that work finish. If an update breaks off, restore the network or free disk space and reopen the app. If the installer itself was interrupted, reinstall the same or a newer release. Leave `~/.moss` in place.
+
+If paired environments are on different versions, a feature may need an update on the other one. Update it before trying to pair again.
+
+**Going back** requires matching copies of both apps you use. Automatic updates never downgrade. Save your work, quit both apps, stop the engine with `moss daemon stop` and back up the home before changing versions. If the app still reports a newer engine, use the bundled `engine reset` command it shows while the engine is stopped. This removes the installed engine and app records so the next start installs its own copy. It does not convert your data to an older format. Check that the older release can read it first. [Removing MOSS](/docs/uninstall/) explains how to stop login start without losing your data.
 
 ## The engine
 
