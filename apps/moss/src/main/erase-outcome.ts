@@ -7,8 +7,14 @@
 // Nothing from any file is shown: only the result's known values pick among the app's sentences.
 import { lstatSync, readFileSync, unlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
-import { windowList } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { windowList, windowWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { windowText as t } from "../shared/window-words";
+
+// The uninstall guide quotes these headings and checks them against the app's English defaults.
+const heading = windowWords({
+  "moss.bots.erase.fresh": "MOSS is starting fresh on this environment.",
+  "moss.bots.erase.partial": "MOSS couldn't erase everything.",
+});
 
 export function eraseResultPath(home: string): string {
   return join(home, "run", "erase-result.json");
@@ -48,7 +54,7 @@ export function takeEraseResult(home: string, uid: number | undefined = process.
     return undefined;
   }
   // True after an erase and on a brand-new install alike (a signal planted beside a new home reads as erased).
-  if (r.result === "erased") return { ok: true, message: t("moss.bots.erase.fresh"), detail: t("moss.bots.erase.freshDetail") };
+  if (r.result === "erased") return { ok: true, message: heading("moss.bots.erase.fresh"), detail: t("moss.bots.erase.freshDetail") };
   if (r.result !== "partial") return undefined;
   const words = [...new Set((Array.isArray(r.left) ? r.left : []).flatMap((k) => {
     const kind = KINDS.find((x) => x === k);
@@ -56,7 +62,7 @@ export function takeEraseResult(home: string, uid: number | undefined = process.
   }))];
   return {
     ok: false,
-    message: t("moss.bots.erase.partial"),
+    message: heading("moss.bots.erase.partial"),
     detail: words.length > 0 ? t("moss.bots.erase.left", { items: windowList(words, words.join(", ")) }) : t("moss.bots.erase.unknown"),
   };
 }

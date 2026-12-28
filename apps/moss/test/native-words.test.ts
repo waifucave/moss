@@ -42,11 +42,14 @@ for (const lang of ["en", "ja"]) {
         writeFileSync(eraseResultPath(home), JSON.stringify({ result, left }));
         return takeEraseResult(home)!;
       };
-      expect(read("erased")).toEqual({
+      const fresh = read("erased");
+      expect(fresh.message).toBe(windowText("moss.bots.erase.fresh"));
+      expect(fresh).toEqual({
         ok: true, message: en ? "MOSS is starting fresh on this environment." : "この環境でMOSSを初期状態から開始します。",
         detail: en ? "Nothing MOSS kept here before is left. The apps themselves stay until you uninstall them." : "MOSSがこの環境に保存していたデータはすべて消去されました。アプリ自体はアンインストールするまで残ります。",
       });
       const partial = read("partial", ["bots", "files", "other", "unknown", "bots"]);
+      expect(partial.message).toBe(windowText("moss.bots.erase.partial"));
       expect(partial.message).toBe(en ? "MOSS couldn't erase everything." : "すべてのデータを消去できませんでした。");
       expect(partial.detail).toBe(en ? "Still on this environment: bots and their memory, bots' files, other MOSS data. You can try Erase everything again in Settings."
         : "この環境にはまだボットとそのメモリ、ボットのファイル、その他のMOSSデータが残っています。「設定」で「すべて消去」をもう一度実行できます。");
