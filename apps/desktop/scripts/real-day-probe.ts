@@ -823,7 +823,7 @@ export async function run(ctx: Day): Promise<void> {
         await until("local page", async () => requested && await shown("[data-panel-tab]", "Pear calendar"));
       } finally { void server.stop(true); }
     });
-    await row("tabs", "Open the list at the end of the compact panel row", "All tabs are named, including the file and browser page", async () => {
+    await row("tabs", "Open the list in the compact panel row", "All tabs are named, including the file and browser page", async () => {
       await panel("tasks");
       await press("[data-open-tabs]");
       await see(".cl-panel-tabs__list", "harvest.md"); await see(".cl-panel-tabs__list", "Pear calendar");

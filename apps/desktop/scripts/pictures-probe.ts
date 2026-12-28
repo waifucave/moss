@@ -21,6 +21,7 @@ import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
 import { startFakeAnthropic, type FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
 import { layGround, toCodingSession } from "../../../scripts/acceptance/ui-steps";
+import { tabsScene } from "./tabs-scene";
 
 interface Ctx { cdp: Cdp; rpc: MossClient; home: string; fake: FakeProvider; root: string; logs: string; dummyKey: string; daemon: ChildProcess }
 
@@ -1403,6 +1404,59 @@ export async function run(ctx: Ctx): Promise<void> {
     await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
     await islandWith("06", "island-plugin-ok-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+  });
+
+  // Last: it leaves seven tabs in that session's panel.
+  await scene(cdp, "08", "the strip of sessions", 5 * 60_000, async () => {
+    // Four sessions, then seven, two of them with the same beginning and long ends, two that differ in a number, two in Japanese.
+    const names = ["Fix sign-out redirect loop on the login page", "Fix the login page's error text", "Weekly report for the harbour 1", "Weekly report for the harbour 2", "画面の文言を直して見やすくする", "画像の向きを直して小さくする", "Jumpy gallery page, quickly typed"];
+    const ids: string[] = [];
+    const closeAll = async () => { for (let i = 0; i < 20 && await docWith(cdp, ".cl-tabs__scroll [data-tab]"); i++) { await press(cdp, "a session tab's cross", ".cl-tabs__scroll .cl-tab[data-selected] .cl-tab__close").catch(() => undefined); await sleep(400); if (!await docWith(cdp, ".cl-tabs__scroll .cl-tab[data-selected]")) break; } };
+    for (const title of names) {
+      const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(web), model: MODEL }, 60_000)).session;
+      await rpc.request("session.organize", { id, edit: { title } });
+      ids.push(id);
+    }
+    if (webSession !== undefined) await openSession(webSession);
+    await closeAll();
+    const drawn = async (name: string) => {
+      const at = await until("the strip", 10_000, () => docWith(cdp, ".cl-tabs__scroll [data-tab]"));
+      const r = JSON.parse(String(await cdp.evaluate(at.session, `JSON.stringify([...document.querySelectorAll('.cl-tabs__scroll > .cl-tab')].map((t) => { const n = t.querySelector('.cl-tab__main > .cl-tab__title'), all = [n, ...n.querySelectorAll('*')]; const words = document.createRange(); words.selectNodeContents(n); return { name: n.textContent, w: Math.round(t.getBoundingClientRect().width), front: t.hasAttribute('data-selected'), split: n.classList.contains('cl-tab__title--split'), fades: all.filter((e) => getComputedStyle(e).maskImage !== 'none').length, foot: Math.min(...all.map((e) => e.getBoundingClientRect().bottom)) >= Math.max(...[...words.getClientRects()].map((b) => b.bottom)) - 0.5 }; }))`))) as { name: string; w: number; front: boolean; split: boolean; fades: number; foot: boolean }[];
+      say(`strip ${name}: ${J(r)}`);
+      for (const t of r) {
+        if (t.fades > 1) throw new Error(`${name}: "${t.name}" fades in ${t.fades} places`);
+        if (!t.foot) throw new Error(`${name}: the feet of "${t.name}" are cut`);
+        if (t.front && t.split) throw new Error(`${name}: the tab in front doesn't read from its beginning`);
+      }
+    };
+    for (const n of [4, 7]) {
+      for (const id of ids.slice(0, n)) await openSession(id);
+      await openSession(ids[0]!);
+      await shoot(cdp, "08", `strip-${n === 4 ? "four" : "seven"}`, undefined, ...LOOK);
+      await drawn(`${n}`);
+      await openSession(ids[2]!);
+      await shoot(cdp, "08", `strip-${n === 4 ? "four" : "seven"}-number-front`, undefined, ...LOOK);
+      await drawn(`${n}, a number in front`);
+    }
+  });
+  await scene(cdp, "08", "the panel's tabs", 6 * 60_000, async () => {
+    const id = webSession ?? made[made.length - 1]?.id;
+    if (id !== undefined) await openSession(id);
+    const at = await until("the window's page", 20_000, () => docWith(cdp, ".cl-composer__box"));
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: LOOK[0], height: LOOK[1], deviceScaleFactor: LOOK[2], mobile: false }, (await rootDoc(cdp)).session);
+    await tabsScene({
+      cdp,
+      press: (what, selector, text) => press(cdp, what, selector, text),
+      shoot: async (name, ready) => shoot(cdp, "08", name, ready === undefined ? undefined : async () => void await ready(), ...LOOK),
+      doc: (selector, text) => docWith(cdp, selector, text),
+      key: async (name, code, modifiers = 0) => { for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, modifiers }, at.session); await sleep(350); },
+      point: async (selector, text) => {
+        const c = selector === undefined ? { x: 1000, y: 120 } : await cdp.centerOf(at.session, selector, text);
+        if (c !== undefined) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y }, at.session);
+      },
+      page: <T>(js: string) => cdp.evaluate(at.session, js) as Promise<T>,
+    });
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
   });
 
   if (APPEARANCE !== undefined) writeFileSync(APPEARANCE, "system");

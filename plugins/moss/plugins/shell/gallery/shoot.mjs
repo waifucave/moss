@@ -1316,6 +1316,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     if (tabsAt !== undefined) {
       // From the picture itself (device pixels): the rows of the window (from its own top: the frame's edge drawn round it is not counted) above the selected tab's shape, and the rows between its bottom and the bar's line,
       // read down a column where its corner of 8 has ended (in the corner the two ends are smoothed differently). They must be equal within one device pixel.
+      // In light the shape is as white as the bar: it ends at the row of its rim, and the bar's line is looked for past the soft shadow under it.
       const px = await page.evaluate(async ([b64, x, y, dpr, first]) => {
         const img = new Image();
         await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -1330,10 +1331,14 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const mid = Math.round(y * dpr);
         // The shape's rows are those that differ from the bar's own colour (read in a row above the shape, inside the bar).
         const bar = at(8);
-        let top = mid; while (top > 0 && far(at(top - 1), bar, 8)) top--;
-        let bottom = mid; while (bottom < img.height - 1 && far(at(bottom + 1), bar, 8)) bottom++;
-        const gap = at(Math.min(img.height - 1, bottom + 3));
-        let line = bottom + 1; while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
+        const own = at(mid + 11 * dpr), same = !far(own, bar, 8);
+        const inside = (r) => (same ? !far(at(r), own, 8) : far(at(r), bar, 8));
+        // (Past what is drawn in the shape: the start tab is a picture alone, 20 high, and the column goes through it.)
+        const past = same ? 11 * dpr : 0;
+        let top = mid - past; while (top > 0 && inside(top - 1)) top--;
+        let bottom = mid + past; while (bottom < img.height - 1 && inside(bottom + 1)) bottom++;
+        const gap = same ? bar : at(Math.min(img.height - 1, bottom + 3));
+        let line = bottom + (same ? 1 + 4 * dpr : 1); while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
         return { above: top - Math.round(first * dpr), below: line - bottom - 1, width: img.width };
       }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2, tabsAt.window]);
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);

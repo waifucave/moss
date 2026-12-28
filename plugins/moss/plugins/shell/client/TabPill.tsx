@@ -2,15 +2,19 @@
 // padding, close mark, selected and hover state (`control.tab.*`, `state.*`), so the two rows are one component, not two look-alikes.
 //
 // Names (docs/brand.md, "the fade"):
-//   - a name that does not fit fades out over its last `--cl-fade` (24 px); never an "…";
+//   - a name that does not fit fades out over its last `--cl-fade` (24 px); never an "…", and never in two places;
 //   - where tabs in a row share the start of their names ("Terminal 1", "Terminal 2"), the shared start fades and the part that tells
-//     them apart stays (`splitName`);
+//     them apart stays (`splitName`), where that part fits; a long one ("Fix sign-out …", "Fix the login …") reads from its beginning instead;
+//   - the tab in front always reads from its beginning;
 //   - hovering a pill whose name is cut (or an icon-only one) shows a copy of it, as wide as its whole name up to `--cl-tab-hover-max`
 //     (320 px; past that the name fades there), floating over its neighbours: the row's own layout never changes, so no tab moves.
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconTabClose } from "./icons";
-import { nameEnding } from "./name-cut";
+import { APART_START, cutFor, ENDING_START, nameEnding, type Cut } from "./name-cut";
+
+/** The tab in front is told from the others by being in front. */
+const NONE: readonly string[] = [];
 
 /** A hovered pill's copy shows after the pointer rests this long (a press that only passes over a tab never meets it). */
 export const TAB_FLOAT_DELAY_MS = 350;
@@ -32,7 +36,8 @@ export function splitName(title: string, others: readonly string[]): { stem: str
   return { stem: title.slice(0, cut), tail: title.slice(cut) };
 }
 
-/** Marks an element `data-cut` while its text does not fit (measured, so a name that fits never fades), and says so. */
+/** Marks an element `data-cut` while its text does not fit (measured, so a name that fits never fades), and says so. The mark goes with what is
+ *  measured: an element that is drawn on for another name or another way to cut it never keeps the last one's fade. */
 function useCut(el: { current: HTMLElement | null }, deps: readonly unknown[]): boolean {
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -45,32 +50,63 @@ function useCut(el: { current: HTMLElement | null }, deps: readonly unknown[]): 
       setCut(over);
     };
     measure();
-    if (typeof ResizeObserver !== "function") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(e);
-    return () => ro.disconnect();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : undefined;
+    ro?.observe(e);
+    return () => { ro?.disconnect(); e.removeAttribute("data-cut"); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return cut;
 }
 
-/** A name as a tab draws it: whole, or its shared start (which fades) and the part that tells it apart (kept); a long name with a file's
- *  ending is cut in the middle the same way, its start fading and its extension (".xlsx") kept whole, never cut (`nameEnding`). */
+/** How wide a drawn name is from its letter `at` on, whether it is drawn whole or in its two parts, and however much of it is clipped. */
+function widthFrom(name: HTMLElement, at: number): number {
+  let w = 0, seen = 0;
+  const texts = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+  for (let n = texts.nextNode() as Text | null; n !== null; n = texts.nextNode() as Text | null) {
+    if (seen + n.length > at) {
+      const r = document.createRange();
+      r.setStart(n, Math.max(0, at - seen));
+      r.setEnd(n, n.length);
+      w += r.getBoundingClientRect().width;
+    }
+    seen += n.length;
+  }
+  return w;
+}
+
+/** A name as a tab draws it, fading in one place at most: whole, its end fading where it doesn't fit; or in two parts, its start fading and the
+ *  rest kept whole: the part that tells it from the row's other names, or a file's ending (".xlsx"), each only where it has its room (`cutFor`). */
 export function Name({ title, others, className, onCut }: { title: string; others: readonly string[]; className: string; onCut?: (cut: boolean) => void }) {
-  const shared = splitName(title, others);
-  const split = shared ?? nameEnding(title);
-  const whole = useRef<HTMLSpanElement>(null);
-  const stem = useRef<HTMLSpanElement>(null);
-  const tail = useRef<HTMLSpanElement>(null);
-  const a = useCut(split ? stem : whole, [title, split?.stem]);
-  const b = useCut(tail, [title, split?.tail]);
-  const cut = a || b;
-  useEffect(() => { onCut?.(cut); }, [cut, onCut]);
-  if (split === undefined) return <span className={className} ref={whole}>{title}</span>;
+  const apart = splitName(title, others), ending = nameEnding(title);
+  const ways: Cut[] = [...(apart ? [{ at: apart.stem.length, least: APART_START }] : []), ...(ending ? [{ at: ending.stem.length, least: ENDING_START }] : [])];
+  const asked = `${title}\n${ways.map((w) => w.at).join()}`;
+  const [found, setFound] = useState<{ asked: string; at: number | undefined }>();
+  const at = found?.asked === asked ? found.at : ways[0]?.at;
+  const name = useRef<HTMLSpanElement>(null);
+  const start = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const e = name.current;
+    if (e === null || ways.length === 0) return;
+    // The name's own box is as wide either way, so the answer holds once it is given.
+    const measure = () => {
+      const to = cutFor(e.clientWidth, ways, (from) => widthFrom(e, from))?.at;
+      setFound((was) => ((was?.asked === asked ? was.at : ways[0]?.at) === to ? was : { asked, at: to }));
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(e);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, at]);
+  const cut = useCut(at === undefined ? name : start, [title, at]);
+  // Before the picture is drawn: what follows from a cut name (the arrow of the row's list) comes with it, not a moment after.
+  useLayoutEffect(() => { onCut?.(cut); }, [cut, onCut]);
+  if (at === undefined) return <span key="whole" className={className} ref={name}>{title}</span>;
   return (
-    <span className={`${className} cl-tab__title--split`}>
-      <span className="cl-tab__stem" ref={stem}>{split.stem}</span>
-      <span className={shared ? "cl-tab__tail" : "cl-tab__tail cl-tab__tail--ext"} ref={tail}>{split.tail}</span>
+    <span key="split" className={`${className} cl-tab__title--split`} ref={name}>
+      <span className="cl-tab__stem" ref={start}>{title.slice(0, at)}</span>
+      <span className="cl-tab__tail">{title.slice(at)}</span>
     </span>
   );
 }
@@ -89,6 +125,8 @@ export interface TabPillProps {
   /** Too narrow for a readable name: the icon alone, the name on hover and for a screen reader. */
   compact?: boolean;
   closeLabel: string;
+  /** Told whether the name is cut, whenever that changes. */
+  onCut?: (cut: boolean) => void;
   onSelect: () => void;
   onClose?: () => void;
   tabIndex?: number;
@@ -97,10 +135,11 @@ export interface TabPillProps {
   outer?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | undefined>;
 }
 
-export function TabPill({ row, title, others, selected, icon, lead, mark, compact = false, closeLabel, onSelect, onClose, tabIndex, onKeyDown, outer }: TabPillProps) {
+export function TabPill({ row, title, others, selected, icon, lead, mark, compact = false, closeLabel, onCut, onSelect, onClose, tabIndex, onKeyDown, outer }: TabPillProps) {
   const panel = row === "panel";
   const pill = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
+  useLayoutEffect(() => { onCut?.(cut); }, [cut]);
   // The copy over the neighbours: where the pill is, in the window's coordinates, and the window it is drawn into.
   const [float, setFloat] = useState<{ host: HTMLElement; left: number; top: number; width: number; height: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -180,7 +219,7 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       <button type="button" role="tab" className={cls("cl-tab__main", "cl-panel-tabs__select")} aria-selected={selected} aria-label={compact || lead === undefined ? title : undefined} tabIndex={tabIndex} title={title} onClick={onSelect} onKeyDown={onKeyDown}>
         {lead}
         {icon}
-        {titled && <Name title={title} others={others} className={cls("cl-tab__title", "cl-panel-tabs__title")} onCut={setCut} />}
+        {titled && <Name title={title} others={selected ? NONE : others} className={cls("cl-tab__title", "cl-panel-tabs__title")} onCut={setCut} />}
         {mark}
       </button>
       {onClose !== undefined && (
