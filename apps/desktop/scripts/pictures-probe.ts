@@ -1409,7 +1409,7 @@ export async function run(ctx: Ctx): Promise<void> {
   // Last: it leaves seven tabs in that session's panel.
   await scene(cdp, "08", "the strip of sessions", 5 * 60_000, async () => {
     // Four sessions, then seven, two of them with the same beginning and long ends, two that differ in a number, two in Japanese.
-    const names = ["Fix sign-out redirect loop on the login page", "Fix the login page's error text", "Weekly report for the harbour 1", "Weekly report for the harbour 2", "ログイン画面の不具合を直す", "ログイン画面の文言を直す", "Jumpy gallery page, quickly typed"];
+    const names = ["Fix sign-out redirect loop on the login page", "Fix the login page's error text", "Weekly report for the harbour 1", "Weekly report for the harbour 2", "画面の文言を直して見やすくする", "画像の向きを直して小さくする", "Jumpy gallery page, quickly typed"];
     const ids: string[] = [];
     const closeAll = async () => { for (let i = 0; i < 20 && await docWith(cdp, ".cl-tabs__scroll [data-tab]"); i++) { await press(cdp, "a session tab's cross", ".cl-tabs__scroll .cl-tab[data-selected] .cl-tab__close").catch(() => undefined); await sleep(400); if (!await docWith(cdp, ".cl-tabs__scroll .cl-tab[data-selected]")) break; } };
     for (const title of names) {

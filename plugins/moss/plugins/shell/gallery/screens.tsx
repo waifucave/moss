@@ -1044,7 +1044,7 @@ const MANY: SessionView[] = MANY_TITLES.map((title, i): SessionView => ({
   ...(i === 4 ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
 /** Sessions whose names begin alike: two with long ends, two that differ in a number, two in Japanese, one whose letters all have feet. */
-const ALIKE: SessionView[] = ["Fix sign-out redirect loop on the login page", "Fix the login page's error text", "Weekly report for the harbour 1", "Weekly report for the harbour 2", "ログイン画面の不具合を直す", "ログイン画面の文言を直す", "Jumpy gallery page, quickly typed"].map((title, i): SessionView => ({
+const ALIKE: SessionView[] = ["Fix sign-out redirect loop on the login page", "Fix the login page's error text", "Weekly report for the harbour 1", "Weekly report for the harbour 2", "画面の文言を直して見やすくする", "画像の向きを直して小さくする", "Jumpy gallery page, quickly typed"].map((title, i): SessionView => ({
   id: `alike-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title,
   model: "openai/gpt-6", effort: "high", status: "idle", startedAt: NOW - (i + 2) * 3_600_000, updatedAt: NOW - (i + 1) * 600_000,
 }));
