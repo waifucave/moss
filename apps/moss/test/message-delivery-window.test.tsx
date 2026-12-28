@@ -166,6 +166,35 @@ describe("the window's delivery marks", () => {
     } finally { warn.mockRestore(); broken.mockRestore(); }
   });
 
+  test("a message read only in the thread keeps its reaction and can be answered there", async () => {
+    const root: Message = { id: "s:4", seq: 4, at: 4, from: "bot", message: "m4-aaaaa", text: "Which train?", ownReactions: { "0": "👍" } };
+    const last: Message = { id: "s:1714", seq: 1714, at: 1714, from: "user", message: "m1714-aaaaa", text: "The early one", replyTo: root.id, thread: root.id, replied: { from: "bot", text: root.text } };
+    const asked: string[] = [], sent: (string | undefined)[] = [];
+    window.moss = {
+      ...bridgeFor({ bot: bot.id, hasMore: true, before: last.seq, messages: [last] }, {}),
+      replyThread: async (_bot, message) => { asked.push(message); return { messages: [root, last], more: false }; },
+      react: async () => ({ ok: true }),
+      send: async (_bot, _text, _images, _files, _about, replyTo) => { sent.push(replyTo); return { ok: true }; },
+    };
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? { ...media(q), matches: true } : media(q)) as typeof window.matchMedia;
+    try {
+      const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      await act(async () => { fireEvent.click(r.container.querySelector(".said-quote")!); });
+      expect(r.container.querySelector(".thread .reaction--own")?.textContent).toBe("👍");
+      await act(async () => { fireEvent.contextMenu(r.container.querySelector(".thread .bubble--bot")!); });
+      await act(async () => { fireEvent.click(r.getByRole("menuitem", { name: "Reply" })); });
+      expect(r.container.querySelector(".thread")).toBeTruthy();
+      const field = r.container.querySelector("textarea")!;
+      fireEvent.change(field, { target: { value: "Actually the last one" } });
+      await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+      expect(asked).toEqual([last.message!]);
+      expect(sent).toEqual([root.message]);
+      expect(r.container.querySelectorAll("[data-moss-transcript] [data-message]")).toHaveLength(1);
+    } finally { window.matchMedia = media; }
+  });
+
   test("a long thread offers the replies left out of its middle, without exposing the chat twice", async () => {
     const root: Message = { id: "s:1", seq: 1, at: 1, from: "user", message: "m1-aaaaa", text: "Which train?" };
     const reply = (n: number): Message => ({ id: "s:" + n, seq: n, at: n, from: "user", text: "Train " + n, message: "m" + n + "-aaaaa", replyTo: root.id, thread: root.id, replied: { from: "user", text: root.text } });
@@ -277,7 +306,7 @@ describe("the window's delivery marks", () => {
     await act(async () => { fireEvent.change(r.container.querySelector("textarea")!, { target: { value: "Yes please" } }); });
     await act(async () => { fireEvent.keyDown(r.container.querySelector("textarea")!, { key: "Enter" }); });
     await settle();
-    expect(asked).toEqual([["thread", "kite", "s:9"], ["send", "kite", "Yes please", [], [], undefined, "s:9"]]);
+    expect(asked).toEqual([["thread", "kite", "m9-aaaaa"], ["send", "kite", "Yes please", [], [], undefined, "m9-aaaaa"]]);
     await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
     await settle();
     expect(r.container.querySelector(".thread")).toBeNull();
@@ -289,7 +318,7 @@ describe("the window's delivery marks", () => {
     };
     const own = (): (string | null)[] => [...r.container.querySelectorAll(".reaction--own")].map((e) => e.textContent);
     await hold("👍");
-    expect(asked.at(-1)).toEqual(["react", "kite", "s:9", "👍", "1", "Shall I print them?"]);
+    expect(asked.at(-1)).toEqual(["react", "kite", "m9-aaaaa", "👍", "1", "Shall I print them?"]);
     expect(own()).toEqual(["👍"]);
     await act(async () => { live.fn!("kite", { ...third, ownReactions: { "1": "👍" } }); });
     expect(own()).toEqual(["👍"]);
@@ -297,7 +326,7 @@ describe("the window's delivery marks", () => {
     takes = false;
     await act(async () => { fireEvent.click(r.container.querySelector(".reaction--own")!); });
     await settle();
-    expect(asked.at(-1)).toEqual(["react", "kite", "s:9", null, "1", undefined]);
+    expect(asked.at(-1)).toEqual(["react", "kite", "m9-aaaaa", null, "1", undefined]);
     expect(own()).toEqual(["👍"]);
     expect(r.container.textContent).toContain("MOSS isn't connected to its engine.");
     window.matchMedia = media;
@@ -325,7 +354,7 @@ describe("the window's delivery marks", () => {
       await settle();
     };
     await answer(2, "Yes, tonight after eight.");
-    expect(sent.at(-1)).toEqual(["kite", "Yes, tonight after eight.", [], [], undefined, "s:2", { piece: "2", words: "Can you sign in there today?" }]);
+    expect(sent.at(-1)).toEqual(["kite", "Yes, tonight after eight.", [], [], undefined, "m2-aaaaa", { piece: "2", words: "Can you sign in there today?" }]);
     const said = { from: "bot" as const, text: report.text };
     await act(async () => { live.fn!("kite", { id: "s:3", from: "user", text: "Yes, tonight after eight.", at: 1_003, seq: 3, message: "m3-aaaaa", replyTo: "s:2", thread: "s:2", replied: said, replyOn: { message: "m2-aaaaa", piece: "2", words: "Can you sign in there today?" } }); });
     await settle();

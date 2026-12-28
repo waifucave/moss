@@ -460,7 +460,15 @@ export function Conversation(props: { /** While the window is small: where the m
   const right = useHeld();
   // The person's reactions as the messages have them, and over them what was pressed and isn't in its message yet.
   const [asked, setAsked] = useState<Readonly<Record<string, string | null>>>({});
-  const stood = useMemo(() => Object.fromEntries(messages.flatMap((m) => Object.entries(m.ownReactions ?? {}).map(([piece, emoji]) => [`${m.id}/${piece}`, emoji]))), [messages]);
+  const [whole, setWhole] = useState<{ of: string; messages: readonly Shown[]; before?: number; reading?: boolean; failed?: boolean }>();
+  // Thread history can be much older than the main process's last 1,000 rows.
+  // Keep the row ids for layout and use each message's permanent id for actions.
+  const threadHistory = whole?.of === thread ? whole?.messages : undefined;
+  const byRow = useMemo(() => new Map([...(threadHistory ?? []), ...messages].map(m => [m.id, m])), [messages, threadHistory]);
+  const rowsById = useRef(byRow);
+  rowsById.current = byRow;
+  const permanent = useCallback((row: string) => rowsById.current.get(row)?.message ?? row, []);
+  const stood = useMemo(() => Object.fromEntries([...byRow.values()].flatMap((m) => Object.entries(m.ownReactions ?? {}).map(([piece, emoji]) => [`${m.id}/${piece}`, emoji]))), [byRow]);
   useEffect(() => { setAsked((now) => { const left = Object.entries(now).filter(([key, emoji]) => (stood[key] ?? null) !== emoji); return left.length === Object.keys(now).length ? now : Object.fromEntries(left); }); }, [stood]);
   useEffect(() => { setAsked({}); }, [id]);
   // The same object while none changed: every bubble reads it, and a message that comes would have each of them drawn again.
@@ -473,7 +481,7 @@ export function Conversation(props: { /** While the window is small: where the m
   const react = useCallback((key: string, emoji: string | null, says?: string) => {
     const cut = key.lastIndexOf("/"), drop = (): void => setAsked(({ [key]: _gone, ...rest }) => rest);
     setAsked((now) => ({ ...now, [key]: emoji }));
-    void bridge().react?.(id, key.slice(0, cut), emoji, key.slice(cut + 1), says).then((r) => { setPressWhy(r.ok ? undefined : r.why); if (!r.ok) drop(); }, drop);
+    void bridge().react?.(id, permanent(key.slice(0, cut)), emoji, key.slice(cut + 1), says).then((r) => { setPressWhy(r.ok ? undefined : r.why); if (!r.ok) drop(); }, drop);
   }, [id]);
   /** Where a session the bot started isn't drawn a second time. */
   const repeated = useMemo(() => repeatedSessions(messages), [messages]);
@@ -481,11 +489,11 @@ export function Conversation(props: { /** While the window is small: where the m
   const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
   const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
   // What of it isn't loaded here is read from the environment.
-  const [whole, setWhole] = useState<{ of: string; messages: readonly Shown[]; before?: number; reading?: boolean; failed?: boolean }>();
+
   useEffect(() => {
     let live = true;
     setWhole(undefined);
-    if (thread !== undefined) void bridge().replyThread?.(id, thread).then((r) => {
+    if (thread !== undefined) void bridge().replyThread?.(id, permanent(thread)).then((r) => {
       if (live && r !== undefined) setWhole({ of: thread, messages: r.messages.filter(isShown), before: r.more ? r.messages[1]?.seq : undefined });
     }, () => undefined);
     return () => { live = false; };
@@ -507,7 +515,7 @@ export function Conversation(props: { /** While the window is small: where the m
     });
   };
   const inThread = loaded.length === 0 ? undefined : withPhotoRows(wholeThread(loaded, whole?.of === thread ? whole!.messages : []));
-  const held = answering?.on === undefined ? undefined : { message: all.find((m) => m.id === answering.id)?.message ?? "", piece: answering.on.piece };
+  const held = answering?.on === undefined ? undefined : { message: byRow.get(answering.id)?.message ?? "", piece: answering.on.piece };
   /** The environment keeps what answers what (an older one doesn't). */
   const inThreads = bridge().react !== undefined && messages.some(isKept);
   // A message of the bot's that isn't in the open thread closes it: the chat goes on.
@@ -602,9 +610,9 @@ export function Conversation(props: { /** While the window is small: where the m
       {inThread !== undefined ? <ThreadOver messages={inThread} {...(held !== undefined ? { held } : {})} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
         earlier={whole?.of === thread && whole?.before !== undefined ? <button type="button" className="text-button" disabled={whole.reading} onClick={() => void earlier()}>{whole.reading ? windowText("moss.bots.pages.loadingReplies") : whole.failed ? windowText("moss.bots.pages.repliesFailed") : windowText("moss.bots.pages.earlierReplies")}</button> : null}
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); dock.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} /> : null}
-      {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && messages.some((m) => m.id === right.held!.message && isKept(m))} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
-        onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
-      <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={away === true} {...(inThread !== undefined ? { answers: answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && byRow.get(right.held.message)?.message !== undefined} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
+        onReply={(by) => { const { message, on } = right.held!; if (!inThread) { lift.current = { id: message, by }; openThread(message); } setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
+      <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={away === true} {...(inThread !== undefined ? { answers: permanent(answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id), ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
       </TranscriptLanguage.Provider>
     </main>
