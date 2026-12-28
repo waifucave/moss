@@ -103,3 +103,32 @@ test("a bot following a live turn keeps its place through a restart and detach",
   expect(next.head(bot.id)).toBe(host.length(bot.id));
   await host.close();
 });
+
+test("messages set aside on another environment stay single across retries and a restart", async () => {
+  const options = { home: home(), clock: new FakeClock(), computer: code.computer };
+  const host = new DurableSessionHost(options);
+  const bot = { id: "b_alpha", bot: "alpha", kind: "bot" as const, computer: code.computer };
+  host.open(bot, new FakeSessionDriver());
+  await flush();
+  const delivery = { from: "session" as const, session: "c_lead", text: "check it", deliveryId: "check-late" };
+  const input = { type: "input" as const, sessionId: bot.id, ts: 1, disposition: "turn" as const };
+  const from = { from: "laptop", computer: "Laptop" };
+  host.appendLate(bot.id, [
+    { ...input, seq: 1, input: { from: "user", ...user("there") } },
+    { ...input, seq: 2, input: delivery },
+  ], from);
+  await flush();
+  const count = host.length(bot.id);
+  const [, person, report] = host.history(bot.id).filter((r) => r.type === "input");
+  expect(host.sentAs(bot.id, user("there").clientMessageId)).toEqual({ seq: person!.seq });
+  await host.close();
+
+  const next = new DurableSessionHost(options);
+  const driver = new FakeSessionDriver();
+  next.open(bot, driver);
+  expect(await next.deliver(bot.id, delivery)).toEqual({ seq: report!.seq, disposition: "turn" });
+  expect(await next.sendUser(bot.id, user("there"))).toEqual({ seq: person!.seq, disposition: "turn" });
+  expect(next.length(bot.id)).toBe(count);
+  expect(driver.turns).toHaveLength(0);
+  await next.close();
+});

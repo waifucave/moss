@@ -799,9 +799,9 @@ function deliveryIdOf(input: TurnInput): string | undefined {
 
 /** Rebuild the same bounded retry index whether the whole session is replayed or only its stopped log is opened. */
 function rememberSend(ids: Pick<Hosted, "clientIds" | "deliveryIds">, r: SessionRecord): void {
-  if (r.type !== "input" || r.requeues !== undefined || (r as { late?: unknown }).late === true) return;
+  if (r.type !== "input" || r.requeues !== undefined) return;
   const entry = { seq: r.seq, disposition: r.disposition };
-  if (r.input.from === "user") rememberClientId(ids.clientIds, r.input.clientMessageId, entry);
+  if (r.input.from === "user" && !ids.clientIds.has(r.input.clientMessageId)) rememberClientId(ids.clientIds, r.input.clientMessageId, entry);
   const deliveryId = deliveryIdOf(r.input);
   if (deliveryId !== undefined) rememberDeliveryId(ids.deliveryIds, deliveryId, entry);
 }
@@ -907,7 +907,11 @@ class Replay {
     // A late record (another lease's, or another computer's set aside) is history only: it never moves the status,
     // the line of inputs or a turn.
     this.copy ??= isCopiedRecord(r);
-    if ((r as { late?: unknown }).late === true) return;
+    if ((r as { late?: unknown }).late === true) {
+      // The sender can still retry a message taken there. Remember its receipt without ever running it here.
+      rememberSend(this, r);
+      return;
+    }
     switch (r.type) {
       case "input": {
         // An input put back in line: where the host put it, and never a second answer to its sender's id.
@@ -2930,6 +2934,7 @@ export class DurableSessionHost implements SessionHost {
     // A delivery this session took already (the outbox delivered it here after the conversation followed the lease) is
     // the same message, by its id: never kept twice.
     const took = (r: SessionRecord): boolean => {
+      if (r.type === "input" && r.input.from === "user") return s.clientIds.has(r.input.clientMessageId);
       const d = r.type === "input" ? deliveryIdOf(r.input) : undefined;
       return d !== undefined && seenDelivery(s.deliveryIds, d) !== undefined;
     };
@@ -2939,6 +2944,7 @@ export class DurableSessionHost implements SessionHost {
     const log = this.#logOf(s);
     const write = (record: LateRecord) => {
       log.append(record, { durable: true });
+      rememberSend(s, record);
       late.seen.add(lateKey(record.lateFrom));
       late.origins.add(originKey(record.lateFrom));
       this.#tell(s, record);
@@ -2967,9 +2973,6 @@ export class DurableSessionHost implements SessionHost {
         ...kept, seq, sessionId: id, ts: r.ts, ...(r.epoch === undefined ? {} : { epoch: r.epoch }),
         late: true, copiedFrom: typeof copiedFrom === "string" ? copiedFrom : opts.from, lateFrom: from,
       } as unknown as LateRecord);
-      // Its delivery, taken on that computer, is this session's now: the same id arriving later is a repeat.
-      const d = kept.type === "input" ? deliveryIdOf(kept.input) : undefined;
-      if (d !== undefined && kept.type === "input") rememberDeliveryId(s.deliveryIds, d, { seq, disposition: kept.disposition });
     }
     s.view = { ...s.view, updatedAt: this.#clock.now() };
     this.#emitView(s);
@@ -3033,7 +3036,7 @@ export class DurableSessionHost implements SessionHost {
     if (told < log.length) for (const r of log.read(told, log.length)) holdLate(coming, r);
     const here = (origin: string): boolean => late.origins.has(origin) && !coming.origins.has(origin);
     const taken = (d: string): boolean => { const at = seenDelivery(s.deliveryIds, d); return at !== undefined && at.seq < told; };
-    const key = `${list.map((e) => e.id).join(",")}\u0000${late.origins.size}\u0000${s.deliveryIds.size}\u0000${told < log.length ? `${told}-${log.length}` : ""}`;
+    const key = `${list.map((e) => e.id).join(",")}\u0000${late.origins.size}\u0000${s.deliveryIds.size}\u0000${s.clientIds.size}\u0000${told < log.length ? `${told}-${log.length}` : ""}`;
     if (s.shown !== undefined && s.shown.key === key) return s.shown;
     const files = (s.earlierFiles ??= new Map());
     const computer = this.#computer ?? "this environment";
@@ -3057,6 +3060,7 @@ export class DurableSessionHost implements SessionHost {
         seqOf.set(originKey(first), seq);
         // Its late copy is here, or the computer running it had this very message already: shown as that.
         if (here(originKey(first))) continue;
+        if (r.type === "input" && r.input.from === "user" && (s.clientIds.get(r.input.clientMessageId)?.seq ?? Infinity) < told) continue;
         const d = r.type === "input" ? deliveryIdOf(r.input) : undefined;
         if (d !== undefined && taken(d)) continue;
         const own = (r as { lateFrom?: unknown }).lateFrom;
