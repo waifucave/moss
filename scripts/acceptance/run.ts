@@ -7128,6 +7128,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
       await custom(ctx, { setWindowSize: (width, height) => writeFileSync(unitSize, `${width}x${height}`) });
       return;
     }
+    // The preview unit leaves its coding tab in front. Press the tool's card there, where the window drew it.
+    if (ids.length === 1 && ids[0] === "preview-device") {
+      ctx.turn = (id, text, ms) => turn(rpc!, id, text, ms, { press: { cdp: cdp!, log: proc!.log, inConversation: true } });
+    }
     for (const [name, run] of uiRowRunners(ctx, session, launch, bot)) {
       if (!names.includes(name)) continue;
       const n = FULL_STEPS.indexOf(name) + 1;
