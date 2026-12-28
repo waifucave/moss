@@ -55,6 +55,19 @@ describe("the three views", () => {
   );
   const text = () => document.querySelector(".cl-conv__column")!.textContent!;
 
+  test("short: the folded turn names the commands even with a reply between them", async () => {
+    render(view("short", { items: [
+      user(at(0, 9, 0), "Check the cart"),
+      tool(at(0, 9, 1), { name: "Bash", command: "git diff cart.ts", output: "No changes" }),
+      bot(at(0, 9, 2), "Now the tests."),
+      tool(at(0, 9, 3), { name: "Bash", command: "bun test cart", about: "Test the cart", output: "3 pass" }),
+      bot(at(0, 9, 4), "The tests pass."),
+    ] }));
+    await act(() => settle());
+    expect(document.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Ran 2 commands · Test the cart · git diff");
+    expect(text()).not.toContain("Now the tests.");
+  });
+
   test("short: a press on the line opens the turn as it is usually shown, another folds it", async () => {
     render(view("short"));
     await act(() => settle());

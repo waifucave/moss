@@ -50,11 +50,12 @@ describe("a step with no words of its agent's", () => {
     expect(w.container.textContent).not.toMatch(/ab12cd|abcdef/);
   });
 
-  test("a folded run keeps the work in its tooltip and accessible description, with just the action and count in sight", async () => {
+  test("a folded run names the work beside the count and describes it once to a screen reader", async () => {
     const w = draw([raw("a", { about: "Check the orders" }), raw("b", { about: "Check the orders" }), raw("c", { command: "git diff -- orders" })], () => ({ labels: [], making: [] }));
     await wait(60);
-    expect(w.lines()).toEqual(["Ran 3 commands"]);
+    expect(w.lines()).toEqual(["Ran 3 commands · Check the orders · git diff"]);
     const line = w.container.querySelector(".cl-conv-tools__summary")!;
+    expect(line.querySelector(".cl-conv-tools__sentence [aria-hidden=true]")?.textContent).toBe(" · Check the orders · git diff");
     expect(line.getAttribute("aria-description")).toBe("Check the orders · git diff");
     expect(line.getAttribute("title")).toBe("Check the orders · git diff · Ran 3 commands");
     expect(line.querySelector(".cl-conv-tools__sentence")?.getAttribute("title")).toBe(line.getAttribute("title"));
@@ -63,6 +64,22 @@ describe("a step with no words of its agent's", () => {
     expect(w.lines()).toEqual(["Ran 3 commands"]);
     expect(line.hasAttribute("aria-description")).toBe(false);
     expect(w.container.querySelectorAll(".cl-conv-call")).toHaveLength(3);
+    fireEvent.click(line);
+    expect(w.lines()).toEqual(["Ran 3 commands · Check the orders · git diff"]);
+  });
+
+  test("an agent's description comes before generic operations, without showing arguments or guessing at scripts", () => {
+    const w = draw([raw("a", { command: "git status --short" }), raw("b", { command: "ls src" }), raw("c", { about: "Check the order totals" }),
+      bot(at(0, 1, 1), "Next."), raw("d"), raw("e")], () => ({ labels: [], making: [] }));
+    expect(w.lines()).toEqual(["Ran 3 commands · Check the order totals · git status", "Ran 2 commands"]);
+  });
+
+  test("failed and stopped steps keep their status without claiming their purpose was achieved", () => {
+    const w = draw([raw("a", { status: "failed", about: "Build the shop" }), raw("b", { about: "Check the orders" }),
+      bot(at(0, 1, 1), "Next."), raw("c", { status: "interrupted", command: "git add src" }), raw("d", { command: "bun test src" })], () => ({ labels: [], making: [] }));
+    expect(w.lines()[0]).toContain("1 failed");
+    expect(w.lines()[0]).not.toContain("Build the shop");
+    expect(w.lines()[1]).toBe("Ran 2 commands (1 stopped) · bun test");
   });
 
   test("reads as before until its label is there, and the opened row still has the command", async () => {

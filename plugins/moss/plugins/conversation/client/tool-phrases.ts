@@ -224,26 +224,31 @@ export function callWords(call: ToolCall): { words: string; file?: string } | un
   return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;
 }
 
-/** A short account of a folded run. Prefer the descriptions the agent supplied, then the files or familiar operations.
- *  No raw command arguments in the heading. The counts, failures and the full steps stay available. */
-export function foldedPurpose(calls: readonly ToolCall[]): string | undefined {
+/** Name the work beside the count. File names alone stay in the hint for a row like "Read 2 files".
+ *  Prefer the agent's descriptions to familiar operations. Never put raw command arguments in the heading. */
+export function foldedPurpose(calls: readonly ToolCall[]): { text: string; inline: boolean } | undefined {
   if (calls.length < 2) return undefined;
   const purposes = new Set<string>();
+  const operations = new Set<string>();
   const files = new Set<string>();
   for (const c of calls) {
+    if (c.status === "interrupted") continue;
     const words = callWords(c);
-    if (words?.file) files.add(words.file);
-    else if (words?.words) purposes.add(words.words.replace(/\s+/g, " ").trim());
-    else if (c.command) {
+    if (words?.file) {
+      if (files.size < 2) files.add(words.file);
+    } else if (words?.words) {
+      const description = words.words.replace(/\s+/g, " ").trim();
+      if (description) purposes.add(description);
+    } else if (c.command && operations.size < 2) {
       // Only a named operation, never a guess at the contents of a script.
       const op = /^\s*(git (?:status|diff|log|show|fetch|pull|push|commit|add)|(?:npm|bun|pnpm|yarn|cargo|swift|go)(?: run)? (?:test|build|lint|check|typecheck)|pytest|rg|grep|ls|pwd)(?:\s|$)/.exec(c.command)?.[1];
-      if (op) purposes.add(op);
+      if (op) operations.add(op);
     }
     if (purposes.size >= 2) break;
   }
-  const parts = [...(purposes.size ? purposes : files)].slice(0, 2);
-  if (!parts.length) return undefined;
-  return parts.map((p) => p.length <= 40 ? p : p.slice(0, 41).replace(/\s+\S*$/, "").slice(0, 40)).join(" · ");
+  for (const op of operations) if (purposes.size < 2) purposes.add(op);
+  if (purposes.size) return { text: [...purposes].join(" · "), inline: true };
+  if (files.size) return { text: [...files].join(" · "), inline: false };
 }
 
 /** One stretch of same-named calls in one form, as a lowercase fragment. */
