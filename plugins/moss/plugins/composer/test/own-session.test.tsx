@@ -20,7 +20,7 @@ const OWN: Record<string, { models: unknown[]; options: unknown[]; waiting: stri
 const STUDIO = { name: "Studio", kind: "desktop", os: "macos", state: "online", link: "self", level: "ask-risky", device: "d1" };
 
 /** The box on A; `goTo` takes the window to another session; until `answer`, none of B's reads come back. */
-async function box(o: { refuse?: () => string | undefined; sending?: Promise<void>; b?: SessionView } = {}) {
+async function box(o: { refuse?: () => string | undefined; sending?: Promise<void>; b?: SessionView; kept?: Parameters<typeof runtimeWith>[0]["kept"] } = {}) {
   const second = o.b ?? B;
   let answer!: () => void;
   const busy = new Promise<void>((done) => { answer = done; });
@@ -49,6 +49,7 @@ async function box(o: { refuse?: () => string | undefined; sending?: Promise<voi
   } as never);
   const sends: { to: unknown; message: unknown }[] = [];
   const runtime = runtimeWith({
+    kept: o.kept,
     api: () => api, core: () => core, composerHost: () => host as never, approvals: fakeApprovals(), spot: (name) => (name === "composer.action" ? { shape: "keyed" } : undefined), entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] as never,
     component: () => ({ props }: { props: { insert: (words: string) => void } }) => { insert = props.insert; return null; },
     userSend: () => async (to, message) => { await o.sending; const no = o.refuse?.(); if (no !== undefined) throw new Error(no); sends.push({ to, message }); },
@@ -206,4 +207,28 @@ test("words said for a session stand in its box, also when they come once the wi
   expect(field().value).toBe("for beta");
   await b.goTo("code-a");
   expect(field().value).toBe("so far and this");
+});
+
+test("a send that lands in the background clears its saved box too, without clearing the next draft", async () => {
+  const boxes: Record<string, { words: string; files: number }> = {};
+  const kept = {
+    here: () => ({ boxes }),
+    keep: (what: { window: unknown } | { box: string; words: string; files: readonly string[] }) => {
+      if ("box" in what) boxes[what.box] = { words: what.words, files: what.files.length };
+    },
+    file: () => "place",
+  };
+  const sending = Promise.withResolvers<void>();
+  const b = await box({ kept, sending: sending.promise });
+  await type("Already sent");
+  await paste("sent.txt");
+  await tick(() => { fireEvent.click(button("Send")!); });
+  await b.goTo("code-b");
+  expect(boxes["code-a"]).toEqual({ words: "Already sent", files: 1 });
+  await type("Keep this");
+  await tick(sending.resolve);
+  await b.goTo("code-a");
+  expect([field().value, files()]).toEqual(["", []]);
+  expect(boxes["code-b"]?.words).toBe("Keep this");
+  expect(boxes["code-a"]).toEqual({ words: "", files: 0 });
 });

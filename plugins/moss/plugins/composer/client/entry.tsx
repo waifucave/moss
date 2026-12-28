@@ -1021,7 +1021,19 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         const recorded = (seq: number) => {
           if (running && going.length > 0) went.current = [...went.current, { session: id, seq, words: message.text, files: going }].slice(-20);
         };
-        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => {
+          if (running) joining.current++;
+          setDraft((d) => (d === message.text ? "" : d));
+          drop((f) => going.includes(f));
+          // A different session's box is drawn now, so its saving effect cannot retire this one.
+          if (!leavesNothing && shown.current !== id) {
+            const left = unsentOf(id);
+            const saved = stands.read().boxes[id];
+            if (saved?.words === message.text && saved.files === going.filter((f) => f.at !== undefined).length) {
+              stands.box(id, left.draft, left.files.flatMap((f) => f.at ?? []));
+            }
+          }
+        }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));
         });
