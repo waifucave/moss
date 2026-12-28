@@ -162,9 +162,19 @@ class HandedTest {
         val sunset = other("sized/sunset.png")
         assertTrue(reader.about(sunset).picture)
         assertTrue(reader.bytes(sunset, 100_000)!!.isNotEmpty())
-        assertTrue(reader.picture(sunset, 100_000)!!.full.isNotEmpty())
+        val ready = reader.picture(sunset, 100_000)!!
+        assertTrue(ready.full.isNotEmpty())
+        org.junit.Assert.assertArrayEquals(reader.bytes(sunset, 100_000), ready.full)
+        assertTrue(ready.small.isNotEmpty())
         assertNull(reader.picture(sunset, 10))
         assertNull(reader.picture(other("sized/notes.txt"), 100_000))
+    }
+
+    @Test fun aTallPictureFitsTheChipAndAnOversizePictureIsScaledForSending() {
+        val picture = com.waifucave.moss.phone.vm.BoxPicture.of(Bitmap.createBitmap(60, 3000, Bitmap.Config.ARGB_8888))
+        fun height(bytes: ByteArray) = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size).height
+        assertEquals(168, height(picture.small))
+        assertEquals(1568, height(picture.full))
     }
 
     @Test fun aBigPictureIsReadSmaller() {

@@ -45,14 +45,27 @@ class Handed(val text: String, val files: List<Uri> = emptyList(), val to: Strin
     }
 }
 
-/** A picture as the message box stages it: a JPEG, and a small one to show. */
+/** Keep pictures that fit intact (including transparency and GIF frames). Only convert where needed. */
 class BoxPicture(val full: ByteArray, val small: ByteArray) {
     companion object {
-        fun of(bmp: Bitmap): BoxPicture {
-            val full = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-            val side = 168
-            val thumb = Bitmap.createScaledBitmap(bmp, side, (side * bmp.height / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
-            return BoxPicture(full, ByteArrayOutputStream().also { thumb.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
+        // STAGE_IMAGE_MAX_BYTES and IMAGE_ATTACH_MAX_LONG_EDGE in the protocol.
+        const val MAX_BYTES = 6_094_848
+        const val LONG_EDGE = 1568
+        const val THUMB = 168
+
+        private fun Bitmap.fit(side: Int): Bitmap {
+            val longest = maxOf(width, height)
+            if (longest <= side) return this
+            fun scaled(n: Int) = (n.toLong() * side / longest).toInt().coerceAtLeast(1)
+            return Bitmap.createScaledBitmap(this, scaled(width), scaled(height), true)
+        }
+
+        fun of(bmp: Bitmap, original: ByteArray? = null): BoxPicture {
+            val full = original?.takeIf { it.size <= MAX_BYTES } ?: ByteArrayOutputStream().also {
+                check(bmp.fit(LONG_EDGE).compress(Bitmap.CompressFormat.JPEG, 85, it) && it.size() <= MAX_BYTES)
+            }.toByteArray()
+            val small = ByteArrayOutputStream().also { check(bmp.fit(THUMB).compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            return BoxPicture(full, small.toByteArray())
         }
     }
 }
@@ -76,7 +89,14 @@ class HandedReader(private val resolver: ContentResolver) {
     /** Drawn no larger than a message needs, the right way up. `null` too when it is over [limit]. */
     suspend fun picture(uri: Uri, limit: Long): BoxPicture? {
         val data = bytes(uri, limit)?.takeIf { it.size <= limit } ?: return null
-        return off { decoded(data)?.let(BoxPicture::of) }
+        return off {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(data, 0, data.size, size)
+            val original = data.takeIf { it.size <= BoxPicture.MAX_BYTES && size.outMimeType in originalTypes }
+            // When the original goes as it is, only decode enough pixels for the chip.
+            val side = if (original != null) BoxPicture.THUMB else BoxPicture.LONG_EDGE
+            decoded(data, size, side)?.let { BoxPicture.of(it, original) }
+        }
     }
 
     /** At most one byte more than [limit]: then it is too big, whatever that app said of its size. */
@@ -93,15 +113,30 @@ class HandedReader(private val resolver: ContentResolver) {
         }
     }
 
-    private fun decoded(data: ByteArray): Bitmap? {
+    private fun decoded(data: ByteArray, size: BitmapFactory.Options, side: Int): Bitmap? {
         if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            d.setTargetSampleSize(sample(info.size.width, info.size.height))
+            d.setTargetSampleSize(sample(info.size.width, info.size.height, side * 2))
         }
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, size)
         if (size.outWidth <= 0) return null
-        return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample(size.outWidth, size.outHeight) })
+        val options = BitmapFactory.Options().apply { inSampleSize = sample(size.outWidth, size.outHeight, side * 2) }
+        val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size, options) ?: return null
+        if (size.outMimeType != "image/jpeg") return bitmap
+        val orientation = runCatching { data.inputStream().use {
+            android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+        } }.getOrDefault(1)
+        val transform = android.graphics.Matrix()
+        when (orientation) {
+            2 -> transform.setScale(-1f, 1f)
+            3 -> transform.setRotate(180f)
+            4 -> transform.setScale(1f, -1f)
+            5 -> { transform.setRotate(90f); transform.postScale(-1f, 1f) }
+            6 -> transform.setRotate(90f)
+            7 -> { transform.setRotate(270f); transform.postScale(-1f, 1f) }
+            8 -> transform.setRotate(270f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true)
     }
 
     private suspend fun <T> off(read: () -> T): T? = withContext(Dispatchers.IO) {
@@ -109,10 +144,10 @@ class HandedReader(private val resolver: ContentResolver) {
     }
 
     companion object {
-        private const val LONGEST_SIDE = 4096
-        internal fun sample(width: Int, height: Int): Int {
+        private val originalTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/bmp")
+        internal fun sample(width: Int, height: Int, longestSide: Int = 4096): Int {
             var by = 1
-            while (maxOf(width, height) / by > LONGEST_SIDE) by *= 2
+            while (maxOf(width, height) / by > longestSide) by *= 2
             return by
         }
         private fun clean(name: String?): String? = name?.substringAfterLast('/')?.filterNot { it.isISOControl() }?.trim()?.take(200)?.takeIf { it.isNotEmpty() }

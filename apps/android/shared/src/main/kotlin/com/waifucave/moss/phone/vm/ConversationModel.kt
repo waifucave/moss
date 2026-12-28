@@ -1190,7 +1190,11 @@ class ConversationModel(
     }
     private fun dropCopies() { (copies.keys - staged.map { it.path }.toSet() - stagedFiles.map { it.path }.toSet()).forEach { copies.remove(it)?.delete() } }
     suspend fun stage(data: ByteArray, thumbnail: ByteArray) {
-        try { val image = StagedImage(client.stageImage(sessionID, data), thumbnail); staged = staged + image; keepCopy(image.path, "picture", data) }
+        try {
+            val image = StagedImage(client.stageImage(sessionID, data), thumbnail)
+            staged = staged + image
+            keepCopy(image.path, if (com.waifucave.moss.phone.ui.gifBytes(data)) "picture.gif" else "picture", data)
+        }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That picture couldn't be added." }
     }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
