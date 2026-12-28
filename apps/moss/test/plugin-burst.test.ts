@@ -11,6 +11,7 @@ test("a batch of plugin events asks for voice and setup once, with the last chan
       reads.push(method);
       const replies: Record<string, unknown> = {
         "bot.records": { bots: [] }, "bot.summaries": { summaries: [] }, "activity.list": { activity: [] },
+        "card.list": { cards: [] }, "card.placement": { placements: [] },
         "point.active.list": { points: [{ point: "moss.voice.modes", declaredBy: "sample" }] },
         "command.list": { commands: version === 40 ? [{ name: "talk", pluginId: "sample", hold: true }] : [] },
         "setup.state": { providers: [String(version)] },
