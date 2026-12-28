@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
+import { windowsDriveHint } from "../../src/fence/win-network-drive";
 import { MossFence } from "../../src/fence/fence";
 import { agentShellTools, answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
 import {
@@ -450,6 +451,31 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
       }
     }
   });
+  test("network folder help covers UNC and mapped file errors, keeping unrelated failures and read decisions distinct", () => {
+    expect(windowsDriveHint("\\\\storage\\team\\agenda", "EACCES")).toContain("File Explorer");
+    expect(windowsDriveHint("R:\\agenda", "Access is denied")).toContain("mapped drive");
+    expect(windowsDriveHint("R:\\agenda", "refused by a read rule")).toBeUndefined();
+    expect(windowsDriveHint("\\\\storage\\team\\agenda", "Permission denied by a read rule")).toBeUndefined();
+    expect(windowsDriveHint("git fetch", "Logon failure")).toBeUndefined();
+    expect(windowsDriveHint("D:\\reports", "not a directory")).toBeUndefined();
+  });
+
+  test("a failed Windows sign-in leaves the shell error and says where to reconnect, with no change to the command", async () => {
+    const { runs, spawner } = spy();
+    const why = "Logon failure: the user name or password is incorrect";
+    spawner.run = async (r) => { runs.push(r); return { kind: "exited", code: 1, stdout: "", stderr: why, shell: "none" }; };
+    const ts = windowsShellTools({ spawner, caller: BOT, kind: "bot", cwd: () => "C:\\work", sandbox: () => ({ enabled: false }), open: true, userHome: "C:\\h", temp: "C:\\t", mossHome: "C:\\h\\.moss" });
+    for (const t of ts) {
+      const command = t.name === "Bash" ? "ls //storage/team" : "Get-ChildItem Z:\\team";
+      const r = await t.run({ command });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain(why);
+      expect(r.text).toContain("File Explorer");
+      expect(r.text).toContain("sign in there");
+      expect(runs.at(-1)).toMatchObject({ command, network: true });
+    }
+  });
+
   test("each runs its shell under the session's sandbox, in the session's folder, its time limit capped", async () => {
     const { runs, spawner } = spy();
     const t = tools("bot", spawner);

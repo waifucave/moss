@@ -2,6 +2,7 @@
 // goes, the call's own computer, what stays by-folder, the prompt's two texts and the per-call `computer` field.
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
+import { toDiskTreePath } from "../../src/tree/tree";
 import { otherComputersLine } from "../../src/bots/prompt";
 import { computerField, computerTools } from "../../src/tree/computer-tools";
 import { devicesBlock } from "../../src/runtime-sdk/turn-loop/prompt";
@@ -53,6 +54,19 @@ describe("attached: where each call goes", () => {
     // A tree path names its computer as always.
     expect(r.route("Read", { file_path: "home/Beta/x" })).toEqual({ kind: "other", computer: "Beta", online: true });
     expect(r.route("Read", { file_path: "home/Alpha/x" })).toEqual({ kind: "here", input: { file_path: "/home/Alpha/x" } });
+  });
+
+  test("a local Windows share stays local and an attached Windows drive names its environment", () => {
+    const r = new TreeRouter({
+      directory: { self: () => "Alpha", get: (name) => ({ name, aliases: [], online: true, level: "ask-risky", home: "C:\\Users\\Me", os: "windows" }) },
+      resolve: (p) => ({ computer: p.split("/")[1]!, path: p }),
+      names: () => NAMES, toTreePath: () => null, toDiskPath: (name, p) => toDiskTreePath(name, "windows", p),
+    }, LUNA, { shell: "attached" });
+    const share = "\\\\storage\\team\\notes.md";
+    for (const file_path of [share, "Z:\\notes.md"]) expect(r.route("Read", { file_path })).toEqual({ kind: "local" });
+    r.attach("Beta");
+    expect(r.route("Read", { file_path: "Z:\\notes.md" })).toMatchObject({ kind: "other", computer: "Beta", input: { file_path: "disk/Beta/Z/notes.md" } });
+    expect(r.route("Read", { file_path: share })).toMatchObject({ kind: "refused", reason: expect.stringContaining("File Explorer on Beta") });
   });
 
   test("attached to Beta: Bash is Beta's whatever it starts with, a relative path is Beta's, a tree path still names its own environment", () => {

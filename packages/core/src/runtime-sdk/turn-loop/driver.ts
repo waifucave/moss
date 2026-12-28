@@ -118,6 +118,7 @@ import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearc
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
+import { windowsDriveHint } from "../../fence/win-network-drive";
 import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, followPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
@@ -2394,6 +2395,12 @@ export class BotSessionDriver implements SessionDriver {
       const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote || this.#builtOpen) : undefined].filter((l): l is string => l !== undefined) : [];
       if (!remote && input.tool_name === "Bash") { const j = this.#junctionHint(input.tool_input, said); if (j !== undefined) lines.push(j); }
       if (!remote && input.tool_name === "Bash" && typeof said === "string") { const c = this.#closedLine(input.tool_input, said, true); if (c !== undefined) lines.push(c); }
+      if (!remote && this.#builtOpen && this.#hostOs() === "windows" && typeof said === "string" && LIVE_FOLDER_FILE_TOOLS.has(input.tool_name ?? "")) {
+        const args = (input.tool_input ?? {}) as Record<string, unknown>;
+        const path = args.file_path ?? args.notebook_path ?? args.path ?? args.pattern;
+        const hint = typeof path === "string" ? windowsDriveHint(path, said) : undefined;
+        if (hint) lines.push(hint);
+      }
       const hidden = this.#privateLine(input.tool_name ?? "", said);
       if (hidden !== undefined) lines.push(hidden);
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
