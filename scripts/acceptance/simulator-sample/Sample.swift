@@ -8,16 +8,40 @@ struct SampleApp: App {
   var body: some Scene { WindowGroup { Home() } }
 }
 
-/** Every touch the app gets, in its log: the check reads it when a gesture did nothing. It takes part in no gesture. */
+/** Follow UITouch identity, including simultaneous lifts. A recognizer that can be prevented
+ *  stops hearing the touches as soon as the real pan or pinch wins. */
 final class TouchLog: UIGestureRecognizer {
+  private var ids: [ObjectIdentifier: Int] = [:]
+  private var next = 0
+  private static let file: FileHandle? = {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("sample-touches.log")
+    FileManager.default.createFile(atPath: url.path, contents: nil)
+    return try? FileHandle(forWritingTo: url)
+  }()
+  static func mark(_ line: String) {
+    let record = "\(Int64(Date().timeIntervalSince1970 * 1000)) \(line)\n"
+    file?.write(Data(record.utf8))
+  }
+  override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
   private func say(_ what: String, _ touches: Set<UITouch>, _ event: UIEvent) {
-    guard let t = touches.first else { return }
-    NSLog("TOUCH %@ x=%.0f y=%.0f of=%d at=%.3f", what, t.location(in: view).x, t.location(in: view).y, event.allTouches?.count ?? 0, t.timestamp)
+    for t in touches.sorted(by: { $0.location(in: view).x < $1.location(in: view).x }) {
+      let key = ObjectIdentifier(t)
+      if what == "began" { next += 1; ids[key] = next }
+      let id = ids[key] ?? -1
+      let samples = what == "moved" ? (event.coalescedTouches(for: t) ?? [t]) : [t]
+      for sample in samples {
+        let p = sample.location(in: view)
+        Self.mark("\(what) \(id) \(Int(p.x.rounded())) \(Int(p.y.rounded())) \(Int64(sample.timestamp * 1000))")
+      }
+      if what == "ended" || what == "cancelled" { ids.removeValue(forKey: key) }
+    }
+    if ids.isEmpty { Self.mark("idle"); state = .failed }
   }
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { say("began", touches, event) }
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { say("moved", touches, event) }
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { say("ended", touches, event); state = .failed }
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { say("cancelled", touches, event); state = .failed }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { say("ended", touches, event) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { say("cancelled", touches, event) }
 }
 
 struct Home: View {
@@ -46,6 +70,7 @@ struct Home: View {
       }
       .navigationTitle("Sample")
       .onAppear {
+        TouchLog.mark("home")
         guard let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first, !(window.gestureRecognizers ?? []).contains(where: { $0 is TouchLog }) else { return }
         let log = TouchLog()
         log.cancelsTouchesInView = false
@@ -64,7 +89,12 @@ struct Second: View {
     Text("Size \(zoom)")
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .contentShape(Rectangle())
-      .gesture(MagnifyGesture().onEnded { zoom = $0.magnification > 1.2 ? "larger" : "smaller" })
+      .gesture(MagnifyGesture().onEnded {
+        zoom = $0.magnification > 1.2 ? "larger" : "smaller"
+        TouchLog.mark("pinch-\(zoom)")
+      })
+      .onAppear { TouchLog.mark("second") }
+      .onDisappear { TouchLog.mark("back") }
       .navigationTitle("Second")
   }
 }

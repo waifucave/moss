@@ -13,7 +13,7 @@ import { runSimulator } from "../../plugins/preview/host/tools";
 import { fieldShows } from "../../plugins/preview/host/screen";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
-import { checkPreviewStream, onRunner, readManifest } from "./preview-device-step";
+import { checkPreviewStream, onRunner, previewPhone, previewTablet, readManifest } from "./preview-device-step";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
@@ -155,6 +155,86 @@ function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boo
   return !result.failed && !result.text.includes("Check it before typing again") && value !== undefined && fieldShows(JSON.parse(value), expected, true);
 }
 
+// Each line is a timestamp and one event from the sample's passive observer. IDs are local
+// to the app (UITouch identity), never inferred from enumeration order or from a coordinate.
+async function traceFile(udid: string) {
+  const data = await must(["/usr/bin/xcrun", "simctl", "get_app_container", udid, "com.waifucave.moss.sample", "data"]);
+  const file = join(data.trim(), "tmp", "sample-touches.log");
+  return () => readFileSync(file, "utf8").trim().split("\n");
+}
+
+async function edgeTrip(read: () => string[], name: string, width: number, pinch: "hand" | "stream" | "none") {
+  sent.length = 0;
+  const offset = read().length;
+  const x = Math.round(width / 2);
+  const paths = [[-1, 180, 60], [1, 220, 340]].map(([sign, start, end]) => {
+    const a = width === 390 ? start! : x + sign! * 20;
+    const b = width === 390 ? end! : x + sign! * 140;
+    // The middle waypoint selects the streaming path on exactly the same line at the same speed.
+    return [[a, 500], ...(pinch === "stream" ? [[(a + b) / 2, 500, 200]] : []), [b, 500, 400]];
+  });
+  let larger = true;
+  if (pinch !== "none") {
+    const zoom = await use({ do: "path", paths, then: "read" });
+    larger = !zoom.failed && zoom.text.includes('"Size larger"');
+  }
+  const before = read().slice(offset);
+  const ready = before.some(l => l.endsWith(" pinch-larger")) && before.some(l => l.endsWith(" idle"));
+  const edge = await use({ do: "swipe", x: 0, y: 500, toX: Math.round(width * 330 / 390), toY: 500, then: "read" });
+  const back = !edge.failed && edge.text.includes('button "Greet"');
+  const got = read().slice(offset);
+  for (const { at, line } of sent) {
+    if (/^touch[12]-|^fingers$/.test(String(JSON.parse(line).type))) row(`TRACE ${name} send ${at} ${line}`);
+  }
+  for (const line of got) row(`TRACE ${name} app ${line}`);
+  const ids = (lines: string[], phase: string) => lines.map(l => l.split(" ")).filter(parts => parts[1] === phase).map(parts => Number(parts[2]));
+  const down = ids(before, "began"), up = ids(before, "ended");
+  const lifted = down.length === 2 && new Set(down).size === 2 && down.every(id => id > 0 && up.includes(id)) && up.length === 2;
+  const swipe = got.slice(before.length);
+  const first = swipe.find(l => l.includes(" began "));
+  const last = before.filter(l => l.includes(" ended ")).at(-1);
+  const gap = first && last ? Number(first.split(" ")[5]) - Number(last.split(" ")[5]) : null;
+  const detail = { name, pinch, larger, down, up, lifted, ready, gap, edgeDown: ids(swipe, "began"), edgeUp: ids(swipe, "ended"), cancelled: ids(got, "cancelled"), back };
+  row(`CONTACTS ${JSON.stringify(detail)}`);
+  return detail;
+}
+
+/** Manual paired measurements on a dedicated GitHub Mac for each family. No test replay:
+ *  a back button is only used to reset after recording a miss. */
+async function measureEdges(family: "iPhone" | "iPad") {
+  const { devices } = JSON.parse(await must(["/usr/bin/xcrun", "simctl", "list", "devices", "available", "-j"]));
+  const phone = previewPhone(devices);
+  if (!phone || phone.state !== "Shutdown") throw new Error("Need a stopped phone on the hosted runner");
+  const device = family === "iPad" ? previewTablet(devices, phone.udid) : phone;
+  if (!device) throw new Error("No stopped tablet on the phone runtime");
+  const started = await use({ do: "start", simulator: device.udid });
+  if (started.failed || !started.text.startsWith("Started ")) throw new Error("Could not start the selected device");
+  try {
+    await checkPreviewStream(program, device.udid);
+    const opened = await use({ do: "open", value: app, then: "read" });
+    const width = Number(/, (\d+)x\d+ portrait/.exec(opened.text)?.[1]);
+    if (opened.failed || !width) throw new Error("Sample did not open in portrait");
+    const read = await traceFile(device.udid);
+    for (const [mode, count] of [["stream", 1], ["none", 9], ["hand", 20]] as const) {
+      let success = 0;
+      for (let i = 1; i <= count; i++) {
+        const name = `${family}-${mode}-${i}`;
+        const page = await use({ do: "tap", name: "More", then: "read" });
+        if (page.failed || !page.text.includes('"Size as it was"')) throw new Error(`${name}: no fresh second page`);
+        const r = await edgeTrip(read, name, width, mode);
+        const ok = r.back && (mode === "none" || (r.larger && r.lifted && r.ready));
+        if (ok) success++;
+        if (mode !== "stream") check(name, ok, JSON.stringify(r));
+        if (!r.back) await use({ do: "tap", name: "Sample", kind: "button", then: "read" });
+      }
+      row(`TOTAL ${family} ${mode} ${success}/${count}`);
+    }
+  } finally {
+    const stopped = await use({ do: "stop", simulator: device.udid });
+    check(`${family} stops after the traces`, !stopped.failed);
+  }
+}
+
 async function tablet(): Promise<void> {
   const pad = (await host.devices()).devices.find(d => d.name.startsWith("iPad") && d.udid === process.argv[3] && d.state === "Shutdown");
   if (!pad) throw new Error("The selected iPad must be stopped before the check");
@@ -233,18 +313,11 @@ async function phone(): Promise<void> {
   check("and back", back.text.includes('button "Greet"'), back.text);
   const second = await use({ do: "tap", name: "More", then: "read" });
   check("a second page", second.text.includes('"Size as it was"'), second.text);
-  const pinched = await use({ do: "path", paths: [[[180, 500], [60, 500, 400]], [[220, 500], [340, 500, 400]]], then: "read" });
-  check("two fingers pinch", pinched.text.includes('"Size larger"'), pinched.text);
-  // Not the cause when this one is lost, each measured: too soon after the pinch, an app that stalls, the same steps repeated.
-  sent.length = 0;
-  const edge = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
-  check("a swipe from the edge goes back", edge.text.includes('button "Greet"'), edge.text);
-  if (!edge.text.includes('button "Greet"')) {
-    // Its row stays red. What was sent and what the app got of it go to the log, and the rows after it go on from the first page.
-    const touches = sent.filter((s) => s.line.includes('"touch'));
-    row(`edge sent ${touches.map((s) => { const t = JSON.parse(s.line) as { type: string; x: number }; return `${t.type.slice(7)} ${Math.round(t.x)}@${s.at - touches[0]!.at}`; }).join(", ")}`);
-    const got = await sh(["/usr/bin/xcrun", "simctl", "spawn", udid, "log", "show", "--last", "1m", "--style", "compact", "--predicate", 'process == "Sample" AND eventMessage BEGINSWITH "TOUCH"']);
-    for (const l of got.out.split("\n").filter((l) => l.includes("TOUCH"))) row(`edge app ${l.slice(11, 23)} ${l.slice(l.indexOf("TOUCH"))}`);
+  const trace = await traceFile(udid);
+  const edge = await edgeTrip(trace, "phone-1", 390, "hand");
+  check("two fingers pinch", edge.larger && edge.lifted && edge.ready, JSON.stringify(edge));
+  check("a swipe from the edge goes back", edge.back, JSON.stringify(edge));
+  if (!edge.back) {
     await use({ do: "tap", name: "Sample", kind: "button", then: "read" });
   }
 
@@ -283,8 +356,8 @@ async function phone(): Promise<void> {
   for (let i = 2; i <= 10; i++) {
     const page = await use({ do: "tap", name: "More", then: "read" });
     check(`trip ${i} opens the second page`, !page.failed && page.text.includes('"Size as it was"'), page.text);
-    const swipe = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
-    check(`trip ${i} edge goes back`, !swipe.failed && swipe.text.includes('button "Greet"'), swipe.text);
+    const swipe = await edgeTrip(trace, `phone-${i}`, 390, "none");
+    check(`trip ${i} edge goes back`, swipe.back, JSON.stringify(swipe));
     const left = await use({ do: "button", value: "home", then: "read" });
     check(`trip ${i} Home leaves the app`, !left.failed && !left.text.includes('app "Sample"') && !left.text.includes('button "Greet"'), left.text);
     const returned = await use({ do: "open", value: "com.waifucave.moss.sample", then: "read" });
@@ -304,7 +377,9 @@ async function phone(): Promise<void> {
 }
 
 try {
-  if (process.argv[4] === "iPad") await tablet();
+  const trace = process.env.MOSS_SIMULATOR_TRACE;
+  if (trace === "iPhone" || trace === "iPad") await measureEdges(trace);
+  else if (process.argv[4] === "iPad") await tablet();
   else await phone();
   check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
 } finally {

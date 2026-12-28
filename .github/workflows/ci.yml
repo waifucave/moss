@@ -3436,7 +3436,12 @@ jobs:
   # anything but a GitHub-hosted runner. Not a part of either gate and not of any acceptance matrix: by hand with `only=preview-device`, and in a scoped run
   # that changes the plugin or the unit's own scripts (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
   preview-device:
-    name: preview-device (macos-26, Xcode 26.6)
+    name: preview-device (macos-26, Xcode 26.6)${{ matrix.trace != 'standard' && format(' · {0} pinch traces', matrix.trace) || '' }}
+    # A manual measurement adds two isolated runners. The usual acceptance check always runs.
+    strategy:
+      fail-fast: false
+      matrix:
+        trace: ${{ fromJSON(inputs.only == 'preview-device' && inputs.why == 'pinch-traces' && '["standard","iPhone","iPad"]' || '["standard"]') }}
     needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'preview-device' || needs.changes.outputs.previewdevice == 'true')) }}
     runs-on: macos-26
@@ -3480,18 +3485,27 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Twenty pinches followed by an edge swipe
+        if: matrix.trace != 'standard'
+        env:
+          MOSS_SIMULATOR_TRACE: ${{ matrix.trace }}
+        run: |
+          (cd plugins/preview && bun test test/simulator.test.ts)
+          bun scripts/acceptance/simulator-real.ts
+
       - name: Acceptance · preview-device
+        if: matrix.trace == 'standard'
         run: bun scripts/ci/acceptance-unit.ts preview-device "$RUNNER_TEMP/acceptance-preview-device"
 
       # The unit's evidence again, together, for a reader of the log: its ROW lines (the progress file holds every line the unit printed).
       - name: The unit's ROW lines
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.trace == 'standard' }}
         run: grep -h "^ROW " "$RUNNER_TEMP/acceptance-preview-device/progress.txt" || echo "no ROW line was printed"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         id: upload
         continue-on-error: true
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.trace == 'standard' }}
         with:
           name: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-preview-device
