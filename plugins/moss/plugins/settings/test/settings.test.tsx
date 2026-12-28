@@ -210,6 +210,15 @@ describe("the settings window", () => {
     expect(screen.getByRole("radiogroup", { name: "Text size" })).toBeTruthy();
   });
 
+  test("find the terminal, version, settings file and app icon by their labels", () => {
+    setup({ app: "moss" });
+    for (const [word, section] of [["terminal", "Account"], ["version", "Account"], ["app icon", "Appearance"]] as const) {
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: word } });
+      expect(screen.getByRole("tab", { name: section })).toBeTruthy();
+    }
+    expect(sectionsMatching("settings file")).toContain("account");
+  });
+
   test("every plain control sends its change through one door", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));

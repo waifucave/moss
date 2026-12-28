@@ -37,15 +37,15 @@ const sectionGroup: Record<SettingsSection, string> = {
 
 /** The settings each page holds, for the search box. */
 export const INDEX: Record<SettingsSection, string[]> = {
-  get account() { return [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything]; },
+  get account() { return [S.main, S.setupGuide, S.sandbox, S.terminal, "CLI", S.version, S.settingsFile, S.signOut, S.deleteAccount, S.eraseEverything]; },
   get keys() { return [S.keysAdd, S.keysFind, "key", "sign in", S.secrets]; },
   get models() { return ["Default model"]; },
-  get devices() { return [S.devices, S.relayTitle, S.rename, "attach", "environments"]; },
+  get devices() { return [S.devices, S.relayTitle, S.rename, S.pairTitle, S.screen, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
   get telemetry() { return ["reporting", "startup", "failures"]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
   get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
-  get coding() { return [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
+  get coding() { return [S.codingProjects, S.codingNotes, S.takeOver, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
   get plugins() { return [S.plugins, S.pluginManager, S.pluginLogs]; },
   get tools() { return [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"]; },
   get opensky() { return ["computer use", "apps", "mouse and keyboard"]; },
@@ -1000,6 +1000,8 @@ export function SettingsModal(input: SettingsModalProps) {
   const extras = new Map(props.extraSections?.map(x => [x.id, x]));
   // Every listed setting is found by its own words, on the page that shows it.
   const listed = new Map<string, string[]>();
+  if (!props.hideRows?.includes("appIcon")) listed.set("appearance", [S.appIcon, ...Object.values(S.appIcons)]);
+  listed.set("plugins", props.values.plugins.map(p => p.name));
   for (const e of ownEnvironment(props.door)?.entries ?? []) {
     const p = placeOf(e.id, props.app ?? "code");
     if (p !== undefined && "page" in p) listed.set(p.page, [...(listed.get(p.page) ?? []), e.title, ...(e.choices ?? []).map((c) => c.title)]);
@@ -1012,7 +1014,7 @@ export function SettingsModal(input: SettingsModalProps) {
     const Icon = SECTION_ICONS[id];
     const replacement = extras.get(id);
     add({ id, title: S.section[id], icon: <Icon /> }, props.app === "moss" && id === "levels" ? groups.privacy : props.app === "moss" && id === "tools" ? groups.integrations : sectionGroup[id],
-      [...(replacement ? replacement.index ?? [] : INDEX[id]), ...(listed.get(id) ?? [])]);
+      [...(replacement?.index ?? INDEX[id]), ...(listed.get(id) ?? [])]);
     extras.delete(id);
   }
   for (const { id, title, icon, index } of extras.values()) {
