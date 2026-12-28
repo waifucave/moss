@@ -280,7 +280,7 @@ export function App() {
   const screenAlone = environment.open && environment.front && bot === undefined && panel;
   const panelShown = screenAlone;
   const botId = bot?.id;
-  const openEditor = useEditorOpen(tabs.open, botId, side, setSide);
+  const openEditor = useEditorOpen(tabs.open, botId, setSide);
   const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */
   const [asked, setAsked] = useState<{ what: "new" | "find"; n: number }>();
@@ -388,7 +388,7 @@ export function App() {
         </aside>
       ) : null}
       <OpenEditor.Provider value={openEditor}>
-      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       </OpenEditor.Provider>

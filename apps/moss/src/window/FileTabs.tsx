@@ -3,7 +3,7 @@ import { windowText } from "./window-text";
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
 import { shortName } from "./fileName";
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { kitText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { fileSign } from "./fileSign";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
@@ -29,7 +29,7 @@ function outline(rim: 0 | 1): string {
 const SHAPE = { "--foot": `${FOOT}px`, "--tab-outline": outline(0), "--tab-rim-outline": outline(1) } as CSSProperties;
 
 /** A file a bot sent. */
-export type OpenFile = { previewOnly?: boolean; draft?: boolean; key: string; bot: string; name: string; file: Attachment };
+export type OpenFile = { unsaved?: boolean; previewOnly?: boolean; draft?: boolean; key: string; bot: string; name: string; file: Attachment };
 export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: file.library ?? `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
 
 export const shownFile = (open: OpenFile): ShownFile => ({ ...open.file, bot: open.bot });
@@ -43,7 +43,11 @@ export function useFileTabs(): Tabs {
   const [{ files, at }, set] = useState<{ files: OpenFile[]; at?: string }>({ files: [] });
   const dirty = useRef(new Set<string>());
   const preview = useCallback((key: string) => set(s => ({ ...s, files: s.files.map(f => f.key === key ? { ...f, previewOnly: true } : f) })), []);
-  const held = useCallback((key: string, value: boolean) => { if (value) dirty.current.add(key); else dirty.current.delete(key); }, []);
+  const held = useCallback((key: string, value: boolean) => {
+    if (dirty.current.has(key) === value) return;
+    if (value) dirty.current.add(key); else dirty.current.delete(key);
+    set(s => ({ ...s, files: s.files.map(f => f.key === key ? { ...f, unsaved: value } : f) }));
+  }, []);
   const named = useCallback((key: string, name: string, library?: string) => set(s => ({
     ...s, files: s.files.map(f => {
       if (f.key !== key) return f;
@@ -94,9 +98,9 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
       if (!event.ctrlKey && !event.shiftKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
     }}>
       {tabs.files.map((file) => { const { key, name } = file; return (
-        <div key={key} className="top-tab" data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
+        <div key={key} className="top-tab" data-unsaved={file.unsaved || undefined} data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
-          <button type="button" role="tab" className="top-tab__show" aria-label={name} aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
+          <button type="button" role="tab" className="top-tab__show" aria-label={name} aria-description={file.unsaved ? kitText("moss.kit.editor.dirty") : undefined} aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
           <button type="button" className="top-tab__close" aria-label={windowText("moss.bots.named.closeNamed", { name })} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>); })}
     </div>

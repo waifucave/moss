@@ -1,4 +1,6 @@
 // picture-craft.yml with editors=bot-app. Real bundled components and a real engine on the run's disposable home.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +12,55 @@ import { make } from "../../plugins/whiteboard/shared/board";
 import { Cdp } from "./cdp";
 import { fixtures } from "./craft-pictures";
 import { MossWindow, type MossUnitCtx } from "./moss-step";
+
+// The visible run uses the same engine, staged editors and Library documents as the interaction check.
+// Native controls are outside the renderer surface. The test build captures its window instead.
+async function nativeEditors(x: MossUnitCtx, out: string, app: ReturnType<MossUnitCtx["mossApp"]>) {
+  if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Hosted runner required");
+  let display: ChildProcess | undefined, window: ReturnType<MossUnitCtx["startChild"]> | undefined;
+  const dir = join(x.home, "editor-shots");
+  const pictures: string[] = [];
+  try {
+    if (process.platform === "darwin") {
+      const tool = join(x.root, "pictures-screen");
+      const made = spawnSync("clang", ["-fobjc-arc", "-framework", "Cocoa", join(import.meta.dir, "../../apps/desktop/scripts/pictures-screen.m"), "-o", tool], { stdio: "inherit" });
+      if (made.status !== 0) throw new Error("Could not build the laptop display");
+      display = spawn(tool, [], { stdio: ["ignore", "pipe", "inherit"] });
+      let seen = false;
+      display.stdout!.on("data", bytes => { if (String(bytes).includes("READY")) seen = true; });
+      await x.until("laptop display", 30000, () => seen || undefined);
+      spawnSync("osascript", ["-e", 'tell application "System Events" to set autohide of dock preferences to true'], { timeout: 15000 });
+    }
+    const env = {
+      ...x.env(), GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted", MOSS_RENDER_SCENES: "native-day",
+      MOSS_EDITOR_PICTURES: "1", MOSS_USER_DATA: join(x.root, "editor-window-data"),
+      MOSS_TEST_ANSWER_KEY: join(x.root, "editor-answer-key"),
+      MOSS_WINDOW_CAPTURE: join(import.meta.dir, "editor-window.ps1"),
+    };
+    window = x.startChild("editor-window", app.exe, [...app.args, "--mute-audio", "--use-mock-keychain"], env);
+    await x.until("sixteen native window captures", 300000, () => {
+      const failure = join(x.home, "editor-failure");
+      if (existsSync(failure)) throw new Error(readFileSync(failure, "utf8"));
+      if (!x.alive(window!.proc)) throw new Error("The native editor window closed before capture");
+      return existsSync(join(x.home, "editor-done")) || undefined;
+    });
+  } finally {
+    if (window) await x.endChild(window.proc);
+    display?.kill();
+    for (const name of existsSync(dir) ? readdirSync(dir).sort() : []) {
+      if (!/^(library|document|sheet|video)-(wide|narrow)-(light|dark)\.png$/.test(name)) continue;
+      const png = readFileSync(join(dir, name));
+      writeFileSync(join(out, name), png);
+      pictures.push(name);
+      console.log("@@BEGIN editors", name, png.length, createHash("sha256").update(png).digest("hex"));
+      for (const row of png.toString("base64").match(/.{1,3000}/g)!) console.log("@@D " + row);
+      console.log("@@END editors", name);
+    }
+    writeFileSync(join(out, "index.md"), "# Editors in the bots’ window\n\n" + pictures.join("\n"));
+    writeFileSync(join(out, "result.json"), JSON.stringify({ pictures }));
+  }
+  if (pictures.length !== 16) throw new Error("Missing editor pictures");
+}
 
 export async function editorPictures(x: MossUnitCtx, out: string) {
   const { dir } = ownFolder({ userHome: x.userHome, mossHome: x.home });
@@ -32,6 +83,7 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
   const bundle = join(import.meta.dir, "../../apps/moss/out/renderer/editor");
   const bytes = readdirSync(bundle).map(f => readFileSync(join(bundle, f)));
   console.log("Editor frame bytes", Buffer.concat(bytes).length, "gzip", gzipSync(Buffer.concat(bytes)).length);
+  if (process.env.MOSS_EDITOR_PICTURES === "1") return nativeEditors(x, out, app);
   const child = x.startChild("editor-window", app.exe, [...app.args, "--mute-audio", "--moss-headless", "--site-per-process", "--remote-debugging-port=" + port], {
     ...x.env(), MOSS_USER_DATA: join(x.root, "editor-window"), MOSS_TEST_DEBUG: "1",
     MOSS_TEST_ANSWER_KEY: join(x.root, "answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front, MOSS_TEST_APPEARANCE_FILE: appearance,

@@ -1,6 +1,5 @@
 import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryHost } from "../../../../../plugins/moss/plugins/panel/client/library/entry";
-import type { Attachment } from "../../shared/view";
 import { BesideEditor } from "./layout";
 import { editorOf } from "../../shared/editors";
 import { bridge } from "../bridge";
@@ -8,13 +7,7 @@ import { sentFile, shownFile, type OpenFile, type Tabs } from "../FileTabs";
 import { windowText } from "../window-text";
 
 export const OpenEditor = createContext<LibraryHost["openEditor"]>(undefined);
-export function useEditorOpen(open: Tabs["open"], bot: string | undefined, side: { open: boolean; file?: Attachment; owner?: string }, close: (state: { open: false }) => void) {
-  // A window without the file bar can still receive a chat file in the side strip.
-  useEffect(() => {
-    if (!bot || !side.open || !side.file || !bridge().editorOpen || !editorOf(side.file.name)) return;
-    open(sentFile(side.owner ?? bot, side.file));
-    close({ open: false });
-  }, [bot, side, open, close]);
+export function useEditorOpen(open: Tabs["open"], bot: string | undefined, close: (state: { open: false }) => void) {
   const edit = useCallback<NonNullable<LibraryHost["openEditor"]>>((name, item) => {
     if (!bot) return;
     // The Library also lists sessions and bots that no longer have a conversation in this window.

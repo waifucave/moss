@@ -33,7 +33,8 @@ test("two same-named chat files keep separate editors across tab switches and re
   expect(asked).toEqual([2, 4]);
   const confirm = window.confirm;
   try {
-    tabs.held(file(2).key, true);
+    await act(async () => tabs.held(file(2).key, true));
+    expect(tabs.files.map(f => !!f.unsaved)).toEqual([true, false]);
     window.confirm = () => false;
     await act(async () => tabs.close(file(2).key));
     expect(closed).toEqual([]);
