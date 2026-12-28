@@ -59,6 +59,18 @@ export function noticeOf(payload: unknown): Notice | undefined {
   return { channel, ts, text: str(e["text"]) ?? "", direct: e["channel_type"] === "im", ...(user === undefined ? {} : { user }) };
 }
 
+/** What Slack answers for a connection's address. Its codes for a key it doesn't take are told by name; the address never is. */
+const NOT_TAKEN = new Set(["access_denied", "account_inactive", "forbidden_team", "invalid_auth", "missing_scope", "no_permission", "not_allowed_token_type", "not_authed", "team_access_not_granted", "token_expired", "token_revoked"]);
+export async function addressFrom(ask: () => Promise<Response>): Promise<Opened> {
+  let a: unknown;
+  try { a = await (await ask()).json(); }
+  catch (err) { return { no: (err as { code?: unknown } | null)?.code === "no_credential" ? "no-key" : "away" }; }
+  if (!isObject(a)) return { no: "away" };
+  const url = str(a["url"]), why = str(a["error"]);
+  if (a["ok"] !== true) return why !== undefined && NOT_TAKEN.has(why) ? { no: "refused", why } : { no: "away" };
+  return url !== undefined && /^wss:\/\/[a-z0-9.-]+\.slack\.com\//i.test(url) ? { url } : { no: "away" };
+}
+
 interface Connection { socket: LineSocket; began: number; said: number; hello: boolean; ended?: true; late?: () => void }
 
 export class SlackLine {

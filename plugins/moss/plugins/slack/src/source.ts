@@ -39,7 +39,7 @@ export interface SlackMark { ts: string; me?: string; again?: true;
   /** Everywhere: until when nothing was missed, from when on something may have been, when that was last said, and what was read already. */
   upTo?: number; gap?: number; said?: number; seen?: string[] }
 
-const isPerson = (id: string | undefined): id is string => id !== undefined && /^[UW]/.test(id);
+const isPerson = (id: string | undefined): boolean => id !== undefined && /^[UW]/.test(id);
 
 /** The id in what was given: an id, a mention, or a link to a channel, a person or a message. */
 function placeOf(v: string): string | undefined {
@@ -157,9 +157,9 @@ export function slackSource(told?: Told): MessageSource<SlackFields, SlackMark> 
     : told.state === "refused" ? { why: told.why === "link_disabled" ? "Socket Mode is switched off in the person's Slack app (Settings, Plugins, Slack says where it is)" : `it doesn't take the key for being told at once (${/^[a-z_]{1,40}$/.test(told.why ?? "") ? told.why : "no reason given"}). A new one is made as Settings, Plugins, Slack says`, now: true }
       : { why: "MOSS has no connection to it just now", connection: true });
   let searched = 0;
-  /** What came while nothing was told, by Slack's search: undefined where it doesn't say. */
-  const between = async (read: ReadTool, f: SlackFields, from: number, now: number): Promise<SlackMessage[] | undefined> => {
-    if (now - searched < GAP_SEARCH_MS) return undefined;
+  /** What came while nothing was told, by Slack's search: undefined where it doesn't say, `later` where it was asked just now. */
+  const between = async (read: ReadTool, f: SlackFields, from: number, now: number): Promise<SlackMessage[] | "later" | undefined> => {
+    if (now - searched < GAP_SEARCH_MS) return "later";
     searched = now;
     const day = new Date(from - 24 * 3_600_000).toISOString().slice(0, 10), who = f.from === undefined ? [] : [/^[UWB][A-Z0-9]{6,}$/.test(f.from) ? `from:<@${f.from}>` : `from:${f.from}`];
     const a = await ask(read, "slack_search_public_and_private", { query: [...who, ...(f.words === undefined ? [] : [f.words]), `after:${day}`].join(" "), sort: "timestamp", limit: 20 });
@@ -181,6 +181,7 @@ export function slackSource(told?: Told): MessageSource<SlackFields, SlackMark> 
     const by = new Map<string, Notice[]>();
     for (const n of told.notices()) if (!seen.has(seenAs(n)) && isAfter(n.ts, mark.ts) && n.user !== mine && meantFor(f, n)) by.set(n.channel, [...(by.get(n.channel) ?? []), n]);
     const fresh: { m: SlackMessage; at: string }[] = [], places = [...by];
+    let more = false;
     for (const [id, all] of places.slice(0, PLACES_ONCE)) {
       const first = all.map((n) => n.ts).reduce((a, b) => (isAfter(a, b) ? b : a)), wanted = new Set(all.map((n) => n.ts));
       const a = await ask(read, "slack_read_channel", { channel_id: id, limit: PAGE, response_format: "detailed", oldest: before(first) });
@@ -196,6 +197,7 @@ export function slackSource(told?: Told): MessageSource<SlackFields, SlackMark> 
       if (page === undefined) return { why: `its answer has a form MOSS doesn't know (${shapeOf(a.text, a.structured)}). That is for MOSS's makers to put right` };
       for (const n of all) seen.add(seenAs(n));
       const at = all[0]!.direct ? "in a direct message" : `in ${channel(page.channel) ?? id}`;
+      if (page.cursor !== undefined) more = true;
       for (const m of page.messages) if (wanted.has(m.ts) && counts(m)) fresh.push({ m, at });
     }
     // Something may have come while MOSS had no connection: looked up once.
@@ -204,20 +206,20 @@ export function slackSource(told?: Told): MessageSource<SlackFields, SlackMark> 
     const messages: string[] = [];
     if (gap !== undefined) {
       const found = await between(read, f, gap, now);
-      if (found !== undefined) {
+      if (found !== undefined && found !== "later") {
         const has = new Set(fresh.map((x) => x.m.ts));
         // (A search doesn't say the place in a form that is known, so what was told already is known by its time.)
-        const known = new Set([...seen].map((s) => s.slice(s.indexOf(":") + 1)));
-        for (const m of found) if (!has.has(m.ts) && !known.has(m.ts) && isAfter(m.ts, mark.ts) && counts(m)) { fresh.push({ m, at: "found by its search" }); seen.add(`:${m.ts}`); }
+        const times = new Set([...seen].map((s) => s.slice(s.indexOf(":") + 1)));
+        for (const m of found) if (!has.has(m.ts) && !times.has(m.ts) && isAfter(m.ts, mark.ts) && counts(m)) { fresh.push({ m, at: "found by its search" }); seen.add(`:${m.ts}`); }
         gap = undefined;
-      } else if (now - searched < 1_000) {
+      } else if (found === undefined) {
         if (said === undefined || now - said > GAP_SAID_MS) { messages.push(`(MOSS had no connection to Slack from ${when(gap)} to ${when(since)}, and Slack's search didn't answer in a way that can be read: something may have come then. Look for yourself if it matters.)`); said = now; }
         gap = undefined;
       }
     }
     fresh.sort((a, b) => (isAfter(a.m.ts, b.m.ts) ? 1 : -1));
     return { mark: { ts: mark.ts, upTo: now, ...known, ...(gap === undefined ? {} : { gap }), ...(said === undefined ? {} : { said }), ...(seen.size === 0 ? {} : { seen: [...seen].slice(-500) }) },
-      messages: [...fresh.map(({ m, at }) => `${words(m, at)}`), ...messages], ...(places.length > PLACES_ONCE ? { again: true as const } : {}) };
+      messages: [...fresh.map(({ m, at }) => words(m, at)), ...messages], ...(more ? { more: true as const } : {}), ...(places.length > PLACES_ONCE ? { again: true as const } : {}) };
   };
 
   return {
@@ -240,7 +242,7 @@ export function slackSource(told?: Told): MessageSource<SlackFields, SlackMark> 
     named: (f, label) => { if (f.in === undefined) return { ...f.names }; const c = isPerson(f.in) ? f.names[f.in] ?? label : channel(label) ?? f.names[f.in]; return { ...f.names, ...(c === undefined ? {} : { [f.in]: c }) }; },
     key: (f) => JSON.stringify([f.in, f.from, f.words]),
     everyMs: (f, watches) => Math.max(f.everyMs, Math.ceil((watches * BETWEEN_MS) / 60_000) * 60_000, told?.tells === true || f.in === undefined ? TOLD_EVERY_MS : 0),
-    summary: (f, label, every) => `When ${f.in === undefined ? f.from === undefined ? "a message comes anywhere in Slack" : `${writer(f)} writes anywhere in Slack` : isPerson(f.in) ? `${place(f, label)} writes to you in Slack` : `${f.from === undefined ? "a message comes" : `${writer(f)} writes`} in ${place(f, label)} in Slack`}${f.words === undefined ? "" : ` (“${f.words}”)`}, ${f.in === undefined || told?.tells === true ? "told by Slack at once" : `looked at ${often(every)}`}`,
+    summary: (f, label, every) => `When ${f.in === undefined ? f.from === undefined ? "a message comes anywhere in Slack" : `${writer(f)} writes anywhere in Slack` : isPerson(f.in) ? `${place(f, label)} writes to you in Slack` : `${f.from === undefined ? "a message comes" : `${writer(f)} writes`} in ${place(f, label)} in Slack`}${f.words === undefined ? "" : ` (“${f.words}”)`}, ${f.in === undefined && told?.connected !== true ? "as soon as Slack can tell MOSS" : f.in === undefined || told?.tells === true ? "told by Slack at once" : `looked at ${often(every)}`}`,
     says: (f, label, every) => `${f.in === undefined ? `Slack tells MOSS at once, from now on, of what is written where the signed-in person can read. After a time without a connection MOSS looks once with Slack's search for what came meanwhile` : `${told?.tells === true ? `Slack tells MOSS at once, from now on, of what comes in ${isPerson(f.in) ? `the direct messages of ${place(f, label)}` : place(f, label)}, and MOSS also reads there ${often(every)}` : `MOSS reads ${isPerson(f.in) ? `the direct messages of ${place(f, label)}` : place(f, label)} ${often(every)}, from now on, and no oftener, since ${SLOWS}; with many routines that wait for Slack each looks less often`}. It doesn't see other channels or conversations: for another place make another routine`}. What the signed-in person writes themself never starts it, nor what you send for them. It doesn't see replies inside a thread.${f.in !== undefined && told?.tells !== true ? ` ${noteOf(told)}` : ""}`,
 
     async look(f, mark, read, now, making): Promise<LookFound<SlackMark> | LookFailure> {
