@@ -490,7 +490,9 @@ final class ClientTests: XCTestCase {
         let (c, core) = client(conn)
         let chat = ConversationModel(source: .bot(alpha), client: c), cards = CardsModel(client: c, app: .moss, settleWait: .milliseconds(50))
         let keeper = LinkKeeper(client: c, window: .seconds(60))
+        let pushes = Count()
         chat.start(); cards.start(); keeper.start()
+        Task { await c.enablePush(PushKeys(removed: pushes)) }
         conn.push(.up)
         XCTAssertTrue(ThreadsWaiting.main(20) { chat.messages.map(\.text) == ["Hi"] && cards.loaded && !keeper.reconnecting })
         ThreadsWaiting().during {
@@ -523,6 +525,7 @@ final class ClientTests: XCTestCase {
             Task { await c.unpair(); unpaired = true }
             XCTAssertTrue(ThreadsWaiting.main(10) { unpaired }, "the phone is unpaired")
             XCTAssertTrue(core.computers.isEmpty)
+            XCTAssertGreaterThan(pushes.now, 0, "its keys for notifications are gone")
         }
         chat.stopListening(); cards.stopListening(); keeper.stop()
     }
@@ -1990,6 +1993,15 @@ final class ThreadsWaiting: @unchecked Sendable {
         while Date() < end { if condition() { return true }; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
         return condition()
     }
+}
+
+/// Keeps what notifications need, on Swift's shared threads as every plain actor does.
+private actor PushKeys: PhonePushBridge {
+    let removed: Count
+    init(removed: Count) { self.removed = removed }
+    func register(_ link: ConnectionLink, host: String) async {}
+    func presence(_ link: ConnectionLink, front: Bool, off: Bool) async {}
+    func remove(host: String, last: Bool) async { removed.add() }
 }
 
 private final class Count: @unchecked Sendable {

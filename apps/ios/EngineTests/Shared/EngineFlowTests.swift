@@ -52,10 +52,33 @@ class EngineFlowTests: XCTestCase {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if await f() { return }
-            try await Task.sleep(for: .milliseconds(200))
+            await OwnQueue.link.pause(for: .milliseconds(200))
         }
         XCTFail("timed out: \(what)")
         throw Harness.Failure(description: "timed out: \(what)")
+    }
+
+    /// Runs `body` while every one of Swift's shared threads waits, as the system has them wait while the answer to a lookup of its own is late.
+    @MainActor
+    private func whileTheThreadsWait(_ body: @MainActor () async throws -> Void) async throws {
+        final class Held: @unchecked Sendable {
+            let gate = DispatchSemaphore(value: 0), lock = NSLock()
+            private var n = 0, went = false
+            func wait() { lock.withLock { n += 1 }; gate.wait() }
+            func other() { lock.withLock { went = true } }
+            var count: Int { lock.withLock { n } }
+            var otherWent: Bool { lock.withLock { went } }
+        }
+        let held = Held(), all = ProcessInfo.processInfo.activeProcessorCount
+        for _ in 0..<all { Task.detached(priority: .userInitiated) { held.wait() } }
+        defer { for _ in 0..<all { held.gate.signal() } }
+        try await withTaskExecutorPreference(OwnQueue.link) {
+            try await eventually("every shared thread waits") { held.count == all }
+            Task.detached(priority: .userInitiated) { held.other() }
+            await OwnQueue.link.pause(for: .milliseconds(500))
+            XCTAssertFalse(held.otherWent, "other work of the app waits for them")
+            try await body()
+        }
     }
 
     /// Waits for the link, and says how long it took and how it stood meanwhile. One that isn't up in time says so with the link's own lines: a slow
@@ -804,10 +827,34 @@ class EngineFlowTests: XCTestCase {
         }
         try await eventually("the reply after the restart", seconds: 60) { conversation.messages.count >= before + 2 && conversation.messages.last?.role != .user }
 
-        // Unpairing leaves nothing of the pairing in the Keychain, the device's own keys included.
-        cards.stopListening(); conversation.stopListening()
+        // The system holds every one of Swift's shared threads: a message goes out and its reply comes, a card comes and is answered, and the phone
+        // is unpaired. Each is begun as a button begins it. Unpairing leaves nothing of the pairing in the Keychain, the device's own keys included.
         DefaultsPinStore(defaults: .standard).pinned = ["alpha"]
-        await client.unpair()
+        try await whileTheThreadsWait {
+            let there = conversation.messages.count
+            var sent: Bool?, answered = false, unpaired = false
+            conversation.draft = "While the threads wait"
+            Task { sent = await conversation.send() }
+            try await eventually("a message sent, no shared thread free") { sent != nil }
+            XCTAssertEqual(sent, true, conversation.errorText ?? "")
+            try await eventually("its reply, no shared thread free", seconds: 60) { conversation.messages.count >= there + 2 && conversation.messages.last?.role != .user }
+
+            let id = (try await harness.run("raiseCard", ["title": "While the threads wait"]) as! [String: Any])["cardId"] as! String
+            try await eventually("a card, no shared thread free") { cards.cards.contains { $0.id == id } }
+            let shown = try XCTUnwrap(cards.cards.first { $0.id == id }), approve = try XCTUnwrap(shown.options.first { $0.kind == .approve })
+            cards.seenOnScreen(shown)
+            try await eventually("the card answerable, no shared thread free") { cards.mayAnswer(shown) }
+            Task { await cards.answer(shown, with: approve); answered = true }
+            try await eventually("the card answered, no shared thread free") { answered }
+            XCTAssertNil(cards.notes[id])
+            let decision = try await harness.run("decision", ["cardId": id]) as? [String: Any]
+            XCTAssertEqual(decision?["allowed"] as? Bool, true)
+
+            cards.stopListening(); conversation.stopListening()
+            Task { await client.unpair(); unpaired = true }
+            try await eventually("unpaired, no shared thread free") { unpaired }
+            print("IW threads held: sent, answered by the bot, a card answered, unpaired")
+        }
         XCTAssertEqual(try items.count(), 0, "every Keychain item is gone")
         XCTAssertNil(UserDefaults.standard.object(forKey: DefaultsPinStore.defaultKey), "nothing of the computer stays in the app's settings")
 

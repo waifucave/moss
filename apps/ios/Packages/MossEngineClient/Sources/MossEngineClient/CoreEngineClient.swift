@@ -50,13 +50,13 @@ public actor CoreEngineClient: EngineClient {
 
     public func pushPresence(_ active: Bool) async {
         front = active
-        if let push, let conn { await push.presence(conn, front: active, off: false) }
+        if let push, let conn { await own { await push.presence(conn, front: active, off: false) } }
     }
 
     private func registerCurrent() async {
         guard let push, let conn, let id = hostIndex?.activeId else { return }
-        await push.presence(conn, front: front, off: false)
-        await push.register(conn, host: id)
+        await own { await push.presence(conn, front: front, off: false) }
+        await own { await push.register(conn, host: id) }
     }
 
     // A changed system token belongs to every pairing. Open inactive slots
@@ -72,7 +72,7 @@ public actor CoreEngineClient: EngineClient {
                     if Task.isCancelled || hostIndex?.activeId == slot.id { break }
                     await OwnQueue.link.pause(for: .milliseconds(200))
                 }
-                if link.state() == .up && hostIndex?.slots.contains(slot) == true { await push.register(link, host: slot.id) }
+                if link.state() == .up && hostIndex?.slots.contains(slot) == true { await own { await push.register(link, host: slot.id) } }
                 link.disconnect()
             }
             await close()
@@ -321,11 +321,11 @@ public actor CoreEngineClient: EngineClient {
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
         guard conn == nil else { return }
-        if let opening, opening.core === core { await withTaskExecutorPreference(OwnQueue.link) { await opening.task.value }; return }
+        if let opening, opening.core === core { await own { await opening.task.value }; return }
         // The task sets the connection itself, so whoever waited for it finds it there.
         let task = Task { await open(core, c) }
         opening = (core, task)
-        await withTaskExecutorPreference(OwnQueue.link) { await task.value }
+        await own { await task.value }
         if let now = opening, now.core === core { opening = nil }
     }
 
@@ -957,8 +957,8 @@ public actor CoreEngineClient: EngineClient {
         if let id = removed.environmentID { try? factory.withdrawInvitation(id) }
         let wasActive = idx.activeId == removed.id
         if let push {
-            await push.remove(host: id, last: idx.slots.isEmpty)
-            if wasActive, let conn { await push.presence(conn, front: false, off: true) }
+            await own { await push.remove(host: id, last: idx.slots.isEmpty) }
+            if wasActive, let conn { await own { await push.presence(conn, front: false, off: true) } }
         }
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
@@ -1329,7 +1329,7 @@ public actor CoreEngineClient: EngineClient {
     /// Unpairing leaves nothing of the pairing in the store, the device's own keys included: pairing again makes a new
     /// device. (The computer keeps its record of this phone until it revokes it there.)
     private func forgetEverything() async {
-        if let push { await push.remove(host: "", last: true) }
+        if let push { await own { await push.remove(host: "", last: true) } }
         if let activeCore = core {
             for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
         }
@@ -2430,4 +2430,9 @@ public actor CoreEngineClient: EngineClient {
     public func skipQuestion(session: String, question: AskQuestion) async throws {
         try await link().skipQuestion(session: session, callId: question.callId)
     }
+}
+
+/// What `f` waits for is worked on in the link's own queue, another actor's part of it too.
+func own<T>(_ f: () async throws -> T) async rethrows -> T {
+    try await withTaskExecutorPreference(OwnQueue.link) { try await f() }
 }
