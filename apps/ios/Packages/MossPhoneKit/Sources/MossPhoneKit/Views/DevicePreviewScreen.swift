@@ -171,8 +171,8 @@ private struct SimulatorPicture: View {
                     TextField("Type in simulator", text: $typing)
                         .autocorrectionDisabled().textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
                     Button("Send") { send(["kind": "type", "text": typing]); typing = "" }.disabled(typing.isEmpty)
-                    Button { send(["kind": "key", "code": "Backspace"]) } label: { Image(systemName: "delete.left") }.accessibilityLabel("Backspace")
-                    Button { send(["kind": "key", "code": "Enter"]) } label: { Image(systemName: "return") }.accessibilityLabel("Return")
+                    Button { send(["kind": "key", "code": "Backspace"]) } label: { Text(verbatim: "⌫") }.accessibilityLabel("Backspace")
+                    Button { send(["kind": "key", "code": "Enter"]) } label: { Text(verbatim: "↵") }.accessibilityLabel("Return")
                 }.padding(.horizontal).buttonStyle(.bordered)
             }
         }
