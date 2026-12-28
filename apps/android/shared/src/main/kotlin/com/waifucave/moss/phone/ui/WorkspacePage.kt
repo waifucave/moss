@@ -190,16 +190,19 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
         var draft by remember(r) { mutableStateOf(r) }
         fun update(task: suspend () -> Unit) = op.run { task(); reload() }
         CodeNote(r.computer)
-        key(r) { NameField(draft.name, { draft = draft.copy(name = it) }, phoneText("Name"), OutlinedTextFieldDefaults.colors(), Modifier.fillMaxWidth().padding(8.dp).testTag("routine-name")) }
-        CodeField(phoneText("Schedule"), draft.schedule, "routine-schedule") { draft = draft.copy(schedule = it) }
+        // A line that is longer than its field fades, everywhere in the form.
+        @Composable fun line(title: String, value: String, tag: String, keepsEnd: Boolean = false, change: (String) -> Unit) =
+            NameField(value, change, title, OutlinedTextFieldDefaults.colors(), Modifier.fillMaxWidth().padding(8.dp).testTag(tag), most = 4096, keepsEnd = keepsEnd)
+        line(phoneText("Name"), draft.name, "routine-name") { draft = draft.copy(name = it) }
+        line(phoneText("Schedule"), draft.schedule, "routine-schedule") { draft = draft.copy(schedule = it) }
         CodeNote(RoutineSchedule.of(draft.schedule).words())
         CodeField(phoneText("Instructions"), draft.instructions, "routine-instructions", false) { draft = draft.copy(instructions = it) }
-        CodeField(phoneText("Working folder"), draft.root, "routine-root") { draft = draft.copy(root = it) }
+        line(phoneText("Working folder"), draft.root, "routine-root", keepsEnd = true) { draft = draft.copy(root = it) }
         CodeRead(r.computer, { sessions.client.backends(r.computer) }) { agents ->
             AdvancedChoice(phoneText("Agent"), agents.map { it.name }, agents.indexOfFirst { it.id == draft.backend }) { draft = draft.copy(backend = agents[it].id, model = null, effort = null) }
         }
-        CodeField(phoneText("Model"), draft.model.orEmpty(), "routine-model") { draft = draft.copy(model = it.ifBlank { null }) }
-        CodeField(phoneText("Effort"), draft.effort.orEmpty(), "routine-effort") { draft = draft.copy(effort = it.ifBlank { null }) }
+        line(phoneText("Model"), draft.model.orEmpty(), "routine-model") { draft = draft.copy(model = it.ifBlank { null }) }
+        line(phoneText("Effort"), draft.effort.orEmpty(), "routine-effort") { draft = draft.copy(effort = it.ifBlank { null }) }
         Button(enabled = !op.busy && draft.name.isNotBlank() && draft.instructions.isNotBlank() && draft.schedule.isNotBlank() && draft != r,
             onClick = { update { code.saveRoutine(draft) } }) { Text(phoneText("Save routine")) }
         if (r.id != null) {

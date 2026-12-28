@@ -9,6 +9,8 @@ struct FadingName: ViewModifier {
     var wrapLines = 3
     /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
     var alwaysFade = false
+    /// A path says the most at its end: that is what shows, and its beginning fades.
+    var keepsEnd = false
 
     /// The width of the fade at the trailing end.
     static let fadeWidth: CGFloat = 28
@@ -17,10 +19,10 @@ struct FadingName: ViewModifier {
         if typeSize.isAccessibilitySize && !alwaysFade {
             content.lineLimit(wrapLines)
         } else {
-            FadeFit {
+            FadeFit(keepsEnd: keepsEnd) {
                 content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 // Erases what is under it (this strip only has any width when the name overflows).
-                LinearGradient(colors: [.black.opacity(0), .black], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.black.opacity(0), .black], startPoint: keepsEnd ? .trailing : .leading, endPoint: keepsEnd ? .leading : .trailing)
                     .blendMode(.destinationOut)
                     .accessibilityHidden(true)
             }
@@ -33,6 +35,8 @@ struct FadingName: ViewModifier {
 /// The name at the width it has (never wider than it is offered), and, only when it is longer than that, a strip over its last
 /// `FadingName.fadeWidth` points. Decided in layout: nothing is measured after the fact.
 struct FadeFit: Layout {
+    /// The end shows, and the strip stands over the beginning.
+    var keepsEnd = false
     /// The width of the fading strip: none when the name fits (a half point of slack), else the fade's width (never more than the room).
     static func stripWidth(ideal: CGFloat, width: CGFloat) -> CGFloat {
         ideal > width + 0.5 ? min(FadingName.fadeWidth, max(width, 0)) : 0
@@ -47,9 +51,9 @@ struct FadeFit: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
         let ideal = subviews[0].sizeThatFits(.unspecified)
-        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
+        subviews[0].place(at: CGPoint(x: keepsEnd ? min(bounds.minX, bounds.maxX - ideal.width) : bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: ideal.width, height: ideal.height))
         let strip = Self.stripWidth(ideal: ideal.width, width: bounds.width)
-        subviews[1].place(at: CGPoint(x: bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
+        subviews[1].place(at: CGPoint(x: keepsEnd ? bounds.minX : bounds.maxX - strip, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: strip, height: bounds.height))
     }
 }
 
@@ -70,13 +74,14 @@ struct FadingLabel: View {
 /// the end where they don't fit, which the system's field ends in "…". The field keeps its value, for VoiceOver and all else.
 struct FadesInField: ViewModifier {
     let words: String
+    var keepsEnd = false
     @FocusState private var writing: Bool
 
     func body(content: Content) -> some View {
         let drawn = !writing && !words.isEmpty
         content.lineLimit(1).focused($writing).foregroundStyle(drawn ? Color.clear : Color.primary)
             .overlay(alignment: .leading) {
-                if drawn { Text(verbatim: words).foregroundStyle(Color.primary).fadesWhenLong(alwaysFade: true).allowsHitTesting(false).accessibilityHidden(true) }
+                if drawn { Text(verbatim: words).foregroundStyle(Color.primary).modifier(FadingName(alwaysFade: true, keepsEnd: keepsEnd)).allowsHitTesting(false).accessibilityHidden(true) }
             }
     }
 }
@@ -104,6 +109,6 @@ extension View {
 }
 
 extension TextField {
-    /// `words`: what stands in the field.
-    func fadesWhenLong(_ words: String) -> some View { modifier(FadesInField(words: words)) }
+    /// `words`: what stands in the field. `keepsEnd`: a path, whose end shows.
+    func fadesWhenLong(_ words: String, keepsEnd: Bool = false) -> some View { modifier(FadesInField(words: words, keepsEnd: keepsEnd)) }
 }

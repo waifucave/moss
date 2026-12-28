@@ -366,7 +366,7 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("list-menu", when: item("New session"))
     }
 
-    /// A routine's name that is longer than its field, once one writes elsewhere in the form.
+    /// A routine's name and folder that are longer than their fields, once one writes elsewhere in the form: the name's beginning shows, the folder's end.
     func testRoutineName() throws {
         try launch("sessions", scenario: "threeHosts")
         app.buttons["sessions-more"].tap()
@@ -387,6 +387,14 @@ final class CodeLayoutPictures: XCTestCase {
         identified("code-routine-instructions").tap()
         XCTAssertEqual(name.value as? String, long)
         try capture("routine-name", when: name)
+        let folder = app.textFields["code-routine-folder"].firstMatch, path = "/Users/me/Projects/moss/apps/ios/Packages/MossPhoneKit"
+        for _ in 0..<5 where !(folder.exists && folder.isHittable) { app.swipeUp(velocity: .slow) }
+        folder.tap()
+        folder.typeText(path)
+        XCTAssertEqual(folder.value as? String, path)
+        app.textFields["code-routine-agent"].firstMatch.tap()
+        XCTAssertEqual(folder.value as? String, path)
+        try capture("routine-folder", when: folder)
     }
 
     /// What stands behind its rows, a test each: on iOS 27 each opening of a system menu costs the test tool a minute.

@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,34 +90,47 @@ fun FadingText(
 
 /**
  * A name in an outlined field of one line, drawn as a name is: it fades at its end as long as more of it lies beyond the field's edge.
- * The field keeps the whole name, for TalkBack and all else. [name] is what it begins with; from then on what is written is told to [change].
+ * The field keeps the whole name, for TalkBack and all else. [keepsEnd]: a path, which says the most at its end; that shows, and its beginning fades.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NameField(name: String, change: (String) -> Unit, label: String, colors: TextFieldColors, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun NameField(name: String, change: (String) -> Unit, label: String, colors: TextFieldColors, modifier: Modifier = Modifier, enabled: Boolean = true, most: Int = 200, keepsEnd: Boolean = false) {
     val source = remember { MutableInteractionSource() }
     val writing by source.collectIsFocusedAsState()
-    val written = rememberTextFieldState(name, TextRange.Zero)
+    val written = rememberTextFieldState(name, if (keepsEnd) TextRange(name.length) else TextRange.Zero)
+    // What it and its owner last agreed on: what differs in the field was written, what differs outside was set there.
+    val agreed = remember { arrayOf(name) }
+    SideEffect { if (name != agreed[0]) { agreed[0] = name; written.setTextAndPlaceCursorAtEnd(name) } }
     val told by rememberUpdatedState(change)
     val moved = rememberScrollState()
-    LaunchedEffect(written) { snapshotFlow { written.text.toString() }.collect { told(it) } }
-    // Left, it shows the name's beginning again.
-    LaunchedEffect(writing) { if (!writing) moved.scrollTo(0) }
+    LaunchedEffect(written) { snapshotFlow { written.text.toString() }.collect { if (it != agreed[0]) { agreed[0] = it; told(it) } } }
+    // Left, it shows the name's beginning again, or the path's end.
+    LaunchedEffect(writing, if (keepsEnd) moved.maxValue else 0) { if (!writing) moved.scrollTo(if (keepsEnd) moved.maxValue else 0) }
     // The label stands half over the outline, as in the system's own field.
     val over = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight / 2).toDp() }
     BasicTextField(
-        state = written, enabled = enabled, inputTransformation = InputTransformation.maxLength(200), lineLimits = TextFieldLineLimits.SingleLine, interactionSource = source, scrollState = moved,
+        state = written, enabled = enabled, inputTransformation = InputTransformation.maxLength(most), lineLimits = TextFieldLineLimits.SingleLine, interactionSource = source, scrollState = moved,
         modifier = modifier.semantics(mergeDescendants = true) {}.padding(top = over).defaultMinSize(minHeight = OutlinedTextFieldDefaults.MinHeight),
         textStyle = LocalTextStyle.current.copy(color = if (enabled) MossTheme.colors.text else colors.disabledTextColor), cursorBrush = SolidColor(MossTheme.colors.text),
         decorator = { inner ->
             OutlinedTextFieldDefaults.DecorationBox(
                 value = written.text.toString(), enabled = enabled, singleLine = true, visualTransformation = VisualTransformation.None, interactionSource = source, colors = colors,
                 label = { Text(label) },
-                innerTextField = { Box(Modifier.fillMaxWidth().fadeEnd(moved.canScrollForward)) { inner() } },
+                innerTextField = { Box(Modifier.fillMaxWidth().fadeEnd(moved.canScrollForward).fadeStart(moved.canScrollBackward)) { inner() } },
             )
         },
     )
 }
+
+/** The leading [width] of what is drawn fades in from nothing, when [on]. */
+private fun Modifier.fadeStart(on: Boolean, width: Dp = NameFade.WIDTH): Modifier =
+    if (!on) this else this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val w = width.toPx().coerceAtMost(size.width)
+            drawRect(brush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w), size = Size(w, size.height), blendMode = BlendMode.DstIn)
+        }
 
 /** The trailing [width] of what is drawn fades to nothing, when [on]. */
 fun Modifier.fadeEnd(on: Boolean, width: Dp = NameFade.WIDTH): Modifier =

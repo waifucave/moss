@@ -79,7 +79,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       list-menu-view) test=testListMenuView ;;
       list-menu-more) test=testListMenuMore ;;
       list-menu-account) test=testListMenuAccount ;;
-      routine-name) test=testRoutineName ;;
+      routine-name|routine-folder) test=testRoutineName ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
@@ -349,7 +349,7 @@ for AP in light dark; do
   if [ "$LABEL" = after ] || grep -q 'func testListMenuView(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     for n in view more account; do shoot $AP code $CODE list-menu-$n; done
   fi
-  if [ "$LABEL" = after ] || grep -q 'func testRoutineName(' UITests/MOSSCode/CodeLayoutPictures.swift; then shoot $AP code $CODE routine-name; fi
+  if [ "$LABEL" = after ] || grep -q 'func testRoutineName(' UITests/MOSSCode/CodeLayoutPictures.swift; then for n in name folder; do shoot $AP code $CODE routine-$n; done; fi
   shoot $AP code $CODE list-foot -screen sessions -scenario threeHosts
   shoot $AP code $CODE list-foot-largest -screen sessions -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
