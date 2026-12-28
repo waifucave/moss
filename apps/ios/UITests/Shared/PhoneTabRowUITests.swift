@@ -37,6 +37,29 @@ final class PhoneTabRowUITests: XCTestCase {
         }
     }
 
+    func testLongConversationTitleLeavesTheFirstRowClear() {
+        continueAfterFailure = false
+        let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
+        let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
+        var ordinary: CGFloat = 0
+        for large in [false, true] {
+            app.launchArguments = ["-screen", code ? "session" : "conversation", "-scenario", "longNames",
+                                   "-open", code ? "ln1" : "longbot", "-scrollTop", "-stillMotion", "-moss.phone.language", "en"]
+            if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            app.launch()
+            let title = app.descendants(matching: .any)[code ? "session-title" : "bot-top-name"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 40))
+            XCTAssertEqual(title.label, code ? "Move the whole settings page to the new form component and delete the old form folder afterwards" : "Quarterly Receipts And Travel Planning Helper")
+            let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "(\\w+ )?[0-9]{1,2}:[0-9]{2}.*")).firstMatch
+            XCTAssertTrue(divider.waitForExistence(timeout: 10))
+            print("IW heading \(title.frame) first row \(divider.frame) large \(large)")
+            XCTAssertGreaterThanOrEqual(divider.frame.minY, title.frame.maxY - 1)
+            if large { XCTAssertGreaterThan(title.frame.height, ordinary + 40) }
+            else { ordinary = title.frame.height }
+            app.terminate()
+        }
+    }
+
     func testTapAndDragSelectTheReleaseSlot() {
         let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
         let names = code ? ["Home", "Canvas", "Environments"] : ["Chat", "Routines", "Library", "More"]

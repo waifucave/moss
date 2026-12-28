@@ -110,9 +110,9 @@ struct CodeSessionHeader: View {
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.semibold))
-                    .fadesWhenLong(alwaysFade: true)
+                    .modifier(ConversationTitle())
                 Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
-                    .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+                    .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)

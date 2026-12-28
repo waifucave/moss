@@ -57,6 +57,46 @@ struct FadeFit: Layout {
     }
 }
 
+/// Only the conversation header grows. Measure at most two lines, then draw from the
+/// full layout so the system never inserts a truncation mark into the visible text.
+struct ConversationTitle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        if size.isAccessibilitySize {
+            content.lineLimit(2).fixedSize(horizontal: false, vertical: true).hidden()
+                .overlay(alignment: .topLeading) {
+                    content.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                        .textRenderer(TitleLines(rtl: direction == .rightToLeft))
+                }
+                .clipped()
+        } else {
+            content.fadesWhenLong(alwaysFade: true)
+        }
+    }
+
+    private struct TitleLines: TextRenderer {
+        let rtl: Bool
+        func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            for (index, line) in layout.prefix(2).enumerated() {
+                guard index == 1, layout.count > 2 else { context.draw(line); continue }
+                // A wrapped line may stop well before the trailing edge of the column.
+                let rect = line.typographicBounds.rect
+                let width = min(FadingName.fadeWidth, rect.width / 2)
+                guard width > 0 else { context.draw(line); continue }
+                let end = rtl ? rect.minX : rect.maxX
+                context.drawLayer { layer in
+                    layer.draw(line)
+                    layer.blendMode = .destinationOut
+                    layer.fill(Path(rect), with: .linearGradient(Gradient(colors: [.clear, .black]),
+                        startPoint: CGPoint(x: end + (rtl ? width : -width), y: 0), endPoint: CGPoint(x: end, y: 0)))
+                }
+            }
+        }
+    }
+}
+
 /// An icon and a name that fades, for a row of a list. The name alone is measured: a whole `Label` asked there for the size it wants
 /// answers with its icon's, and the name would have no room at all.
 struct FadingLabel: View {

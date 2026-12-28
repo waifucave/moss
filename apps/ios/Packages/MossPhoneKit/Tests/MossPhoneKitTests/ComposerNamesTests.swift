@@ -99,6 +99,24 @@ final class ComposerNamesTests: XCTestCase {
 
     private let long = "Move the whole settings page to the new form component and delete the old form folder afterwards"
 
+    func testOnlyAccessibilityHeadingsTakeASecondLineAndNeverAThird() throws {
+        func height(_ name: String, _ size: DynamicTypeSize) throws -> CGFloat {
+            let view = Text(name).font(.body).modifier(ConversationTitle())
+                .frame(width: 210, alignment: .leading).environment(\.dynamicTypeSize, size)
+            return try XCTUnwrap(ImageRenderer(content: view).uiImage).size.height
+        }
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility5] {
+            let single = try height("Hi", size)
+            let wrapped = try height(long, size)
+            if size.isAccessibilitySize {
+                XCTAssertGreaterThan(wrapped, single * 1.5)
+                XCTAssertEqual(wrapped, try height("Hi\nHi", size), accuracy: 2)
+            } else {
+                XCTAssertEqual(wrapped, single, accuracy: 1)
+            }
+        }
+    }
+
     func testOnlyAnOverflowingNameGetsTheFadingStrip() {
         XCTAssertEqual(FadeFit.stripWidth(ideal: 800, width: 180), FadingName.fadeWidth, "a long name is faded at its end")
         XCTAssertEqual(FadeFit.stripWidth(ideal: 100, width: 180), 0, "a name that fits is not")
