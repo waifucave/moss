@@ -5014,7 +5014,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   const agentCalls = lateAgentMethods(() => daemonParts?.agents, {
     // The same pending listings a turn asks for. Don't hold up the window's answer.
-    preparingStart: () => { setImmediate(() => starts.ask(id => id.startsWith("mcp:"))); },
+    preparingStart: () => { setImmediate(() => pluginMcp?.requestListings()); },
     // A user's call made on this computer (the app or the terminal here) is this computer's device.
     localDevice: () => liveDeviceId,
     // A paired phone starts a session here only while its record says it is a phone with an answer key (and not revoked).

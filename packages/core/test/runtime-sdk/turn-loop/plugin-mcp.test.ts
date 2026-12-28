@@ -2150,6 +2150,27 @@ test("at a start the plugins are woken one after the other, MOSS's own first; ev
   } finally { mcp.close(); }
 });
 
+test("a turn also brings forward a listing that hasn't reached the start line yet", async () => {
+  const registry = fakeRegistry([entry("acme", "kit", { type: "host" })], { acme: "/nowhere" });
+  const { host, opened } = fakeHost(() => ["Do"]);
+  const lookup = Promise.withResolvers<string>();
+  const starts = new StartLine({ processors: 2 });
+  const busy = Promise.withResolvers<void>();
+  const other = starts.first(() => busy.promise);
+  const mcp = new PluginMcp({ registry, host, self: () => "Studio", starts,
+    kept: async () => undefined, besides: () => lookup.promise });
+  try {
+    const all = mcp.refresh();
+    expect(starts.waiting()).toEqual([]);
+    const turn = mcp.settled(1_000);
+    lookup.resolve("ready");
+    await turn;
+    expect(opened).toHaveLength(1);
+    await all;
+    expect(mcp.servers("bot")).toHaveLength(1);
+  } finally { busy.resolve(); await other; mcp.close(); }
+});
+
 test("a turn brings what still waits forward at once", async () => {
   const ids = ["moss/a", "moss/b", "moss/c"];
   const registry = fakeRegistry(ids.map((id) => entry(id, `${id.split("/").at(-1)}-kit`, { type: "host" })), Object.fromEntries(ids.map((id) => [id, "/nowhere"])));
