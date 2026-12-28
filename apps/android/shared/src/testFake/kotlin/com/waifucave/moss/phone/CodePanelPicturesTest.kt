@@ -61,9 +61,13 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun agents() = agentPictures(1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agentsLargest() = agentPictures(2f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsScrolled() = agentPictures(1f, scroll = true)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun agentsScrolledLargest() = agentPictures(2f, scroll = true)
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun agentPictures(scale: Float) {
+    private fun agentPictures(scale: Float, scroll: Boolean = false) {
         compose.runOnUiThread {
             compose.activity.actionBar?.hide()
             // The sheet has its own window, so set the activity's font scale as well.
@@ -74,7 +78,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
         val fake = launch.client().apply {
-            showAgentGroup()
+            showAgentGroup(history = scroll)
             code.order = "pins,agents,environment,connectors,outputs,changes,tasks"
         }
         compose.setContent {
@@ -92,6 +96,23 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         }
         awaitTag("agent-step")
         compose.onNodeWithTag("agent-step").assertTextContains("1 running · 2 finished · 840 tokens")
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Unpin answer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("agent-summary").assertDoesNotExist()
+        val time = compose.onNodeWithTag("answer-time").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("Read aloud", "Unpin answer")) {
+            val control = compose.onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertFalse("The time overlaps $label", time.overlaps(control))
+        }
+        if (scroll) {
+            compose.onNodeWithTag("conversation-list").performTouchInput { swipeDown(startY = bottom * .30f, endY = bottom * .8f) }
+            awaitTag("agent-summary")
+            compose.onNodeWithTag("agent-summary").assertTextContains("1 running · 2 finished · 840 tokens")
+            capture("scrolled")
+            compose.onNodeWithTag("agent-summary").performClick()
+            awaitTag("task-keyboard")
+            compose.onNodeWithTag("task-keyboard").assertTextContains("Check keyboard navigation")
+            return
+        }
         capture("step")
         compose.onNodeWithTag("agent-step").performClick()
         awaitTag("task-keyboard")

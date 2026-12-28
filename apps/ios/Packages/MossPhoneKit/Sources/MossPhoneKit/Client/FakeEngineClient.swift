@@ -410,6 +410,11 @@ public actor FakeEngineClient: EngineClient {
                     ChatMessage(id: "c3#1", role: .user, text: "Check the folder picker on each platform.", at: SampleData.ago(75)),
                     ChatMessage(id: "c3#2", role: .agent, text: answer, at: SampleData.ago(60)), split,
                 ]
+                if ProcessInfo.processInfo.arguments.contains("-agentHistory") {
+                    // Leave more than a full screen to scroll even on an iPad where each case fits on one line.
+                    let cases = (1...96).map { "• Restore folder \($0) after restarting." }.joined(separator: "\n")
+                    conversations["c3"]?.insert(ChatMessage(id: "c3#0", role: .user, text: "Check these cases before the next build:\n" + cases, at: SampleData.ago(120)), at: 0)
+                }
                 pinnedAnswers = [.init(seq: 2, text: answer)]
                 sectionOrder = "pins,agents,environment,connectors,outputs,changes,tasks"
                 jobs = [

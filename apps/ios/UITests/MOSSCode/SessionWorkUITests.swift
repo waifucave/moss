@@ -37,6 +37,8 @@ final class SessionWorkUITests: XCTestCase {
     func testLiveCommand() throws { try workPictures() }
     func testAgents() throws { try agentPictures(largest: false) }
     func testAgentsLargest() throws { try agentPictures(largest: true) }
+    func testAgentSummary() throws { try agentPictures(largest: false, scroll: true) }
+    func testAgentSummaryLargest() throws { try agentPictures(largest: true, scroll: true) }
     func testProposedSessions() throws { try proposalPictures() }
     func testFindProjectFromSearch() throws { try projectSearchPictures(look: "light") }
     func testFindProjectFromSearchDark() throws { try projectSearchPictures(look: "dark") }
@@ -204,7 +206,7 @@ extension XCTestCase {
     }
 
     /// One path through the native sheet on either device. Capture only after the actual content is on screen.
-    func agentPictures(largest: Bool) throws {
+    func agentPictures(largest: Bool, scroll: Bool = false) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for look in ["light", "dark"] {
@@ -212,10 +214,33 @@ extension XCTestCase {
             app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-agentGroup", "-stillMotion",
                                    "-moss.phone.language", "en"] + (look == "dark" ? ["-dark"] : [])
             if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            if scroll { app.launchArguments.append("-agentHistory") }
             app.launch()
             let step = app.buttons["agent-step"].firstMatch
             XCTAssertTrue(step.waitForExistence(timeout: 40))
             XCTAssertTrue(step.label.contains("1 running") && step.label.contains("2 finished"), step.label)
+            let summary = app.buttons["agent-summary"].firstMatch
+            XCTAssertTrue(step.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(summary.waitForNonExistence(timeout: 10))
+            if scroll {
+                for _ in 0..<3 where !summary.exists { app.swipeDown() }
+                let shown = summary.wait(for: \.isHittable, toEqual: true, timeout: 10)
+                if !shown { try workShot("agents-scroll-failure", look: suffix) }
+                XCTAssertTrue(shown, "Agents row still in sight: \(step.exists && step.isHittable)")
+                XCTAssertTrue(summary.label.contains("1 running") && summary.label.contains("2 finished"), summary.label)
+                try workShot("agents-scrolled", look: suffix)
+                summary.tap()
+                XCTAssertTrue(app.navigationBars["Many agents"].firstMatch.waitForExistence(timeout: 10))
+                continue
+            }
+            let time = app.staticTexts["answer-time"].firstMatch
+            XCTAssertTrue(time.waitForExistence(timeout: 10))
+            for label in ["Unpin answer", "Read answer aloud"] {
+                let button = app.buttons[label].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 10))
+                XCTAssertFalse(button.frame.intersects(time.frame), "\(label) \(button.frame) overlaps time \(time.frame)")
+            }
+            try workShot("agents-step", look: suffix)
             app.buttons["session-more"].firstMatch.tap()
             let overview = app.buttons["Overview"].firstMatch
             XCTAssertTrue(overview.waitForExistence(timeout: 10))

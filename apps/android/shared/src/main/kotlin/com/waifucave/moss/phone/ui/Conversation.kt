@@ -559,7 +559,22 @@ fun ConversationScreen(
         panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
         sessions?.openingSideChat = panel.id
     }
+    // LazyColumn also composes rows behind the floating header and composer.
+    // Its item offsets start at the inside edge of the top content padding.
+    val groupKey = remember(visible, group?.call) {
+        group?.let { active -> visible.lastOrNull { it.action?.callId == active.call }?.let { "m-" + it.rowId } }
+    }
+    val groupInSight by remember(list, groupKey) { derivedStateOf {
+        if (groupKey == null) return@derivedStateOf false
+        val layout = list.layoutInfo
+        layout.visibleItemsInfo.any {
+            it.key == groupKey && it.offset + it.size > 0 && it.offset < layout.viewportEndOffset - layout.afterContentPadding
+        }
+    } }
+    val summary = group?.takeUnless { groupInSight }
+    var summaryHeight by remember(model) { mutableStateOf(0.dp) }
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
+        (if (summary != null) summaryHeight else 0.dp) +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
     // A picture or a film grows out of its place in the message; any other file opens in an app that shows it.
@@ -735,7 +750,8 @@ fun ConversationScreen(
                                     val again = model.retry?.takeIf { waitingCards.isEmpty() && !model.reconnecting }
                                     TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan)
                                     // While a request is tried again, the working line says how long the turn has run.
-                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null })
+                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null },
+                                        groupShown = group != null)
                                 }
                             }
                         }
@@ -859,6 +875,13 @@ fun ConversationScreen(
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
         ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
             onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
+        if (summary != null && work != null) {
+            TextButton(onClick = { work.open(work.list?.activeGroup) },
+                modifier = Modifier.fillMaxWidth().background(c.background).testTag("agent-summary")
+                    .onSizeChanged { summaryHeight = with(density) { it.height.toDp() } }) {
+                Text(summary.summary(), style = MossType.footnote, color = c.text)
+            }
+        }
         sideWaits?.let { chat -> SideChatWaits(chat) { sideChats = SideChatsAt(chat.id) } }
         if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
     }
@@ -1275,7 +1298,7 @@ internal fun MessageRow(
                                     tint = ink, modifier = Modifier.size(20.dp))
                             }
                         }
-                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.padding(start = 4.dp))
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.padding(start = 4.dp).testTag("answer-time"))
                     }
                 }
             }
