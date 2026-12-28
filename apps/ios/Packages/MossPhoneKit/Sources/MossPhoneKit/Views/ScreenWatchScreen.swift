@@ -91,10 +91,19 @@ public struct ScreenWatchScreen: View {
     @State private var shown = false
     @State private var typing: Bool
     @State private var zoom = ScreenZoom()
+    @State private var searching = false
+    /// The menu at the left edge, and where it, the room for the picture and the row of keys are on the phone.
+    @State private var menu = ScreenFanPull()
+    @State private var fanFrame = CGRect.zero
+    @State private var roomFrame = CGRect.null
+    @State private var keysFrame = CGRect.null
+    @State private var shot: UIImage?
+    @State private var shotFailed = false
     /// The buttons that lie over the picture's edge are there.
     @State private var buttonsOver = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var still
 
     public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, leave: String? = nil, typing: Bool = false) {
         _model = State(initialValue: model); self.computerName = computerName; self.leave = leave; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
@@ -106,9 +115,22 @@ public struct ScreenWatchScreen: View {
             Group {
                 if !shown, !model.seen { opening } else if wide { lying(page) } else { upright(page.size) }
             }
+            .overlay {
+                if showsFan {
+                    ScreenFan(acts: model.fanActions, typing: typing, edge: edge, pull: $menu, placed: { fanFrame = $0 }, act: fan)
+                        .ignoresSafeArea(.container, edges: wide ? .vertical : [])
+                }
+            }
             .toolbar(wide ? .hidden : .visible, for: .navigationBar)
             .statusBarHidden(wide)
         }
+        .sheet(isPresented: Binding(get: { shot != nil }, set: { if !$0 { shot = nil } })) {
+            if let shot { ScreenShotSheet(image: shot).presentationDetents([.medium, .large]) }
+        }
+        .alert(phoneText("Couldn’t share this file."), isPresented: $shotFailed) {}
+        .onChange(of: showsFan) { _, shows in if !shows { menu = ScreenFanPull() } }
+        // While the menu is out nothing goes to the computer: a button still held there is let go first.
+        .onChange(of: menuOut) { _, out in if out { model.cancelTouches() } }
         .onChange(of: model.seen, initial: true) { _, came in
             // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
             if came, !shown { shown = true; PhoneOrientation.tell() }
@@ -123,6 +145,47 @@ public struct ScreenWatchScreen: View {
         .onChange(of: scenePhase == .active && model.state == .live, initial: true) { _, seen in PhoneAwake.keep(seen) }
         .onAppear { PhoneOrientation.mayTurn(true) }
         .onDisappear { model.stop(); PhoneAwake.keep(false); PhoneOrientation.mayTurn(false) }
+    }
+
+    private var showsFan: Bool { !model.fanActions.isEmpty && model.seen }
+    private var menuOut: Bool { showsFan && menu.middle != nil }
+
+    /// The left edge as it is now, in the fan's points.
+    private var edge: ScreenEdge? {
+        guard showsFan, fanFrame.width > 0 else { return nil }
+        func here(_ r: CGRect) -> CGRect { r.offsetBy(dx: -fanFrame.minX, dy: -fanFrame.minY) }
+        let room = here(roomFrame)
+        return ScreenEdge(size: fanFrame.size, room: room, picture: CGRect(origin: zoom.origin, size: zoom.size).offsetBy(dx: room.minX, dy: room.minY).intersection(room),
+                          keys: typing ? here(keysFrame) : .null)
+    }
+
+    /// A touch over the picture that is the menu's.
+    private func atEdge(_ touch: ScreenEdge.Touch) {
+        guard showsFan else { return }
+        let height = fanFrame.height, spring = ScreenFan.spring(still: still)
+        switch touch {
+        case .tap: withAnimation(spring) { menu.open(height: height) }
+        case .pull(.cancelled, _, _): menu = ScreenFanPull()
+        case .pull(let phase, let start, let p):
+            menu.move(from: start, to: p, height: height, acts: model.fanActions)
+            if phase == .ended, let one = withAnimation(spring, { menu.release() }) { fan(one) }
+        }
+    }
+
+    private func fan(_ action: ScreenFanAct) {
+        guard model.fanActions.contains(action) else { return }
+        switch action {
+        case .keyboard: searching = false; typing.toggle()
+        case .search: model.shortcut(action); searching = true; typing = true
+        case .windows, .undo: model.shortcut(action)
+        case .copy: model.copy()
+        case .paste:
+            let given = UIPasteboard.general.itemProviders
+            Task { [model] in model.paste(await ScreenClipboard.clip(from: given)) }
+        case .screenshot:
+            shot = model.screenshot()
+            shotFailed = shot == nil
+        }
     }
 
     /// Until the first picture there is the page that opened, and what went wrong.
@@ -285,26 +348,29 @@ public struct ScreenWatchScreen: View {
                     .overlay { cursorLayer }
                     .offset(x: zoom.origin.x, y: zoom.origin.y)
                 ScreenTouchSurface(active: model.canControl, zooms: model.framesShown > 0, onGesture: { g, _ in
+                    guard !menuOut else { return }
                     onWork()
                     model.handle(zoom.onPicture(g), in: zoom.size)
                     if !model.directTouch { zoom.follow(model.pointer.position, display: model.display.size) }
                 }, onPinch: { factor, at, by in
+                    guard !menuOut else { return }
                     onWork()
                     zoom.pinch(factor, around: at, by: by)
-                })
+                }, edge: edge, onEdge: atEdge)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
             .onChange(of: geo.size, initial: true) { _, size in
                 zoom.lay(room: size, display: model.display.size)
                 // The keyboard took its room: the last place he clicked, where he writes, stays in sight.
-                if typing { zoom.follow(model.pointer.position, display: model.display.size) }
+                if typing { zoom.follow(searching ? CGPoint(x: model.display.width / 2, y: model.display.height * 0.2) : model.pointer.position, display: model.display.size) }
             }
             .onChange(of: ObjectIdentifier(model)) { _, _ in
                 zoom = ScreenZoom()
                 zoom.lay(room: geo.size, display: model.display.size)
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { roomFrame = $0 }
         .background {
             ScreenKeyboard(active: model.canControl, soft: typing,
                            onText: { model.type($0) }, onDelete: { model.deleteBackward() },
@@ -375,7 +441,7 @@ public struct ScreenWatchScreen: View {
     // MARK: The controls
 
     private var keyboardButton: some View {
-        control(typing ? .hideKeyboard : .keyboard, typing ? phoneText("Hide keyboard") : phoneText("Keyboard"), "screen-keyboard") { typing.toggle() }
+        control(typing ? .hideKeyboard : .keyboard, typing ? phoneText("Hide keyboard") : phoneText("Keyboard"), "screen-keyboard") { searching = false; typing.toggle() }
     }
 
     /// Upright, in a row under the picture.
@@ -446,6 +512,7 @@ public struct ScreenWatchScreen: View {
         // Hardware arrows always point in their physical directions.
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityIdentifier("screen-keys")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { keysFrame = $0 }
     }
 
     private func key(_ k: ScreenKeys.Soft) -> some View {
@@ -475,6 +542,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
     var onGesture: (ScreenGesture, CGSize) -> Void
     /// Two fingers apart or together: the factor since the last report, where, and how far both moved.
     var onPinch: (CGFloat, CGPoint, CGVector) -> Void
+    /// The page's left edge, where the menu is: a finger's pull to the right that begins there and a tap on its handle are the menu's and go to `onEdge`.
+    /// Everything else there is the computer's, as anywhere on the picture. Nil: there is no menu.
+    var edge: ScreenEdge? = nil
+    var onEdge: (ScreenEdge.Touch) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -530,6 +601,11 @@ struct ScreenTouchSurface: UIViewRepresentable {
         }
 
         private var lastHold: CGPoint = .zero
+        /// The one-finger drag going on is the menu's. Known when it is a drag at all, and it stays so.
+        private var pulling = false
+
+        /// In the menu's points, which are the page's.
+        private func onPage(_ p: CGPoint, _ edge: ScreenEdge) -> CGPoint { CGPoint(x: p.x + edge.room.minX, y: p.y + edge.room.minY) }
 
         private func report(_ g: ScreenGesture, _ v: UIView?) {
             guard let v, let parent, parent.active else { return }
@@ -547,7 +623,10 @@ struct ScreenTouchSurface: UIViewRepresentable {
         }
 
         @objc func tapped(_ r: UITapGestureRecognizer) {
-            if r.state == .ended { report(.tap(r.location(in: r.view)), r.view) }
+            guard r.state == .ended else { return }
+            let p = r.location(in: r.view)
+            if let parent, let edge = parent.edge, edge.opens(onPage(p, edge)) { return parent.onEdge(.tap) }
+            report(.tap(p), r.view)
         }
         @objc func twoTapped(_ r: UITapGestureRecognizer) {
             if r.state == .ended { report(.twoFingerTap(r.location(in: r.view)), r.view) }
@@ -562,6 +641,13 @@ struct ScreenTouchSurface: UIViewRepresentable {
             guard let phase = Self.phase(r.state) else { return }
             let t = r.translation(in: r.view)
             r.setTranslation(.zero, in: r.view)
+            if let parent, let edge = parent.edge {
+                let start = onPage(putDown, edge), now = onPage(r.location(in: r.view), edge)
+                if phase == .began { pulling = edge.pulls(from: start, to: now) }
+                if pulling { return parent.onEdge(.pull(phase, from: start, to: now)) }
+            } else if phase == .began { pulling = false }
+            // The menu went away under the finger: the rest of its pull is nobody's.
+            if pulling { return }
             report(.pan(phase, at: phase == .began ? putDown : r.location(in: r.view), delta: CGVector(dx: t.x, dy: t.y)), r.view)
             if phase == .began { report(.pan(.changed, at: r.location(in: r.view), delta: .zero), r.view) }
         }

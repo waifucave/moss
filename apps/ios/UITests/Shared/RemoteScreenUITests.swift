@@ -261,6 +261,35 @@ final class RemoteScreenUITests: XCTestCase {
         keys()
     }
 
+    /// At the picture's left edge, where the round menu is pulled out: the Apple menu, a sidebar and a window's side are the computer's as anywhere else.
+    /// (Two fingers there: ScreenWatchTests, as a coordinate takes only one.)
+    func testAtTheLeftEdgeOnlyAPullToTheRightIsTheMenus() {
+        for direct in [true, false] {
+            open(["-screenSays"], direct: direct)
+            let choice = identified("screen-fan-search")
+            says("a tap at the Apple menu", direct ? "move 1\\d,1\\d; down left 1; up left 1" : "down left 1; up left 1") { at(0.01, 0.015).tap() }
+            XCTAssertFalse(choice.exists, "no menu for a tap")
+            says("down the edge", direct ? "move 1\\d,1[78]\\d; down left 1; move \\d+,7[0-3]\\d; up left 1" : "move \\d+,\\d+") {
+                at(0.01, 0.2).press(forDuration: 0.05, thenDragTo: at(0.01, 0.8), withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertFalse(choice.exists, "no menu for a drag down")
+            says("held at the edge", "(move \\d+,\\d+; )?down left 1; (move \\d+,\\d+; )?up left 1") { at(0.01, 0.5).press(forDuration: 0.8) }
+            XCTAssertFalse(choice.exists, "no menu for a hold")
+            // A pull opens it, and nothing of the pull goes to the computer.
+            Thread.sleep(forTimeInterval: 1.5)
+            let before = said()?.go ?? 0
+            XCTAssertGreaterThan(before, 0)
+            let start = at(0.01, 0.5)
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.65)).tap()
+            XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1.5)
+            wait("the line of the last touch") { self.said() != nil }
+            XCTAssertEqual(said()?.go, before, said()?.words ?? "")
+        }
+    }
+
     func testTrackpadTouchesDoWhatTheLineSays() {
         // The computer's page goes the way an ordinary list goes: further up is the wheel's "up".
         if pad, !code { XCTAssertGreaterThan(listGoesUp(-200), 0, "the list's own way") }

@@ -22,6 +22,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal enum class ScreenFanAct { search, windows, copy, keyboard, paste, undo, screenshot }
+
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
 class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null, /** The bot the screen is taken over from; null: it is a computer's own. */ private val bot: String? = null) {
     sealed class State {
@@ -343,9 +345,38 @@ class ScreenWatchModel(
         pressPlain(ScreenKeys.V)
     }
 
+    internal val fanActions: List<ScreenFanAct> get() {
+        if (!canControl || session?.otherUser == true) return emptyList()
+        if (session?.locked == true) return listOf(ScreenFanAct.keyboard)
+        return ScreenFanAct.entries.filter { action ->
+            when (action) {
+                ScreenFanAct.copy, ScreenFanAct.paste -> canShareClipboard
+                ScreenFanAct.screenshot -> framesShown > 0 && (if (showsVideo) video is H264SurfaceDecoder else picture?.image != null)
+                ScreenFanAct.search, ScreenFanAct.windows, ScreenFanAct.undo -> display.os in listOf(null, "macos", "windows", "linux")
+                ScreenFanAct.keyboard -> true
+            }
+        }
+    }
+
+    /** The OS is known, the desktop isn't. GNOME's Super opens Activities for both windows and typing to search. */
+    internal fun shortcut(action: ScreenFanAct) {
+        if (action !in fanActions) return
+        when (action) {
+            ScreenFanAct.search, ScreenFanAct.windows -> {
+                val search = action == ScreenFanAct.search
+                when (display.os) {
+                    "linux" -> pressPlain(55, emptyList())
+                    "windows" -> pressPlain(if (search) 1 else ScreenKeys.TAB, listOf(ScreenModifier.command))
+                    else -> if (search) pressPlain(ScreenKeys.SPACE) else pressPlain(ScreenKeys.UP, listOf(ScreenModifier.control))
+                }
+            }
+            ScreenFanAct.undo -> pressPlain(6) // Z
+            else -> Unit
+        }
+    }
+
     /** A key with the computer's own shortcut modifier, whatever is held for the next one. */
-    private fun pressPlain(code: Int) {
-        val flags = listOf(if (display.isPc) ScreenModifier.control else ScreenModifier.command)
+    private fun pressPlain(code: Int, flags: List<ScreenModifier> = listOf(if (display.isPc) ScreenModifier.control else ScreenModifier.command)) {
         send(listOf(ScreenInput.KeyDown(code, flags), ScreenInput.KeyUp(code, flags)))
     }
 

@@ -59,6 +59,22 @@ assert source.count(root) == 1
 host.write_text(source.replace(root, root + '.frame(width: ProcessInfo.processInfo.arguments.contains("-pictureNarrow") ? 640 : nil)'))
 PY
 fi
+# The fan pictures exercise the live screen on its own. Keep the conversation out of the
+# simulator's accessibility snapshots. Only this fake picture build has a different root.
+if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
+  [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+  python3 -I - <<'FAN' || exit 1
+from pathlib import Path
+host = Path("Apps/MOSS/MOSSApp.swift")
+source = host.read_text()
+root = "MossRoot(engine: engine)"
+assert source.count(root) == 1
+page = """NavigationStack {
+            ScreenDisplaysScreen(model: ScreenDisplaysModel(client: FakeEngineClient(scenario: .screenShare)), computerName: "Studio")
+        }.preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : .light)"""
+host.write_text(source.replace(root, page))
+FAN
+fi
 xcodegen generate || exit 1
 # The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
 if [ -f Packages/MossPhoneKit/Package.resolved ]; then
@@ -1107,6 +1123,52 @@ print_new() {
     N=$((N+1)); PRINTED="$PRINTED$NAME "
   done
 }
+
+# Hold each end of the fan for a picture. Record the actual slide to Search on the phone.
+if [ "$LABEL" = after ] && [ "${PICTURES_ONLY:-}" = '^moss-fan-' ]; then
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    if [ "$device" = ipad ]; then alone "$SIM" "$TABLET"; fi
+    xcrun simctl ui "$udid" appearance light
+    # Show the mark at rest as well. Launch the fake host before XCTest requests its first accessibility tree.
+    xcrun simctl install "$udid" "$PROD/MOSS.app" || exit 1
+    ( SIM="$udid"; shoot light moss "$MOSS" "fan-$device-closed" )
+    [ -s "$OUT/moss-fan-$device-closed-light.png" ] || picture_failure=1
+    xcrun simctl terminate "$udid" "$MOSS" || exit 1
+    log="$DD/fan-$device.log"
+    TEST_RUNNER_MOSS_FAN_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/ScreenFanUITests > "$log" 2>&1 &
+    test_pid=$!
+    container=""
+    while [ "$device" = iphone ] && kill -0 "$test_pid" 2>/dev/null; do
+      if [ -z "$container" ] || [ ! -d "$container" ]; then
+        container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+      fi
+      if [ -n "$container" ] && [ -f "$container/tmp/fan-film" ]; then
+        xcrun simctl io "$udid" recordVideo --codec=h264 --force "$OUT/moss-fan-slide.mp4" >/dev/null 2>&1 &
+        video_pid=$!
+        while [ -f "$container/tmp/fan-film" ] && kill -0 "$test_pid" 2>/dev/null; do sleep 0.5; done
+        kill -INT "$video_pid" 2>/dev/null || true
+        wait "$video_pid" || true
+        break
+      fi
+      sleep 0.5
+    done
+    wait "$test_pid" || picture_failure=1
+    grep -E 'Test Case|error:|Executed' "$log" | cut -c1-500 | tail -30
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-fan-"$device"-*.png "$OUT/" || picture_failure=1
+    # XCTest can return the panel's native portrait pixels even after a turn to landscapeLeft.
+    for image in "$OUT"/moss-fan-"$device"-side-*.png; do
+      [ -f "$image" ] || continue
+      if sips -g pixelWidth -g pixelHeight "$image" | awk '/pixelWidth:/ {w=$2} /pixelHeight:/ {h=$2} END {exit !(h>w)}'; then
+        sips -r 270 "$image" >/dev/null || picture_failure=1
+      fi
+    done
+    print_new
+  done
+  alone "$TABLET" "$SIM"
+fi
 
 # A computer's screen in both apps (UITests/Shared/RemoteScreenUITests.swift): on the phone, on the largest one, whose width is a tablet's to iOS once it is
 # turned (there also the turning itself), and on an iPad.

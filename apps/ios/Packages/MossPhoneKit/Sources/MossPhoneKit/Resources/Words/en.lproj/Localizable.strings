@@ -178,6 +178,7 @@
 "All tools" = "All tools";
 "All types" = "All types";
 "All versions of this chat and its chat folder will be deleted." = "All versions of this chat and its chat folder will be deleted.";
+"All windows" = "All windows";
 "All {0} tools" = "All {0} tools";
 "All %@ tools" = "All %1$@ tools";
 "All %lld tools" = "All %1$lld tools";
@@ -2344,7 +2345,9 @@
 "Schedule" = "Schedule";
 "Scheduled" = "Scheduled";
 "Screen" = "Screen";
+"Screen controls" = "Screen controls";
 "Screen is still" = "Screen is still";
+"Screenshot" = "Screenshot";
 "Scroll through every checkbox above to allow." = "Scroll through every checkbox above to allow.";
 "Scroll through every checkbox first." = "Scroll through every checkbox first.";
 "Scroll through what you opened, to its end, first." = "Scroll through what you opened, to its end, first.";
