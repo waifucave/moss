@@ -1608,9 +1608,9 @@ export class MossEngine {
     return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
-  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger } | { ok: false; why: string }> {
-    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
-    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }) } : r;
+  async routineInstructions(bot: string, id: string): Promise<{ text: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } } | { ok: false; why: string }> {
+    const r = await this.act<{ instructions: string; trigger?: RoutineTrigger; webhook?: { url?: string; keyGiven?: true } }>("routine.get", { bot, id }, windowText("moss.bots.actions.routineRead"));
+    return r.ok ? { text: r.value.instructions, ...(r.value.trigger === undefined ? {} : { trigger: r.value.trigger }), ...(r.value.webhook === undefined ? {} : { webhook: r.value.webhook }) } : r;
   }
 
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
@@ -1626,6 +1626,18 @@ export class MossEngine {
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
     const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, windowText("moss.bots.actions.routineChange"), patch.trigger === undefined ? 15_000 : TRIGGER_CHECK_MS);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
+  }
+
+  /** The routine's web address with its key in it, handed to `copy` alone: neither is kept, logged or answered to the page. */
+  async copyRoutineAddress(id: string, again: boolean, copy: (text: string) => void): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act<{ url: string; key: string }>("routine.webhookKey", { id, ...(again ? { rotate: true } : {}) }, windowText("moss.bots.actions.routineAddress"), 30_000);
+    if (!r.ok) return r;
+    // (An error would quote it.)
+    if (!URL.canParse(r.value.url)) return { ok: false, why: windowText("moss.bots.actions.failed", { what: windowText("moss.bots.actions.routineAddress") }) };
+    const url = new URL(r.value.url);
+    url.searchParams.set("key", r.value.key);
+    copy(url.href);
+    return { ok: true };
   }
 
   async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {

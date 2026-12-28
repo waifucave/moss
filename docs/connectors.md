@@ -36,6 +36,13 @@ Nothing but a person can answer macOS's question, so this is pressed once on an 
 4. Ask it to send you an iMessage. The same for iMessage; the message arrives.
 5. Ask "What did (somebody) write me last?". After Connect, System Settings opens at Full Disk Access: switch on MOSS Connect. MOSS notices within some seconds. If macOS offers to quit and reopen MOSS Connect, either answer is right.
 6. After the next update of MOSS, ask step 2 again: no question comes.
+7. "Remind me two minutes before each appointment", then add one on your iPhone that begins in five minutes. The bot writes two minutes before. Move another one, and take one out: the first is told for its new time, the second not at all. No question of macOS comes while the routine is made.
+8. The same with the Mac asleep: one that begins ten minutes after you open it is still told.
+
+How the calendar is watched (`mac-connect/src/calendar-watch.ts`, `mac/Changes.swift`): macOS posts `EKEventStoreChanged` to a running program whenever the calendars change, a sync from another device included
+(https://developer.apple.com/documentation/eventkit/ekeventstorechangednotification). MOSS Connect runs while such a routine waits. Whether the notice reaches it with no window, and what a sleep does to it, was never seen on a real Mac.
+
+Mail has nothing of the kind for another program. Even asking macOS whether MOSS Connect may use Mail needs Mail to run, and a look is a search over the whole inbox in Mail's own process. So no routine waits for Apple Mail.
 
 ## Services MOSS signs in to by itself
 

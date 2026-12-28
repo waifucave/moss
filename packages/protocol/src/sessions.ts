@@ -1735,7 +1735,9 @@ export const SESSIONS_METHODS = {
     name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: "reads",
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
-    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional() }),
+    result: z.object({ routine: RoutineView, instructions: z.string(), /** Where a plugin's trigger alone starts it and that plugin is on. Absent on an environment from before 2026-12-28. */ trigger: RoutineTriggerForm.optional(),
+      /** Where a call of its own web address starts it: the address, once the service calls come through has given one. Shown to the person alone, never logged; a call needs the routine's key too, which isn't here (`routine.webhookKey`). */
+      webhook: z.object({ url: utf16(4096, 1).optional(), /** Its key was given once already: another one takes its place. */ keyGiven: z.literal(true).optional() }).optional() }),
     doc: "One routine of the bot on this computer with its instructions and what starts it, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineRemove: defineMethod({

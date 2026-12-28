@@ -4,6 +4,7 @@
     "src",
     "scripts",
     "test",
-    "../mac-*/server.ts"
+    "../mac-*/server.ts",
+    "../mac-*/host/*.ts"
   ]
 }

@@ -75,6 +75,14 @@ try {
     await own.locator('[data-routine="tansy-1"] [data-routine-edit]').click();
     await own.locator("[data-routine-trigger]").scrollIntoViewIfNeeded();
     await take("routine-trigger");
+    await own.locator('[data-routine="pip-1"] [data-routine-edit]').click();
+    await own.locator("[data-routine-webhook]").scrollIntoViewIfNeeded();
+    await take("routine-address");
+    await own.locator("[data-routine-key-copy]").click();
+    await take("routine-address-asks");
+    await own.locator('[data-routine="pip-2"] [data-routine-edit]').click();
+    await own.locator('[data-routine="pip-2"] [data-routine-webhook]').scrollIntoViewIfNeeded();
+    await take("routine-address-none");
     await own.locator('.side__page input[type="search"]').fill("9:00");
     await take("routines-search");
     // The Library is as wide as the window: its list, one kind of it, and a file beside it.

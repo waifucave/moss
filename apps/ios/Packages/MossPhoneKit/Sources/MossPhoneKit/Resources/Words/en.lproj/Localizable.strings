@@ -71,6 +71,7 @@
 "30 days" = "30 days";
 "7 days" = "7 days";
 "A bot" = "A bot";
+"A call needs its key too. Copy it with the key in MOSS on your computer." = "A call needs its key too. Copy it with the key in MOSS on your computer.";
 "A call or another app is using it. Tap the microphone again when it is free." = "A call or another app is using it. Tap the microphone again when it is free.";
 "A coding session" = "A coding session";
 "A conversation already running may keep it loaded until it ends." = "A conversation already running may keep it loaded until it ends.";
@@ -356,6 +357,7 @@
 "Base" = "Base";
 "Base branch" = "Base branch";
 "Before " = "Before ";
+"Before an appointment in Calendar" = "Before an appointment in Calendar";
 "Before it works" = "Before it works";
 "Before message" = "Before message";
 "Before this message" = "Before this message";
@@ -405,6 +407,7 @@
 "By label" = "By label";
 "By name" = "By name";
 "By time" = "By time";
+"Calendar" = "Calendar";
 "Calling" = "Calling";
 "Calm" = "Calm";
 "Camera" = "Camera";
@@ -1172,6 +1175,7 @@
 "Hooks" = "Hooks";
 "Hours" = "Hours";
 "How agents reach your other environments" = "How agents reach your other environments";
+"How long before" = "How long before";
 "How many agents one bot, or one coding session with Many agents on, may have working at once." = "How many agents one bot, or one coding session with Many agents on, may have working at once.";
 "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20." = "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.";
 "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it." = "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it.";
@@ -1245,6 +1249,7 @@
 "It goes from the library on %lld, for all your devices. Its messages can't open it any more." = "It goes from the library on %1$lld, for all your devices. Its messages can't open it any more.";
 "It hands out the work and checks it. Your plugins still work." = "It hands out the work and checks it. Your plugins still work.";
 "It has new tools" = "It has new tools";
+"It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it." = "It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it.";
 "It is on {0} now." = "It is on {0} now.";
 "It is on %@ now." = "It is on %1$@ now.";
 "It is on %lld now." = "It is on %1$lld now.";
@@ -3199,6 +3204,7 @@
 "Windows key" = "Windows key";
 "Wink" = "Wink";
 "With the words" = "With the words";
+"Words in it" = "Words in it";
 "Words in the subject" = "Words in the subject";
 "Work on " = "Work on ";
 "Work on {0}" = "Work on {0}";

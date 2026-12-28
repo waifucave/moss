@@ -24,6 +24,8 @@ struct FakeHostSettings {
         var zone: String?, why: String?
         /// What starts it where that is no schedule, and the form it is changed in: none where the environment is older or its plugin is off.
         var starts: PhoneRoutine.Trigger?, form: RoutineTrigger?
+        /// Of one a call of its web address starts: the address, empty while there is none.
+        var address: String?
         private var triggers: [PhoneRoutine.Trigger] { [starts ?? .init(summary: schedule)] }
         private var once: Bool? { schedule.hasPrefix("at ") ? true : nil }
         var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: triggers, pausedWhy: why, lately: lately, once: once, thread: thread, zone: zone) }
@@ -231,6 +233,7 @@ struct FakeHostSettings {
             }
             var got: [String: Any] = ["routine": routines[i].wire, "instructions": routines[i].text + "\n"]
             got["trigger"] = try routines[i].form.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+            got["webhook"] = routines[i].address.map { $0.isEmpty ? [:] : ["url": $0] }
             return .json(json(got))
         case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : (SampleData.connectIcons[id].map { $0 as Any } ?? NSNull())]))
         case "reads.list": return .json(ruleList)

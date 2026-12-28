@@ -71,6 +71,7 @@
 "30 days" = "30日間";
 "7 days" = "7日間";
 "A bot" = "ボット";
+"A call needs its key too. Copy it with the key in MOSS on your computer." = "呼び出しにはキーも必要です。キー付きのアドレスは、コンピューターのMOSSでコピーしてください。";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
@@ -356,6 +357,7 @@
 "Base" = "比較元";
 "Base branch" = "ベースブランチ";
 "Before " = "変更前 ";
+"Before an appointment in Calendar" = "カレンダーの予定の前";
 "Before it works" = "作業前";
 "Before message" = "メッセージの前";
 "Before this message" = "このメッセージの前";
@@ -405,6 +407,7 @@
 "By label" = "ラベル順";
 "By name" = "名前順";
 "By time" = "日時順";
+"Calendar" = "カレンダー";
 "Calling" = "呼び出し中";
 "Calm" = "穏やか";
 "Camera" = "カメラ";
@@ -1172,6 +1175,7 @@
 "Hooks" = "フック";
 "Hours" = "時間";
 "How agents reach your other environments" = "エージェントの環境への接続方法";
+"How long before" = "どのくらい前";
 "How many agents one bot, or one coding session with Many agents on, may have working at once." = "ボット1件、または複数エージェントを使うセッション1件で同時に作業できるエージェント数です。";
 "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20." = "この環境のボットが開始した全コーディングセッションで、同時に使えるヘルパーの合計です。1セッションにつき最大20件です。";
 "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it." = "回答の間に表示する作業の量です。セッションごとのメニューやCtrl+Oで切り替えられます。";
@@ -1245,6 +1249,7 @@
 "It goes from the library on %lld, for all your devices. Its messages can't open it any more." = "%1$lldのライブラリからすべてのデバイスで削除され、メッセージから開けなくなります。";
 "It hands out the work and checks it. Your plugins still work." = "作業を割り振って結果を確認します。プラグインは引き続き利用できます。";
 "It has new tools" = "新しいツールがあります";
+"It has no address yet. Calls from other services come in through MOSS’s server, and this environment isn’t connected to it." = "アドレスはまだありません。外部サービスからの呼び出しはMOSSのサーバーを通りますが、この環境はまだつながっていません。";
 "It is on {0} now." = "{0}に移動しました。";
 "It is on %@ now." = "%1$@に移動しました。";
 "It is on %lld now." = "%1$lldに移動しました。";
@@ -3199,6 +3204,7 @@
 "Windows key" = "Windowsキー";
 "Wink" = "ウインク";
 "With the words" = "含まれる言葉";
+"Words in it" = "含まれる言葉";
 "Words in the subject" = "件名に含まれる言葉";
 "Work on " = "作業場所：";
 "Work on {0}" = "作業場所：{0}";

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Level, RoutineRunView } from "@waifucave/moss-protocol";
-import { MOSS_ERR } from "@waifucave/moss-protocol";
+import { MOSS_ERR, SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import { MethodError } from "../../bots/rpc";
 import { routineMethods } from "../rpc";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
@@ -237,7 +237,13 @@ describe("the routine engine", () => {
     await flush();
     const methods = routineMethods({ routines: engine });
     const user = { caller: { kind: "user" as const, client: "app" as const } };
+    const inForm = async () => ((await methods["routine.get"]!({ bot: "alpha", id: "r_hook0001" }, user)) as { webhook?: unknown }).webhook;
+    // No address was given yet: the form says so.
+    expect(await inForm()).toEqual({});
     const first = (await methods["routine.webhookKey"]!({ id: "r_hook0001" }, user)) as { url: string; key: string };
+    // The person's form has the address and that its key was given, and never the key; a phone isn't given that.
+    expect(await inForm()).toEqual({ url: first.url, keyGiven: true });
+    expect(SESSIONS_METHODS.routineWebhookKey.roles).not.toContain("remote" as never);
     expect(first.url).toEndWith("/r_hook0001");
     const again = await methods["routine.webhookKey"]!({ id: "r_hook0001" }, user).catch((e: unknown) => e);
     expect(String((again as Error).message)).toContain("shown once already");
