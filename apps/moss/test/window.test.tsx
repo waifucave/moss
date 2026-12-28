@@ -774,13 +774,13 @@ describe("MOSS's window", () => {
   test("the open conversation appears when the engine starts serving it without switching bots", async () => {
     const r = await draw(view(), { waiting: true });
     try {
-      expect(r.container.textContent).toContain("Waiting for the engine");
+      expect(r.container.textContent).toContain("Loading Juniper's conversation.");
       window.moss!.conversation = async () => ({ bot: "juniper", hasMore: false, messages: [
         { id: "first", from: "bot", text: "The first page arrived", at: Date.now() },
       ] });
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
       expect(r.container.textContent).toContain("The first page arrived");
-      expect(r.container.textContent).not.toContain("Waiting for the engine");
+      expect(r.container.textContent).not.toContain("Loading Juniper's conversation.");
     } finally { r.unmount(); }
   });
 
