@@ -136,8 +136,8 @@ the user.
   the app's own or another plugin's stays unbound. With `hold: true` the command hears the key's release too
   (plugin-manifest, `commands`); there is no narrower scope (a focused field, say) for a key.
 - There is no point for an app page's own menu or context menu.
-- `helper` and `host.runtime: "node"` are refused by the check (run a program from the host half, and use
-  `process: "own"` for a process of its own).
+- A host runs under Bun. The check refuses `host.runtime: "node"`. Use `process: "own"` for a separate process.
+  For a macOS app that needs its own permissions, see `helper` in plugin-manifest.
 - Every API call in plugin-catalog is served in this build. `memory.*`, `routines.*`, `usage.*`, `logs.*`, `audio.*`,
   `keys.*` (the moss tree's only) and `commands.run` among them: a plugin's own data (its logs, its own bot's memory
   and routines, its own commands) needs no capability. `browser.onCdpEvent` is the MOSS Browser panel's alone.

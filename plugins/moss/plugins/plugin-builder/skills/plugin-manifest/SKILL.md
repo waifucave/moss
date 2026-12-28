@@ -32,7 +32,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `onlyBackends` | no | Only these agent backends receive it, e.g. `["claude-code"]`. Rarely needed. |
 | `host` | for host code | `{ "entry": "host/index.ts", "runtime": "bun" }`; see below. |
 | `client` | for components | `{ "entry": "client/index.ts", "css": ["client/style.css"], "isolated": true }`: `isolated` (default false) makes its pages cross-origin isolated, for `SharedArrayBuffer`; see plugin-ui. |
-| `helper` | no | Refused by the check: don't use it. A host half with `programs: true` runs a program instead (plugin-host). |
+| `helper` | no | A macOS app that the plugin supplies or shares with another plugin. See below. |
 | `botCode` | no | Folders of the plugin's own, e.g. `["runtime"]`, holding a runtime that runs code the bot writes (a REPL). In them alone, the script check of a plugin built for shipping lets through `import()` of a computed name, `createRequire()` and a Worker started from a path; every other check holds. Each must be committed files or a pinned fetch's output. The OK card says "Runs code the bot writes". |
 | `capabilities` | no | Strings from plugin-catalog ("Capabilities"); each is a line on the OK card. |
 | `settings` | no | The plugin's settings, by key; see below. |
@@ -42,6 +42,15 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `downloads` | no | Archives MOSS fetches for it when it first asks, pinned by URL, SHA-256 and size, served to its own pages; see below. Top level only. |
 | `contributes` | almost always | What it adds; see below. |
 | `availability`, `built`, `generated` | never | MOSS writes these for its own plugins; a plugin of yours carrying one is refused. |
+
+### `helper`
+
+A top-level plugin can include a macOS app bundle in its own folder. For example, set `helper` to
+`{"bin":{"darwin-arm64":"helper/Notes.app"}}`. Only macOS uses this field. The default `ipc` is `socket`.
+The helper's socket is available to the plugin's stdio servers and to a host running with `process: "own"`.
+
+To share a helper, list the other plugins' IDs in the owner's `clients` array. The client sets only `of` in
+its `helper` object, for example `{"of":"notes"}`. The owner declares the app and its permissions.
 
 ### `host`
 
