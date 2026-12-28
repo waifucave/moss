@@ -17,7 +17,7 @@
             "url": { "type": "string", "title": "Page", "examples": ["https://example.com/tickets"], "maxLength": 2000, "description": "The page’s address. Pages that need scripts or a sign-in use the built-in browser on this environment while power is connected." },
             "part": { "type": "string", "title": "The part that matters", "maxLength": 200, "description": "The part that matters, by words copied from the page that will stay (\"Tickets\", \"Price\"): a heading stands for all that is under it, any other words for their line and the four after it. When the words themselves go, that is a change too. Without it the whole page is watched." },
             "every": { "type": "string", "title": "Looks every", "examples": ["15m"], "maxLength": 20, "description": "How often to look, `<N>m`, `<N>h` or `<N>d`: 15m by default, 10m at the closest (30m in the browser), 1d at most." },
-            "browser": { "type": "string", "title": "Use the bot’s sign-in (bot)", "examples": ["bot"], "maxLength": 3, "description": "Set to `bot` for a page the person signed in to in your built-in browser on this environment. Otherwise the watch is public." }
+            "browser": { "type": "string", "enum": ["bot"], "title": "Use the bot’s sign-in", "examples": ["bot"], "maxLength": 3, "description": "Set to `bot` for a page the person signed in to in your built-in browser on this environment. Otherwise the watch is public." }
           }
         },
         "handler": "page"

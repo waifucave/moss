@@ -91,6 +91,53 @@ for (const [type, fields] of MADE) {
   });
 }
 
+test("the bot's sign-in for a page is a switch: on it goes with the rest, off it isn't sent", async () => {
+  for (const on of [true, false]) {
+    const { calls } = await fresh(here());
+    await until(() => q("[data-routine-start]"));
+    await change("[data-routine-start]", "page");
+    await change("[data-routine-field=url]", "https://example.com/tickets");
+    const own = q("[data-routine-field=browser]")!;
+    expect([own.getAttribute("role"), own.getAttribute("aria-label"), own.checked]).toEqual(["switch", "Use the bot’s sign-in", false]);
+    await press("[data-routine-field=browser]");
+    if (!on) await press("[data-routine-field=browser]");
+    expect(q("[data-routine-field=browser]")!.checked).toBe(on);
+    await press("[data-routine-save]");
+    await until(() => calls("routine.create").length === 1);
+    expect(calls("routine.create")[0]!.trigger).toEqual({ type: "page", fields: { url: "https://example.com/tickets", ...(on ? { browser: "bot" } : {}) } });
+    cleanup();
+  }
+});
+
+test("the switch of a routine that is there is as its file has it, and turning it goes alone", async () => {
+  const page = sampleStarts().find((s) => s.type === "page")!;
+  for (const [had, sent] of [[{ browser: "bot" }, ""], [{}, "bot"]] as const) {
+    const { calls } = await open({ ...here(), routineTriggers: { "juniper-prices": { ...page, fields: { url: "https://example.com", ...had } } } });
+    await press("[data-routine=juniper-prices] [data-routine-edit]");
+    await until(() => q("[data-routine-trigger]"));
+    expect(q("[data-routine-field=browser]")!.checked).toBe("browser" in had);
+    await press("[data-routine-field=browser]");
+    await press("[data-routine-save]");
+    await until(() => calls("routine.edit").length === 1);
+    expect(calls("routine.edit")[0]!.patch).toEqual({ trigger: { type: "page", fields: { browser: sent } } });
+    cleanup();
+  }
+});
+
+test("an older engine that has no switch for it: the field to write in stays, in both languages", async () => {
+  const older = sampleStarts().map((s) => s.type !== "page" ? s : { ...s, form: s.form.map(({ only: _, ...f }) => f.key === "browser" ? { ...f, title: "Use the bot’s sign-in (bot)" } : f) });
+  showLanguage("ja");
+  const { calls } = await fresh({ routineStarts: { computer: "Studio", starts: older } });
+  await until(() => q("[data-routine-start]"));
+  await change("[data-routine-start]", "page");
+  expect([q("[data-routine-field=browser]")!.type, q("[data-routine-field=browser]")!.parentElement!.textContent]).toEqual(["text", "ボットのログインを使う（bot）"]);
+  await change("[data-routine-field=url]", "https://example.com");
+  await change("[data-routine-field=browser]", "bot");
+  await press("[data-routine-save]");
+  await until(() => calls("routine.create").length === 1);
+  expect(calls("routine.create")[0]!.trigger).toEqual({ type: "page", fields: { url: "https://example.com", browser: "bot" } });
+});
+
 test("a page needs its address before it can be made, and going back to a time sends the time alone", async () => {
   const { calls } = await fresh(here());
   await until(() => q("[data-routine-start]"));
