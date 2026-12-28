@@ -1031,6 +1031,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
             }
         }
+        if (picture.name == "code-steps-largest") {
+            val hide = compose.onNodeWithTag("step-run-c1#1").assertIsDisplayed()
+            val header = compose.onNodeWithTag("session-top", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            check(hide.getUnclippedBoundsInRoot().top >= header.bottom) { "Hide steps is behind the header" }
+            hide.performClick()
+            compose.onNodeWithTag("step-run-c1#1").assertIsDisplayed()
+        }
         if (picture.name == "moss-chat-files") com.waifucave.moss.phone.vm.Fetches.shared.pose(emptyMap())
     }
 }
