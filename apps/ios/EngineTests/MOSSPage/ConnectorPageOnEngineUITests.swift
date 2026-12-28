@@ -6,69 +6,89 @@ import XCTest
 final class ConnectorPageOnEngineUITests: XCTestCase {
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
+    private struct Stopped: Error {}
+
+    // A failed assertion, tap or wait records its own issue. Leave XCTest's
+    // exception-based stopping off and unwind the async test through Swift.
+    private func stopIfFailed() throws {
+        guard testRun?.totalFailureCount == 0 else { throw Stopped() }
+    }
+
+    private func checked<T>(_ step: () -> T) throws -> T {
+        let result = step()
+        try stopIfFailed()
+        return result
+    }
+
     func testABotsMessageWithAConnectorsPageIsDrawnAndItsButtonTellsTheBot() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
-        continueAfterFailure = false
+        continueAfterFailure = true
         let harness = Harness()
         try await harness.open()
         defer { harness.close() }
-        let bot = try await harness.run("makeBot", ["name": "Alpha"]) as! [String: Any], session = bot["mainSession"] as! String
-        let begun = try await harness.run("begin") as! [String: Any], pairing = begun["pairingId"] as! String
+        let bot = try await harness.run("makeBot", ["name": "Alpha"]) as? [String: Any]
+        let session = try XCTUnwrap(bot?["mainSession"] as? String)
+        let begun = try await harness.run("begin") as? [String: Any]
+        let pairing = try XCTUnwrap(begun?["pairingId"] as? String)
 
         // (Nothing of the screen is said on a failure until the code is off it.)
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launch()
+        try checked { app.launch() }
         let start = app.buttons["Get started"]
-        XCTAssertTrue(start.waitForExistence(timeout: 90), "the welcome")
-        start.tap()
+        try checked { XCTAssertTrue(start.waitForExistence(timeout: 90), "the welcome") }
+        try checked { start.tap() }
         let enter = app.buttons["Enter a code"]
-        XCTAssertTrue(enter.waitForExistence(timeout: 20), "the way to type the code")
-        enter.tap()
+        try checked { XCTAssertTrue(enter.waitForExistence(timeout: 20), "the way to type the code") }
+        try checked { enter.tap() }
         let field = app.secureTextFields["pair-entry"]
-        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 20), "the code's field")
-        field.tap()
+        try checked { XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 20), "the code's field") }
+        try checked { field.tap() }
         // A person types once the cursor stands in the field. On a busy Mac it comes late, and what is typed before is lost or refused.
         let writes = expectation(for: NSPredicate(format: "hasKeyboardFocus == true"), evaluatedWith: field)
         await fulfillment(of: [writes], timeout: 30)
-        field.typeText(begun["qr"] as! String)
-        app.buttons["Join"].firstMatch.tap()
-        let words = try await harness.run("words", ["pairingId": pairing]) as! [String]
+        try stopIfFailed()
+        let code = try XCTUnwrap(begun?["qr"] as? String)
+        try checked { field.typeText(code) }
+        try checked { app.buttons["Join"].firstMatch.tap() }
+        let response = try await harness.run("words", ["pairingId": pairing]) as? [String]
+        let words = try XCTUnwrap(response)
         let shown = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "The four words: \(words.joined(separator: ", "))")).firstMatch
-        XCTAssertTrue(shown.waitForExistence(timeout: 30), "the engine's own four words")
+        try checked { XCTAssertTrue(shown.waitForExistence(timeout: 30), "the engine's own four words") }
         _ = try await harness.run("confirm", ["pairingId": pairing, "words": words])
         let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
 
         let name = element(app, "bot-top-name")
-        XCTAssertTrue(name.waitForExistence(timeout: 90), app.debugDescription)
-        if ask.exists { ask.tap() }
-        if name.label != "Alpha" {
-            app.buttons["Open the side panel"].firstMatch.tap()
-            let row = element(app, "rail-bot-\(bot["id"] as! String)")
-            XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
-            row.tap()
+        try checked { XCTAssertTrue(name.waitForExistence(timeout: 90), app.debugDescription) }
+        if try checked({ ask.exists }) { try checked { ask.tap() } }
+        if try checked({ name.label }) != "Alpha" {
+            try checked { app.buttons["Open the side panel"].firstMatch.tap() }
+            let id = try XCTUnwrap(bot?["id"] as? String)
+            let row = element(app, "rail-bot-\(id)")
+            try checked { XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription) }
+            try checked { row.tap() }
         }
         print("IW page: paired, with the bot's conversation open")
 
         try await harness.run("appSend", ["session": session, "text": "show me the page"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Here is the page.")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+        try checked { XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Here is the page.")).firstMatch.waitForExistence(timeout: 60), app.debugDescription) }
         let page = app.webViews.firstMatch
         func says(_ text: String) -> XCUIElement { page.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch }
         // The system's part first (its web view's own programs), then ours: the page's start and what it says go to the engine and back.
         let began = Date()
-        XCTAssertTrue(element(app, "connector-page-up").waitForExistence(timeout: 120), "the system's web view didn't start: \(app.debugDescription)")
+        try checked { XCTAssertTrue(element(app, "connector-page-up").waitForExistence(timeout: 120), "the system's web view didn't start: \(app.debugDescription)") }
         let up = Date()
-        XCTAssertTrue(says("by itself refused").waitForExistence(timeout: 40), app.debugDescription)
+        try checked { XCTAssertTrue(says("by itself refused").waitForExistence(timeout: 40), app.debugDescription) }
         print("IW page: the system's web view up after \(Int(up.timeIntervalSince(began))) s, the page drawn and refused \(Int(Date().timeIntervalSince(up))) s later")
-        XCTAssertTrue(app.staticTexts["walks"].firstMatch.exists, "nobody says whose page it is")
+        try checked { XCTAssertTrue(app.staticTexts["walks"].firstMatch.exists, "nobody says whose page it is") }
         var told = try await harness.run("pageTold") as? Int
-        XCTAssertEqual(told, 0)
-        page.buttons["Tell the bot"].firstMatch.tap()
-        XCTAssertTrue(says("pressed told").waitForExistence(timeout: 30), app.debugDescription)
+        try checked { XCTAssertEqual(told, 0) }
+        try checked { page.buttons["Tell the bot"].firstMatch.tap() }
+        try checked { XCTAssertTrue(says("pressed told").waitForExistence(timeout: 30), app.debugDescription) }
         for _ in 0..<100 where told != 1 { try await Task.sleep(for: .milliseconds(200)); told = try await harness.run("pageTold") as? Int }
-        XCTAssertEqual(told, 1, "the press reached the bot, once")
+        try checked { XCTAssertEqual(told, 1, "the press reached the bot, once") }
         // What only the bot is told isn't in its chat: the page's words to it neither.
         let toldWords = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "the person pressed the page")).firstMatch
-        XCTAssertFalse(toldWords.waitForExistence(timeout: 3), "the page's words to the bot stand in its chat")
+        try checked { XCTAssertFalse(toldWords.waitForExistence(timeout: 3), "the page's words to the bot stand in its chat") }
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-page.png"), options: .atomic)
         print("IW page: drawn, refused by itself, and after the touch the bot was told once")
     }

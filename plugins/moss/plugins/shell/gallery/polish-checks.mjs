@@ -3,6 +3,7 @@
 // lines; none changes what is drawn.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { captureAt, documentBox, documentShot } from "./capture.mjs";
 
 /** What every story is checked for before anything is pressed: the names, the separators, the tab rows, the window's buttons. */
 export async function readStill(page, id) {
@@ -536,20 +537,21 @@ export async function frames(page, id, frameLocator, out) {
   if (!b) return [`${id}: no panel edge for the frame series`];
   const x = b.x + b.width / 2;
   const name = (n) => join(dir, `frame-${String(n).padStart(2, "0")}.png`);
-  const clip = async () => frameLocator.boundingBox();
+  const place = () => frameLocator.evaluate(documentBox);
+  const take = n => captureAt(`${id}: drag frame ${n}`, place, clip => documentShot(page, clip, { path: name(n) }));
   let y = b.y;
   for (let i = 0; i < 6; i++) {
     y = b.y + b.height * (0.15 + 0.12 * i);
     await page.mouse.move(x, y, { steps: 3 });
     await page.waitForTimeout(120);
-    await page.screenshot({ path: name(i + 1), clip: await clip(), caret: "hide" });
+    await take(i + 1);
   }
   await page.mouse.down();
   for (let i = 0; i < 6; i++) {
     // To the right: the panel opens at its widest in this window, so the drag narrows it, 120 px in six steps.
     await page.mouse.move(x + 20 * (i + 1), y, { steps: 3 });
     await page.waitForTimeout(120);
-    await page.screenshot({ path: name(i + 7), clip: await clip(), caret: "hide" });
+    await take(i + 7);
   }
   await page.mouse.up();
   await page.mouse.move(0, 0);

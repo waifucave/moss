@@ -281,6 +281,24 @@ final class WidePictures: XCTestCase {
         }
     }
 
+    /// Formulas wider than their bubble, at both sizes of the letters.
+    func testFormulas() throws {
+        continueAfterFailure = true
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        let scenes: [(name: String, page: String, letters: [String])] = [("formulas", "basic-formulas-wide", []), ("formulas-largest", "basic-formulas-wide", largest),
+                                                                         ("formulas-moved-largest", "basic-formulas-wide-moved", largest)]
+        for look in ["light", "dark"] {
+            self.look = look
+            for scene in scenes {
+                app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", scene.page, "-stillMotion"] + scene.letters + (look == "dark" ? ["-dark"] : [])
+                app.launch()
+                XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "reply-formula").firstMatch.waitForExistence(timeout: 40))
+                Thread.sleep(forTimeInterval: 2)
+                try shot(scene.name)
+            }
+        }
+    }
+
     /// A report in several bubbles: the second one held, and the thread that the reply to it opens. On whichever device runs it.
     func testReport() throws {
         continueAfterFailure = true

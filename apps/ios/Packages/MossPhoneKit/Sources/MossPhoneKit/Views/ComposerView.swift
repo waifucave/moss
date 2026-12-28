@@ -26,14 +26,12 @@ extension EnvironmentValues {
     var composerPreset: ComposerPreset { get { self[ComposerPresetKey.self] } set { self[ComposerPresetKey.self] = newValue } }
 }
 
-/// How the composer's one row scales: the icons and the field's text stop growing at their caps, so at the largest text sizes
-/// the row stays one control (the plus and the microphone inside their own slots, the hint inside the field's room)
-/// and the pill grows only for what is typed.
+/// The icons keep their slots and the hint fits the resting pill. A draft takes the person's full text size.
 enum ComposerMetrics {
     /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here: the default size, where they already fill their slots.
     static let iconCap: DynamicTypeSize = .large
     static let iconCapCategory: UIContentSizeCategory = .large
-    /// The field's text (and its hint) stops growing here (accessibility 2): its hint's longest word still fits the field on the narrowest phone.
+    /// The hint and compact controls stop here so the longest word of the hint fits even on the narrowest phone.
     static let fieldCap: DynamicTypeSize = .accessibility2
     static let fieldCapCategory: UIContentSizeCategory = .accessibilityLarge
     /// The slot an icon sits in, and the send and stop slot.
@@ -195,8 +193,9 @@ struct ComposerView: View {
             if let box = model.box, !box.waiting.isEmpty {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
             }
-            if asking != nil { KeptDraftLine(model: model) }
-            else if !model.handed.isEmpty { HandedLine(model: model) }
+            if asking != nil {
+                KeptDraftLine(model: model).fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
+            } else if !model.handed.isEmpty { HandedLine(model: model) }
             if twoRow, hasAttachments { stagedStrip }
             if let board, let row = session?.row, row.status == .idle, row.waiting == nil, !model.isRunning,
                scenePhase == .active, !model.reconnecting, model.draft.isEmpty, asking == nil, model.question == nil,
@@ -279,6 +278,7 @@ struct ComposerView: View {
         // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
         // height comes from 18 + 22 + 14 + 44 + 2 pt, growing with the field.
         let resting: CGFloat = 46
+        let largeCard = asking != nil && textSize.isAccessibilitySize
         return ZStack(alignment: .top) {
             if let asking, let cards {
                 PermissionBox(card: asking, cards: cards, accent: accent, covered: showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil, onTouch: onCardTouch)
@@ -292,12 +292,17 @@ struct ComposerView: View {
         // While the box folds back, the card that leaves is cut to it.
         .clipShape(.rect(cornerRadius: tall ? 28 : 23, style: .continuous))
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
-        // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
-        // question box does; at rest it is the bots' pill.
-        .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
+        // At accessibility sizes the scrolling card needs its corners even with the keys down.
+        // Keep the ordinary resting pill and the open composer as they were.
+        .background {
+            if twoRow && (wide || largeCard) {
+                RoundedRectangle(cornerRadius: tall ? 28 : 23, style: .continuous).fill(Self.openGround)
+            }
+        }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+                                 radius: tall ? 28 : largeCard ? 23 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.35), value: asking?.id)
@@ -381,8 +386,10 @@ struct ComposerView: View {
         let card: Card, cards: CardsModel, accent: String?, covered: Bool, onTouch: (Bool) -> Void
         @State private var height: CGFloat = 46
         @Environment(\.pageBounds) private var bounds
+        @Environment(\.dynamicTypeSize) private var letters
         @Environment(\.accessibilityReduceMotion) private var still
         var body: some View {
+            let limit = min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62)
             ScrollView {
                 CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
                     .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
@@ -396,7 +403,10 @@ struct ComposerView: View {
             .cardViewport(cards, covered: covered)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
-            .frame(height: min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62))
+            // A tall header and the draft notice can leave less room than the page limit.
+            // The scroll view itself must fit that space, or its last controls lie behind
+            // the tabs even though the scroll view reports them as visible.
+            .frame(minHeight: letters.isAccessibilitySize ? min(46, limit) : limit, idealHeight: limit, maxHeight: limit)
             .clipShape(.rect(cornerRadius: 23, style: .continuous))
         }
     }
@@ -461,20 +471,24 @@ struct ComposerView: View {
 
     // MARK: Controls
 
+    @ViewBuilder private var composerHint: some View {
+        if twoRow, attached, !listens, model.hint == .queue {
+            HStack(spacing: 3) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("to queue")) }
+                .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, wide ? 4 : 0).allowsHitTesting(false).accessibilityHidden(true)
+        } else if attached, !twoRow, typing, !listens {
+            // With the cursor in it and keys attached, the hint says how a new line is made.
+            HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("for new line")) }
+                .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
+        } else { FieldHint(text: shownHint).padding(.leading, twoRow && attached && wide ? 4 : 0) }
+    }
+
     private var composerField: some View {
         // The hint is drawn here, not as the field's own prompt: that one can only end in "…" (mid-word, "Messa…"). Here it is one
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                if twoRow, attached, !listens, model.hint == .queue {
-                    HStack(spacing: 3) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("to queue")) }
-                        .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, wide ? 4 : 0).allowsHitTesting(false).accessibilityHidden(true)
-                } else if attached, !twoRow, typing, !listens {
-                    // With the cursor in it and keys attached, the hint says how a new line is made.
-                    HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text(phoneText("for new line")) }
-                        .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
-                } else { FieldHint(text: shownHint).padding(.leading, twoRow && attached && wide ? 4 : 0) }
+                composerHint.dynamicTypeSize(...ComposerMetrics.fieldCap)
             }
             if attached {
                 AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
@@ -505,7 +519,6 @@ struct ComposerView: View {
                     .accessibilityHint(phoneText(model.hint?.words ?? ""))
             }
         }
-        .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
 
     /// Escape on an attached keyboard: the open thread first, then the bot's work.

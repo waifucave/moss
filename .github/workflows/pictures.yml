@@ -52,9 +52,8 @@ on:
         type: boolean
         default: false
       gallery_shard:
-        description: "With galleries_only, draw one whole gallery shard or all ten"
-        type: choice
-        options: [all, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+        description: "With galleries_only, draw whole shards by number (e.g. 3,8,10) or all ten"
+        type: string
         default: all
       readme_code:
         description: "Only the README's pictures of the two windows (assets/readme/), light and dark, drawn on a Mac"
@@ -589,13 +588,17 @@ jobs:
     if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    env:
+      GALLERY_PART: ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(inputs.galleries_only && inputs.gallery_shard && inputs.gallery_shard != 'all' && format('[{0}]', inputs.gallery_shard) || '[1,2,3,4,5,6,7,8,9,10]') }}
     steps:
       - name: Start the leg's clock
-        run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
+        run: |
+          case "$GALLERY_PART" in [1-9]|10) ;; *) echo "Expected a gallery shard from 1 to 10"; exit 1 ;; esac
+          echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -626,7 +629,7 @@ jobs:
 
       - name: This leg's minutes
         if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 10" "$LEG_START" 18
+        run: bash scripts/ci/leg-minutes.sh "galleries $GALLERY_PART of 10" "$LEG_START" 18
 
       - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
         if: ${{ !cancelled() }}
@@ -635,7 +638,7 @@ jobs:
         run: |
           ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
           filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of10" "$filter"
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${GALLERY_PART}of10" "$filter"
 
       # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
       - name: Fail the job when the gallery step failed

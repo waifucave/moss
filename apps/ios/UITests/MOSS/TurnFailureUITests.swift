@@ -2,6 +2,21 @@ import XCTest
 
 @MainActor
 final class TurnFailureUITests: XCTestCase {
+    func testRetryHasItsOwnLineAboveTheDraftAtTheLargestSize() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "sendFails", "-stillMotion",
+                               "-UIPreferredContentSizeCategoryName", AuditRunner.largest]
+        app.launch()
+        defer { app.terminate() }
+        let retry = app.buttons["Retry"].firstMatch
+        XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        let error = app.staticTexts["Your message wasn't sent. It is still here."].firstMatch
+        let bar = app.descendants(matching: .any)["chrome-composer"]
+        let draft = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        XCTAssertLessThanOrEqual(error.frame.maxY, retry.frame.minY)
+        XCTAssertLessThanOrEqual(retry.frame.maxY, draft.frame.minY)
+    }
+
     func testOrdinaryBotFailureLeavesTheComposerWithoutARetryButton() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "provider-words-long", "-stillMotion"]

@@ -24,7 +24,7 @@ const PLUGINS = join(import.meta.dir, "../../../../../plugins/moss/plugins");
 const bundled = (folder: string): AgentQuirks => quirksWithCommand(readQuirksFile(join(PLUGINS, folder), "quirks.json").quirks, { program: "agent", acpArgs: ["acp"] });
 
 const SERVER = "moss_0123456789abcdef";
-const INSTRUCTION = `You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools (exec_command, apply_patch of the "${SERVER}" server) act in the attached environment. Your built-in tools (shell, file reading and editing, search, images) always act where you run. Work meant for the attached environment goes through the MOSS tools. Call attach_environment to return before using your built-in tools.`;
+const INSTRUCTION = `Work meant for the attached environment goes through the MOSS tools (exec_command, apply_patch of the "${SERVER}" server). Use your built-in tools only while attached to the session host.`;
 
 describe("the instruction, written once with the names the group really exposes", () => {
   test("exec_command and apply_patch; Bash, Edit and Write; none when the group has no shell or edit tool", () => {
@@ -56,11 +56,12 @@ describe("each harness's door", () => {
     expect(needsGroupDescription("claude-code", bundled("agent-claude-code"))).toBe(false);
   });
 
-  test("the group's tool descriptions carry it, once, on the tools that say how to work while attached", () => {
+  test("the group carries the instruction once, even when it exposes several tools", () => {
     const tools = [{ name: "SendMessage", description: "Sends." }, { name: "exec_command", description: "Runs a command." }, { name: "apply_patch", description: "Edits." }];
     const once = withInstructionInDescriptions(tools, INSTRUCTION);
     expect(once[0]!.description).toBe("Sends.");
     expect(once[1]!.description).toBe(`Runs a command.\n\n${INSTRUCTION}`);
+    expect(once[2]!.description).toBe("Edits.");
     expect(withInstructionInDescriptions(once, INSTRUCTION)).toEqual(once);
   });
 });
@@ -197,16 +198,17 @@ describe("through the manager", () => {
     return text();
   };
 
-  test("a harness with no door: the instruction is in the group's tool descriptions and server instructions, not in the first prompt; a harness with the system-prompt door: in the system prompt, not in the descriptions", async () => {
+  test("a harness with no door: the instruction is in one tool description only; a harness with the system-prompt door: in the system prompt, not in the descriptions", async () => {
     // No door.
     world = new World({ pluginTools: GROUP, script: [[{ say: "ready" }]] });
     const a = await personStart(world);
     const viewA = await world.manager.bridgeHandlers().tools(a.sessionId);
     const exec = viewA.tools.find((t) => t.name === "exec_command")!;
-    expect(exec.description).toContain("You are running inside MOSS. This session can be attached to another of the person's environments. The MOSS tools");
+    expect(exec.description).toContain("Work meant for the attached environment goes through the MOSS tools");
     expect(exec.description).toContain("(exec_command, apply_patch of the");
-    expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("You are running inside MOSS");
-    expect(viewA.instructions).toContain("You are running inside MOSS.");
+    expect(viewA.tools.find((t) => t.name === "SendMessage")!.description).not.toContain("Work meant for the attached environment");
+    expect(viewA.instructions).not.toContain("Work meant for the attached environment");
+    expect(viewA.tools.filter(t => t.description.includes("Work meant for the attached environment"))).toHaveLength(1);
     const wireA = await wireOf(world, a.transcript);
     expect(wireA).not.toContain("Work meant for the attached environment goes through the MOSS tools");
     await world.close();

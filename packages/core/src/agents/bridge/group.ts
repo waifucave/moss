@@ -15,6 +15,7 @@
 // cards, the read rules, the key files) before it runs; at fully automatic nothing asks. The harness does not ask a second time:
 // the bridge's tools are answered by MOSS's own broker without a card (rule 2), and Codex's entry is `approve`
 // (`bridge/attached.ts`).
+import { ENVIRONMENT_DESCRIPTIONS } from "../../tree/computer-tools";
 import { attachFirst } from "../../tree/attach-first";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
@@ -29,13 +30,11 @@ export type GroupToolName = (typeof GROUP_TOOLS)[number];
 
 /** The short description of each tool: what it does and which computer it acts on. */
 export const GROUP_DESCRIPTIONS: Readonly<Record<GroupToolName, string>> = {
-  list_environments: "Lists the user's environments: each one's environment_id, name, kind, os, list_index, whether it is online, which one you are attached to and which one this session runs on.",
-  attach_environment: "Attaches this session to an environment (environment_id or list_index): exec_command, apply_patch, view_image and your paths act there across turns, until you call attach_environment again. Attach where this session runs to detach.",
-  exec_command: "Runs a command in the environment you are attached to (where this session runs when you are not), in its working folder. Call attach_environment first to work elsewhere.",
-  write_stdin: "Sends input to a command exec_command left running, in the environment it runs in, or reads its new output.",
-  apply_patch: "Applies a patch to files in the environment you are attached to (where this session runs when you are not). Its paths are that environment's, outside its home too. Call attach_environment first to work elsewhere.",
-  view_image: "Shows a picture file from the environment you are attached to (where this session runs when you are not). Call attach_environment first to work elsewhere.",
-  transfer_files: "Copies or moves files between the user's environments, straight from one to the other; a folder goes whole and nothing already there is overwritten. On a phone it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
+  ...ENVIRONMENT_DESCRIPTIONS,
+  exec_command: "Run a command in the working folder.",
+  write_stdin: "Send input or read output where the command started, even after switching.",
+  apply_patch: "Apply a patch to files, including files outside the home folder.",
+  view_image: "Show a picture file.",
 };
 
 const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | "view_image", Record<string, unknown>>> = {
@@ -110,6 +109,9 @@ export class HarnessGroup {
   constructor(o: GroupOptions) {
     this.#o = o;
   }
+
+  /** Fixed when routing opens, including the original attachment. */
+  get openingEnvironments(): string { return this.#o.routing.instructions; }
 
   /** The tools offered: all seven, or the four that don't run commands where no exec tools are given. All preloaded. */
   defs(): BridgeToolDef[] {

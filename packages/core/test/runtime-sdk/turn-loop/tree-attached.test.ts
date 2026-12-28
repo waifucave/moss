@@ -428,7 +428,7 @@ test("the attached environment is recorded as a device and kept: a restart start
     expect(await stateOf(s4, "Alpha")).toBe("attached+selected+start");
     expect((await s4.bash("cat proj/who")).kind).toBe("local");
     const note = lost.treeHooksForTest().attachedNote();
-    expect(note).toBe("The environment you were attached to is no longer one of the user's, so you are attached to Alpha, where this session runs.");
+    expect(note).toBe("Your previous environment is no longer paired.");
     expect(note!.includes("\n")).toBe(false);
   } finally {
     await lost.stop();

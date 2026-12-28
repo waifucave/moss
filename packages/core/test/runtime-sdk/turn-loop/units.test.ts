@@ -70,7 +70,7 @@ describe("the harness prompt", () => {
     expect(devicesBlock("Studio", undefined)).toContain("- Studio (on, this session runs here)");
     // Attached: no live folder is spoken of, mounted or not.
     expect(devicesBlock("Studio", undefined, true, true)).not.toMatch(/live folder/i);
-    expect(devicesBlock("Studio", undefined, true, true)).toContain("transfer_files");
+    expect(devicesBlock("Studio", undefined, true, true)).toContain("only on the attached environment");
   });
 
   test("servers that change between rebuilds arrive as one note; nothing changed, no note", () => {

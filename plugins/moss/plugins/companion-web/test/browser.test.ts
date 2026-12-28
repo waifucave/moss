@@ -150,7 +150,7 @@ describe.skipIf(!enabled)("the web companion in headless Chrome", () => {
       computerName: "Studio",
       rtc,
       store: new MemoryPairStore(),
-      registry: { add: async (d) => d, watch: () => () => undefined },
+      registry: { list: () => [], add: async (d) => d, watch: () => () => undefined },
       // The person compares the words: the page must show the same four.
       confirm: async ({ words }) => {
         const shown = await page!.until<string[] | null>("(() => { const w = [...document.querySelectorAll('.words span')].map((s) => s.textContent); return w.length === 4 ? w : null; })()");

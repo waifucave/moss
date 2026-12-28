@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mergedProgramOkLines } from "../../packages/plugin-sdk/src/manifest/validate";
-import { previewPhone, COPY_ID, PREVIEW_DEVICE_STEPS, buildCopy, cardLinesOf, cardProblems, expectedCard, layoutProblems, listFolder, PANEL_STATE, onRunner, readManifest, readStamp, showEntries, treeText } from "./preview-device-step";
+import { previewPhone, previewTablet, COPY_ID, PREVIEW_DEVICE_STEPS, buildCopy, cardLinesOf, cardProblems, expectedCard, layoutProblems, listFolder, PANEL_STATE, onRunner, readManifest, readStamp, showEntries, treeText } from "./preview-device-step";
 
 describe("the preview-device unit's checks", () => {
   test("the hosted unit uses an existing phone first, otherwise the selected Xcode runtime", () => {
@@ -19,6 +19,15 @@ describe("the preview-device unit's checks", () => {
   test("two rows, named for the unit", () => {
     expect(PREVIEW_DEVICE_STEPS).toHaveLength(2);
     for (const s of PREVIEW_DEVICE_STEPS) expect(s).toStartWith("preview-device: ");
+  });
+
+  test("the tablet must be stopped on the same runtime as the phone", () => {
+    const phone = { name: "iPhone 17e", udid: "6A8E3D1B-0C2F-4B7A-9E55-1D2C3B4A5F60", state: "Shutdown" };
+    const pad = { name: "iPad Pro", udid: "7B1C2D3E-4F50-4A61-8B72-93A4B5C6D7E8", state: "Shutdown" };
+    expect(previewTablet({ older: [pad], current: [phone] }, phone.udid)).toBeUndefined();
+    expect(previewTablet({ current: [phone, pad] }, phone.udid)).toEqual(pad);
+    pad.state = "Booted";
+    expect(previewTablet({ current: [phone, pad] }, phone.udid)).toBeUndefined();
   });
 
   test("it runs on a GitHub-hosted runner and nowhere else", () => {

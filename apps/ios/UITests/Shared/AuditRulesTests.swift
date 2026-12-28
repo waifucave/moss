@@ -32,6 +32,41 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertEqual(AuditRunner.largest, UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue)
     }
 
+    func testOnlyTheMeasuredSheetLabelsCanPassAClippingFinding() {
+        let frame = CGRect(x: 28, y: 644, width: 347, height: 61)
+        let button = Node(.button, "Try again", frame)
+        @MainActor func reason(_ element: Node?, _ check: XCUIAccessibilityAuditType = .textClipped,
+                    app: String = "com.waifucave.moss.ios", page: String = "unreachable") -> String? {
+            AuditRunner.knownTextReason(app: app, screen: page, size: AuditRunner.largest, check: check, element: element)
+        }
+        XCTAssertNotNil(reason(button))
+        XCTAssertNil(reason(nil))
+        XCTAssertNil(reason(button, .dynamicType))
+        XCTAssertNil(reason(button, app: "com.waifucave.moss.code.ios"))
+        XCTAssertNil(reason(button, page: "home"))
+        XCTAssertNil(reason(Node(.staticText, "Try again", frame)))
+        XCTAssertNil(reason(Node(.button, "Try again\nMore", frame)))
+        XCTAssertNil(reason(Node(.button, "Try again", id: "another", frame)))
+        XCTAssertNil(reason(Node(.button, "Try again", frame.insetBy(dx: 0, dy: 2))))
+    }
+
+    func testOnlyTheFullSizeEffortRowMatchesTheNewSessionPictures() {
+        let frame = CGRect(x: 22, y: 619, width: 184, height: 125.67)
+        @MainActor func reason(_ element: Node, _ check: XCUIAccessibilityAuditType, size: String? = AuditRunner.largest) -> String? {
+            AuditRunner.knownTextReason(app: "com.waifucave.moss.code.ios", screen: "newSession", size: size, check: check, element: element)
+        }
+        let row = Node(.staticText, "Effort", frame)
+        for check in [XCUIAccessibilityAuditType.textClipped, .dynamicType] {
+            XCTAssertNotNil(reason(row, check))
+            XCTAssertNil(reason(row, check, size: nil))
+            XCTAssertNil(reason(Node(.staticText, "Effort", frame.insetBy(dx: 1, dy: 0)), check))
+            XCTAssertNil(reason(Node(.staticText, "Effort", frame.insetBy(dx: 0, dy: 1)), check))
+            XCTAssertNil(reason(Node(.staticText, "Speed", frame), check))
+            XCTAssertNil(reason(Node(.button, "Effort", frame), check))
+        }
+        XCTAssertNil(reason(row, .contrast))
+    }
+
     func testBothHeadersAreKnown() {
         XCTAssertEqual(headers.map(\.0), ["bot-top", "session-top"])
     }
@@ -117,6 +152,15 @@ final class AuditRulesTests: XCTestCase {
     func testATextWhollyInViewStaysWhereItIs() throws {
         let text = option(700), found = try XCTUnwrap(AuditRunner.find(text, in: question(text)))
         XCTAssertNil(AuditRunner.boxCutting(found.element, within: found.within))
+    }
+
+    func testScrollToDetailsStartsInsideTheRoundedCard() throws {
+        let frame = CGRect(x: 24, y: 414, width: 354, height: 378)
+        let details = CGRect(x: 33, y: 823, width: 221, height: 73)
+        let drag = try XCTUnwrap(AuditRunner.pull(details, into: .init(frame: frame, inner: [])))
+        XCTAssertEqual(drag.from.x, frame.midX, accuracy: 12)
+        XCTAssertTrue(frame.contains(drag.from))
+        XCTAssertTrue(frame.contains(details.offsetBy(dx: drag.by.dx, dy: drag.by.dy)))
     }
 
     func testATextCutOffByWhatDoesNotScrollHasNoBox() throws {

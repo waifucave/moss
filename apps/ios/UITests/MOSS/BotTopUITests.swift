@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// The top of a bot's conversation: the bot's live face large and centred, its name on a glass capsule under it, a round
 /// drawer button at the left. The conversation passes under it. Each test prints `BOTTOP …` lines.
@@ -165,6 +166,19 @@ final class BotTopUITests: XCTestCase {
     func testTheFormsDaysAreOfOneSizeAndALongNameIsWrittenOn() {
         for more in [[], ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]] {
             let app = launch(["-open", "alpha", "-settingsTab", "routine-edit"] + more)
+            let name = element(app, "routine-name")
+            XCTAssertTrue(name.waitForExistence(timeout: 40))
+            XCTAssertEqual(name.value as? String, "Morning summary")
+            XCTAssertTrue(app.buttons["Cancel"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertTrue(app.buttons["Save"].firstMatch.exists)
+            if !more.isEmpty {
+                let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+                let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+                let words = "Morning summary" as NSString
+                if words.size(withAttributes: [.font: font]).width > name.frame.width {
+                    XCTAssertGreaterThanOrEqual(name.frame.height, 2 * font.lineHeight - 1, "the name needs two lines")
+                }
+            }
             XCTAssertTrue(app.buttons["Monday"].waitForExistence(timeout: 40))
             let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map { app.buttons[$0].frame }
             for day in days {

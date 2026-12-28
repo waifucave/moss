@@ -115,11 +115,13 @@ struct FadingLabel: View {
 struct FadesInField: ViewModifier {
     let words: String
     var keepsEnd = false
+    /// A vertical field can show all its lines instead of drawing a faded copy over the first.
+    var wraps = false
     @FocusState private var writing: Bool
 
     func body(content: Content) -> some View {
-        let drawn = !writing && !words.isEmpty
-        content.lineLimit(1).focused($writing).foregroundStyle(drawn ? Color.clear : Color.primary)
+        let drawn = !wraps && !writing && !words.isEmpty
+        content.lineLimit(wraps ? nil : 1).focused($writing).foregroundStyle(drawn ? Color.clear : Color.primary)
             .overlay(alignment: .leading) {
                 if drawn { Text(verbatim: words).foregroundStyle(Color.primary).modifier(FadingName(alwaysFade: true, keepsEnd: keepsEnd)).allowsHitTesting(false).accessibilityHidden(true) }
             }

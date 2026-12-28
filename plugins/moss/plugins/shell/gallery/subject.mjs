@@ -4,9 +4,9 @@ export function subjectBoxes(frame, { selectors, clip }) {
   const story = frame.closest("[data-story]");
   const rect = frame.getBoundingClientRect();
   // An element screenshot encloses its document rectangle in whole CSS
-  // pixels. A page clip starts at the specified viewport coordinates.
-  const left = clip ? clip.x : Math.floor(rect.left + scrollX + 0.001) - scrollX;
-  const top = clip ? clip.y : Math.floor(rect.top + scrollY + 0.001) - scrollY;
+  // pixels. A page clip starts at the specified document coordinates.
+  const left = (clip ? clip.x : Math.floor(rect.left + scrollX + 0.001)) - scrollX;
+  const top = (clip ? clip.y : Math.floor(rect.top + scrollY + 0.001)) - scrollY;
   return selectors.map(sel => {
     const el = story.querySelector(sel);
     if (!el) return { sel, error: "is not there" };

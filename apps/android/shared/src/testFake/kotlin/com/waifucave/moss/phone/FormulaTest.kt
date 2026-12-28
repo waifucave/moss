@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.ui.FormulaLines
 import com.waifucave.moss.phone.ui.Formulas
 import com.waifucave.moss.phone.ui.MarkdownParser
 import com.waifucave.moss.phone.ui.MarkdownTables
@@ -42,7 +43,7 @@ internal val formulaPages: Map<String, List<ChatMessage>> = run {
         ChatMessage("s_alpha#2", MessageRole.bot, pieces.joinToString("\n\n"), SampleData.now - 60000))
     val words = said("How do I solve x² − 5x + 6 = 0?", "The roots of \$ax^2+bx+c=0\$ are", "$$\nx=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}\n$$",
         "With \$a=1\$, \$b=-5\$ and \$c=6\$:\n\n- \$x_1=\\frac{5+1}{2}=3\$\n- \$x_2=\\frac{5-1}{2}=2\$", "One ticket is $5, two are $10.")
-    val wide = said("Show me the series and the areas", "The first terms:", "$\$e^x = 1 + x + \\frac{x^2}{2!} + \\frac{x^3}{3!} + \\frac{x^4}{4!} + \\frac{x^5}{5!} + \\frac{x^6}{6!} + \\cdots$$",
+    val wide = said("Show me the series and the areas", "The first terms:", "$\$e^x = 1 + x + \\frac{x^2}{2!} + \\frac{x^3}{3!} + \\frac{x^4}{4!} + \\frac{x^5}{5!} + \\frac{x^6}{6!} + \\cdots$$", "$\$(a+b)^2 = (a+b)(a+b) = a^2 + 2ab + b^2$$",
         "| Shape | Area |\n|---|---|\n| Circle | \$\\pi r^2\$ |\n| Triangle | \$\\frac{1}{2}bh\$ |\n| Ellipse | \$\\pi ab\$ |", "This one stays as it was written: \$\\unknownsign{x}\$.")
     fun rows(source: String, writing: Boolean = false) = listOf(
         ChatMessage("s_alpha#1", MessageRole.bot, source, SampleData.now - 60000, coming = writing))
@@ -52,7 +53,7 @@ internal val formulaPages: Map<String, List<ChatMessage>> = run {
     val wideGrid = rows("| Cut | Share \$\\frac{a}{b}\$ | From 24 | From 36 | From 48 | From 60 | From 72 | From 96 |\n" +
         "|---|---|---|---|---|---|---|---|\n| Half | Use \$\\frac{1}{2}\$ | 12 | 18 | 24 | 30 | 36 | 48 |\n" +
         "| Third | Use \$\\frac{1}{3}\$ | 8 | 12 | 16 | 20 | 24 | 32 |")
-    mapOf("words" to words, "wordslargest" to words, "wide" to wide, "widelargest" to wide,
+    mapOf("words" to words, "wordslargest" to words, "wide" to wide, "widelargest" to wide, "widemoved" to wide, "widemovedlargest" to wide,
         "grid" to grid, "gridlargest" to grid, "gridwide" to wideGrid,
         "gridwriting" to rows("$heading\n$half\n| Third | Use \$\\frac{1}{", writing = true),
         "gridheadlargest" to rows(heading, writing = true))
@@ -84,10 +85,12 @@ class FormulaTest {
     }
     private fun formulas(text: String) = runs(MarkdownParser.parse(text, tables = true)).filter { it.formula }.map { it.text }
 
+    private fun cases() = JSONObject(generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
+        .map { File(it, "plugins/moss/plugins/conversation/bubble-cases.json") }.first { it.isFile }.readText())
+
     /** The table every surface keeps (bubble-cases.json). */
     @Test fun theSameFormulasAsOnTheDesktop() {
-        val cases = JSONObject(generateSequence(File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
-            .map { File(it, "plugins/moss/plugins/conversation/bubble-cases.json") }.first { it.isFile }.readText()).getJSONArray("formulas")
+        val cases = cases().getJSONArray("formulas")
         assertTrue(cases.length() > 10)
         for (i in 0 until cases.length()) {
             val case = cases.getJSONObject(i)
@@ -95,6 +98,27 @@ class FormulaTest {
             assertEquals(case.getString("name"), want.map { it.replace('\n', ' ') }, formulas(case.getString("text")))
             for (source in want) assertTrue(source, Formulas.read(source).drawable)
         }
+    }
+
+    /** Where a formula may go on in the next line (bubble-cases.json, `breaks`), and that each piece is drawn. */
+    @Test fun aFormulaBreaksBeforeAnEqualsSign() {
+        val cases = cases().getJSONArray("breaks")
+        assertTrue(cases.length() > 5)
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONObject(i)
+            val want = case.getJSONArray("parts").let { all -> List(all.length()) { all.getString(it) } }
+            assertEquals(case.getString("name"), want, Formulas.pieces(case.getString("tex")))
+            if (want.size > 1) for (piece in want) assertTrue(piece, Formulas.read("$$$piece$$").drawable)
+        }
+    }
+
+    @Test fun theLinesOfABrokenFormula() {
+        val three = FormulaLines(listOf(20f, 100f, 40f), 5f, 17f)
+        assertEquals("it fits", listOf(0..2), three.lines(170f)?.first)
+        assertEquals("the next line begins under the first sign", listOf(0..1, 2..2) to 25f, three.lines(130f))
+        assertEquals("or a little way in", listOf(0..0, 1..1, 2..2) to 17f, three.lines(118f))
+        assertEquals(0f, three.lines(100f)?.second)
+        assertEquals("a piece wider than the room: it is moved sideways", null, three.lines(99f))
     }
 
     @Test fun theWordsAroundAFormulaAndWhatIsCopiedStayAsWritten() {
@@ -142,6 +166,16 @@ class FormulaTest {
         val formula = compose.onAllNodesWithTag("reply-formula", useUnmergedTree = true).fetchSemanticsNodes().single()
         assertTrue("${formula.size}", formula.size.width <= with(compose.density) { 257.dp.toPx() })
         assertTrue("it moves", formula.config[SemanticsProperties.HorizontalScrollAxisRange].maxValue() > 0f)
+    }
+
+    /** One that fits in two lines takes them and stays inside its room. */
+    @Test fun aFormulaThatFitsInTwoLinesTakesThem() {
+        formulaFonts()
+        show("$\$(a+b)^2 = (a+b)(a+b) = a^2 + 2ab + b^2$$")
+        val formula = compose.onAllNodesWithTag("reply-formula", useUnmergedTree = true).fetchSemanticsNodes().single()
+        assertTrue("${formula.size}", formula.size.width <= with(compose.density) { 257.dp.toPx() })
+        assertEquals("nothing to move", 0f, formula.config[SemanticsProperties.HorizontalScrollAxisRange].maxValue())
+        assertTrue("${formula.size}", formula.size.height > with(compose.density) { 36.dp.toPx() })
     }
 
     @Test fun aReplyIsReadWithItsFormulas() {

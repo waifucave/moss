@@ -43,10 +43,15 @@ function form() {
     ],
   });
   const blank = () => node("AXApplication", null, [0, 0, 0, 0], { screen: { width: 402, height: 874, orientation: s.turn } });
+  // The helper acknowledges the input immediately, but the app may publish several
+  // old or intermediate accessibility trees before drawing its result.
+  const pending: Node[] = [];
+  const afterInput = new Map<string, () => Node[]>();
   const answer = (line: Record<string, any>): object | undefined => {
     s.lines.push(line);
     if (s.mute) return undefined;
-    if (line.type === "describe_ui") return s.unread-- > 0 ? { type: "describe_ui_result", ok: false, error: "no accessibility data" } : { type: "describe_ui_result", ok: true, tree: s.blank-- > 0 ? blank() : tree() };
+    if (line.type === "describe_ui") return s.unread-- > 0 ? { type: "describe_ui_result", ok: false, error: "no accessibility data" } : { type: "describe_ui_result", ok: true, tree: pending.shift() ?? (s.blank-- > 0 ? blank() : tree()) };
+    pending.push(...(afterInput.get(line.type)?.() ?? []));
     if (line.type === "tap") {
       if (line.y >= 140 && line.y < 184) s.focused = true;
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
@@ -57,7 +62,7 @@ function form() {
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
   };
-  return { s, answer };
+  return { s, answer, afterInput, tree };
 }
 
 function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace> } = {}) {
@@ -202,6 +207,22 @@ describe("which simulator", () => {
     expect((await t.use({ do: "read", ...one })).failed).toBe(false);
     cut = 2;
     expect((await t.use({ do: "read" })).text).toBe("This Mac is too busy to say which simulators it has. Nothing was done. Try again in a moment.");
+  });
+
+  test("a gesture uses the session's live device without listing runtimes and forgets it on shutdown", async () => {
+    const t = make();
+    const lists = () => t.run.calls.filter(c => c.args[1] === "list" && c.args[2] === "devices").length;
+    await t.use({ do: "read", ...one });
+    const initial = lists();
+    expect((await t.use({ do: "tap", name: "Greet" })).failed).toBe(false);
+    expect((await t.use({ do: "swipe", value: "up" })).failed).toBe(false);
+    expect(lists()).toBe(initial);
+    await t.use({ do: "tap", ...one, name: "Greet" });
+    expect(lists()).toBe(initial + 1);
+    t.host.simulators.gone(UDID);
+    expect((await t.use({ do: "tap", name: "Greet" })).failed).toBe(true);
+    expect(lists()).toBe(initial + 2);
+    expect(t.taps()).toHaveLength(2);
   });
 
   test("start picks a stopped iPhone of its own, says how long it took, and it ends with its session", async () => {
@@ -358,6 +379,76 @@ describe("the screen as text", () => {
 });
 
 describe("touching and typing", () => {
+  test("a field takes focus and finishes typing before the next button sees its value", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    t.afterInput.set("tap", () => [t.tree(), t.tree()]);
+    t.afterInput.set("type", () => {
+      const partial = t.tree();
+      (partial.children as Node[])[1]!.value = "Lu";
+      return [t.tree(), partial, partial];
+    });
+    const typed = await t.use({ do: "type", ...one, name: "name-field", value: "Luna", then: "read" });
+    expect(typed.text).toContain('= "Luna"');
+    expect(typed.text).not.toContain("Check it before typing again");
+    t.afterInput.clear();
+    expect((await t.use({ do: "tap", name: "Greet", then: "read" })).text).toContain('text "Hello, Luna"');
+    expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap", "type", "tap"]);
+  });
+
+  test("the same field can take focus before the application label comes back", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    t.afterInput.set("tap", () => {
+      const partial = { ...t.tree(), label: null, children: [node("AXTextField", null, [20, 140, 362, 44], { identifier: "name-field", value: "Your name", focused: true })] };
+      return Array(4).fill(partial);
+    });
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Luna", then: "read" });
+    expect(result.failed).toBe(false);
+    expect(result.text).toContain('= "Luna"');
+    expect(t.s.lines.filter(l => l.type === "type")).toHaveLength(1);
+  });
+
+  test("when the requested field never takes focus, no text is sent", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    t.afterInput.set("tap", () => Array(4).fill(t.tree()));
+    const result = await t.use({ do: "type", ...one, name: "name-field", value: "Luna" });
+    expect(result.failed).toBe(true);
+    expect(result.text).toContain("No text was sent");
+    expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap"]);
+  });
+
+  test("the switch itself must turn on even when another line changed first", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    t.afterInput.set("tap", () => {
+      const off = t.tree(), on = t.tree();
+      (off.children as Node[])[0]!.label = "Updated";
+      (on.children as Node[])[3]!.value = "1";
+      return [off, off, on];
+    });
+    const r = await t.use({ do: "tap", ...one, name: "Loud", then: "read" });
+    expect(r.text).toContain('switch "Loud" = "on"');
+    expect(t.taps()).toHaveLength(1);
+  });
+
+  test("Home is sent once and a change inside the old app is not its result", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    t.afterInput.set("button", () => {
+      const old = t.tree();
+      (old.children as Node[])[0]!.label = "Closing";
+      return [old, old, { ...t.tree(), label: "Home", children: [node("AXButton", "Calendar", [20, 100, 50, 50])] }];
+    });
+    const r = await t.use({ do: "button", ...one, value: "home", then: "read" });
+    expect(r.text).toContain('app "Home"');
+    expect(t.s.lines.filter(l => l.type === "button")).toHaveLength(1);
+  });
+
+  test("a switch that never moves is reported without replaying the tap", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    const r = await t.use({ do: "tap", ...one, name: "Loud", then: "read" });
+    expect(r.text).toContain("The switch hasn't shown the new value");
+    expect(r.text).toContain('switch "Loud" = "off"');
+    expect(t.taps()).toHaveLength(1);
+  });
+
   test("a tap by name lands in the middle, says where, and gives the new screen when asked", async () => {
     const t = make();
     t.s.field = "Luna";
@@ -415,12 +506,21 @@ describe("touching and typing", () => {
     const ways = t.s.lines.filter((l) => String(l.type).startsWith("touch1")).map((l) => l.x as number);
     expect(ways.at(-1)).toBe(300);
     expect(Math.max(...ways.slice(1).map((x, i) => x - ways[i]!))).toBeLessThanOrEqual(300 * 32 / 300 + 1);
+    // At most 32 ms of the path can pass per acknowledgement. Even 24 moves
+    // in (768 ms), most of the stroke remains for a late navigation transition.
+    expect(ways[24]!).toBeLessThan(75);
+    expect(ways.every((x, i) => !i || x > ways[i - 1]!)).toBe(true);
   });
 
   test("a swipe that begins on the very edge is the system's own", async () => {
     const t = make();
     await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
     expect(t.s.lines.find((l) => l.type === "touch1-down")).toMatchObject({ edge: "left" });
+    const touches = t.s.lines.filter(l => String(l.type).startsWith("touch1"));
+    expect(touches[1]!.x as number).toBeLessThanOrEqual(2);
+    expect(touches.at(-2)!.x as number).toBeLessThan(300);
+    expect(touches.at(-1)).toMatchObject({ type: "touch1-up", x: 300, edge: "left" });
+    expect(touches.filter(l => l.type === "touch1-down")).toHaveLength(1);
   });
 
   test("field comparison allows composition, smart quotes and insertion, while a replacement covers the whole value", async () => {

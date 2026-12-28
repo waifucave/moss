@@ -6,6 +6,7 @@
 import {
   type ChannelEvent,
   type HandshakeClient,
+  type Signer,
   PairChannel,
   pairStatement,
   signerFromSeed,
@@ -77,7 +78,9 @@ export class WebLinkHost {
   /** Browsers revoked here: one revoked while its pairing was still being finished is never listened to. */
   private readonly revoked = new Set<string>();
   private unwatch: (() => void) | null = null;
-  private stopped = false;
+  private retry?: ReturnType<typeof setTimeout>;
+  private generation = 0;
+  private ready = false;
 
   constructor(private readonly options: WebLinkHostOptions) {}
 
@@ -86,15 +89,59 @@ export class WebLinkHost {
   }
 
   async start(): Promise<void> {
-    this.stopped = false;
-    this.unwatch = this.options.registry.watch((change) => {
-      if (change.type === "revoked") void this.revoke(change.id);
-    });
-    for (const record of await this.options.store.list()) await this.listen(record);
+    if (this.unwatch) return;
+    const generation = ++this.generation;
+    let revision = 0, delay = 1_000;
+    const restore = async (): Promise<void> => {
+      if (this.generation !== generation) return;
+      this.retry = undefined;
+      let prepared: { record: BrowserPair; signer: Signer }[], paired: Set<string>;
+      let reading = "the paired devices";
+      try {
+        this.unwatch ??= this.options.registry.watch(change => {
+          if (this.generation !== generation) return;
+          revision++;
+          if (change.type === "revoked") void this.revoke(change.id);
+          if (this.retry !== undefined) {
+            clearTimeout(this.retry);
+            void restore();
+          }
+        });
+        reading = "the saved browsers";
+        const records = await this.options.store.list();
+        if (this.generation !== generation) return;
+        prepared = await Promise.all(records.map(async record => ({ record, signer: await signerFromSeed(record.seed) })));
+        reading = "the paired devices";
+        // Take the list last. A change during an asynchronous read invalidates that answer.
+        // No await between accepting the snapshot and opening the matching listeners.
+        for (;;) {
+          if (this.generation !== generation) return;
+          const before = revision;
+          const devices = await this.options.registry.list();
+          if (this.generation !== generation) return;
+          if (before !== revision) continue;
+          paired = new Set(devices.filter(d => d.kind === "browser").map(d => d.id));
+          break;
+        }
+      } catch {
+        if (this.generation !== generation) return;
+        this.log("warn", `web companion: could not read ${reading}. Waiting to try again.`);
+        this.retry = setTimeout(() => void restore(), delay);
+        this.retry.unref?.();
+        delay = Math.min(60_000, delay * 2);
+        return;
+      }
+      this.ready = true;
+      await Promise.all(prepared.map(({ record, signer }) => this.listen(record, signer, paired.has(record.device))));
+    };
+    await restore();
   }
 
   stop(): void {
-    this.stopped = true;
+    this.ready = false;
+    this.generation++;
+    clearTimeout(this.retry);
+    this.retry = undefined;
     this.unwatch?.();
     this.unwatch = null;
     for (const entry of this.listening.values()) {
@@ -117,6 +164,8 @@ export class WebLinkHost {
 
   /** A one-time invite for a browser (the `companions` entry's `pairing`): the link the computer shows as text or QR. */
   async createInvite(args: { code: string; expiresAt: number }): Promise<string> {
+    if (!this.ready) throw new Error("The web companion is waiting for the paired devices.");
+    const generation = this.generation;
     const seed = random(32);
     const signer = await signerFromSeed(seed);
     const invite: Invite = {
@@ -138,6 +187,10 @@ export class WebLinkHost {
       sigs: [await signText(signer, statement), await signText(inviteKey, statement)],
     });
     const channel = new PairChannel({ client: this.options.client, pair: invite.pair, signer, peer: inviteKey.key, secret: await invitePairSecret(invite) });
+    if (generation !== this.generation) {
+      void channel.scope.end().catch(() => undefined);
+      throw new Error("The web companion stopped.");
+    }
     this.invites.add(channel);
     let taken = false;
     const finish = async () => {
@@ -149,7 +202,7 @@ export class WebLinkHost {
       if (!taken) void finish();
     }, Math.max(args.expiresAt - Date.now(), 0));
     channel.listen((event: ChannelEvent) => {
-      if (taken || event.type !== "message" || event.kind !== "signal" || !isPairingMessage(event.value)) return;
+      if (generation !== this.generation || taken || event.type !== "message" || event.kind !== "signal" || !isPairingMessage(event.value)) return;
       const message = event.value as PairingMessage;
       if (message.type !== "pair-request") return;
       taken = true;
@@ -213,25 +266,23 @@ export class WebLinkHost {
     await this.options.store.put(record);
     await channel.send("signal", { v: 1, at: Date.now(), type: "paired", pair: request.pair, name: this.options.computerName, device });
     this.log("info", `web companion: paired ${name}`);
-    await this.listen(record);
+    if (this.invites.has(channel)) await this.listen(record, signer, true);
   }
 
   // ---- links ----
 
-  private async listen(record: BrowserPair): Promise<void> {
-    if (this.stopped || this.listening.has(record.pair)) return;
+  private async listen(record: BrowserPair, signer: Signer, paired: boolean): Promise<void> {
+    if (!this.ready || this.listening.has(record.pair)) return;
+    if (!paired || this.revoked.has(record.device)) {
+      return this.retire(record.pair, this.options.client.pair(record.pair, signer));
+    }
     const channel = new PairChannel({
       client: this.options.client,
       pair: record.pair,
-      signer: await signerFromSeed(record.seed),
+      signer,
       peer: record.browserKey,
       secret: record.secret,
     });
-    if (this.revoked.has(record.device)) {
-      await this.options.store.delete(record.pair);
-      await channel.scope.end().catch(() => undefined);
-      return;
-    }
     const entry: Listening = { record, channel, link: null };
     this.listening.set(record.pair, entry);
     const router = new SignalRouter();
@@ -251,9 +302,10 @@ export class WebLinkHost {
         .catch((err: unknown) => this.log("warn", `web companion: a browser's connection failed (${err instanceof Error ? err.message : "error"})`));
     };
     channel.listen((event) => {
+      if (this.listening.get(record.pair) !== entry) return;
       router.feed(event);
       // The browser forgot this computer and ended the pair: forget it here too.
-      if (event.type === "closed" && event.final && !this.stopped) void this.forget(record.pair);
+      if (event.type === "closed" && event.final) void this.forget(record.pair);
     });
   }
 
@@ -265,14 +317,20 @@ export class WebLinkHost {
     await this.options.store.delete(pair);
   }
 
-  /** Ends a browser's pairing (a revoke in the registry, or from here): its connection and what is kept of it here at once, then at the
-   *  handshake, whose answer can take a while or never come. */
+  private async retire(pair: string, scope: PairChannel["scope"]): Promise<void> {
+    try { await this.forget(pair); }
+    catch { this.log("warn", "web companion: could not delete a saved browser pairing."); }
+    void scope.end().catch(() => this.log("warn", "web companion: the handshake did not confirm the end of a browser pairing."));
+  }
+
+  /** Close every local link immediately. No caller waits for the handshake service. */
   async revoke(device: string): Promise<void> {
     this.revoked.add(device);
+    const work: Promise<void>[] = [];
     for (const [pair, entry] of this.listening) {
       if (entry.record.device !== device) continue;
-      await this.forget(pair);
-      await entry.channel.scope.end().catch(() => undefined);
+      work.push(this.retire(pair, entry.channel.scope));
     }
+    await Promise.all(work);
   }
 }

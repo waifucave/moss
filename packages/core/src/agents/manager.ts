@@ -2717,7 +2717,7 @@ export class AgentManager {
     e.toolNames = noticeTools(view.tools);
     e.toolsRestart = false;
     e.toolsUntold = undefined;
-    const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
+    const attachedText = needsGroupDescription(e.backend.id, e.backend.quirks) ? undefined : this.#attachedInstructionOf(e, e.bridgeTools);
     if (!cold) e.memory = await this.#memoryOf(e);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const coordinating = projectLead(this.#o.host.get(e.id));
@@ -4121,13 +4121,11 @@ export class AgentManager {
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
     let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
-    let instructions = own ? `${essentials}\n\n${own}` : essentials;
-    // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
-    // tools' descriptions and the server's instructions (`bridge/attached.ts`).
+    const instructions = own ? `${essentials}\n\n${own}` : essentials;
+    // Put the fallback on a single preloaded tool, including when the system channel is optional.
     const attached = e === undefined ? undefined : this.#attachedInstructionOf(e, tools.map((t) => t.name));
     if (e !== undefined && attached !== undefined && needsGroupDescription(e.backend.id, e.backend.quirks)) {
       tools = withInstructionInDescriptions(tools, attached);
-      instructions = `${instructions}\n\n${attached}`;
     }
     return { tools, instructions };
   }
@@ -4221,7 +4219,7 @@ export class AgentManager {
    *  own coding agent (it serves the door itself) and none when the group has no shell or edit tool to name. */
   #attachedInstructionOf(e: Entry, tools: readonly string[]): string | undefined {
     if (e.backend.id === MOSS_CODE_ID) return undefined;
-    return attachedInstruction({ server: e.serverName, tools });
+    return attachedInstruction({ server: e.serverName, tools, opening: this.#groups.get(e.id)?.openingEnvironments });
   }
 
   /** How a running session takes a changed tool list (`listChangeModeOf`). */

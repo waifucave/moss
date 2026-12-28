@@ -66,7 +66,7 @@ enum BasicReplySamples {
                 "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
                 "Shall I add the onions to your list?"])
         // Formulas among the words, on lines of their own and in a list; wider than the page, in a table, and one that can't be drawn.
-        case "basic-formulas", "basic-formulas-wide": return formulas(wide: page.hasSuffix("-wide"), said)
+        case "basic-formulas", "basic-formulas-wide", "basic-formulas-wide-moved": return formulas(wide: page.contains("-wide"), said)
         case "basic-formulas-grid", "basic-formulas-gridwide", "basic-formulas-gridwriting", "basic-formulas-gridhead":
             return [formulaTable(page)]
         case "basic-words-table":
@@ -208,7 +208,7 @@ enum BasicReplySamples {
 
     private static func formulas(wide: Bool, _ said: (String, [String]) -> [ChatMessage]) -> [ChatMessage] {
         wide ? said("Show me the series and the areas", [
-            #"The first terms:"#, #"$$e^x = 1 + x + \frac{x^2}{2!} + \frac{x^3}{3!} + \frac{x^4}{4!} + \frac{x^5}{5!} + \frac{x^6}{6!} + \cdots$$"#,
+            #"The first terms:"#, #"$$e^x = 1 + x + \frac{x^2}{2!} + \frac{x^3}{3!} + \frac{x^4}{4!} + \frac{x^5}{5!} + \frac{x^6}{6!} + \cdots$$"#, #"$$(a+b)^2 = (a+b)(a+b) = a^2 + 2ab + b^2$$"#,
             "| Shape | Area |\n|---|---|\n| Circle | $\\pi r^2$ |\n| Triangle | $\\frac{1}{2}bh$ |\n| Ellipse | $\\pi ab$ |",
             #"This one stays as it was written: $\unknownsign{x}$."#])
         : said("How do I solve x² − 5x + 6 = 0?", [
