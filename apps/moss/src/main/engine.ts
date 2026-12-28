@@ -1632,6 +1632,8 @@ export class MossEngine {
   async copyRoutineAddress(id: string, again: boolean, copy: (text: string) => void): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act<{ url: string; key: string }>("routine.webhookKey", { id, ...(again ? { rotate: true } : {}) }, windowText("moss.bots.actions.routineAddress"), 30_000);
     if (!r.ok) return r;
+    // (An error would quote it.)
+    if (!URL.canParse(r.value.url)) return { ok: false, why: windowText("moss.bots.actions.failed", { what: windowText("moss.bots.actions.routineAddress") }) };
     const url = new URL(r.value.url);
     url.searchParams.set("key", r.value.key);
     copy(url.href);
