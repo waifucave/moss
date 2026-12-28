@@ -894,6 +894,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithText("Options").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Keep awake").fetchSemanticsNodes().isNotEmpty() }
                     if (picture.fontScale > 1f) compose.onNodeWithTag("open-connector-page").performScrollTo()
+                    val connector = compose.onNodeWithText("Walks", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    val page = compose.onNodeWithText("Weekly distance", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    check(page.left == connector.left) { "Connector and page names must line up" }
                 }
                 "shard-places" -> {
                     compose.onNodeWithTag("settings-shard").performClick()
