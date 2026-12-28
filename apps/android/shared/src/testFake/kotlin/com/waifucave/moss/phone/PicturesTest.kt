@@ -77,6 +77,8 @@ import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.LocalReplyReader
+import com.waifucave.moss.phone.ui.ordinaryReader
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -548,6 +550,9 @@ val PICTURES = listOf(
     val top = page == "thirty" || page.endsWith("largest")
     moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
         scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
+} + listOf("before", "after").flatMap { state ->
+    listOf(moss("reply-read-$state", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+        code("reply-read-$state", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
 } + formulaPages.keys.flatMap { page ->
     val scale = if (page.endsWith("largest")) 2f else 1f
     val top = page.startsWith("grid") || "moved" in page
@@ -629,8 +634,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 applicationInfo!!.metaData = android.os.Bundle().apply { putString("moss.built", "at 1797987249"); putString("moss.commit", "commit 83e38dfb") }
             }
         }
+        val reader = if (picture.name.endsWith("-reply-read-after")) throwingReader(ticket) else ordinaryReader
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }, LocalReplyReader provides reader) {
                 Themed(dark, picture.fontScale) {
                     if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
                         val gone = picture.name.endsWith("-unpaired")
@@ -714,6 +720,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + photoRowPages.keys + "top")
                                 fake.apply { keepsThreads = "report" in picture.name }.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if ("-reply-read-" in picture.name) fake.setConversation(if (picture.code) "c2" else "s_alpha", ticketPage(picture.code))
                             if ("-formulas-" in picture.name) formulaPages.getValue(picture.name.substringAfterLast('-')).let { page ->
                                 if (picture.code) fake.setConversation("c2", page.map { it.copy(id = it.id.replace("s_alpha", "c2"), role = if (it.role == MessageRole.bot) MessageRole.agent else it.role) })
                                 else fake.setConversation("s_alpha", page)
@@ -1054,6 +1061,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
+        if ("-reply-read-" in picture.name) {
+            val beginning = if (picture.name.endsWith("-after")) "**The 9:40 train**" else "The 9:40 train leaves"
+            compose.onNodeWithText(beginning, substring = true, useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Yes, they’re side by side.", useUnmergedTree = true).assertExists()
+        }
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
         if (picture.name == "code-send-before") {
             compose.onNodeWithContentDescription("Send").performClick()

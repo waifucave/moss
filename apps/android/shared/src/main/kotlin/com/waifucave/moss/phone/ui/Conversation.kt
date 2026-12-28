@@ -1309,27 +1309,55 @@ internal fun MessageRow(
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
-            val segments = remember(body, reply != null, message.coming) {
-                val source = if (message.coming && body.length <= MarkdownParser.MAX_CHARS)
-                    MarkdownTables.writing(body) else body
-                if (reply == null) listOf(MarkdownParser.Segment.Prose(source)) else MarkdownParser.segments(source)
+            val reader = LocalReplyReader.current
+            val drawing = remember(body, reader, reply != null, message.coming, message.role, message.opened, message.cameAt) {
+                readPart(ReplyPart.Markdown, message.id) {
+                    val source = if (message.coming && body.length <= MarkdownParser.MAX_CHARS)
+                        MarkdownTables.writing(body) else body
+                    val segments = reader.segments(source, reply != null)
+                    val pieces = if (message.role == MessageRole.bot || message.opened != null)
+                        replyPieces(segments, always = message.coming || message.cameAt != null) else null
+                    segments to pieces
+                }
             }
+            val segments = drawing?.first
+            val pieces = drawing?.second
             val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
             // A bot's words stand in bubbles and its components between them, on the conversation's own ground. One message still:
             // one speaker's small gap between the pieces, read in the order it was written.
-            val pieces = remember(segments, message.role, message.opened, message.coming) { if (message.role == MessageRole.bot || message.opened != null) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (pieces != null) 4.dp else 6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                if (pieces == null) Box(Modifier.moves(room, after, comes)) { Held(message, "0", body, can = message.role == MessageRole.bot) { ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles) } }
-                else {
+                if (pieces == null) {
+                    var failed by remember(body) { mutableStateOf(false) }
+                    val plain = segments == null || failed
+                    val watch = if (plain) Modifier else Modifier.replyDrawing(ReplyPart.Reply, body) { failed = true }
+                    Box(Modifier.moves(room, after, comes).then(watch)) {
+                        Held(message, "0", body, can = message.role == MessageRole.bot) {
+                            if (segments == null || failed) WordsBubble(style, false, message.title) { PlainReply(body, style == ReplyStyle.Bubbles) }
+                            else ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles)
+                        }
+                    }
+                } else {
                     val first = pieces.indexOfFirst { it !is ReplyPiece.Part }
                     pieces.forEachIndexed { n, piece ->
                         // (A block that only names the pictures sent with it draws nothing: they stand under it.)
                         if (message.photosBelow && piece is ReplyPiece.Part && piece.part.type == "photos") return@forEachIndexed
+                        var failed by remember(body, n) { mutableStateOf(false) }
+                        if (failed) {
+                            val words = if (piece is ReplyPiece.Part) piece.source else piece.said.ifEmpty { body }
+                            WordsBubble(style, false, null) { PlainReply(words, style == ReplyStyle.Bubbles) }
+                            return@forEachIndexed
+                        }
+                        val part = when (piece) {
+                            is ReplyPiece.Table -> ReplyPart.Table
+                            is ReplyPiece.Code -> ReplyPart.Code
+                            is ReplyPiece.Part, is ReplyPiece.Mixed -> ReplyPart.Component
+                            is ReplyPiece.Words -> ReplyPart.Markdown
+                        }
                         val moves = remember { Moves() }
                         // The first new one is the thinking bubble, where there was one.
                         val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
-                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { Held(message, n.toString(), if (pieces.size == 1) body else piece.said, inReply = piece.inReply.takeIf { pieces.size > 1 || it != piece.said }, can = piece.holds && message.opened == null) { when (piece) {
+                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves).replyDrawing(part, body) { failed = true }) { Held(message, n.toString(), if (pieces.size == 1) body else piece.said, inReply = piece.inReply.takeIf { pieces.size > 1 || it != piece.said }, can = piece.holds && message.opened == null) { when (piece) {
                             is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }, room, from, moves) {
                                 MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null, bubble = style == ReplyStyle.Bubbles, across = style == ReplyStyle.FullWidth)
                             }

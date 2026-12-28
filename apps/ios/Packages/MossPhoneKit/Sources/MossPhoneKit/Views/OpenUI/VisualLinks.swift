@@ -42,8 +42,9 @@ enum VisualLinks {
         let afterSlashes = String(rest.drop { $0 == "/" })
         let authority = String(afterSlashes.prefix { $0 != "/" && $0 != "?" && $0 != "#" })
         let tail = String(afterSlashes.dropFirst(authority.count))
-        let user = authority.contains("@") ? String(authority[...authority.lastIndex(of: "@")!]) : ""
-        let hostPort = authority.contains("@") ? String(authority[authority.index(after: authority.lastIndex(of: "@")!)...]) : authority
+        let split = authority.lastIndex(of: "@")
+        let user = split.map { String(authority[...$0]) } ?? ""
+        let hostPort = split.map { String(authority[authority.index(after: $0)...]) } ?? authority
         let rawHost: String
         let rawPort: String
         if hostPort.hasPrefix("[") {

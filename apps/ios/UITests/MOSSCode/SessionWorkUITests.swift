@@ -4,6 +4,15 @@ import XCTest
 
 @MainActor
 final class SessionWorkUITests: XCTestCase {
+    func testUnreadableReplyKeepsItsWords() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-scenario", "quiet", "-open", "c2", "-stillMotion", "-settingsTab", "answer-reply-read"]
+        app.launch()
+        for words in ["**The 9:40 train**", "Coach 4, seats 31 and 32.", "Are the seats together?", "side by side"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 20), words)
+        }
+    }
+
     func testFormulaTableInCodeReply() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")

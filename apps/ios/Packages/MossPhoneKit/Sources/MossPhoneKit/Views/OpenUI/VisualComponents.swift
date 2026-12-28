@@ -505,7 +505,7 @@ struct VAInput: View {
                 .frame(minHeight: 44)
                 .visualSurface()
                 .disabled(block.live)
-                .accessibilityLabel(slot?.label ?? (placeholder?.isEmpty == false ? placeholder! : fieldName))
+                .accessibilityLabel(slot?.label ?? placeholder.flatMap { $0.isEmpty ? nil : $0 } ?? fieldName)
                 .visualFieldLine(slot: slot, fallbackLabel: fieldName, words: field.value?.words ?? "")
         }
     }
@@ -531,7 +531,7 @@ struct VATextArea: View {
                 .frame(minHeight: 44)
                 .visualSurface()
                 .disabled(block.live)
-                .accessibilityLabel(slot?.label ?? (placeholder?.isEmpty == false ? placeholder! : fieldName))
+                .accessibilityLabel(slot?.label ?? placeholder.flatMap { $0.isEmpty ? nil : $0 } ?? fieldName)
                 .visualFieldLine(slot: slot, fallbackLabel: fieldName, words: field.value ?? "")
         }
     }
@@ -569,7 +569,7 @@ struct VASelect: View {
                 get: { chosen?.value }, set: { if let value = $0 { field.value = value } }
             )) {
                 if chosen == nil {
-                    Text(verbatim: placeholder?.isEmpty == false ? placeholder! : VisualStrings.selectPlaceholder)
+                    Text(verbatim: placeholder.flatMap { $0.isEmpty ? nil : $0 } ?? VisualStrings.selectPlaceholder)
                         .tag(String?.none).selectionDisabled()
                 }
                 ForEach(options.indices, id: \.self) { i in
@@ -687,17 +687,22 @@ struct VASlider: View {
     var body: some View {
         let fieldName = name.isEmpty ? "field" : name
         // The desktop's defaults: max above min else min + 100, a step above 0 else 1, the value min until set.
-        let lo = min, hi = max > min ? max : min + 100, by = (step ?? 0) > 0 ? step! : 1
+        let lo = min, hi = max > min ? max : min + 100, by = step.flatMap { $0 > 0 ? $0 : nil } ?? 1
         OpenUIFormField(fieldName, value: $value) { field in
             let current = Swift.min(Swift.max(field.value ?? lo, lo), hi)
             HStack(spacing: 10) {
-                SwiftUI.Slider(value: Binding(get: { current }, set: { field.value = $0 }), in: lo...hi, step: by) {
+                if lo.isFinite, hi.isFinite, current.isFinite, hi > lo, by.isFinite,
+                   (hi - lo) / by < Double(Int.max), (hi - lo) >= by {
+                    SwiftUI.Slider(value: Binding(get: { current }, set: { field.value = $0 }), in: lo...hi, step: by) {
+                        Text(verbatim: slot?.label ?? fieldName)
+                    }
+                    .tint(CardPalette.reply(accent))
+                    .disabled(block.live)
+                    .accessibilityLabel(slot?.label ?? fieldName)
+                    .accessibilityValue(VisualWords.number(current))
+                } else {
                     Text(verbatim: slot?.label ?? fieldName)
                 }
-                .tint(CardPalette.reply(accent))
-                .disabled(block.live)
-                .accessibilityLabel(slot?.label ?? fieldName)
-                .accessibilityValue(VisualWords.number(current))
                 Text(verbatim: VisualWords.number(current)).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(CardPalette.reply(accent, .text))
                     .frame(minWidth: 32, alignment: .trailing)
                     .accessibilityHidden(true)

@@ -94,7 +94,10 @@ object MarkdownParser {
      * `openui-lang` that opens at the top level is a block: one inside another fence, a list item or a quote stays what
      * the Markdown makes of it, a code block. A fence that never closes is prose. One linear pass.
      */
-    fun segments(text: String): List<Segment> {
+    fun segments(text: String): List<Segment> =
+        readPart(ReplyPart.Markdown, text) { split(text) } ?: listOf(Segment.Words(listOf(literal(text))))
+
+    private fun split(text: String): List<Segment> {
         if (!text.contains(VisualLibrary.FENCE_TAG) && !text.contains("moss-bot")) return listOf(Segment.Prose(text))
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         val out = ArrayList<Segment>()
@@ -214,8 +217,10 @@ object MarkdownParser {
         if (text.isBlank()) return emptyList()
         // Past the cap the reply is text, so a huge one costs one pass and nothing more.
         // Its web addresses stay links: one cheap scan, no Markdown.
-        if (text.length > MAX_CHARS) return listOf(MdBlock.Paragraph(bareLinks(text)))
-        return blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'), 0, tables)
+        return readPart(ReplyPart.Markdown, text) {
+            if (text.length > MAX_CHARS) listOf(MdBlock.Paragraph(bareLinks(text)))
+            else blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'), 0, tables)
+        } ?: listOf(literal(text))
     }
 
     /** At most this many bare addresses are linked in a reply past [MAX_CHARS]. */
@@ -347,7 +352,9 @@ object MarkdownParser {
             if (tables && MarkdownTables.heads(lines, i)) {
                 var end = i + 2
                 while (end < lines.size && lines[end].isNotBlank() && !startsBlock(lines[end])) end++
-                out.add(MarkdownTables.read(lines.subList(i, end)) { inlines(it, depth) })
+                val table = lines.subList(i, end)
+                out.add(readPart(ReplyPart.Table, line) { MarkdownTables.read(table) { inlines(it, depth) } }
+                    ?: literal(table.joinToString("\n")))
                 i = end
                 continue
             }
@@ -363,7 +370,10 @@ object MarkdownParser {
 
     private val URL = Regex("""https?://[^\s<>]+[^\s<>.,;:!?)"'*_~\]]""", RegexOption.IGNORE_CASE)
 
-    fun inlines(text: String, depth: Int = 0, formulas: Boolean = true): List<MdInline> {
+    fun inlines(text: String, depth: Int = 0, formulas: Boolean = true): List<MdInline> =
+        readPart(ReplyPart.Markdown, text) { readInlines(text, depth, formulas) } ?: listOf(MdInline(text))
+
+    private fun readInlines(text: String, depth: Int, formulas: Boolean): List<MdInline> {
         val held = if (formulas) Formulas.held(text) else null
         val out = ArrayList<MdInline>()
         inline(held?.first ?: text, MdInline(""), out, depth)
@@ -374,7 +384,7 @@ object MarkdownParser {
             val last = merged.lastOrNull()
             if (last != null && last.copy(text = "") == r.copy(text = "")) merged[merged.size - 1] = last.copy(text = last.text + r.text) else merged.add(r)
         }
-        return if (held == null) merged else Formulas.back(merged, held.second)
+        return if (held == null) merged else readPart(ReplyPart.Formula, text) { Formulas.back(merged, held.second) } ?: listOf(MdInline(text))
     }
 
     private fun isPunct(c: Char) = c in "\\`*_{}[]()#+-.!~<>|\"'&$%/:;=?@^,"
@@ -446,8 +456,9 @@ object MarkdownParser {
                         flush(); inline(s.substring(i + 2, close), style.copy(strike = true), out, depth + 1); i = close + 2
                     }
                 }
-                (c == 'h' || c == 'H') && style.link == null && !style.code && (i == 0 || !s[i - 1].isLetterOrDigit()) && URL.matchAt(s, i) != null -> {
-                    val m = URL.matchAt(s, i)!!
+                (c == 'h' || c == 'H') && style.link == null && !style.code && (i == 0 || !s[i - 1].isLetterOrDigit()) -> {
+                    val m = URL.matchAt(s, i)
+                    if (m == null) { buf.append(c); i++; continue }
                     val link = safeLink(m.value)
                     if (link == null) { buf.append(m.value); i += m.value.length } else {
                         flush()
@@ -553,7 +564,7 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                  quietCode: androidx.compose.ui.graphics.Color? = null,
                  /** The text it goes into draws the known sites' signs ([LinkedWords]); else their names stand alone. */ signs: Boolean = false,
                  /** A bare address of a known site is said by its name; MOSS Code's answers keep the address, as on the iPhone. */ sites: Boolean = true): AnnotatedString {
-    return buildAnnotatedString {
+    return readPart(ReplyPart.Markdown, runs.firstOrNull()?.text) { buildAnnotatedString {
         for (r in runs) {
             if (r.formula) { with(Formulas) { formula(r.text) }; continue }
             val style = SpanStyle(
@@ -579,7 +590,7 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                 withStyle(style) { append(r.text) }
             }
         }
-    }
+    } } ?: AnnotatedString(runs.joinToString("") { it.text })
 }
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */

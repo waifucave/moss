@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -222,7 +223,8 @@ internal object Formulas {
     }
     private val PAGES = Regex("""\d{3,}(?:\.\d*)?\s*(?:em|ex|pt|mu|cm|mm|in|bp|pc)|\d{2,}(?:\.\d*)?\s*(?:cm|in|pc)""")
 
-    fun read(source: String): Read = synchronized(kept) { kept[source] } ?: judged(source).also { synchronized(kept) { kept[source] = it } }
+    fun read(source: String): Read = synchronized(kept) { kept[source] } ?:
+        (readPart(ReplyPart.Formula, source) { judged(source) } ?: Read(false, source)).also { synchronized(kept) { kept[source] = it } }
 
     private fun judged(source: String): Read {
         val tex = tex(source)
@@ -313,29 +315,39 @@ internal fun formulaPictures(words: List<AnnotatedString>, style: TextStyle, ink
         val line = letters.measure("x", style.copy(lineHeight = TextUnit.Unspecified))
         line.firstBaseline - line.size.height / 2f
     }
-    return remember(sources, measurer, middle, dark) {
-        fun picture(source: String): FormulaPicture? {
+    // Dropping one picture exposes its original inline text, including the delimiters. A new
+    // source starts fresh. This also covers a failure in a later measure or draw pass.
+    val failed = remember(sources) { mutableStateMapOf<String, Boolean>() }
+    val available = remember(sources, measurer, middle, dark) {
+        // A piece that fails takes the [whole] formula with it.
+        fun picture(source: String, whole: String): FormulaPicture? = readPart(ReplyPart.Formula, whole) {
             val tex = Formulas.tex(source).let { if (Formulas.display(source)) "$$$it$$" else "$$it$" }
-            val size = measurer.measure(tex, config, dark) ?: return null
-            val content = measurer.inlineContent(tex, config, dark) ?: return null
+            val size = measurer.measure(tex, config, dark) ?: return@readPart null
+            val content = measurer.inlineContent(tex, config, dark) ?: return@readPart null
+            if (!size.contentWidthPx.toFloat().isFinite() || !size.heightPx.toFloat().isFinite() || !size.baselinePx.toFloat().isFinite() ||
+                size.contentWidthPx <= 0f || size.heightPx <= 0f || size.widthPx > 16_000f || size.heightPx > 16_000f) return@readPart null
             // The renderer keeps some room beside a formula; the words' own spaces are enough.
             val beside = ((size.widthPx - size.contentWidthPx) / 2).roundToInt()
             val half = max(size.baselinePx - middle, size.heightPx - size.baselinePx + middle)
             val room = with(density) { Placeholder(ceil(size.contentWidthPx).toSp(), (2 * half).toSp(), PlaceholderVerticalAlign.TextCenter) }
-            val drawn: @Composable () -> Unit = { content.children("") }
-            return FormulaPicture(size, room, drawn, InlineTextContent(room) {
+            val drawn: @Composable () -> Unit = {
+                Box(Modifier.replyDrawing(ReplyPart.Formula, whole) { failed[whole] = true }) { content.children("") }
+            }
+            FormulaPicture(size, room, drawn, InlineTextContent(room) {
                 Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset { IntOffset(-beside, (half + middle - size.baselinePx).roundToInt()) }) { drawn() }
             }) {
                 val words = Formulas.tex(source)
-                val pieces = Formulas.pieces(words).map { source.replaceFirst(words, it) }.takeIf { it.size > 1 && it.all { piece -> Formulas.read(piece).drawable } }?.mapNotNull(::picture)
-                if (pieces == null || pieces.size < 2 || pieces.size != Formulas.pieces(words).size) null else {
+                val parts = Formulas.pieces(words).map { source.replaceFirst(words, it) }
+                val pieces = if (parts.size < 2) emptyList() else parts.mapNotNull { if (Formulas.read(it).drawable) picture(it, whole) else null }
+                if (pieces.isEmpty() || pieces.size != parts.size) null else {
                     val widths = pieces.map { it.size.contentWidthPx }
                     BrokenFormula(pieces, FormulaLines(widths, max(0f, size.contentWidthPx - widths.sum()) / (widths.size - 1), with(density) { style.fontSize.toPx() }))
                 }
             }
         }
-        sources.mapNotNull { source -> picture(source)?.let { source to it } }.toMap()
+        sources.mapNotNull { source -> picture(source, source)?.let { source to it } }.toMap()
     }
+    return if (failed.isEmpty()) available else available.filterKeys { it !in failed }
 }
 
 internal fun Map<String, FormulaPicture>.inline(): Map<String, InlineTextContent> = entries.associate { Formulas.id(it.key) to it.value.inline }
@@ -372,10 +384,12 @@ internal fun FormulaWords(words: AnnotatedString, style: TextStyle, share: Float
         out
     }
     @Composable fun line(part: AnnotatedString) = text(part, if (Formulas.marks(part).isEmpty()) Modifier else Modifier.semantics { contentDescription = Formulas.said(part) }, inline)
-    if (parts.size == 1 && parts[0].first != null) return line(parts[0].first!!)
+    val single = parts.singleOrNull()?.first
+    if (single != null) return line(single)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((part, source) in parts) if (part != null) line(part) else {
-            val picture = pictures.getValue(source!!)
+        for ((part, source) in parts) if (part != null) line(part) else if (source != null) {
+            val picture = pictures[source]
+            if (picture == null) { line(AnnotatedString(source)); continue }
             Box(if (centred) Modifier.fillMaxWidth() else Modifier, contentAlignment = Alignment.Center) {
                 val scroll = rememberScrollState()
                 // What it has, before the scrolling gives it as much as it wants.
