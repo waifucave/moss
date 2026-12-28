@@ -50,38 +50,11 @@ Var mossCoreSelf
   !insertmacro mossHookLog "$INSTDIR: the engine's processes: exit $0: $1"
 !macroend
 
-; The installer carries identical Electron files once. Copy from this installation
-; only, after extraction (including its fallback), replacing any old version.
-!macro mossHostCopy REL
-  System::Call 'kernel32::CopyFileW(w "$INSTDIR\${REL}", w "$INSTDIR\resources\host\${REL}", i 0) i .r0'
-  ${If} $0 == 0
-    SetErrorLevel 1
-    Abort "$(decompressionFailed)"
-  ${EndIf}
-!macroend
-
-; Run before registration, independently of electron-builder's own customFiles_x64
-; (generated if the app contains media it packs separately).
-!macro mossHostFiles
-  !define MOSS_HOST_FILES_HANDLED
-  Push $0
-  !include "${PROJECT_DIR}\out\host-copies.nsh"
-  Pop $0
-  !ifdef ESTIMATED_SIZE
-    !define /math MOSS_INSTALLED_KB ${ESTIMATED_SIZE} + ${MOSS_HOST_COPY_KB}
-    !undef ESTIMATED_SIZE
-    !define ESTIMATED_SIZE ${MOSS_INSTALLED_KB}
-  !endif
-!macroend
-
 ; "Open with" for any file (it goes into a message, unsent): listed there beside the others, and never made the program a file opens with
 ; by itself, which electron-builder's own fileAssociations would do.
 !macro customInstall
   !ifndef MOSS_UNPACKS_BESIDE
     !error "packaging/windows/unpack-and-move.nsh wasn't used: electron-builder unpacked and copied the program its own way"
-  !endif
-  !ifndef MOSS_HOST_FILES_HANDLED
-    !error "the Windows installer did not restore the host's shared files"
   !endif
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}" "FriendlyAppName" "${PRODUCT_NAME}"

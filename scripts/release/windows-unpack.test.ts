@@ -35,13 +35,11 @@ test("both installers use ours before the program is unpacked, and the compiler 
 
 test("only MOSS restores the host files at the common end of extraction, before registration", () => {
   const unpack = codeOf("unpack-and-move.nsh");
-  expect(unpack.slice(unpack.indexOf("DoneExtract7za:"))).toContain("!insertmacro mossHostFiles");
-  expect(codeOf("installer.nsh")).not.toContain("!macro mossHostFiles");
-  const moss = codeOf("installer-moss.nsh");
-  expect(moss).toContain("!macro mossHostFiles");
-  expect(moss).toContain('!include "${PROJECT_DIR}\\out\\host-copies.nsh"');
-  expect(moss).toContain("!ifndef MOSS_HOST_FILES_HANDLED");
-  expect(moss).not.toContain("!macro customFiles_x64");
+  const end = unpack.slice(unpack.indexOf("DoneExtract7za:"));
+  const moss = Bun.YAML.parse(readFileSync(join(ROOT, "apps/moss/electron-builder.yml"), "utf8")) as { appId: string };
+  expect(end.slice(2, 5)).toEqual([`!if "\${APP_ID}" == "${moss.appId}"`, "Push $0", '!include "${PROJECT_DIR}\\out\\host-copies.nsh"']);
+  expect(unpack).toContain("!macro mossHostCopy REL");
+  expect(unpack).not.toContain("!macro customFiles_x64");
 });
 
 test("ours moves, and keeps electron-builder's own copying for what can't be moved", () => {
