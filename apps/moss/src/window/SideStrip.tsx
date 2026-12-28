@@ -56,7 +56,7 @@ export function SideStrip(now: {
   const file = shown?.id === "files" ? props.file : undefined;
   const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
   return (
-    <aside className="side" aria-label={windowText("moss.bots.named.moreOf", { name: bot.name })} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
+    <aside id="bot-sidebar" className="side" aria-label={windowText("moss.bots.named.moreOf", { name: bot.name })} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
       {shown !== undefined ? (
         <section className="side__page" data-page={shown.id === "files" && file === undefined ? "library" : undefined}>
           {/* The Library is a page of its own, with its own title: here only the way back to the chat. */}
@@ -190,5 +190,8 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
 
 /** The button at the very corner that opens it. */
 export function SideButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
-  return <button type="button" className="round-button" aria-label={open ? windowText("moss.bots.closeTheSidebar") : windowText("moss.bots.openTheSidebar")} title={windowText("moss.bots.sidebar")} aria-expanded={open} onClick={onOpen}><MossIcon name="panel" size={22} /></button>;
+  return <button type="button" className="round-button" aria-label={open ? windowText("moss.bots.closeTheSidebar") : windowText("moss.bots.openTheSidebar")} title={windowText("moss.bots.sidebar")} aria-controls="bot-sidebar" aria-expanded={open} onClick={(event) => {
+    onOpen();
+    if (!open && event.detail === 0) requestAnimationFrame(() => document.querySelector<HTMLElement>("#bot-sidebar:not([inert]) .side__rail button")?.focus({ preventScroll: true }));
+  }}><MossIcon name="panel" size={22} /></button>;
 }

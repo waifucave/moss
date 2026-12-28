@@ -1050,8 +1050,47 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
   return scenes.slice(Math.floor((scenes.length * (i! - 1)) / n!), Math.floor((scenes.length * i!) / n!));
 }
 
+/** Check the space left by the native caption, even when its buttons aren't part of the offscreen picture. */
+const DESKTOP_BAR = `(() => {
+  const bar = document.querySelector(".window"), actions = document.querySelector(".conversation__actions");
+  const r = actions.getBoundingClientRect(), page = document.querySelector(".middle").getBoundingClientRect();
+  const native = navigator.windowControlsOverlay;
+  const area = native?.visible ? native.getTitlebarAreaRect() : null;
+  const end = area && area.width ? area.right : innerWidth;
+  if (r.left < (area?.x ?? 0) || r.right > end || r.top < 0 || r.bottom > page.top || page.top < 44)
+    throw new Error("The bar's actions are outside the free caption area " + [r.left, r.right, end, r.bottom, page.top]);
+  if (getComputedStyle(bar, "::before").getPropertyValue("-webkit-app-region") !== "drag" || getComputedStyle(actions).getPropertyValue("-webkit-app-region") !== "no-drag")
+    throw new Error("The bar and its buttons need separate drag regions");
+  if (document.querySelector(".strip, .top-tabs")) throw new Error("A waiting strip or file tabs cover the chat");
+  if (bar.hasAttribute("data-small")) {
+    if (!actions.querySelector(".small-stop") || !actions.querySelector(".icon-button")) throw new Error("Missing small window actions");
+    return;
+  }
+  const bell = actions.querySelector(".bell > button"), side = actions.querySelector("[aria-controls=bot-sidebar]");
+  for (const b of [bell, side]) {
+    const box = b.getBoundingClientRect();
+    if (!b.getAttribute("aria-label") || box.width !== 28 || box.height !== 28 || !b.contains(document.elementFromPoint(box.x + 14, box.y + 14)))
+      throw new Error("The window button lacks a name or its own hit area");
+  }
+  if (!bell.querySelector("[data-new]")) throw new Error("Missing waiting dot");
+})()`;
+
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "desktop-bar" || only === "desktop-bar-before") {
+    const go = { bot: "maple", panel: false }, before = only === "desktop-bar-before";
+    const run = before ? undefined : DESKTOP_BAR;
+    return [
+      { name: "desktop-bar-chat", go, run },
+      { name: "desktop-bar-side", go, run, press: ".conversation__actions > .round-button", after: `(async () => {
+        await Promise.all(document.getAnimations().filter(a => a.effect?.target?.classList?.contains("window")).map(a => a.finished));
+        if (!document.querySelector('.window[data-side="thin"]')) throw new Error("The sidebar did not open");
+      })()` },
+      { name: "desktop-bar-bell", go, run: before ? `document.querySelector(".bell > button").click()` : expectStrip(2) + BELL_CHECK() },
+      { name: "desktop-bar-contrast", go, media: { "forced-colors": "active", "prefers-contrast": "more" }, run: (run ?? "") + '; document.querySelector(".bell > button").focus()' },
+      { name: "small-window-desktop-bar", go, run },
+    ];
+  }
   if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
     const box = document.querySelector(".composer textarea");
     const paste = (file) => {
@@ -1467,13 +1506,14 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "paste-picture" || only === "photo-row" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
           if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);
           const small = scene.name.startsWith("small-window");
+          if (small && only?.startsWith("desktop-bar") && size.name === "wide") continue;
           engine.setSmall(small);
           win.setMinimumSize(small ? SMALL_MIN.width : 640, small ? SMALL_MIN.height : 480);
           if (small) win.setContentSize(SMALL_SIZE.width, SMALL_SIZE.height); else if (win.getContentSize()[0] === SMALL_SIZE.width) win.setContentSize(size.width, size.height);

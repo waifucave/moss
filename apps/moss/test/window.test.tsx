@@ -923,6 +923,21 @@ describe("MOSS's window", () => {
     away.unmount();
   });
 
+  test("a keyboard press enters the sidebar and Escape returns to its button", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const button = r.container.querySelector<HTMLButtonElement>('[aria-controls="bot-sidebar"]')!;
+    button.focus();
+    await act(async () => { button.click(); });
+    await act(async () => { await new Promise<void>((done) => requestAnimationFrame(() => done())); });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const first = r.container.querySelector<HTMLButtonElement>("#bot-sidebar .side__rail button")!;
+    expect(document.activeElement === first).toBe(true);
+    await act(async () => { fireEvent.keyDown(first, { key: "Escape" }); });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement === button).toBe(true);
+    r.unmount();
+  });
+
   test("the hidden dock edge contributes no negative margins to the card strip", async () => {
     const { measureRoom } = await import("../src/window/cards/CardFrame");
     const column = document.createElement("main");

@@ -286,7 +286,10 @@ export function App() {
     onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
     onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
     onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = tabs.files.map((f) => f.key), at = tabs.front === undefined ? (by > 0 ? -1 : 0) : all.indexOf(tabs.front.key); tabs.show(all[(at + by + all.length) % all.length]); },
-    onClose: library ? () => setSide({ open: true }) : side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
+    onClose: library ? () => setSide({ open: true }) : side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => {
+      if (document.activeElement?.closest("#bot-sidebar")) document.querySelector<HTMLElement>('[aria-controls="bot-sidebar"]')?.focus({ preventScroll: true });
+      setSide({ open: false });
+    } : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
   });
   const toBot = useCallback((id: string) => { setSide({ open: false }); setPage({ bot: id }); }, []);
   const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);

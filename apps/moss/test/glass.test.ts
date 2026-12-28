@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tokenInfo } from "@waifucave/moss-plugin-sdk";
-import { CLEAR_BACKING, materialOf, materialOptions } from "../src/main/window-plan";
+import { CLEAR_BACKING, materialOf, materialOptions, titleBar } from "../src/main/window-plan";
 
 const here = import.meta.dir;
 const css = readFileSync(join(here, "..", "src", "window", "window.css"), "utf8");
@@ -23,6 +23,18 @@ function token(scheme: "light" | "dark", name: string): string | undefined {
 const norm = (v: string | undefined): string | undefined => (v === undefined ? undefined : v.toLowerCase());
 
 describe("the window's material", () => {
+  test("native buttons keep the bar's height and colours, and Wayland keeps the compositor's frame", () => {
+    const base = { wayland: false, material: "none", dark: false } as const;
+    for (const platform of ["win32", "linux"] as const) {
+      expect(titleBar({ ...base, platform })).toEqual({ titleBarStyle: "hidden", titleBarOverlay: { height: 44, color: token("light", "--list-bg"), symbolColor: "#111111" } });
+      expect(titleBar({ ...base, platform, dark: true }).titleBarOverlay).toEqual({ height: 44, color: token("dark", "--list-bg"), symbolColor: "#F2F2F2" });
+    }
+    const windows = { ...base, platform: "win32", material: "acrylic" } as const;
+    expect(titleBar(windows).titleBarOverlay).toMatchObject({ color: "#00000000" });
+    expect(titleBar({ ...windows, contrast: { solid: "#000000", symbol: "#FFFF00" } }).titleBarOverlay).toEqual({ height: 44, color: "#000000", symbolColor: "#FFFF00" });
+    expect(titleBar({ ...base, platform: "linux", wayland: true })).toEqual({ frame: true });
+    expect(titleBar({ ...base, platform: "darwin" })).toEqual({ titleBarStyle: "hiddenInset", trafficLightPosition: { x: 9, y: 13 } });
+  });
   const real = { platform: "darwin" as const, headless: false, offscreen: false };
   test("only a visible macOS or supported Windows window has one", () => {
     expect(materialOf(real)).toBe("vibrancy");
