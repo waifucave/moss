@@ -272,6 +272,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const req = wished.session !== undefined && this.#isPrivate?.(wished.session) === true ? { ...wished, computersOnly: { thisOnly: true as const } } : wished;
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     const auto = await this.#decide(req);
+    if (this.#closed) return { allowed: false, by: "cancelled" };
     if (auto) return auto;
     // Stopped while the reviewer judged it: no card is raised, so none is left open (#267's review item 3).
     if (opts.signal?.aborted) return { allowed: false, by: "cancelled" };
@@ -383,7 +384,9 @@ export class MossApprovalBroker implements ApprovalBroker {
    *  raises a card; the reviewer is asked as `request` asks it. A closed broker answers `cancelled`. */
   async decideOnly(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
     if (this.#closed) return { allowed: false, by: "cancelled" };
-    return this.#decide(req);
+    const decision = await this.#decide(req);
+    // Shutdown may have drained the pending cards while the reviewer was working.
+    return this.#closed ? { allowed: false, by: "cancelled" } : decision;
   }
 
   /** Raises the card for a request `decideOnly` left to a card, without waiting for it (lane M4: a bot's command that

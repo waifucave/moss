@@ -357,6 +357,22 @@ describe("a bot's tool calls through the broker", () => {
 });
 
 describe("the broker's close (INT, #292 review: the daemon closes it first at the stop)", () => {
+  test("shutting down during review leaves no late card and tells both callers it was cancelled", async () => {
+    let finish!: (v: "unavailable") => void;
+    const review = new Promise<"unavailable">((resolve) => { finish = resolve; });
+    const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask-risky", reviewer: () => review });
+    const events: string[] = [];
+    b.watch((e) => events.push(e.type));
+    const requested = b.request(bash()), decision = b.decideOnly(bash());
+    await Bun.sleep(0);
+    b.close();
+    finish("unavailable");
+    await Bun.sleep(0);
+    expect(events).toEqual([]);
+    expect(b.cards()).toEqual([]);
+    for (const result of await Promise.all([requested, decision])) expect(result).toEqual({ allowed: false, by: "cancelled" });
+  });
+
   test("an open card is cancelled, and a request after the close is refused without a card", async () => {
     const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask" });
     const pending = b.request(bash());
