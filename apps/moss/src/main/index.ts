@@ -31,6 +31,7 @@ import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
+import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, CardNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
@@ -2022,8 +2023,8 @@ function wireSealed(): void {
     const s = sealedSender(event, a?.token);
     const cardId = s === undefined ? undefined : sealed.cardOf(s.token);
     const client = connection.client;
-    if (cardId === undefined || client === undefined) return { state: "failed", why: windowText("moss.bots.engine.noReview") };
-    return client.request("plugin.review", { card: cardId, ...(a.peek === true ? { peek: true } : {}) }, 15_000).catch(() => ({ state: "failed", why: windowText("moss.bots.engine.reviewFailed") }));
+    const ask = cardId === undefined || client === undefined ? undefined : () => client.request<{ state: string }>("plugin.review", { card: cardId, ...(a.peek === true ? { peek: true } : {}) }, 15_000);
+    return reviewAnswer(a.peek === true, ask, { none: windowText("moss.bots.engine.noReview"), failed: () => windowText("moss.bots.engine.reviewFailed") });
   });
 }
 

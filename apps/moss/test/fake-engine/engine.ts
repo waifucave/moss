@@ -879,6 +879,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "session.detach":
         c.attached.delete(String(params.id));
         return { ok: true };
+      case "plugin.review":
+        return { state: "idle", pluginId: "deck", model: "anthropic/claude-haiku-5-5" };
       case "plugin.ui":
         return { plugins: [] };
       case "plugin.update":

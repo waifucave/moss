@@ -58,6 +58,7 @@ import { fileLine } from "./file-log";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
+import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
@@ -1178,11 +1179,9 @@ async function ready(): Promise<void> {
     // read back to that page alone, as text.
     sealedReview: async (token: string, peek: boolean) => {
       const cardId = sealed.cardOf(token);
-      if (cardId === undefined || sealed.elementOf(token) !== "own") return { state: "failed", why: "This card can't be reviewed here." };
-      const client = pair.client;
-      if (client === undefined) return { state: "failed", why: "MOSS Code isn't running." };
-      return client.request<{ state: string; report?: string; why?: string; model?: string }>("plugin.review", { card: cardId, ...(peek ? { peek: true } : {}) }, 15_000)
-        .catch((err: unknown) => ({ state: "failed", why: err instanceof Error ? err.message.slice(0, 300) : "The review couldn't start." }));
+      const client = pair.client, here = cardId !== undefined && sealed.elementOf(token) === "own";
+      const ask = !here || client === undefined ? undefined : () => client.request<{ state: string; report?: string; why?: string; model?: string }>("plugin.review", { card: cardId, ...(peek ? { peek: true } : {}) }, 15_000);
+      return reviewAnswer(peek, ask, { none: here ? "MOSS Code isn't running." : "This card can't be reviewed here.", failed: (err) => (err instanceof Error ? err.message.slice(0, 300) : "The review couldn't start.") });
     },
     sealedSize: (token: string, height: number) => {
       for (const [cardId, own] of fallbacks.entries()) {
