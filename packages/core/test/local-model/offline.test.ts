@@ -21,11 +21,11 @@ const until = async (what: () => boolean, why: string): Promise<void> => { for (
 /** A computer with a network that can be taken away, some bots on a provider out on the internet, and the person. */
 function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; model?: string } = {}) {
   const home = o.home ?? temp();
-  const s = { online: o.online ?? false, setting: o.setting ?? ("ask" as WhenOffline), local: true, routines: false, model: o.model ?? "anthropic/claude" };
+  const s = { online: o.online ?? false, setting: o.setting ?? ("ask" as WhenOffline), local: true, room: true, routines: false, model: o.model ?? "anthropic/claude" };
   const cards: { id: string; session: string; answer(allow: boolean): void; open: boolean }[] = [];
   const asked = { own: [] as string[], small: [] as string[] };
   const offline: Offline = new Offline({
-    home, setting: () => s.setting, routines: () => s.routines, canAnswer: () => s.local, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, lookMs: 10,
+    home, setting: () => s.setting, routines: () => s.routines, canAnswer: () => s.local, hasRoom: () => s.room, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, lookMs: 10,
     ask: (session, answered) => { const card = { id: `card_${cards.length + 1}`, session, open: true, answer: (allow: boolean) => { card.open = false; answered(allow); } }; cards.push(card); return card.id; },
     withdraw: (id) => { cards.find((c) => c.id === id)!.open = false; },
     link: { interfaces: () => (s.online ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => s.online, env: {} },
@@ -163,6 +163,16 @@ describe("no internet: decided in Settings", () => {
     await until(() => c.asked.small.length === 1, "answered");
     expect(c.cards).toEqual([]);
     expect(c.notes("luna").map((n) => n.warning)).toEqual([LOCAL_MODEL_NOTE]);
+  });
+  test("Always, with too little free memory for it now: the message waits instead of failing, and is answered once there is room", async () => {
+    const c = computer({ setting: "always" });
+    c.s.room = false;
+    await c.say("luna", "one");
+    await until(() => c.notes("luna").length === 1, "said that it waits");
+    await Bun.sleep(60);
+    expect([c.asked.small, c.host.waiting("b_luna"), c.ends("luna").length]).toEqual([[], 1, 1]);
+    c.s.room = true;
+    await until(() => c.asked.small.length === 1, "answered");
   });
   test("Never: waits without a card, says so, and is sent when the connection is back", async () => {
     const c = computer({ setting: "never" });

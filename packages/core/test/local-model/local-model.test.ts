@@ -404,6 +404,19 @@ describe("the local model on this computer", () => {
     expect((await ask()).status).toBe(200);
   }, 60_000);
 
+  test("whether it has room to answer now follows the memory that is free; one that runs has it already", async () => {
+    let free = 1;
+    const f = fakeLocalModel({ freeGb: () => free });
+    expect(f.service.hasRoom()).toBe(false);
+    await f.service.apply();
+    expect([f.service.state().state, f.service.hasRoom()]).toEqual(["ready", false]);
+    free = 4;
+    expect(f.service.hasRoom()).toBe(true);
+    await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) }).then((r) => r.text());
+    free = 1;
+    expect(f.service.hasRoom()).toBe(true);
+  });
+
   test("a computer with too little memory: never offered, and the reason in plain words", async () => {
     const f = fakeLocalModel({ totalGb: 4 });
     await f.service.apply();
@@ -586,6 +599,25 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
       const c = control();
       expect((await d.turn(user("hello"), c)).said).toBe(message);
       expect(c.records.find((r) => r.type === "agent_error")!["message"]).toBe(message);
+      await d.stop();
+      await f.service.close();
+    }
+  }, 60_000);
+
+  test("an engine that ends each time it answers, and one this system can't start: said soon and as that, not after a dozen starts", async () => {
+    const other = join(temp(), "another-system");
+    writeFileSync(other, "\x7fELF of another system", { mode: 0o755 });
+    for (const [o, message, starts] of [
+      [{ crashes: true }, "The local model stopped while it was answering. Try again, or choose another model.", 3],
+      [{ program: other }, "The local model couldn't start on this environment. Try again, or choose another model.", 0],
+    ] as const) {
+      const f = fakeLocalModel(o);
+      await f.service.apply();
+      const d = driverFor(temp());
+      const c = control();
+      expect((await d.turn(user("hello"), c)).said).toBe(message);
+      expect(c.records.find((r) => r.type === "agent_error")!["message"]).toBe(message);
+      expect(f.starts()).toBe(starts);
       await d.stop();
       await f.service.close();
     }

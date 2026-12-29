@@ -22,7 +22,7 @@ import { whyNotNow } from "./moment";
 import { attachedPicture } from "./pictures";
 import { clearReading, readingDir, setForgetting } from "./reading";
 import { localModelFolders, modelFilesOf } from "./where";
-import { computerMemory, createLocalEngine, LOCAL_ENGINE, LocalEngineError, localModelCatalog, memoryRefusal, openLocalEngineDoor, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
+import { computerMemory, createLocalEngine, LOCAL_ENGINE, LOCAL_ENGINE_IDLE_MS, LocalEngineError, localModelCatalog, memoryRefusal, openLocalEngineDoor, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
 
 export type LocalModelState =
   /** Here, and on. */
@@ -73,6 +73,11 @@ const SERVER = process.platform === "win32" ? `${LOCAL_ENGINE.executable}.exe` :
 const SWAP_MS = 10_000;
 /** Until the turn that found the files gone has its answer: the door it came through closes with the look for them. */
 const ANSWERED_MS = 200;
+/** How often an engine that ended while it answered is started again for what asks on: a start reads the whole model. */
+const STARTS_MOST = 3;
+/** Said in place of a further start (the agent SDK's door says the same of the one before). */
+export const STOPPED_TEXT = "The local model stopped while it was answering.";
+export const NOT_STARTED_TEXT = "The local model couldn't start on this computer.";
 
 export class LocalModelService {
   readonly #o: LocalModelServiceOptions;
@@ -151,6 +156,9 @@ export class LocalModelService {
     return { state: !this.#o.enabled() ? "off" : this.#engine !== undefined ? "ready" : "coming", ...named };
   }
 
+  /** Whether there is memory for it now: one that runs has its own. */
+  hasRoom(): boolean { return this.#refusal() === undefined; }
+
   /** Where its files stand; undefined where this build or this computer has no use for them. One that runs from an app here is here. */
   files(): ModelFilesState | undefined {
     if (this.state().state === "unavailable") return undefined;
@@ -167,12 +175,32 @@ export class LocalModelService {
     return true;
   }
 
-  /** The engine as the door has it: looked at before a start, so files that are gone are said and looked for, not failed on until MOSS starts again. */
+  /** The engine as the door has it. A session asks again by itself for minutes where it hears of no reason, and each time the model would be loaded anew, so
+   *  what won't change is said as such at once: files that are gone (and are looked for, with no restart), a program that this system doesn't start, and an
+   *  engine that keeps ending while it answers. */
   #startable(engine: LocalEngine): LocalEngine {
+    const idleMs = this.#o.engine?.idleMs ?? LOCAL_ENGINE_IDLE_MS;
+    let answered: number | undefined, ended = 0;
     return {
       ...engine,
       acquire: async (signal, chat) => {
-        if (engine.state() !== "off" || await this.#stands()) return engine.acquire(signal, chat);
+        // Off sooner after an answer than it is ever let go: it ended by itself.
+        ended = engine.state() === "off" && answered !== undefined && Date.now() - answered < idleMs ? ended + 1 : 0;
+        if (ended >= STARTS_MOST) {
+          ended = 0;
+          answered = undefined;
+          throw new LocalEngineError("stopped", STOPPED_TEXT);
+        }
+        if (engine.state() !== "off" || await this.#stands()) {
+          try {
+            const lease = await engine.acquire(signal, chat);
+            return { ...lease, release: (tokens) => { answered = Date.now(); lease.release(tokens); } };
+          } catch (err) {
+            if (err instanceof LocalEngineError || signal?.aborted === true) throw err;
+            this.#o.log?.(`the local model's engine wasn't started: ${err instanceof Error ? err.message : String(err)}`);
+            throw new LocalEngineError("start-failed", NOT_STARTED_TEXT);
+          }
+        }
         setTimeout(() => { if (this.#engine === engine) void this.apply().then(() => this.#o.changed?.()); }, ANSWERED_MS).unref?.();
         throw new LocalEngineError("not-installed", FILES_GONE_TEXT);
       },

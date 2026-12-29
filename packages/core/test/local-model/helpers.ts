@@ -56,16 +56,16 @@ export interface FakeLocal {
   orders(): string[];
 }
 
-export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number; /** The most of a request, in characters, that fits its window. */ window?: number; /** It ends at once at its start, with this said. */ dies?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
+export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number | (() => number); /** The most of a request, in characters, that fits its window. */ window?: number; /** It ends at once at its start, with this said. */ dies?: string; /** It ends without a word when it is asked. */ crashes?: true; /** What is started in its place. */ program?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
   const log = join(temp(), "log");
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const service = new LocalModelService({
     dir: stagedFolder(o.files === undefined), model: madeUpModel(), ...(o.files === undefined ? {} : { files: o.files }), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
     engine: {
       ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
-      memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: (o.freeGb ?? 8) * GIB }),
-      launch: (args: string[], env: Record<string, string>) => spawn(process.execPath, [join(import.meta.dir, "fake-llama-server.mjs"), ...args],
-        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }) }, stdio: ["ignore", "ignore", "pipe"] }),
+      memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: (typeof o.freeGb === "function" ? o.freeGb() : o.freeGb ?? 8) * GIB }),
+      launch: (args: string[], env: Record<string, string>) => spawn(o.program ?? process.execPath, [...(o.program === undefined ? [join(import.meta.dir, "fake-llama-server.mjs")] : []), ...args],
+        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }), ...(o.crashes === undefined ? {} : { FAKE_CRASH: "1" }) }, stdio: ["ignore", "ignore", "pipe"] }),
     },
   });
   cleanups.push(() => service.close());

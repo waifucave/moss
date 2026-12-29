@@ -2864,6 +2864,7 @@
 "The lines of this change weren’t kept." = "The lines of this change weren’t kept.";
 "The link ended. This tab will close when you leave." = "The link ended. This tab will close when you leave.";
 "The local model couldn't start on this environment. Try again, or choose another model." = "The local model couldn't start on this environment. Try again, or choose another model.";
+"The local model stopped while it was answering. Try again, or choose another model." = "The local model stopped while it was answering. Try again, or choose another model.";
 "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment." = "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.";
 "The main agent stops. Every session stays and goes on by itself." = "The main agent stops. Every session stays and goes on by itself.";
 "The main environment" = "The main environment";

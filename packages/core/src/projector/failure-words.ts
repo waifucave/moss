@@ -13,7 +13,7 @@ import { classifyResult, historyDetail, isDataSharingRefusal, NOT_OPENED_AGAIN, 
  * `errors.ts` has made a code of. The runtime's class is asked first where it says more than the code: an account without credit comes as
  * a 400, and a provider that went silent has the code of one that can't be reached.
  */
-type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key" | "data_sharing" | "local_memory" | "local_start" | "local_moved" | "local_long";
+type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key" | "data_sharing" | "local_memory" | "local_start" | "local_stopped" | "local_moved" | "local_long";
 
 export interface Provider { name: string; /** A server on the person's own environment (Ollama, LM Studio). */ local: boolean }
 
@@ -72,6 +72,7 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   data_sharing: () => "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.",
   local_memory: () => "There isn't enough free memory for the local model right now. Close something, then try again.",
   local_start: () => "The local model couldn't start on this environment. Try again, or choose another model.",
+  local_stopped: () => "The local model stopped while it was answering. Try again, or choose another model.",
   local_moved: () => "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.",
   local_long: () => "That was too much for the local model at once. Send less, or choose another model.",
   aborted: () => "The answer was stopped before it was finished.",
@@ -93,6 +94,7 @@ const NOT_SENT = "provider request failed (capability)";
 const LOCAL_SAYS: readonly [RegExp, Kind][] = [
   [/enough free memory for the local model/, "local_memory"],
   [/The local model's files were moved or deleted/, "local_moved"],
+  [/The local model stopped while it was answering/, "local_stopped"],
   [/The local model (?:couldn't start|took too long to start|was stopped while it was starting)/, "local_start"],
 ];
 

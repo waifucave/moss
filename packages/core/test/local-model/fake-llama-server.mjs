@@ -3,6 +3,7 @@
 //   "read <path>"  asks for a Read of that path; after a tool result it answers with the result's first line
 //   FAKE_WINDOW    a request longer than so many characters is refused as the real one refuses what its context doesn't hold
 //   FAKE_DIES      it ends at its start and says this
+//   FAKE_CRASH     it ends without a word when it is asked
 //   anything else  answers "Local: <the last line asked>"
 import { createServer } from "node:http";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -31,6 +32,7 @@ const server = createServer(async (req, res) => {
     return void res.end(JSON.stringify({ n_restored: 900 }));
   }
   say(`ask ${body}`);
+  if (process.env.FAKE_CRASH) process.exit(9);
   const { messages } = JSON.parse(body);
   if (process.env.FAKE_WINDOW && JSON.stringify(messages).length > Number(process.env.FAKE_WINDOW)) {
     res.writeHead(400, { "content-type": "application/json" });
