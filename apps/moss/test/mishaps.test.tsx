@@ -153,3 +153,15 @@ test("the Return that takes a word from an input method sets no plugin setting",
   await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
   expect(sent).toEqual(["みなと"]);
 });
+
+test("Escape keeps a bot's settings open over instructions typed and not saved", async () => {
+  let closed = 0;
+  const r = await botPanel("instructions", { botInstructions: async () => ({ text: "Be brief." }) }, () => { closed++; });
+  const field = r.container.querySelector<HTMLTextAreaElement>("[data-instructions-text]")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "Be brief and kind." } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+  expect(closed).toBe(0);
+  await act(async () => { fireEvent.change(field, { target: { value: "Be brief." } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+  expect(closed).toBe(1);
+});
