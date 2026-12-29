@@ -154,7 +154,7 @@ struct ProjectHome: View {
                 }
             }
             Section("Message all active sessions") {
-                TextField("Message", text: $draft, axis: .vertical).lineLimit(2...8)
+                TextField("Message", text: $draft, axis: .vertical).lineLimit(2...8).accessibilityIdentifier("project-message")
                     .disabled(busy).onChange(of: draft) { _, _ in sendingID = UUID().uuidString }
                 Button("Send to all sessions") {
                     let text = draft, key = sendingID

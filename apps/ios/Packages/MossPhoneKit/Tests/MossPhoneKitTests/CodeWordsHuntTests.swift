@@ -47,9 +47,10 @@ final class CodeWordsHuntTests: XCTestCase {
         XCTAssertEqual(["starting", "ready", "prompting", "cancelling", "idle", "stopped", "failed"].map { phoneText($0.capitalized) },
                        ["開始中", "準備完了", "作業中", "停止中", "待機中", "停止済み", "失敗"])
 
-        let client = FakeEngineClient(scenario: .branches)
-        let listed = try await client.sessions().first { $0.id == "c2" }
-        let folders = FoldersModel(row: try XCTUnwrap(listed), client: NoFoldersClient())
+        // A side chat is given none.
+        let client = FakeEngineClient(scenario: .sideChats)
+        let listed = try await client.sessions().first { $0.id == "side1" }
+        let folders = FoldersModel(row: try XCTUnwrap(listed), client: client)
         await folders.load()
         XCTAssertEqual(folders.refused, "このセッションにはフォルダを追加できません。")
     }
