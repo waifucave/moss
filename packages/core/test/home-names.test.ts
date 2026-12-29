@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
+import { spawnPlan } from "../src/agents/process/spawn-plan";
 import { launcherText } from "../src/browser/own-browser";
 import { linkPath, placeLink } from "../src/cli-path/link";
 import { HookRunner } from "../src/plugins/hook-runner";
@@ -79,8 +80,8 @@ describe.each(NAMES)("a person called %s", (name) => {
     expect([r.status, r.stdout.trim(), r.reason]).toEqual(["ok", "the hook ran, another file refused", undefined]);
   });
 
-  test("the program a browser starts for OpenSky's extension, and the moss command", () => {
-    const { home } = person(name);
+  test("the program a browser starts for OpenSky's extension, and the moss command; on Windows an agent's .cmd too", () => {
+    const { user, home } = person(name);
     const script = join(home, "sky folder", "host.mjs"), launcher = join(home, "bin", win ? "moss-browser-host.cmd" : "moss-browser-host"), socket = join(home, "run", "browser.sock");
     mkdirSync(dirname(script), { recursive: true });
     mkdirSync(join(home, "bin", "daemon"), { recursive: true });
@@ -95,6 +96,12 @@ describe.each(NAMES)("a person called %s", (name) => {
     writeFileSync(engine, readFileSync(process.execPath));
     expect(placeLink(home, engine, "windows")).toBe(true);
     expect(run(linkPath(home, "windows"), ["--version"]).stdout.toString().trim()).toBe(Bun.version);
+    // A coding agent's own .cmd among the person's npm programs.
+    const agent = join(user, "AppData", "Roaming", "npm", "agent.cmd");
+    mkdirSync(dirname(agent), { recursive: true });
+    writeFileSync(agent, "@echo agent %*\r\n");
+    const plan = spawnPlan(agent, ["acp", "two words"]);
+    expect(spawnSync(plan.file, plan.args, { windowsHide: true, windowsVerbatimArguments: plan.verbatim, encoding: "utf8" }).stdout.trim()).toBe('agent "acp" "two words"');
   });
 });
 

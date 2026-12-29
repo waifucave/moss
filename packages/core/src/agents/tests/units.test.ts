@@ -544,6 +544,9 @@ describe("Windows containment (lane C's AgentJob)", () => {
     expect(plan.args[3]).toBe('""C:\\npm\\codex-acp.cmd" "--flag" "a b""');
     expect(() => spawnPlan("C:\\x.cmd", ["a&calc"], "win32")).toThrow();
     expect(() => spawnPlan("C:\\x.bat", ["%PATH%"], "win32")).toThrow();
+    // The program's own path is a place on the disk: an account called "R&D 100%" has its programs in one.
+    expect(spawnPlan("C:\\Users\\R&D 100%\\npm\\codex-acp.cmd", ["acp"], "win32").args[3]).toBe('""C:\\Users\\R&D 100%\\npm\\codex-acp.cmd" "acp""');
+    for (const path of ["C:\\%PATH%\\x.cmd", "C:\\a\"b\\x.cmd", "C:\\a!b\\x.cmd"]) expect(() => spawnPlan(path, [], "win32")).toThrow("path holds");
   });
 
   test.skipIf(process.platform === "win32")("an agent that goes while a long message is written to it breaks the pipe, and the engine goes on", async () => {
