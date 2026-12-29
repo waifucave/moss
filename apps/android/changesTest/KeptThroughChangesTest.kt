@@ -3,10 +3,12 @@ package com.waifucave.moss.phone.changes
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
@@ -32,9 +34,14 @@ class KeptThroughChangesTest {
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }
 
-    @Before @After fun asBefore() { shell("cmd uimode night no"); shell("settings put system font_scale 1.0") }
+    @Before @After fun asBefore() {
+        shell("cmd uimode night no")
+        shell("settings put system font_scale 1.0")
+        // (No languages named: the app goes by the phone's again.)
+        shell("cmd locale set-app-locales " + instrumentation.targetContext.packageName)
+    }
 
-    @Test fun darkAtSunsetAndALargerTextKeepTheScreenAndItsWords() {
+    @Test fun darkAtSunsetALargerTextAndAnotherLanguageKeepTheScreenAndItsWords() {
         val context = instrumentation.targetContext
         val intent = Intent().setClassName(context, context.packageName + ".MainActivity")
             // (MOSS Code calls its conversations sessions.)
@@ -58,6 +65,15 @@ class KeptThroughChangesTest {
             compose.waitForIdle()
             assertSame("a larger text made a new activity", first, now())
             words()
+
+            // The language picked for the app in the phone's own settings (Android 13 and newer), while the screen stands.
+            if (Build.VERSION.SDK_INT >= 33) {
+                shell("cmd locale set-app-locales " + context.packageName + " --locales ja-JP")
+                compose.waitUntil(20_000) { now().resources.configuration.locales[0].language == "ja" }
+                compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("メッセージに追加").fetchSemanticsNodes().isNotEmpty() }
+                assertSame("another language made a new activity", first, now())
+                words()
+            }
         }
     }
 }
