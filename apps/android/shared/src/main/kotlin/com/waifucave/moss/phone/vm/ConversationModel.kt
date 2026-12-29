@@ -234,10 +234,14 @@ class ConversationModel(
     /** The question waiting in this conversation: the composer's place is taken by it. */
     var question by mutableStateOf<AskQuestion?>(null)
         private set
-    var staged by mutableStateOf<List<StagedImage>>(emptyList())
-        private set
-    var stagedFiles by mutableStateOf<List<StagedFile>>(emptyList())
-        private set
+    private var _staged by mutableStateOf<List<StagedImage>>(emptyList())
+    var staged: List<StagedImage>
+        get() = _staged
+        private set(value) { _staged = value; keepAttached() }
+    private var _stagedFiles by mutableStateOf<List<StagedFile>>(emptyList())
+    var stagedFiles: List<StagedFile>
+        get() = _stagedFiles
+        private set(value) { _stagedFiles = value; keepAttached() }
     var isInterrupting by mutableStateOf(false)
         private set
     /** The tab this conversation drives on the computer, if the computer offers watching and there is one: the Browser button shows only then. */
@@ -1217,11 +1221,40 @@ class ConversationModel(
     /** What is attached and can be shown whole, on this phone until it is sent or taken out. */
     private val copies = mutableStateMapOf<String, java.io.File>()
     fun copy(staged: String): java.io.File? = copies[staged]
+    /** Where each staged picture's thumbnail is written: it is read back after the app was ended. */
+    private val smalls = HashMap<String, java.io.File>()
+    private suspend fun keepSmall(staged: String, data: ByteArray) {
+        if (draftStore == null) return
+        withContext(Dispatchers.IO) { runCatching { java.io.File.createTempFile("attached-small-", ".png").apply { writeBytes(data) } }.getOrNull() }?.let { smalls[staged] = it }
+    }
+    /** What is attached goes where the unsent words go, and for as long: by where it is, never its bytes. */
+    private fun keepAttached() {
+        draftStore?.setAttached(
+            _staged.map { Attached(true, it.path, copy = copies[it.path]?.path.orEmpty(), small = smalls[it.path]?.path.orEmpty()) } +
+                _stagedFiles.map { Attached(false, it.path, it.name, it.size, copies[it.path]?.path.orEmpty()) },
+            hostID, draftSessionID,
+        )
+    }
+    // What was attached before the app was ended: a few small files, read at once so that nothing can be sent without them.
+    init {
+        val kept = draftStore?.attached(hostID, draftSessionID).orEmpty()
+        for (one in kept) {
+            java.io.File(one.copy).takeIf { one.copy.isNotEmpty() && it.isFile }?.let { copies[one.path] = it }
+            java.io.File(one.small).takeIf { one.small.isNotEmpty() && it.isFile }?.let { smalls[one.path] = it }
+        }
+        _staged = kept.filter { it.picture }.map { StagedImage(it.path, smalls[it.path]?.let { file -> runCatching { file.readBytes() }.getOrNull() } ?: ByteArray(0)) }
+        _stagedFiles = kept.filter { !it.picture }.map { StagedFile(it.path, it.name, it.size) }
+    }
     private suspend fun keepCopy(staged: String, name: String, data: ByteArray) {
         withContext(Dispatchers.IO) { runCatching { java.io.File.createTempFile("attached-", "." + name.substringAfterLast('.', "jpg")).apply { writeBytes(data) } }.getOrNull() }?.let { copies[staged] = it }
         dropCopies()
+        keepAttached()
     }
-    private fun dropCopies() { (copies.keys - staged.map { it.path }.toSet() - stagedFiles.map { it.path }.toSet()).forEach { copies.remove(it)?.delete() } }
+    private fun dropCopies() {
+        val here = staged.map { it.path }.toSet() + stagedFiles.map { it.path }.toSet()
+        (copies.keys - here).forEach { copies.remove(it)?.delete() }
+        (smalls.keys - here).forEach { smalls.remove(it)?.delete() }
+    }
     // Include queued picks and the gaps between items. A press never races the last file into the message.
     private var adding by mutableStateOf(0)
     private val picking = Mutex()
@@ -1252,6 +1285,7 @@ class ConversationModel(
         if (staged.size >= PICTURES_MOST) { errorText = "A message can carry $PICTURES_MOST pictures. Send these first."; return }
         try {
             val image = StagedImage(client.stageImage(sessionID, data), thumbnail)
+            keepSmall(image.path, thumbnail)
             staged = staged + image
             errorText = null
             keepCopy(image.path, if (com.waifucave.moss.phone.ui.gifBytes(data)) "picture.gif" else "picture", data)
