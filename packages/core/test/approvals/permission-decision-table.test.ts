@@ -1901,28 +1901,28 @@ const THROWING_TABLE: Record<Os, string> = {
 };
 const DRAW_TABLE: Record<Os, string> = {
   macos: `
-  draw-home read-only allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
-  draw-home ask allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
-  draw-home ask-risky allowWrite=7#2bcc8bee denyWrite=579#8eaf7b73 denyRead=294#7805ce79
-  draw-home accept-edits allowWrite=11#e3189112 denyWrite=591#216cdca9 denyRead=294#7805ce79
-  draw-home automatic allowWrite=14#2e0e2c14 denyWrite=596#bcf76513 denyRead=294#7805ce79
-  draw-crowded read-only allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
-  draw-crowded ask allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
-  draw-crowded ask-risky allowWrite=126#93fb7cb6 denyWrite=819#ab8d6973 denyRead=294#8b4769e7
-  draw-crowded accept-edits allowWrite=130#4779039a denyWrite=831#8cfa4136 denyRead=294#8b4769e7
-  draw-crowded automatic allowWrite=127#bea61446 denyWrite=819#3519e08d denyRead=294#8b4769e7
+  draw-home read-only allowWrite=7#2bcc8bee denyWrite=580#aa758aa0 denyRead=294#7805ce79
+  draw-home ask allowWrite=7#2bcc8bee denyWrite=580#aa758aa0 denyRead=294#7805ce79
+  draw-home ask-risky allowWrite=7#2bcc8bee denyWrite=580#aa758aa0 denyRead=294#7805ce79
+  draw-home accept-edits allowWrite=11#e3189112 denyWrite=592#8642188f denyRead=294#7805ce79
+  draw-home automatic allowWrite=14#2e0e2c14 denyWrite=597#50892387 denyRead=294#7805ce79
+  draw-crowded read-only allowWrite=126#93fb7cb6 denyWrite=820#e53c28db denyRead=294#8b4769e7
+  draw-crowded ask allowWrite=126#93fb7cb6 denyWrite=820#e53c28db denyRead=294#8b4769e7
+  draw-crowded ask-risky allowWrite=126#93fb7cb6 denyWrite=820#e53c28db denyRead=294#8b4769e7
+  draw-crowded accept-edits allowWrite=130#4779039a denyWrite=832#2e35e78b denyRead=294#8b4769e7
+  draw-crowded automatic allowWrite=127#bea61446 denyWrite=820#f7ee3a76 denyRead=294#8b4769e7
 `,
   linux: `
-  draw-home read-only allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
-  draw-home ask allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
-  draw-home ask-risky allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
-  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=467#afe178ac denyRead=271#ab5aa192
-  draw-home automatic allowWrite=14#88698a95 denyWrite=473#3fb6ee23 denyRead=271#ab5aa192
-  draw-crowded read-only allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
-  draw-crowded ask allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
-  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
-  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=707#7d936ce5 denyRead=271#adc507cd
-  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=705#95ada69e denyRead=271#adc507cd
+  draw-home read-only allowWrite=7#18af8782 denyWrite=456#cbe8add9 denyRead=271#ab5aa192
+  draw-home ask allowWrite=7#18af8782 denyWrite=456#cbe8add9 denyRead=271#ab5aa192
+  draw-home ask-risky allowWrite=7#18af8782 denyWrite=456#cbe8add9 denyRead=271#ab5aa192
+  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=468#22bfb249 denyRead=271#ab5aa192
+  draw-home automatic allowWrite=14#88698a95 denyWrite=474#c5274ddb denyRead=271#ab5aa192
+  draw-crowded read-only allowWrite=126#988f2532 denyWrite=696#77e646b4 denyRead=271#adc507cd
+  draw-crowded ask allowWrite=126#988f2532 denyWrite=696#77e646b4 denyRead=271#adc507cd
+  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=696#77e646b4 denyRead=271#adc507cd
+  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=708#ca52c340 denyRead=271#adc507cd
+  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=706#7f218ea9 denyRead=271#adc507cd
 `,
   windows: ``,
 };

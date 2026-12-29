@@ -1508,6 +1508,11 @@ export class UiRuntime {
     return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m)).map((m) => this.heldTitle(m));
   }
 
+  /** Which panels those are: two of one title are two. */
+  heldPanelIds(): string[] {
+    return [...this.mounts.entries()].filter(([, m]) => this.holdsUnsaved(m)).map(([id]) => id);
+  }
+
   private holdsUnsaved(m: Mount): boolean {
     return m.kind === "frame" && m.held === true && m.heldSurvivesQuit !== true;
   }

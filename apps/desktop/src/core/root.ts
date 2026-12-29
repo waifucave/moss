@@ -3,7 +3,8 @@
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
 import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
-import { startConnection } from "@waifucave/moss-plugin-sdk/start";
+import { startConnection, type StartNotice } from "@waifucave/moss-plugin-sdk/start";
+import { releaseTitle, releaseWords, type ReleaseNoticeView } from "./release-words";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
@@ -61,7 +62,10 @@ let afterConnection: string | undefined;
 function connecting() {
   // A render window is a picture of the window as it is, never of its opening.
   if (new URLSearchParams(location.search).has("render")) return;
-  if (!dawn && !stage.querySelector("iframe")) {
+  if (!stage.querySelector("iframe")) startPage();
+}
+function startPage(): NonNullable<typeof dawn> {
+  if (!dawn) {
     const host = document.getElementById("moss-start") ?? document.body.appendChild(document.createElement("div"));
     dawn = startConnection(host, "MOSS Code", {
       environment: () => localName,
@@ -73,31 +77,23 @@ function connecting() {
       },
     });
   }
+  return dawn;
 }
 /** The shell has drawn: the start page goes, and the shell is what is under it. */
 function arrive(): void {
   dawn?.stop(true);
   dawn = undefined;
 }
-function note(lines: string[], action?: { label: string; run: () => void }): void {
-  dawn?.stop();
-  dawn = undefined;
+/** What the window says while no shell fills it: on the start page's card, over an empty stage. A surface window (the island's, an overlay) has no
+ *  start page: its line stands alone. */
+function note(n: StartNotice): void {
   stage.replaceChildren();
+  if (info.context.surface === undefined) return startPage().say(n);
   const box = document.createElement("div");
   box.className = "moss-core-note";
   box.setAttribute("role", "status");
-  for (const line of lines) {
-    const p = document.createElement("p");
-    p.textContent = line;
-    box.append(p);
-  }
-  if (action !== undefined) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = action.label;
-    b.addEventListener("click", action.run);
-    box.append(b);
-  }
+  box.append(Object.assign(document.createElement("p"), { textContent: n.line }));
+  if (n.action !== undefined) box.append(Object.assign(document.createElement("button"), { type: "button", textContent: n.action.label, onclick: n.action.run }));
   stage.append(box);
 }
 
@@ -111,19 +107,6 @@ function placeBell(floating: boolean): void {
   if (inShell) notices?.close();
 }
 
-/** What the app says of its release (the main process's `ReleaseNotice`, release.ts): the words, and "Switch now" while a newer app waits. */
-interface ReleaseNoticeView { kind: string; phase?: string; needs?: string; incoming?: string; turns?: number; agents?: number; command?: string; way?: string }
-function releaseWords(n: ReleaseNoticeView): { text: string; action?: { label: string; run: () => void } } {
-  const p = { needs: n.needs ?? "", incoming: n.incoming ?? "", turns: n.turns ?? 0, agents: n.agents ?? 0, command: n.command ?? "" };
-  if (n.kind === "cannot" && n.way !== undefined) return { text: t(`release.cannot-${n.way}`, p) };
-  if (n.kind === "cannot" && n.command !== undefined) return { text: t("release.cannot-reset", p) };
-  if (n.kind === "updating") return { text: t(`release.${n.phase ?? "checking"}`, p) };
-  if (n.kind === "waiting") {
-    return { text: t(p.turns + p.agents > 0 ? "release.waiting-for" : "release.waiting", p), action: { label: t("release.switch-now"), run: () => void root.call("release.switchNow") } };
-  }
-  if (n.kind === "engine-down") return { text: t("release.engine-down", p), action: { label: t("release.retry"), run: () => void root.call("release.retry") } };
-  return { text: t(`release.${n.kind}`, p) };
-}
 const releaseBanner = document.getElementById("moss-release")!;
 /** The release notice as a banner over a shell that is showing (the older app that is already open, updating itself). */
 async function drawRelease(): Promise<void> {
@@ -137,14 +120,15 @@ async function drawRelease(): Promise<void> {
     return;
   }
   if (state?.release === undefined || shown === undefined) { releaseBanner.hidden = true; return; }
-  const w = releaseWords(state.release);
+  const w = releaseWords(state.release, t);
   releaseBanner.hidden = false;
   releaseBanner.append(w.text);
   if (w.action !== undefined) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = w.action.label;
-    b.addEventListener("click", w.action.run);
+    const { call } = w.action;
+    b.addEventListener("click", () => void root.call(call));
     releaseBanner.append(b);
   }
 }
@@ -258,7 +242,7 @@ async function render(): Promise<void> {
   try {
     view = await bridge.resolve(info.mount, info.spot);
   } catch (err) {
-    note([t("root.failed", { error: errorWords(err) })]);
+    note({ title: t("root.failed-title"), line: t("root.failed", { error: errorWords(err) }) });
     return;
   }
   const item = view.items.find((i) => i.kind === "frame");
@@ -275,8 +259,8 @@ async function render(): Promise<void> {
       const release = (state as { release?: ReleaseNoticeView } | undefined)?.release;
       if (release !== undefined) {
         // Behind or ahead of the engine's release: that, and not "Starting MOSS…", is what the window is waiting for.
-        const w = releaseWords(release);
-        note([w.text], w.action);
+        const { text, action } = releaseWords(release, t);
+        note({ title: releaseTitle(release, t), line: text, ...(action !== undefined ? { action: { label: action.label, run: () => void root.call(action.call) } } : {}) });
         syncDrag();
         return;
       }
@@ -284,6 +268,7 @@ async function render(): Promise<void> {
         // "Starting MOSS…" is never the end: after a long time with no daemon the root says so, and what to do (the
         // app keeps trying, and draws the shell as soon as a daemon answers).
         connecting();
+        dawn?.say(undefined);
         const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
         localName = engine?.environment;
         if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : undefined);
@@ -291,10 +276,12 @@ async function render(): Promise<void> {
         return;
       }
     }
-    note(info.context.safeMode ? [t("root.empty-safe")] : [t("root.empty")], info.context.safeMode ? undefined : { label: t("root.restart-safe"), run: () => root.command("restart-safe-mode") });
+    note({ title: t("root.empty-title"), line: t(info.context.safeMode ? "root.empty-safe" : "root.empty"), ...(info.context.safeMode ? {} : { action: { label: t("root.restart-safe"), run: () => root.command("restart-safe-mode") } }) });
     syncDrag();
     return;
   }
+  // What the card said is over: until the shell has drawn, the page waits as at a start.
+  dawn?.say(undefined);
   mount(item);
   syncDrag();
 }
@@ -371,7 +358,7 @@ function onMessage(m: LayerMessage): void {
     stopped = child;
     rendered.delete(child);
     stage.style.cursor = "";
-    note([t("root.stopped")], {
+    note({ title: t("root.stopped-title"), line: t("root.stopped"), action: {
       label: t("root.reload"),
       run: () => void bridge.reload(child).then((url) => {
         if (url === undefined || stopped !== child) return;
@@ -379,7 +366,7 @@ function onMessage(m: LayerMessage): void {
         shown = undefined;
         void render();
       }),
-    });
+    } });
     syncDrag();
   }
 }

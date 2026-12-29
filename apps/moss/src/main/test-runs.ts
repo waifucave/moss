@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { releaseBanner } from "./release";
+import { releaseBanner, updateLine } from "./release";
 import { windowText } from "../shared/window-words";
 import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
 import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
@@ -1747,7 +1747,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
         written.push(file);
       };
       const release = "1.4.0", ways = ["download", "packages", "place", "room"] as const;
-      const says = [...ways.map((way) => ({ name: way as string, ...releaseBanner({ kind: "cannot", needs: release, way }) })), { name: "engine", ...releaseBanner({ kind: "engine-down", incoming: release }) }, { name: "not-started", kind: "unavailable" as const, reason: windowText("moss.bots.connection.notStarted") }];
+      const says = [...ways.map((way) => ({ name: way as string, ...releaseBanner({ kind: "cannot", needs: release, way }) })), { name: "engine", ...releaseBanner({ kind: "engine-down", incoming: release }) }, { name: "not-started", kind: "unavailable" as const, reason: windowText("moss.bots.connection.notStarted") },
+        { name: "notes", ...releaseBanner({ kind: "cannot", needs: release, way: "notes", folder: "/home/sam/.moss", why: "EACCES: permission denied" }) },
+        { name: "back", ...releaseBanner({ kind: "cannot", needs: release, way: "back", from: release }), update: updateLine({ kind: "cannot", needs: release, way: "back" }, { kind: "none" }, undefined, undefined) },
+        { name: "offered", kind: "connected" as const, reason: updateLine(undefined, { kind: "ready", back: true }, release, release)!.text!, update: updateLine(undefined, { kind: "ready", back: true }, release, release) },
+        { name: "no-token", kind: "unavailable" as const, reason: windowText("moss.bots.connection.why.starting") }, { name: "unproven", kind: "unavailable" as const, reason: windowText("moss.bots.connection.why.unverified") }];
       scriptFailed ||= !(await opened());
       const pages = join(o.dir, "pages");
       // (The class from the window at hand: tests without Electron read this file.)
@@ -1757,12 +1761,14 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
         renderTheme.held = theme;
         nativeTheme.themeSource = theme;
         for (const s of says) {
-          engine.setConnection(s.kind, s.reason);
-          const there = await until(async () => await win.webContents.executeJavaScript(`[...document.querySelectorAll(".banner")].some((e) => e.textContent === ${JSON.stringify(s.reason)})`).catch(() => false) as boolean, 10_000);
+          engine.setConnection(s.kind, s.kind === "connected" ? undefined : s.reason);
+          engine.setUpdate("update" in s ? s.update : undefined);
+          const there = await until(async () => await win.webContents.executeJavaScript(`[...document.querySelectorAll(".banner")].some((e) => e.textContent.startsWith(${JSON.stringify(s.reason)}))`).catch(() => false) as boolean, 10_000);
           if (!there) { scriptFailed = true; console.error("update-words: MOSS's window doesn't show", s.name); }
           await save(win, `moss-${s.name}-${theme}`);
         }
         engine.setConnection("connected");
+        engine.setUpdate(undefined);
         for (const page of readdirSync(pages).filter((f) => f.endsWith(".html")).sort()) {
           await other.loadFile(join(pages, page));
           await save(other, `${page.slice(0, -5)}-${theme}`);

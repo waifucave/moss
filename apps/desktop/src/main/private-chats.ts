@@ -21,6 +21,7 @@ export class PrivateChatsHere {
   /** Whether the engine now connected has them at all. */
   get known(): boolean { return this.#known; }
   get size(): number { return this.#open.size; }
+  get ids(): string[] { return [...this.#open]; }
 
   hear(id: string): void {
     if (this.#open.has(id)) return;

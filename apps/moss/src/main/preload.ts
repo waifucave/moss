@@ -162,6 +162,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     settingsCall: (method, params) => ipcRenderer.invoke("moss:settings-call", { method, params }),
     setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
     retryEngine: () => ipcRenderer.invoke("moss:retry-engine"),
+    installUpdate: () => ipcRenderer.invoke("moss:install-update"),
     setBotToolType: (bot, value) => ipcRenderer.invoke("moss:set-bot-tool-type", { bot, value }),
     setBotLan: (bot, on) => ipcRenderer.invoke("moss:set-bot-lan", { bot, on }),
     appearance: () => ipcRenderer.invoke("moss:appearance"),

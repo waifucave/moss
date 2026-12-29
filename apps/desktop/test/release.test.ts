@@ -171,11 +171,12 @@ describe("an app that is ahead", () => {
     watch!.done();
     expect(notices.at(-1)).toBeUndefined();
   });
-  test("a refused bring is told plainly, and nothing waits", async () => {
+  test("a refused bring is told plainly", async () => {
     const notices: (ReleaseNotice | undefined)[] = [];
     const w = new BringWatch({ bring: async () => { throw new Error("no"); }, notice: (n) => notices.push(n), log: () => {} });
     await w.start("2.0.0", "/x");
-    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "2.0.0" });
+    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "2.0.0", way: "engine" });
+    w.done();
   });
 });
 
@@ -420,10 +421,17 @@ describe("the way out", () => {
     const notices: (ReleaseNotice | undefined)[] = [];
     const w = new BringWatch({ bring: async () => { throw new Error("loop"); }, notice: (n) => notices.push(n), resetCommand: () => "R", log: () => {} });
     await w.start("2.0.0", "/x");
-    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "2.0.0", command: "R" });
+    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "2.0.0", way: "engine", command: "R" });
+    w.done();
   });
   test("an unsafe home copy is never taken", async () => {
     const { parseEngineInstall } = await import("../src/main/pair/login");
     expect(parseEngineInstall('{"installed":true,"binary":"/h/bin/daemon/moss-core","release":"1.0.0","unsafe":true}')).toMatchObject({ unsafe: true });
   });
+});
+
+test("the app notes which version runs only once it holds its single-instance lock", () => {
+  const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
+  expect(main.match(/wentBack\??\.runs\(\)/g)).toHaveLength(1);
+  expect(main.search(/wentBack\??\.runs\(\)/)).toBeGreaterThan(main.indexOf("app.requestSingleInstanceLock()"));
 });
