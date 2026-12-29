@@ -462,10 +462,12 @@ final class CodeLayoutPictures: XCTestCase {
         let folder = app.textFields["code-routine-folder"].firstMatch, path = "/Users/me/Projects/moss/apps/ios/Packages/MossPhoneKit"
         try ready(app.textFields["code-routine-name"].firstMatch)
         for _ in 0..<5 where !(folder.exists && folder.isHittable) { app.swipeUp(velocity: .slow) }
-        folder.tap()
-        folder.typeText(path)
+        // The last used folder stands in it already.
+        folder.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        let had = (folder.value as? String) ?? ""
+        folder.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: had.count) + path)
         XCTAssertEqual(folder.value as? String, path)
-        app.textFields["code-routine-agent"].firstMatch.tap()
+        folder.typeText("\n")
         XCTAssertEqual(folder.value as? String, path)
         try capture("routine-folder", when: folder)
     }

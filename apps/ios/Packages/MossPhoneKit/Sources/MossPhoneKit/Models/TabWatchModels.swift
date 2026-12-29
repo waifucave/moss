@@ -63,6 +63,8 @@ public protocol TabWatching: AnyObject, Sendable {
     func nextPiece() async -> TabPiece?
     /// The link to the computer goes through a slow relay: the computer sends no video, only pictures at a low rate.
     var relayed: Bool { get }
+    /// The stream's own id: the page's size is chosen for this watch (`browser.device`).
+    var stream: String { get }
     func ack(timestamp: Int64)
     /// A frame couldn't be decoded: ask the computer for a keyframe (acknowledge that frame with `ack` as usual).
     func requestKeyframe()
