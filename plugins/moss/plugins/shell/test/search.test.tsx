@@ -258,12 +258,12 @@ describe("the search window", () => {
     expect(shows()).toBe('archive:{"session":"o1","title":"Before it all"}');
   });
 
-  test("one Latin letter asks the engine nothing yet; one Japanese sign is a word and does", async () => {
+  test("one letter of an alphabet asks the engine nothing yet; one Japanese sign is a word and does", async () => {
     PACE.typedMs = 1;
     const asked: string[] = [];
     await mount({ answers: { "session.search": ({ query }) => { asked.push(query); return { hits: [{ session: "tides", at: 1, by: "person", text: "灯の場所" }], old: [], reading: false, cut: false }; } } });
     await key("k", mod());
-    await type("l", 20);
+    for (const letter of ["l", "д", "λ", "س"]) await type(letter, 20);
     expect(asked).toEqual([]);
     await type("灯", 20);
     expect(asked).toEqual(["灯"]);

@@ -107,8 +107,8 @@ export function SearchWindow(p: SearchProps) {
   useLayoutEffect(() => { if (!composing) field.current?.focus(); }, [composing]);
 
   const asked = query.trim();
-  // One Latin letter is in every message; one sign of Japanese or Chinese is a word.
-  const said = useAnswer(asked, /[^\x00-\u024f]/.test(asked) ? 1 : 2, p.ask === undefined ? undefined : async (q) => {
+  // One letter of an alphabet is in every message; one sign of Japanese, Chinese or Korean is a word.
+  const said = useAnswer(asked, /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(asked) ? 1 : 2, p.ask === undefined ? undefined : async (q) => {
     const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean; away?: string[] };
     return { hits: r.hits, old: r.old, more: r.reading, away: r.away ?? [] };
   });
