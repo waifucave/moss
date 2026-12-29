@@ -54,6 +54,12 @@ concurrency:
   group: ios-${{ github.head_ref || github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
+env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # In parts since 2026-12-22 (one job took 147 minutes, 116 of them the two apps' UI tests one after the other): the apps and their UI tests are built
   # once, `ui` runs them on 22 runners (Scripts/ui-parts.py deals out what the built bundles hold), and the package's tests and the Release check

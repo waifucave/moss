@@ -27,6 +27,12 @@ concurrency:
   group: local-ports-apparmor-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   stock-ubuntu-24-04:
     name: stock ${{ matrix.runner }} · the restriction on · MOSS's own entry only
