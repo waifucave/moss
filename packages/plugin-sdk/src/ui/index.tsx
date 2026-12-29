@@ -38,6 +38,7 @@ export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTi
 import { kitText } from "./kit-text";
 import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
+export { noticeText } from "./notice-words";
 export { turnFailureText } from "./turn-failure";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
+import { noticeText, turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
@@ -106,7 +106,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             {": "}
           </>
         )}
-        {again.state === "shortened" ? S.shortenedChat : turnFailureText(item.failureCode, item.text)}
+        {again.state === "shortened" ? S.shortenedChat : item.notice !== undefined ? noticeText(item.notice, item.text) : turnFailureText(item.failureCode, item.text)}
       </span>
       <DeliveryMark delivery={item.delivery} />
       {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}

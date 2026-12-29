@@ -6,6 +6,11 @@ extension PhoneWords {
     func failure(_ code: String?, _ message: String) -> String {
         guard language == "ja" else { return message }
         guard let code else { return message == "Something went wrong." ? text(message) : message }
+        // Refused because it has ended: the engine's sentence names it, and where to pick another.
+        if code == "model_not_found" {
+            let ended = notice("model_ended", message)
+            if ended != message { return ended }
+        }
         guard let patterns = FailureCatalog.patterns[code], let first = patterns.first else { return message }
         let again = "This happened again. "
         let repeated = message.hasPrefix(again)
