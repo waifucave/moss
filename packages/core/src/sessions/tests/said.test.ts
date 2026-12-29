@@ -57,6 +57,16 @@ describe("words said in sessions", () => {
     ]);
   });
 
+  test("the longest message a person can send is found, whatever its script, and one after it too", async () => {
+    // A million characters of three bytes each.
+    const long = `${"あ".repeat(999_980)} lantern`;
+    const s = words([session(folder(), "a", asked(long) + answered("The lantern is on."))]);
+    const { hits, reading } = await s.search("lantern", 10);
+    expect(reading).toBe(false);
+    expect(hits.map((h) => h.by)).toEqual(["agent"]);
+    expect((await s.search("あ lantern", 10)).hits.map((h) => h.by)).toEqual(["person"]);
+  });
+
   test("every word has to be in one message, in any order, accents and capitals apart", async () => {
     const s = words([session(folder(), "a", asked("A table for the Café in Lisbon") + answered("Lisbon it is"))]);
     expect((await s.search("lisbon cafe", 5)).hits).toHaveLength(1);

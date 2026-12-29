@@ -15,13 +15,14 @@ import { MESSAGE_CHANGED_EVENT, MESSAGE_TAKEN_BACK_EVENT } from "../bots/message
 import { open, stat } from "node:fs/promises";
 import type { SessionKind } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
+import { MAX_RECORD_BYTES } from "./event-log";
 import { projectRecords } from "./wire";
 
 const PIECE = 256 * 1024;
 /** A handful of short logs normally fits in one answer, even as the person types. */
 const FIRST_BATCH = 8;
-/** A longer line holds no message a person reads (the longest message fits): passed over unparsed. */
-const LINE_MAX = 2 * 1024 * 1024;
+/** No line of a log is longer (event-log.ts), so every message fits, one of a million characters of any script too. A longer one is damage: passed over unparsed. */
+const LINE_MAX = MAX_RECORD_BYTES;
 /** The engine's other work comes round at least this often. */
 const SLICE_MS = 4;
 /** How long one answer waits for the reading before it says what it has. */
