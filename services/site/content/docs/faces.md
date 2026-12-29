@@ -23,7 +23,7 @@ The faces are alive: they blink and look about. With your system's *reduce motio
 ## Change a face
 
 - **On macOS, Windows or Linux**, open the bot’s conversation in MOSS and press its name at the top.
-- **On iPhone or Android**, open the bot’s conversation in MOSS. Press and hold its face at the top.
+- **On iPhone or Android**, open the bot’s conversation in MOSS. Tap its face at the top.
 
 Choose a shape, colour, pair of eyes and temper. **Material** changes the finish. Try **Flat**, **Glow**, **Clay**, **Glass** or **Fold** and compare the previews. All five finishes are available on desktop, iPhone and Android. You can also choose what no name gives: **Capsule** eyes, and a neutral colour that is black on a light background and white on a dark one. Renaming a bot keeps its look.
 

@@ -166,6 +166,7 @@ export function notifyLine(text: string, max: number): string {
 
 interface Lane {
   running: boolean;
+  clear?: boolean;
   waiting?: NotifierUpdate;
   /** The update its current `notify` call is for. */
   current?: NotifierUpdate;
@@ -270,8 +271,14 @@ export class NotifyService {
       if (e.state !== "active") continue;
       const handler = (e.value as { handler?: unknown } | null)?.handler;
       if (typeof handler !== "string") continue;
-      const host = this.#o.host();
-      void host?.invoke({ pluginId: e.pluginId, handler, method: "clear", args: null, caller: { kind: "plugin", pluginId: e.pluginId } }).catch(() => {});
+      const id = `${e.pluginId}\u0000${handler}`;
+      const lane: Lane = this.#lanes.get(id) ?? { running: false };
+      this.#lanes.set(id, lane);
+      // A slow notifier can still be putting up the card. Clear after that call,
+      // before any newer update, and never redisplay an answer already taken.
+      if (lane.waiting && (lane.waiting.bot ?? lane.waiting.session) === key) lane.waiting = undefined;
+      lane.clear = true;
+      if (!lane.running) void this.#drain(lane, e.pluginId, handler);
     }
   }
 
@@ -293,8 +300,16 @@ export class NotifyService {
   async #drain(lane: Lane, pluginId: string, handler: string): Promise<void> {
     lane.running = true;
     try {
-      while (lane.waiting !== undefined) {
-        const update = lane.waiting;
+      while (lane.clear || lane.waiting !== undefined) {
+        if (lane.clear) {
+          lane.clear = false;
+          lane.current = undefined;
+          try {
+            await this.#o.host()?.invoke({ pluginId, handler, method: "clear", args: null, caller: { kind: "plugin", pluginId } });
+          } catch { /* the notifier went away */ }
+          continue;
+        }
+        const update = lane.waiting!;
         lane.waiting = undefined;
         lane.current = update;
         try {

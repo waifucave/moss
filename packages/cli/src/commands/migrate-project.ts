@@ -1,6 +1,7 @@
 // `moss migrate-project [dir]` (P9c Task M step 9) — thin wrapper over
 // `planProjectMigration`/`runProjectMigration`; same "provable outside main.ts's argv switch"
 // precedent as `migrate.ts`'s own header.
+import { existsSync } from "node:fs";
 import {
   ProjectMigrationRefused,
   planProjectMigration,
@@ -39,6 +40,9 @@ export async function runMigrateProjectCommand(deps: MigrateProjectCommandDeps):
   // The first non-flag arg is the target directory; default to cwd.
   const dirArg = deps.argv.find((a) => !a.startsWith("--"));
   const dir = dirArg ?? deps.cwd;
+  const stray = deps.argv.find((a) => a !== "--yes" && a !== dirArg);
+  if (stray !== undefined) { deps.error(`moss migrate-project: unknown option ${stray}`); return 1; }
+  if (!existsSync(dir)) { deps.error(`moss migrate-project: ${dir} doesn't exist`); return 1; }
 
   let plan: ProjectMigrationPlan;
   try {

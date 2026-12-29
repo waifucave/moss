@@ -52,6 +52,18 @@ describe("task ids", () => {
   });
 });
 
+describe("a text longer than a task takes", () => {
+  test("is refused with the limit, for a bot, an agent and new instructions alike, and nothing is sent", async () => {
+    const text = "x".repeat(1_000_001);
+    for (const argv of [["start", "--bot", "luna", text], ["start", "--agent", "codex", "--folder", "home/Studio/work", "--level", "accept-edits", text], ["edit", "agent:s_1", text]]) {
+      const e = engine(), err: string[] = [];
+      expect(await runTaskCommand(argv, { call: e.call, log: () => {}, error: (l) => err.push(l) })).toBe(1);
+      expect(err).toEqual(["moss task: the text is too long: a task takes 1,000,000 characters at most, and this one has 1,000,001. Put it in a file and name the file"]);
+      expect(e.calls).toEqual([]);
+    }
+  });
+});
+
 describe("bot tasks", () => {
   test("a bot by name (any case) or id; the message goes to its main conversation with a fresh id", async () => {
     const e = engine({ sendSeq: 9 });
@@ -513,4 +525,19 @@ test("wait attaches once and catches a change even during its first snapshot", a
   expect([code, opens, closes]).toEqual([0, 1, 1]);
   expect(calls).toEqual(["events.subscribe", "session.attach", "session.get", "session.get", "session.history"]);
   expect(output.at(-1)).toBe("done here");
+});
+
+test.each([
+  [["start", "--agent", "moss-code", "--folder", ".", "--file", "home/Studio/a.md", "x"], "--file isn't for an agent's task"],
+  [["start", "--agent", "moss-code", "--folder", ".", "--timeout", "5", "x"], "--timeout isn't for an agent's task"],
+  [["start", "--agent", "moss-code", "--agent", "codex", "--folder", ".", "x"], "--agent is given twice"],
+  [["start", "--bot", "Luna", "--folder", ".", "x"], "--folder isn't for a bot's task"],
+  [["start", "--bot", "Luna", "--file", "/etc/hosts", "x"], "--file takes a path in the folder tree"],
+  [["status", "agent:a", "--timeout", "5"], "status doesn't take --timeout"],
+  [["wait", "agent:a", "--timeout", "5", "--timeout", "6"], "wait doesn't take --timeout twice"],
+])("moss task %p is refused: an option the verb doesn't read is never passed over", async (argv, says) => {
+  const err: string[] = [], asked: string[] = [];
+  expect(await runTaskCommand(argv, { call: async (method) => { asked.push(method); return {}; }, log() {}, error: (l) => err.push(l) })).toBe(1);
+  expect(err.join("\n")).toContain(says);
+  expect(asked).toEqual([]);
 });

@@ -2,7 +2,7 @@
 // webhooks), on fake bots and a fake clock in temp homes.
 import { ENDING_WORDS, LOOK_WORDS } from "../ending";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Level, RoutineRunView } from "@waifucave/moss-protocol";
@@ -12,7 +12,7 @@ import { routineMethods } from "../rpc";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import type { SideThreadRun } from "../../bots/service";
-import { PLUGIN_FIRES_PER_HOUR, RoutineEngine, routineFilePath, untrusted } from "../engine";
+import { PLUGIN_FIRES_PER_HOUR, RoutineEngine, routineFilePath, RUNS_KEPT, untrusted } from "../engine";
 import { parseRoutine, serializeRoutine } from "../file";
 import { parseSpec } from "../spec";
 import { firesBetween, instantOf, nextRunInZone, wallOf } from "../zone";
@@ -436,6 +436,27 @@ describe("the routine engine", () => {
       await flush();
     }
     expect(engine.get("r_slack004")!.state).toBe("active");
+    engine.stop();
+  });
+
+  test("a long run history is shortened into another file, so a write that stops part way loses none of it", async () => {
+    const home = tempHome();
+    const clock = new FakeClock();
+    write(home, "now", "id: r_longlong\ntriggers: []");
+    const { engine } = engineOn(home, clock);
+    const runs = join(home, "transcripts", "routines", "runs", "r_longlong.ndjson");
+    mkdirSync(join(home, "transcripts", "routines", "runs"), { recursive: true });
+    const line = JSON.stringify({ routine: "r_longlong", session: "s_old", startedAt: 1, endedAt: 2, outcome: "done" });
+    writeFileSync(runs, `${line}\n`.repeat(RUNS_KEPT * 2));
+    // A second name of the file: what a shortening writes into the old one shows there.
+    const old = join(home, "old.ndjson");
+    linkSync(runs, old);
+    await engine.start();
+    await engine.runNow("r_longlong");
+    await flush();
+    const lines = (path: string) => readFileSync(path, "utf8").trimEnd().split("\n").length;
+    expect(lines(runs)).toBe(RUNS_KEPT);
+    expect(lines(old)).toBe(RUNS_KEPT * 2 + 1);
     engine.stop();
   });
 

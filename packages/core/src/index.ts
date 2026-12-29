@@ -24,7 +24,7 @@ export {
 export { callerFloorVerdict, mayBeUser, type SandboxProbe, type FloorVerdict } from "./platform/sandbox-floor";
 export { MossTokens, isRefusal, type MossBinding, type HelloRefusal } from "./auth/moss-tokens";
 export { resolveMossCaller, isFencedCaller, gateMossRequest, SessionProcesses, type SessionRef } from "./auth/moss-caller";
-export { mossCall } from "./ipc/moss-client";
+export { mossCall, requestLine, REQUEST_CAP_BYTES, REQUEST_TOO_LONG } from "./ipc/moss-client";
 export { UpdateGate, UpdateRestartingRefusal, isUpdateRestarting, UPDATE_RESTARTING_MESSAGE, type BusySource, type GateVerdict } from "./update/gate";
 export { type SelfUpdate } from "./update/service";
 // The login start's own check: no MOSS app installed any more retires the login item (`moss-core supervise`, login-start-check.ts).
@@ -385,7 +385,7 @@ export { pinnedSecretsBackend, TEST_KEYCHAIN_ENV } from "./auth/login-keychain";
 export { MossFence } from "./fence/fence";
 export { runLaterNotes } from "./fence/run-later";
 export { probeSandboxMode } from "./fence/linux-supervisor";
-export { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, quoted, QUARANTINE_USAGE } from "./fence/quarantine-log";
+export { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, parseEmptyArgs, quoted, QUARANTINE_USAGE } from "./fence/quarantine-log";
 export { fencedSpawner, type FencedProcessOptions } from "./fence/fenced-process";
 export { hookSpawner, FENCED_SPAWN_NOT_YET, RUN_AS_USER, type DescendantEnd, type FencedRun, type FencedRunResult, type FencedSpawner } from "./fence/spawn";
 export { appRequirement, MOSS_APP_IDENTIFIER, DEVELOPER_ID_CLAUSES } from "./bundled-identities";

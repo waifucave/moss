@@ -658,6 +658,30 @@ describe("the memory block (§6.5, pre-C5 paths)", () => {
     expect(memoryBlock({ paths: p, computer: "Studio" })).toContain(`(cut at ${Buffer.byteLength(index.text)} of ${index.bytes} bytes. Read home/memory/MEMORY.md for the rest)`);
   });
 
+  test("a handwritten memory index shows only complete characters during a save, then the whole change", () => {
+    const p = paths(), file = join(p.memory, "MEMORY.md");
+    const block = () => memoryBlock({ paths: p, computer: "Studio" });
+    expect(block()).toContain("MEMORY.md is empty");
+    const note = "来週はお茶 🍵", bytes = Buffer.from(note);
+    writeFileSync(file, bytes.subarray(0, -1));
+    expect(readMemoryIndex(p)).toEqual({ text: "来週はお茶 ", cut: true, bytes: bytes.length - 1 });
+    expect(block()).not.toContain("�");
+    writeFileSync(file, note);
+    expect(block()).toContain(note);
+    writeFileSync(file, "");
+    expect(block()).toContain("MEMORY.md is empty");
+    rmSync(file);
+    expect(readMemoryIndex(p)).toBeUndefined();
+  });
+
+  test("the last newline of a 200-line memory index doesn't mean another line was left out", () => {
+    const p = paths();
+    const text = "お茶 🍵\n".repeat(MEMORY_INDEX_MAX_LINES);
+    writeFileSync(join(p.memory, "MEMORY.md"), text);
+    expect(readMemoryIndex(p)?.cut).toBe(false);
+    expect(memoryBlock({ paths: p, computer: "Studio" })).not.toContain("for the rest");
+  });
+
   test("the memory index names its byte limit and the whole file even when the cut falls inside a character", () => {
     const p = paths();
     writeFileSync(join(p.memory, "MEMORY.md"), "星".repeat(9000));

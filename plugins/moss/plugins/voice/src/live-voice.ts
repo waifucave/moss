@@ -1,14 +1,12 @@
 // The voice of a talk, played as it comes (`frames.ts`: sound and cuts). A conversation's sound has no end of its own, and some providers send their silence too: a
 // stretch that is heard takes the device's speech turn, and lets it go when nothing was heard for a while, so nobody waits for a voice that says nothing.
 import { HOP, measure, type HopFrame } from "./levels";
-import { SAMPLE_RATE, type AudioContextLike, type AudioSourceLike, type DeviceTurn } from "./player";
+import { SAMPLE_RATE, TURN_MS, type AudioContextLike, type AudioSourceLike, type DeviceTurn } from "./player";
 
 /** Quieter than this is silence. */
 const HEARD = 0.004;
 /** How long nothing may be heard before the turn is let go. */
 export const QUIET_MS = 1_500;
-/** A turn is taken anew before the platform ends it (`limitMs`, ten minutes at most). */
-export const TURN_MS = 9 * 60_000;
 /** Before the first piece of a stretch, so that one that comes late leaves no gap. */
 const LEAD_SECONDS = 0.08;
 /** What waits for the device longer than this is no conversation any more: 10 s. */
