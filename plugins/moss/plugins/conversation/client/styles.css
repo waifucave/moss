@@ -3156,3 +3156,6 @@ span.cl-conv-user__open {
   flex-wrap: wrap;
   gap: var(--moss-space-s);
 }
+
+/* A Copy that wrote nothing says so beside its button, in any layout that hides the button's own word. */
+.cl-conv-copy__why { margin-inline-start: 8px; font-size: 12px; white-space: normal; }

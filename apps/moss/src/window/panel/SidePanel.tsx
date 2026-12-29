@@ -10,7 +10,7 @@ import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, s
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
 import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/PanelHost";
@@ -434,7 +434,7 @@ function AddressField({ bot, id, webhook }: { bot: string; id: string; webhook: 
         <button type="button" className="text-button" data-routine-key-yes onClick={() => void withKey(true)}>{windowText("moss.bots.copy")}</button>
         <button type="button" className="text-button" data-routine-key-no autoFocus onClick={() => setAsking(false)}>{windowText("moss.bots.cancel")}</button>
       </span> : <span className="routine__address-keys">
-        <button type="button" className="text-button" data-routine-address-copy onClick={() => void navigator.clipboard.writeText(url).then(() => { setCopied("address"); setWhy(undefined); }, () => {})}>{windowText(copied === "address" ? "moss.bots.pages.copied" : "moss.bots.copy")}</button>
+        <button type="button" className="text-button" data-routine-address-copy onClick={() => void copyText(url).then((ok) => { setCopied(ok ? "address" : undefined); setWhy(ok ? undefined : windowText("moss.bots.notCopied")); })}>{windowText(copied === "address" ? "moss.bots.pages.copied" : "moss.bots.copy")}</button>
         {copyWithKey === undefined ? null : <button type="button" className="text-button" data-routine-key-copy disabled={busy} onClick={() => { if (given) setAsking(true); else void withKey(false); }}>{windowText(copied === "key" ? "moss.bots.pages.copied" : "moss.bots.pages.copyWithKey")}</button>}
       </span>}
       <small>{windowText("moss.bots.pages.webAddressSays")}</small>

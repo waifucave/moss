@@ -7,7 +7,7 @@
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
-import { AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, AppView, type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useWorkLabels } from "@waifucave/moss-plugin-sdk/work-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconClose } from "./icons";
@@ -219,7 +219,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
           branches: {
             read: () => core.call("session.branches", { id: s.id }).then((b: { branches: { name: string; remote?: boolean; elsewhere?: boolean }[] }) => b.branches),
             onSwitch: (branch: string, create: boolean) => core.call("session.switchBranch", { id: s.id, branch, ...(create ? { create } : {}) }),
-            onCopy: () => void globalThis.navigator?.clipboard?.writeText(s.branch!).catch(() => undefined),
+            onCopy: () => copyText(s.branch!),
           },
         }
       : {}),
@@ -265,7 +265,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
               prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}), ...(p.linked ? { linkedBy: s.backend === undefined || s.backend === MOSS_CODE ? S.ownAgent : nameOf(s.backend) } : {}) })),
               ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))) } : {}),
               onOpenPr: (url: string) => void openLink(url).catch(() => false),
-              onCopyPr: (url: string) => void globalThis.navigator?.clipboard?.writeText(url).catch(() => undefined),
+              onCopyPr: (url: string) => void copyText(url).then((ok) => setProblem(ok ? undefined : notCopied())),
             },
           }
         : {})}

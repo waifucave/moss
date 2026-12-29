@@ -27,7 +27,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { followTerminal } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle, PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -771,7 +771,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
         {...(props.onReplyFile !== undefined || archived || core === undefined
           ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
           : { onReplyFile: openReplyFile })}
-        onCopy={(text) => void navigator.clipboard?.writeText(text)}
+        onCopy={copyText}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
         onTryAgain={archived || !core ? undefined : (action) => action === "shorten"

@@ -11,7 +11,7 @@ import { oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useDrawing, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, type AgentMarkProps, sessionShardState, Spot, useCore, useDrawing, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
@@ -481,7 +481,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const sessionMenu: SidebarProps["sessionMenu"] = props.onOpenWindow === undefined && !core ? undefined : {
     ...(props.onOpenWindow !== undefined ? { onWindow: (id: string) => (windows.includes(id) ? go({ kind: "agent", agentId: id }) : props.onOpenWindow?.(id)) } : {}),
     onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
-    onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
+    onCopy: (text: string) => void copyText(text).then((ok) => setRefused(ok ? undefined : notCopied())),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }),
       ...(api.computers?.list === undefined ? {} : { isOut: async (computer: string) => { const all: readonly ComputerView[] = await api.computers!.list!(); return all.length > 0 && !all.some((c) => c.name === computer || c.aliases?.includes(computer) === true); } }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),

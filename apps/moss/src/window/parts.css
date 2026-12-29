@@ -106,6 +106,7 @@
 .code-block__bar > bdi { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .code-block__bar .cl-conv-copy { margin-inline-start: 16px; min-width: 28px; height: 28px; justify-content: center; color: inherit; }
 .code-block__bar .cl-conv-copy__label { display: none; }
+.cl-conv-copy__why { margin-inline-start: 8px; font-size: 12px; white-space: normal; }
 .bubble--bot .code-block__lines { margin: 0; padding: 4px var(--bubble-x) 13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; white-space: pre; font-family: var(--moss-font-mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
 .bubble--bot .code-block__lines code { padding: 0; background: none; font: inherit; white-space: inherit; }
 .bubble--code { --code-keyword: #7D3F98; --code-string: #376A14; --code-number: #0B6B6B; --code-call: #1D5F9E; --code-type: #8A5220; }

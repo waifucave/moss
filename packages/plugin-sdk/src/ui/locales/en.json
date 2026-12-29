@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.kit.not_copied": "Nothing was copied: the clipboard refused it.",
     "moss.kit.move.moveTitle": "Move {title} to {to}",
     "moss.kit.move.moveClose": "Close",
     "moss.kit.move.moveLooking": "Looking at how the session stands",

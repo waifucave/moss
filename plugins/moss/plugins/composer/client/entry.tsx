@@ -1,4 +1,4 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The composer on the runtime: the `composer` entry, for a session's live tab (MOSS Code's window has no bot's tab, spec
 // §9.4: the session is a code session, read with `sessions.read`). It sends the user's
 // message through `useUserSend` (the app counts it as the user's only from a real key press or click, §5.5),
@@ -767,7 +767,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       const page = await api.sessions?.history?.(props.session, { limit: 200 });
       const text = lastAnswer(page?.events ?? []);
       if (text === undefined) throw new Error(S.nothingToCopy);
-      await globalThis.navigator.clipboard.writeText(text);
+      if (!(await copyText(text))) throw new Error(notCopied());
     }, S.copied) },
     { id: "export", name: "export", about: COMMAND_WORDS.export, words: ["save"], run: () => does("export", () => core.call("session.export", { id: props.session })) },
     { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => {
@@ -908,7 +908,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const branches: ComposerBranches | undefined = core && kind === "coding" && (session?.branch !== undefined || session?.repository !== undefined) ? {
     read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
     onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
-    onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
+    onCopy: (branch) => void copyText(branch).then((ok) => { if (!ok) said("copy", notCopied(), true); }),
   } : undefined;
 
   // Read again as its menu opens: a plugin may have come, gone or been turned off elsewhere.
@@ -934,7 +934,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const folder: ComposerProps["folder"] = core && kind === "coding" && root !== undefined ? {
     ...(here ? { onShow: () => { setNotice(undefined); core.call("session.folderOpen", { id: props.session }).catch((err: unknown) => setNotice(refusalText(err))); } } : {}),
     ...(repository !== undefined && /^[\w.-]+\/[\w.-]+$/.test(repository) ? { repository: { name: repository, onOpen: () => void openLink(`https://github.com/${repository}`).catch(() => false) } } : {}),
-    onCopyPath: () => void globalThis.navigator?.clipboard?.writeText(writtenPath(root)).catch(() => undefined),
+    onCopyPath: () => void copyText(writtenPath(root)).then((ok) => { if (!ok) said("copy", notCopied(), true); }),
     ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
   } : undefined;
 
