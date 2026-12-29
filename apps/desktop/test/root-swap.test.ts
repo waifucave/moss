@@ -39,6 +39,11 @@ test("a stopped shell keeps its reload button through a registry update, until a
   document.querySelector<HTMLButtonElement>(".start-card .start-primary")!.click();
   await settle();
   expect(document.querySelector<HTMLIFrameElement>("#moss-stage iframe")!.src).toBe("about:blank?fresh");
+  // The card goes with what it said, and the page with the shell's first picture.
+  expect(document.querySelector(".start-card[data-up]")).toBeNull();
+  tell({ type: "child-size", child: "shell" });
+  await new Promise((done) => setTimeout(done, 700));
+  expect(document.querySelector(".start-card")).toBeNull();
 });
 
 test("the old document stays until the new one has drawn, a second load takes the first's place unseen, and an overdue one waits only for its load", async () => {

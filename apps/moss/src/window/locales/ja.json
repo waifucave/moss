@@ -476,7 +476,7 @@
     "moss.bots.release.install": "インストール",
     "moss.bots.release.titleNeeded": "MOSSの更新が必要です",
     "moss.bots.release.titleUpdating": "MOSSを更新しています",
-    "moss.bots.release.titleNewer": "新しいMOSSの準備ができました",
+    "moss.bots.release.titleNewer": "新しいMOSSがあります",
     "moss.bots.release.titleSwitching": "MOSSを切り替えています",
     "moss.bots.release.command": "このバージョンを使い続けるには、MOSSとMOSS Codeを終了し、ターミナルで次のコマンドを実行してください：{command}",
     "moss.bots.release.replies": {

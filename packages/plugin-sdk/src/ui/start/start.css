@@ -46,6 +46,8 @@
 .start-card button { font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; color:inherit; background:var(--start-pill); border:0; border-radius:18px; min-height:36px; padding:6px 10px; cursor:pointer; -webkit-app-region:no-drag; }
 .start-actions button:only-child,.start-actions .start-primary,.start-actions .start-wide { grid-column:1/-1; }
 .start-actions:empty { display:none; }
+/* A Japanese line breaks between phrases, never inside a word. */
+.start-card:lang(ja) { word-break:auto-phrase; }
 .start-card .start-primary { background:var(--start-text); color:var(--start-card); }
 .start-card button:hover { opacity:.84; }
 .start-card button:focus-visible { outline:2px solid var(--start-soft); outline-offset:2px; }

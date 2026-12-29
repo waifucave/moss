@@ -168,6 +168,16 @@ test("a MOSS that is behind its engine at the start says it on the start page's 
   r.unmount();
 });
 
+test("a MOSS that is newer than its engine says at the start what it waits for, and what went wrong, on the same card", async () => {
+  const r = await draw(view({ bots: [], connection: { kind: "connecting", title: "A newer MOSS is ready", reason: "It starts once running work is done." } }), { waiting: true });
+  const said = () => { const c = document.querySelector(".start-card[data-up]"); return [c?.querySelector("h1")?.textContent, c?.querySelector("p")?.textContent, [...c?.querySelectorAll(".start-actions button") ?? []].map((b) => b.textContent)]; };
+  expect(said()).toEqual(["A newer MOSS is ready", "It starts once running work is done.", []]);
+  await act(async () => { viewTo.at(-1)!(view({ bots: [], connection: { kind: "connecting", title: "The switch didn't work", reason: "It tries again by itself.", asks: true } })); });
+  expect(said()).toEqual(["The switch didn't work", "It tries again by itself.", ["Switch environment", "Open Settings"]]);
+  expect(r.container.querySelector(".banner")).toBeNull();
+  r.unmount();
+});
+
 test("an engine MOSS can't use yet: the start page says why in the person's words, not in English alone", async () => {
   const r = await draw(view({ bots: [], connection: { kind: "unavailable", why: "unproven", reason: "エンジンを確認できないため、接続していません。" } }), { waiting: true });
   expect(document.querySelector(".start-page, #moss-start")?.parentElement?.textContent).toContain("エンジンを確認できないため、接続していません。");

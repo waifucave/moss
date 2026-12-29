@@ -11,7 +11,8 @@ import { BringWatch, createRelease, type ReleaseNotice } from "@waifucave/moss-a
 import { EngineConnection, type ConnectionState } from "../src/main/connection";
 import { daemonEndpoint } from "../src/main/client";
 import { InstallGate } from "@waifucave/moss-app-release/updater";
-import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice, updateLine } from "../src/main/release";
+import { asksAgain, mossInstallGateDeps, releaseBanner, releaseCard, releaseChoice, updateLine } from "../src/main/release";
+import { startNotice } from "../src/window/start-notice";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 
 const homes: string[] = [];
@@ -275,4 +276,12 @@ test("the app notes which version runs only once it holds its single-instance lo
   const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
   expect(main.match(/wentBack\??\.runs\(\)/g)).toHaveLength(1);
   expect(main.search(/wentBack\??\.runs\(\)/)).toBeGreaterThan(main.indexOf("app.requestSingleInstanceLock()"));
+});
+
+test("every notice MOSS can show before it connects has a title for the start page's card, or is an engine that isn't there", () => {
+  for (const n of [{ kind: "updating", phase: "checking", needs: "1.2.0" }, { kind: "offline", needs: "1.2.0" }, { kind: "cannot", needs: "1.2.0" }, { kind: "cannot", needs: "1.2.0", way: "engine" }, { kind: "waiting", incoming: "1.2.0", turns: 0, agents: 0 }, { kind: "switching", incoming: "1.2.0" }] as const) {
+    const say = startNotice({ connection: { ...releaseBanner(n), ...releaseCard(n) } }, () => {});
+    expect([n, (say?.title ?? "").length > 0 && !say!.title.includes("moss.bots."), say?.line]).toEqual([n, true, releaseBanner(n).reason]);
+  }
+  expect(releaseBanner({ kind: "engine-down", incoming: "1.2.0" }).kind).toBe("unavailable");
 });

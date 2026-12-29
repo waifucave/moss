@@ -247,6 +247,12 @@ describe("update now with unsaved work", () => {
     c.reset();
     panels = ["a"];
     expect([await c.again(), asks]).toEqual([true, 3]);
+    // Saved, and begun again later: that work is new.
+    panels = [];
+    expect([await c.again(), asks]).toEqual([true, 3]);
+    panels = ["a"];
+    expect(c.uncovered()).toBe(1);
+    expect([await c.again(), asks]).toEqual([true, 4]);
   });
 
   test("an engine that keeps crashing: between the looks another panel comes to hold something, and the person is asked about it before the install", async () => {

@@ -70,6 +70,10 @@ test("any other message stands on the same card: a title, a sentence, its button
   expect(buttons()[0]!.className).toBe("start-primary");
   for (const b of buttons()) b.click();
   expect(asked).toEqual(["install", "devices", "settings"]);
+  // The same words again, with a button that now does something else.
+  start.say({ ...notice, action: { label: "Install", run: () => { asked.push("later"); } } });
+  buttons()[0]!.click();
+  expect(asked.at(-1)).toBe("later");
   // Closed, it stays away while only its sentence changes; another matter brings it back.
   host.querySelector<HTMLButtonElement>(".start-close")!.click();
   start.say({ ...notice, line: "Still 1.4.0." });

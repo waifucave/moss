@@ -279,6 +279,8 @@ async function render(): Promise<void> {
     syncDrag();
     return;
   }
+  // What the card said is over: until the shell has drawn, the page waits as at a start.
+  dawn?.say(undefined);
   mount(item);
   syncDrag();
 }

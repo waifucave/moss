@@ -183,14 +183,19 @@ export class UpdateConsent {
   #for: ReadonlySet<string> = new Set();
   constructor(private readonly d: { panels(): readonly string[]; ask(): Promise<boolean>; release(): Promise<void> }) {}
 
-  #others(): string[] { return this.d.panels().filter((p) => !this.#for.has(p)); }
+  /** Those no yes covers. One that was saved leaves the yes behind: what is begun in it later is asked about. */
+  #others(): string[] {
+    const held = this.d.panels();
+    this.#for = new Set(held.filter((p) => this.#for.has(p)));
+    return held.filter((p) => !this.#for.has(p));
+  }
 
   /** The panels that hold something no yes covers. */
-  uncovered(): number { return this.#yes ? this.#others().length : this.d.panels().length; }
+  uncovered(): number { const others = this.#others().length; return this.#yes ? others : this.d.panels().length; }
 
   async mayGo(): Promise<boolean> {
     const named = this.d.panels();
-    if (named.length === 0) { this.reset(); return true; }
+    if (named.length === 0) { this.reset(); this.#for = new Set(); return true; }
     if (this.#yes && this.#others().length === 0) return true;
     if (this.#no) return false;
     if (!(await this.d.ask())) { this.#yes = false; this.#no = true; return false; }

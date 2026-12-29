@@ -156,11 +156,13 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
     say(n: StartNotice | undefined) {
       if (n === undefined) { if (phase === "told") begin(); return; }
       cancel();
-      const same = phase === "told" && told?.title === n.title && told.action?.label === n.action?.label;
-      if (same && told?.line === n.line) return;
+      const was = phase === "told" ? told : undefined;
+      const same = was !== undefined && was.title === n.title && was.action?.label === n.action?.label;
       told = n;
+      if (same && was.line === n.line) return;
       phase = host.dataset.phase = "told";
-      card.tell(n, !same);
+      // The button runs what was said last, also where the words stayed the same.
+      card.tell(n.action === undefined ? n : { ...n, action: { label: n.action.label, run: () => told?.action?.run() } }, !same);
     },
     /** `connected`: the app is there under the page. */
     stop(connected = false) {

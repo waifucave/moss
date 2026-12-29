@@ -428,8 +428,9 @@ function showConnection(s: ConnectionState): void {
   if (releaseNow !== undefined) {
     const b = releaseBanner(releaseNow);
     engine.setConnection(b.kind, b.reason, undefined, releaseCard(releaseNow));
-  } else if (s.kind === "ahead") engine.setConnection("connecting", windowText("moss.bots.pages.ahead", { release }));
-  else engine.setConnection(s.kind, "reason" in s ? s.reason : s.kind === "behind" ? windowText("moss.bots.pages.behind", { version: s.needs }) : undefined, undefined, "why" in s && s.why !== undefined ? { why: s.why } : {});
+  } else if (s.kind === "ahead") engine.setConnection("connecting", windowText("moss.bots.pages.ahead", { release }), undefined, releaseCard({ kind: "switching", incoming: release }));
+  else if (s.kind === "behind") engine.setConnection(s.kind, windowText("moss.bots.pages.behind", { version: s.needs }), undefined, releaseCard({ kind: "cannot", needs: s.needs }));
+  else engine.setConnection(s.kind, "reason" in s ? s.reason : undefined, undefined, "why" in s && s.why !== undefined ? { why: s.why } : {});
 }
 
 /** The line of an update that waits for the person's press alone (`updateLine`). */
