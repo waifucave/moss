@@ -58,7 +58,7 @@ export async function updatePages(dir: string, language: "en" | "ja"): Promise<v
   };
   for (const [name, n] of Object.entries(NOTICES)) {
     const { text, action } = releaseWords(n, t);
-    pages[`start-code-${name}`] = { product: "MOSS Code", say: { ...releaseTitle(n, t), line: text, wait: n.kind === "waiting", ...(action !== undefined ? { action } : {}) } };
+    pages[`start-code-${name}`] = { product: "MOSS Code", say: { title: releaseTitle(n, t), line: text, wait: n.kind === "waiting", ...(action !== undefined ? { action } : {}) } };
     const said = releaseBanner(n), update = updateLine(n, { kind: "none" }, undefined, undefined);
     const say = startNotice({ connection: { ...said, ...releaseCard(n) }, ...(update !== undefined ? { update } : {}) }, () => {});
     pages[`start-moss-${name}`] = say !== undefined ? { product: "MOSS", say } : { product: "MOSS", fail: { reason: said.reason } };

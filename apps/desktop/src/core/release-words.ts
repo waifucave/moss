@@ -23,9 +23,9 @@ export function releaseWords(n: ReleaseNoticeView, t: Words): { text: string; ac
   return { text: t(`release.${n.kind}`, p) };
 }
 
-/** The card's title, and whether it offers another environment and the settings: where the person is asked to do something, not while it works. */
-export function releaseTitle(n: ReleaseNoticeView, t: Words): { title: string; others: boolean } {
-  const works = n.kind === "updating" || n.kind === "switching" || n.kind === "waiting";
+/** The card's title. It offers no other environment and no settings: MOSS Code opens those only once it has started, which waits for this very matter,
+ *  and its answer to such a press would take the place of the reason and the command that helps. */
+export function releaseTitle(n: ReleaseNoticeView, t: Words): string {
   const title = n.kind === "updating" ? "updating" : n.kind === "waiting" ? "newer" : n.kind === "switching" ? "switched" : n.kind === "engine-down" ? "down" : n.way === "engine" || n.way === "engine-stuck" ? "engine" : "needed";
-  return { title: t(`release.title-${title}`), others: !works };
+  return t(`release.title-${title}`);
 }
