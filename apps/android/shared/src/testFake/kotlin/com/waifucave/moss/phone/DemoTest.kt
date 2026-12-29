@@ -204,6 +204,7 @@ class DemoTest {
         write("Delete the old build folder")
         says("The agent wants to run a command")
         picture("demo-code-android-card-light")
+        compose.onNodeWithContentDescription("Stop").assertDoesNotExist()
         compose.onNodeWithText("Deny", useUnmergedTree = true).performClick()
         says("All right, I left the folder where it is.")
     }
@@ -316,6 +317,7 @@ class DemoTest {
         compose.onNodeWithContentDescription("Start and send").performClick()
         says("There is a dark look now")
         picture("demo-code-android-new-session-light")
+        compose.onNodeWithContentDescription("Stop").assertDoesNotExist()
     }
 
     @Test fun inTheDark() { first(code = false, dark = true); says("They fell this morning"); picture("demo-moss-android-chat-dark") }
