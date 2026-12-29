@@ -134,6 +134,7 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
   answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: `off` says why one can't be chosen now, `needsKey` names the
   plugin whose key it waits for, and `now` marks what holds while nothing is chosen.
 - `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
+- `about: "look"` (scope `bot`): a value about how the bot looks; MOSS shows it on the bot's look page, beside its face.
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.
@@ -255,9 +256,9 @@ Every entry above may also carry `declares` (below).
 - the spot's own fields: plugin-catalog lists them (`title` and `icon` for `sidebar.app`, `opens` naming a `main`
   key, `title` for `settings.section`…);
 - `window` (for an `app.surface` entry: `{ type: "overlay" | "window", alwaysOnTop, transparent,
-  placement, front, cards, summon }`). `alwaysOnTop` needs the `overlay` capability; `front: "steps-aside"` leaves the screen while
+  placement, front, cards, summon, focus, moves, with }`). `alwaysOnTop` needs the `overlay` capability; `front: "steps-aside"` leaves the screen while
   MOSS's window is in front; `cards: true` draws the pending cards while the window is not in front (needs `approvals` and
-  `approvals.all`). A container that holds a sealed card (the surface's card shell, its stack, its panel) must not move, scale, fade or filter it, nor transition those, on hover, focus or press while the user can press: a sealed button is read afresh at the press, and one read while its container moves says "not visible", so the press is refused (give a hover cue that only paints, such as a rim or a shadow); `summon: ["tap"]` is the four-finger tap. `toggles` (an own surface's id) or `command` (an own command) on an
+  `approvals.all`). A container that holds a sealed card (the surface's card shell, its stack, its panel) must not move, scale, fade or filter it, nor transition those, on hover, focus or press while the user can press: a sealed button is read afresh at the press, and one read while its container moves says "not visible", so the press is refused (give a hover cue that only paints, such as a rim or a shadow); `summon: ["tap"]` is the four-finger tap. `focus: "never"`: it never takes the keyboard. `moves: true`: the person moves it (the part asks with `useSurface()({ move: true })` on the press), and its place and size are kept for each display; it stays off another app's full screen (told apart on macOS alone) and out of pictures of the screen (macOS and Windows) unless it asks for them, and isn't opened on Wayland. `with: "apps"`: it shows only while MOSS or MOSS Code runs. `toggles` (an own surface's id) or `command` (an own command) on an
   `app.tray` entry add a line to the menu-bar menu, with the `tray` capability. The pill's send is `useUserSend` with `user.send`: text the part chooses goes to any bot, session or `pill.target` as the user on any real click or key press in its window, and the OK card says so. A send comes inside the press (within a second, in the frame's own activation) or, for hold-to-talk, once within 30 s after a press the app saw held and released in the frame it happened in (no activation needed then; one press covers one send; a new press anywhere in the window, a reload, focus a page moved, or a page's own events give none).
 - a part that does what MOSS's own Settings, Plugins page, bot editor does: `useCore().call(method, params)`
   reaches the app's door for parts, where each call needs a capability (no plugin's id passes it): `app.settings` (MOSS's

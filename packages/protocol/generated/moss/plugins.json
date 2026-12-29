@@ -1539,6 +1539,12 @@
                   "type": "boolean",
                   "const": true
                 },
+                "about": {
+                  "type": "string",
+                  "enum": [
+                    "look"
+                  ]
+                },
                 "min": {
                   "type": "number"
                 },

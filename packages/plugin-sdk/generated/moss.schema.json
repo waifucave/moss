@@ -366,6 +366,12 @@
           },
           "hidden": {
             "type": "boolean"
+          },
+          "about": {
+            "type": "string",
+            "enum": [
+              "look"
+            ]
           }
         },
         "required": [
@@ -2338,6 +2344,21 @@
               "items": {
                 "$ref": "#/$defs/__schema73"
               }
+            },
+            "focus": {
+              "type": "string",
+              "enum": [
+                "never"
+              ]
+            },
+            "moves": {
+              "type": "boolean"
+            },
+            "with": {
+              "type": "string",
+              "enum": [
+                "apps"
+              ]
             }
           },
           "required": [

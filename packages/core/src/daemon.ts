@@ -5404,9 +5404,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const hs = hostSupervision;
     Object.assign(mossLaneHandlers, hs.handlers);
     // Every close goes to the host's door (the host's own is its exit); a window that connects makes it look for an app again.
-    mossServer.onClosed((conn) => hs.door.closed(conn));
+    mossServer.onClosed((conn) => { hs.door.closed(conn); hs.door.appsChanged(); });
     mossServer.surfaces.router.watchFront((front) => hs.door.frontChanged(front));
-    mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); });
+    mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); queueMicrotask(() => hs.door.appsChanged()); });
   }
   void hostSupervision?.boot().catch((err: unknown) => console.error(`[host] boot failed: ${(err as Error).message}`));
   // lane HS: end

@@ -671,6 +671,24 @@ describe("the host's island hears whether a window is in front (the strip line's
     expect(heard).toEqual([true, false, true, false]);
   });
 
+  test("the host hears whether MOSS or MOSS Code runs: on ready, and once when that changes", async () => {
+    let apps = true;
+    const t = setup({ windowFront: () => false, appsRun: () => apps });
+    const heard = () => t.asked.filter((a) => a.method === "host.front").map((a) => (a.params as { apps?: boolean }).apps);
+    t.door.appsChanged();
+    expect(heard()).toEqual([]);
+    const h = conn("host");
+    await t.supervisor.boot();
+    await t.call(h.c, "host.ready", ready);
+    await Promise.resolve();
+    expect(heard()).toEqual([true]);
+    t.door.appsChanged();
+    expect(heard()).toEqual([true]);
+    apps = false;
+    t.door.appsChanged();
+    expect(heard()).toEqual([true, false]);
+  });
+
   test("the ready host hears it on ready (true or false) and on each change; no host, nothing is sent", async () => {
     let front = true;
     const t = setup({ windowFront: () => front });

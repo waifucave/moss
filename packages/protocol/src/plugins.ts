@@ -272,6 +272,8 @@ export const PluginSettingView = z.object({
   options: z.array(z.union([utf16(256, 1), z.object({ value: utf16(256, 1), title: Text })])).max(256).optional(),
   /** A `string` field whose choices the plugin names when asked: `settings.choices` with the list `plugin:<id>.<key>`. */
   choices: z.literal(true).optional(),
+  /** A bot's value about how it looks: shown on its look page. */
+  about: z.enum(["look"]).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),

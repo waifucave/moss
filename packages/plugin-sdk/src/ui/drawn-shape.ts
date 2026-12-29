@@ -1,0 +1,52 @@
+// The shape of what a canvas shows, as cells: which of them something is drawn in. A figure on the person's screen says it (the avatar
+// plugin's `shape`), so clicks go through to what is under it wherever it draws nothing. It reads the part's own canvas alone.
+import type { SurfaceMask } from "./bridge";
+
+/** The cells along the longer side. */
+export const SHAPE_CELLS = 64;
+/** Pixels read for each cell's side: a hair thinner than a cell still counts. */
+const FINE = 3;
+/** The least a pixel must be drawn to count, of 255. */
+const DRAWN = 40;
+
+/** How many cells a frame of that size is cut in, near square ones. */
+export function shapeGrid(width: number, height: number): { columns: number; rows: number } {
+  const long = Math.max(width, height, 1);
+  const side = (v: number) => Math.min(SHAPE_CELLS, Math.max(1, Math.round((v / long) * SHAPE_CELLS)));
+  return { columns: side(width), rows: side(height) };
+}
+
+/** The cells from a picture `columns * fine` by `rows * fine` (RGBA): one counts when anything in it is drawn. */
+export function cellsOf(rgba: ArrayLike<number>, columns: number, rows: number, fine: number): string {
+  const wide = columns * fine;
+  let out = "";
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+    let drawn = false;
+    for (let y = 0; y < fine && !drawn; y++) for (let x = 0; x < fine && !drawn; x++) drawn = rgba[((r * fine + y) * wide + c * fine + x) * 4 + 3]! >= DRAWN;
+    out += drawn ? "1" : "0";
+  }
+  return out;
+}
+
+let scratch: CanvasRenderingContext2D | null | undefined;
+
+/** The shape of what `canvas` shows now, in the cells of `frame` (the element it stands in). Asked in the same task as the drawing: a
+ *  WebGL canvas is empty afterwards. Undefined where it can't be read. */
+export function drawnShape(canvas: HTMLCanvasElement, frame: Element = canvas): SurfaceMask | undefined {
+  const f = frame.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+  if (!(f.width > 0 && f.height > 0 && c.width > 0 && c.height > 0)) return undefined;
+  scratch ??= canvas.ownerDocument.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (scratch === null) return undefined;
+  const { columns, rows } = shapeGrid(f.width, f.height);
+  const w = columns * FINE, h = rows * FINE;
+  if (scratch.canvas.width !== w) scratch.canvas.width = w;
+  if (scratch.canvas.height !== h) scratch.canvas.height = h;
+  const kx = w / f.width, ky = h / f.height;
+  try {
+    scratch.clearRect(0, 0, w, h);
+    scratch.drawImage(canvas, (c.left - f.left) * kx, (c.top - f.top) * ky, c.width * kx, c.height * ky);
+    return { columns, rows, cells: cellsOf(scratch.getImageData(0, 0, w, h).data, columns, rows, FINE) };
+  } catch {
+    return undefined;
+  }
+}

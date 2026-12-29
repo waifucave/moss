@@ -118,6 +118,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     screenChanged: (s) => input.screenChanged?.(hostOwnsScreen(s.state)),
     surfacesAt: (w) => input.surfacesAt?.(w),
     windowFront: () => input.windowFront?.() ?? false,
+    appsRun: () => input.connections().some((c) => c.role === "app" && (c.program === "moss" || c.program === "code") && !c.releaseDoor),
     lockPid: () => hostLockHolder(input.home, input.os),
     hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
     hostUnconfirmed: () => input.notice?.({ kind: "host-unconfirmed", text: HOST_UNCONFIRMED_NOTICE }),

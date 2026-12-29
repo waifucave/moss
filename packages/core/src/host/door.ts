@@ -82,6 +82,8 @@ export interface HostDoorDeps {
   botsShownIn?(): BotsShownIn;
   /** Whether a window of the product is focused and visible now (the router's `front()`); the host hears it on ready. */
   windowFront?(): boolean;
+  /** Whether a MOSS or MOSS Code program is connected now. */
+  appsRun?(): boolean;
   /** A tab the browser knows, by id (the MOSS Browser's `BrowserService`). */
   tab(id: string): TabView | undefined;
   /** Gives a tab the person holds back to its bot (`BrowserService.hold(id, false)`): called when the window whose view of it
@@ -121,6 +123,8 @@ export interface HostDoor {
   closed(conn: MossConn): void;
   /** The router's `front()` changed: the live host hears it (`host.front`). */
   frontChanged(front: boolean): void;
+  /** MOSS or MOSS Code connected or went: the live host hears whether either runs, when that changed. */
+  appsChanged(): void;
   dispose(): void;
 }
 
@@ -169,8 +173,10 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     deps.supervisor.exited();
   };
 
+  let appsTold: boolean | undefined;
   const tellFront = (conn: MossConn, front: boolean): void => {
-    deps.ask(conn, HOST_METHODS.hostFront.name, { front }, HOST_STOP_TIMEOUT_MS).catch((e: unknown) => log(`[host] host.front went unanswered: ${(e as Error).message}`));
+    appsTold = deps.appsRun?.();
+    deps.ask(conn, HOST_METHODS.hostFront.name, { front, ...(appsTold !== undefined ? { apps: appsTold } : {}) }, HOST_STOP_TIMEOUT_MS).catch((e: unknown) => log(`[host] host.front went unanswered: ${(e as Error).message}`));
   };
 
   const stopHost = (reason: HostExitReason): boolean => {
@@ -334,6 +340,9 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     },
     frontChanged(front) {
       if (host !== undefined) tellFront(host, front);
+    },
+    appsChanged() {
+      if (host !== undefined && deps.appsRun !== undefined && deps.appsRun() !== appsTold) tellFront(host, deps.windowFront?.() ?? false);
     },
     dispose() {
       unwatch();

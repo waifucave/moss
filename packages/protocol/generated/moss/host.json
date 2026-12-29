@@ -543,7 +543,7 @@
       }
     },
     "host.front": {
-      "doc": "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): the host's island hides its strip line then.",
+      "doc": "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): the host's island hides its strip line then. And whether either app runs at all, for a surface that shows only with them.",
       "owner": "HS",
       "direction": "from-daemon",
       "roles": [
@@ -554,6 +554,9 @@
         "type": "object",
         "properties": {
           "front": {
+            "type": "boolean"
+          },
+          "apps": {
             "type": "boolean"
           }
         },

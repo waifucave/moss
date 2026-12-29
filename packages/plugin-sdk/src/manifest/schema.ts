@@ -111,6 +111,8 @@ export const SettingSchema = z.strictObject({
   required: z.boolean().optional(),
   /** The plugin's own state: readable and writable through `settings.get/set` as any setting, never listed in Settings. Not for a `secret`. */
   hidden: z.boolean().optional(),
+  /** `look`: a `bot` value about how the bot looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings. */
+  about: z.enum(["look"]).optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -412,6 +414,15 @@ export const UiSchema = z.object({
     cards: z.boolean().optional(),
     /** How the user summons it: `tap` (a four-finger tap on the trackpad, when the add-on is there). */
     summon: z.array(z.enum(["tap"])).max(1).optional(),
+    /** `never`: the surface never takes the keyboard, whatever is clicked on it. */
+    focus: z.enum(["never"]).optional(),
+    /** The person moves it: it stands where they left it, with a place and a size kept for each display. `placement` is where it stands
+     *  before that. It stays off another app's full screen and out of pictures of the screen unless it asks (`SurfaceRequest`). Not
+     *  opened on Wayland, where no window may place itself or let clicks through. */
+    moves: z.boolean().optional(),
+    /** `apps`: it shows only while MOSS or MOSS Code runs. On Windows and Linux, where closing the last window ends an app, until
+     *  everything is stopped from the tray. */
+    with: z.enum(["apps"]).optional(),
   }).optional(),
   /** On an `app.tray` entry: the own surface (an `app.surface` entry id of this plugin) the menu item hides and shows. */
   toggles: EntryId.optional(),

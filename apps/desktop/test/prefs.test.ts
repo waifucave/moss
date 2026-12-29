@@ -23,6 +23,14 @@ describe("the app's own choices", () => {
     writePrefs(file, { ...readPrefs(file), pillHidden: false });
     expect(readPrefs(file).pillHidden).toBe(false);
   });
+  test("where a surface the person moves stands is kept across a restart; an odd entry is left out", () => {
+    const file = join(dir, "places.json");
+    const places = { "acme#pet": { last: "3", at: { "3": { x: 40, y: 700, zoom: 1.5 } } } };
+    writePrefs(file, { ...DEFAULT_PREFS, places });
+    expect(readPrefs(file).places).toEqual(places);
+    writeFileSync(file, JSON.stringify({ places: { "acme#pet": 4 } }));
+    expect(readPrefs(file).places).toEqual({});
+  });
   test("the one mute over plugin sound is off unless turned on, and is kept across a restart", () => {
     const file = join(dir, "mute.json");
     expect(readPrefs(file).soundMuted).toBe(false);

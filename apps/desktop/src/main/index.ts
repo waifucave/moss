@@ -109,12 +109,13 @@ import { electronFloatWindow } from "./float/window";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
-import { NDJSON_MAX_LINE_BYTES, PRIVATE_CHATS_FEATURE, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
+import { NDJSON_MAX_LINE_BYTES, pluginIdToSegment, PRIVATE_CHATS_FEATURE, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
 import { WaitingSessions } from "./waiting";
 import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
 import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
 import { IconSessions } from "./icon-sessions";
 // lane HS: end
+import { appFills, checkMask, displayFor, displayKey, inMask, maskRects, notePlace, placeOn, zoomOf, type Mask } from "./surface-places";
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
@@ -605,11 +606,14 @@ async function ready(): Promise<void> {
   endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
   // (A run without a screen of a person's has nobody to be away.)
   if (!headless) watchAway({ idle: () => powerMonitor.getSystemIdleTime(), away: (on) => windowPause.setAway(on) });
-  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); });
-  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); });
+  // (A surface looks for a full screen only while somebody can see it.)
+  const looks = (): void => { for (const s of surfaces.values()) if (s.moves) lookForFullScreen(s); };
+  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); looks(); });
+  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); looks(); });
   if (process.platform === "darwin") {
     powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
     powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
+    if (program === "host" && !headless) systemPreferences.subscribeWorkspaceNotification("NSWorkspaceActiveSpaceDidChangeNotification", () => { for (const s of surfaces.values()) if (s.look !== undefined) lookNow(s); });
   }
   await hardenSession(session.defaultSession, log);
   const ui = session.fromPartition(UI_PARTITION);
@@ -1463,7 +1467,11 @@ async function ready(): Promise<void> {
   });
   if (process.platform === "win32") systemPreferences.on("accent-color-changed", syncAppearance);
 
-  for (const e of ["display-metrics-changed", "display-added", "display-removed"] as const) screen.on(e as "display-added", () => tellSurfaces());
+  for (const e of ["display-metrics-changed", "display-added", "display-removed"] as const) screen.on(e as "display-added", () => {
+    // One the person moves goes to where it stands on the displays there are now.
+    for (const s of surfaces.values()) if (s.moves && !s.win.isDestroyed() && !windowDrags.isGoing(s.win.id)) { place(s, [s.size.width, s.size.height]); applyVisibility(s); }
+    tellSurfaces();
+  });
   // lane HS: the browser's pages only where the mount puts them (applyMount starts or stops them as it changes).
   if (mountNow.browser) startBrowser();
   // One release for everything (spec §3.1): this app's record under the home (before any engine runs), then its engine put under
@@ -2590,6 +2598,7 @@ function hostDeps(): HostRuntimeDeps {
       for (const s of surfaces.values()) if (s.stepsAside) applyVisibility(s);
       tellSurfaces();
     },
+    apps: (running) => appsNow(running),
     log,
   };
 }
@@ -3243,6 +3252,13 @@ async function show(what: { kind: string; url?: string; section?: string; item?:
 
 /** A part asks to open a place in the main window (the island's Usage and Devices tabs open Settings there). */
 async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
+  // A bot's conversation is MOSS's to show: the host has no window, and the engine starts MOSS when it isn't running.
+  if (program === "host" && target.kind === "bot") {
+    log(`open: a bot's conversation for ${pluginId}`);
+    // (A bot's one conversation has this id: the engine's `mainSessionIdFor`.)
+    await pair?.client?.request("host.menu", { action: "open-moss", session: `b_${pluginIdToSegment(target.bot)}` }, 30_000);
+    return;
+  }
   log(`open: ${target.kind}${target.kind === "settings" && target.section !== undefined ? ` ${target.section}` : ""} for ${pluginId}`);
   await show(target);
 }
@@ -3908,6 +3924,17 @@ interface Surface {
   cards: boolean;
   stepsAside: boolean;
   tap: boolean;
+  /** `window.moves`: the person moves it (surface-places.ts). It stands where they left it on each display, at the
+   *  size they gave it there, and stays off another app's full screen and out of pictures of the screen unless its part asks. */
+  moves: boolean;
+  withApps: boolean;
+  /** What its part asked for before `zoom`. */
+  size: { width: number; height: number };
+  mask?: Mask;
+  overFullScreen: boolean;
+  /** Another app fills its display now. */
+  filled: boolean;
+  look?: ReturnType<typeof setInterval>;
 }
 
 /** A test-marked headless build's stand-in for the window being in front (its windows are never the focused ones): the file named
@@ -4220,7 +4247,7 @@ function hideSurface(s: Surface): void {
 }
 
 function frontRule(s: Surface) {
-  return { stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
+  return { waits: (s.withApps && program === "host" && !appsRun) || (s.moves && s.filled && !s.overFullScreen), stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
 }
 
 function applyVisibility(s: Surface): void {
@@ -4235,11 +4262,55 @@ function applyVisibility(s: Surface): void {
   }
   if (down && s.win.isVisible()) hideSurface(s);
   if (s.wantsVisible === undefined) return;
+  // Before it shows, never after: nothing of it stands over an app that fills the display.
+  if (s.moves && !s.win.isVisible()) s.filled = filledNow(s);
   const show = !down && surfaceShown(frontRule(s), s.wantsVisible, mainState(), modeOf(s));
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
   else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
+  if (s.moves) lookForFullScreen(s);
   clickThrough(s);
+}
+
+/** Whether MOSS or MOSS Code runs (`host.front`'s `apps`), for the surfaces that show only with them. A copy that starts again, as after an
+ *  update, is back within the moment waited. Closing the last window ends an app on Windows and Linux: there it counts as running from its
+ *  first start until everything is stopped. */
+let appsRun = false;
+let appsGoing: ReturnType<typeof setTimeout> | undefined;
+function appsNow(running: boolean): void {
+  clearTimeout(appsGoing);
+  if (running === appsRun || (!running && process.platform !== "darwin")) return;
+  const set = (): void => {
+    appsRun = running;
+    log(`host: ${running ? "MOSS or MOSS Code runs" : "neither MOSS nor MOSS Code runs"}`);
+    for (const s of surfaces.values()) if (s.withApps) applyVisibility(s);
+  };
+  if (running) set();
+  else { appsGoing = setTimeout(set, 3_000); appsGoing.unref?.(); }
+}
+
+/** Whether another app fills the display a surface stands on: read from the window list (places and sizes alone; macOS). Windows and Linux
+ *  give no such list here, and there a surface stays over a full screen that lets it. */
+function filledNow(s: Surface): boolean {
+  if (headless || process.platform !== "darwin") return false;
+  if (windowList === null) windowList = loadWindowList(join(here, "native", "screen.node"), log);
+  if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
+  if (windowList === undefined) return false;
+  const display = screen.getDisplayMatching(s.win.getBounds());
+  try { return appFills(display, windowList.onScreen(), housingFor(display.id, screens)?.height ?? 0, (pid) => pid === process.pid); } catch { return false; }
+}
+/** Looks once a second while the surface wants to show, and at once when the person changes to another space. */
+function lookForFullScreen(s: Surface): void {
+  const wants = !headless && process.platform === "darwin" && s.wantsVisible === true && !s.overFullScreen && modeOf(s) !== "hidden" && !screenIsLocked;
+  if (!wants) { clearInterval(s.look); s.look = undefined; return; }
+  s.look ??= setInterval(() => lookNow(s), 1_000);
+}
+function lookNow(s: Surface): void {
+  if (s.win.isDestroyed()) { clearInterval(s.look); s.look = undefined; return; }
+  const filled = filledNow(s);
+  if (filled === s.filled) return;
+  s.filled = filled;
+  applyVisibility(s);
 }
 
 /** The main window's front state changed: the surfaces that step aside follow it at once; the placement of the waiting cards, and
@@ -4279,7 +4350,7 @@ function openAnew(ref: string): void {
   clearTimeout(gaveUp.get(ref));
   if (!gaveUp.delete(ref)) return;
   const s = surfaces.get(ref), b = backgrounds.get(ref);
-  if (s !== undefined) clearInterval(s.poll);
+  if (s !== undefined) { clearInterval(s.poll); clearInterval(s.look); }
   surfaces.delete(ref);
   backgrounds.delete(ref);
   for (const w of [s?.win, b?.win]) if (w !== undefined && !w.isDestroyed()) w.destroy();
@@ -4382,6 +4453,8 @@ function readSurfaceSettings(pluginId: string): void {
 function syncSurfaces(): void {
   // lane HS: only where the mount puts the screen's surfaces (one island: the host's once it runs).
   const wanted = (mountNow.surfaces ? runtime.surfaceEntries() : []).filter((w) => {
+    // On Wayland a surface is a framed window the person places: one that is meant to stand anywhere, see-through, isn't opened there.
+    if (w.moves && session_ === "wayland") return false;
     const holds = surfaceSettingHolds(w.setting, surfaceSettings.get(w.pluginId));
     if (holds === undefined) readSurfaceSettings(w.pluginId);
     return holds === true;
@@ -4390,6 +4463,7 @@ function syncSurfaces(): void {
   for (const [ref, s] of [...surfaces]) {
     if (wanted.some((w) => w.ref === ref)) continue;
     clearInterval(s.poll);
+    clearInterval(s.look);
     surfaces.delete(ref);
     surfaceModes.delete(ref);
     const gone = s.win.isDestroyed() ? undefined : s.win.id;
@@ -4420,14 +4494,16 @@ function syncSurfaces(): void {
     // `skipTransformProcessType`: without it Electron hides the Dock icon while the window shows, which fights
     // `syncActivation`.
     if (process.platform === "darwin" && floats) {
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: !w.moves, skipTransformProcessType: true });
       // It belongs to the screen, not to the windows: Mission Control would lay it out among them, away from the camera.
       win.setHiddenInMissionControl(true);
     }
-    if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" ? "status" : "floating");
+    if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" && !w.moves ? "status" : "floating");
+    // Out of pictures and recordings of the screen until its part asks (macOS and Windows; Linux has no such word).
+    if (w.moves) win.setContentProtection(true);
     const placement = w.window.placement?.[os];
     const s: Surface = {
-      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, regions: [], ...(placement !== undefined ? { placement } : {}),
+      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, moves: w.moves, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
       // macOS and Windows forward the cursor's moves to a window that ignores the mouse (`forward`).
       clicks: new ClickThrough((ignore) => {
         if (!win.isDestroyed()) win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
@@ -4445,10 +4521,11 @@ function syncSurfaces(): void {
     runtime.openWindow(id, { material: "none", surface: { id: w.id, ref: w.ref } });
     win.on("closed", () => {
       clearInterval(s.poll);
+      clearInterval(s.look);
       runtime.closeWindow(id);
       if (surfaces.get(w.ref) === s) surfaces.delete(w.ref);
     });
-    place(s, win.getSize());
+    place(s, w.moves ? [s.size.width, s.size.height] : win.getSize());
     applyLegacyHidden(s);
     refreshTray();
     void win.loadURL(`moss-core://app/?surface=${encodeURIComponent(w.id)}`);
@@ -4463,7 +4540,28 @@ function surfaceDisplay(): { id: number; bounds: Electron.Rectangle; workArea: E
   return testDisplay === undefined ? d : { id: d.id, ...testDisplay };
 }
 
+/** The display a surface the person moves stands on, and what is kept of it there. */
+function movedOn(s: Surface): { display: Electron.Display; kept: ReturnType<typeof placesOf> } {
+  const kept = placesOf(s);
+  return { display: displayFor(kept, screen.getAllDisplays(), screen.getPrimaryDisplay()), kept };
+}
+const placesOf = (s: Surface) => prefs.places?.[s.ref];
+/** Notes where it stands now, and its size there. */
+function keepPlace(s: Surface, zoom?: number): void {
+  const bounds = s.win.getBounds(), display = screen.getDisplayMatching(bounds), kept = placesOf(s);
+  const before = movedOn(s);
+  const now = zoom ?? before.kept?.at[displayKey(before.display)]?.zoom ?? 1;
+  prefs = { ...prefs, places: { ...prefs.places, [s.ref]: notePlace(kept, display, bounds, now) } };
+  writePrefs(prefsFile(), prefs, log);
+}
+
 function place(s: Surface, [width, height]: number[]): void {
+  if (s.moves) {
+    s.size = { width: width!, height: height! };
+    const { display, kept } = movedOn(s);
+    s.win.setBounds(placeOn(display, kept?.at[displayKey(display)], s.size, s.placement));
+    return;
+  }
   const display = surfaceDisplay();
   s.win.setBounds(surfacePlacement({ ...(s.placement !== undefined ? { placement: s.placement } : {}), size: { width: width!, height: height! }, display: display.bounds, workArea: display.workArea }));
 }
@@ -4473,6 +4571,7 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   const entry = [...surfaces].find(([, s]) => !s.win.isDestroyed() && s.win.id === windowId);
   if (entry === undefined) return;
   const [, s] = entry;
+  if (s.moves) return steerMovable(s, request);
   const id = s.id;
   const trusted = s.floats;
   const wayland = session_ === "wayland";
@@ -4498,6 +4597,47 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
   if (typeof request.visible === "boolean") applyVisibility(s);
   else clickThrough(s);
   handKeyBackAfterShrink(s, sizeBefore);
+}
+
+/** A surface the person moves: its size, its shape, the person's drag, and what it asks of full screens and pictures. */
+function steerMovable(s: Surface, request: Record<string, unknown>): void {
+  if (request.width !== undefined || request.height !== undefined) place(s, Object.values(surfaceSize(request, s.size, { trusted: s.floats, workArea: movedOn(s).display.workArea })));
+  if (request.zoom !== undefined) {
+    const { display, kept } = movedOn(s);
+    const was = kept?.at[displayKey(display)] ?? notePlace(undefined, display, s.win.getBounds(), 1).at[displayKey(display)]!;
+    s.win.setBounds(placeOn(display, { ...was, zoom: zoomOf(request.zoom) }, s.size, s.placement));
+    keepPlace(s, zoomOf(request.zoom));
+    tellSurfaces();
+  }
+  if (request.mask !== undefined) { const mask = checkMask(request.mask); if (mask === undefined) delete s.mask; else s.mask = mask; }
+  if (typeof request.overFullScreen === "boolean" && request.overFullScreen !== s.overFullScreen) {
+    s.overFullScreen = request.overFullScreen;
+    if (process.platform === "darwin" && s.floats) s.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: s.overFullScreen, skipTransformProcessType: true });
+  }
+  if (typeof request.inPictures === "boolean") s.win.setContentProtection(!request.inPictures);
+  if (typeof request.visible === "boolean") s.wantsVisible = request.visible;
+  if (request.move === true) startMove(s);
+  if (typeof request.away === "boolean" && (request.away || s.floats)) setSurfaceMode(s, request.away ? "hidden" : "auto", request.away ? "by the person, on it" : "by the person, in its settings");
+  applyVisibility(s);
+}
+
+/** The person's press on it moves it, by the presses and the cursor this process reads itself (window-drag.ts). */
+function startMove(s: Surface): void {
+  const [x, y] = s.win.getPosition();
+  const r = windowDrags.startSurface(s.win.id, { cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
+  if (!r.ok) { log(`surface: ${s.ref} wasn't moved (${r.why})`); return; }
+  s.clicks.hold(true, undefined);
+  const cursor = cursorPoint(s.win.id);
+  if (cursor !== undefined) dragMove(s.win.id, cursor);
+}
+/** The person let go of it: it stands here from now on. */
+function movedSurface(windowId: number): void {
+  const s = [...surfaces.values()].find((x) => x.moves && !x.win.isDestroyed() && x.win.id === windowId);
+  if (s === undefined) return;
+  s.clicks.hold(false, undefined);
+  keepPlace(s);
+  tellSurfaces();
+  clickThrough(s);
 }
 
 /** Last key event per surface window (island-key.ts). */
@@ -4538,7 +4678,7 @@ function osCoverOf(windowId: number | undefined, press: { x: number; y: number }
     if (s.win.isDestroyed()) continue;
     const sid = windowIdOfMediaSource(s.win.getMediaSourceId());
     const b = s.win.getContentBounds();
-    if (sid !== undefined) own.set(sid, { origin: { x: b.x, y: b.y }, regions: s.regions });
+    if (sid !== undefined) own.set(sid, { origin: { x: b.x, y: b.y }, regions: s.mask !== undefined ? maskRects(s.mask, b) : s.regions });
   }
   const ours = (pid: number): boolean => pid === process.pid || (!headless && isOurProgram(list.bundleOf(pid)));
   // A read that throws fails open (the press goes on to the page's own fresh reading), said once.
@@ -4654,9 +4794,11 @@ let screens: ReturnType<typeof loadScreens> | null = null;
  *  the camera housing, which the screen add-on reads (null where there is none). */
 function surfaceEnvironment(windowId: number): SurfaceEnvironment | undefined {
   if (![...surfaces.values()].some((s) => !s.win.isDestroyed() && s.win.id === windowId)) return undefined;
-  const d = surfaceDisplay();
+  const own = [...surfaces.values()].find((s) => s.moves && !s.win.isDestroyed() && s.win.id === windowId);
+  const moved = own === undefined ? undefined : movedOn(own);
+  const d: ReturnType<typeof surfaceDisplay> = moved?.display ?? surfaceDisplay();
   if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
-  return { os, ...(session_ !== undefined ? { session: session_ } : {}), display: { bounds: d.bounds, workArea: d.workArea, notch: d.notch !== undefined ? d.notch : housingFor(d.id, screens) }, mainFront: (program === "host" ? windowHoldsCard() || engineFront : mainWindowFront(mainState())) && !islandHoldsCard() } as SurfaceEnvironment; // `mainFront` rides along: the SDK's declaration doesn't name it (the island reads it)
+  return { ...(moved !== undefined ? { zoom: moved.kept?.at[displayKey(moved.display)]?.zoom ?? 1 } : {}), os, ...(session_ !== undefined ? { session: session_ } : {}), display: { bounds: d.bounds, workArea: d.workArea, notch: d.notch !== undefined ? d.notch : housingFor(d.id, screens) }, mainFront: (program === "host" ? windowHoldsCard() || engineFront : mainWindowFront(mainState())) && !islandHoldsCard() } as SurfaceEnvironment; // `mainFront` rides along: the SDK's declaration doesn't name it (the island reads it)
 }
 
 /** The displays changed: each surface's part hears its environment as it is now. */
@@ -4681,10 +4823,13 @@ function clickThrough(s: Surface): void {
     const at = { x: c.x - b.x, y: c.y - b.y };
     return at.x >= 0 && at.y >= 0 && at.x < b.width && at.y < b.height ? at : undefined;
   };
-  s.clicks.set(s.regions, s.win.isVisible(), cursor());
+  const shape = s.mask;
+  if (shape !== undefined) s.clicks.follow((at) => { const [width, height] = s.win.getSize(); return inMask(at, shape, { width: width!, height: height! }); }, s.win.isVisible(), cursor());
+  else s.clicks.set(s.regions, s.win.isVisible(), cursor());
   if (s.cards) sayScreenCard();
   const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
-  if ((process.platform === "linux" || macCard) && s.clicks.active) {
+  // One that moves is looked at on every system: a panel of an app that isn't active misses moves, and its shape moves by itself.
+  if ((process.platform === "linux" || macCard || s.moves) && s.clicks.active) {
     s.poll = setInterval(() => {
       if (!s.win.isDestroyed()) s.clicks.move(cursor());
     }, macCard ? 16 : CLICK_THROUGH_POLL_MS);
@@ -4836,6 +4981,8 @@ function dragEnd(windowId: number): void {
   const from = windowDrags.end(windowId);
   const win = BrowserWindow.fromId(windowId);
   if (from === undefined || win === null || win.isDestroyed()) return;
+  if (process.platform === "linux") setTimeout(() => movedSurface(windowId), 300).unref?.();
+  else movedSurface(windowId);
   // X11 moves a window by asking the window manager, which answers a moment later: getPosition at the release still
   // holds the place before the last moves, so on Linux the place is read once the manager has answered.
   const report = () => {

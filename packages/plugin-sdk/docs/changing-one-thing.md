@@ -95,8 +95,9 @@ the usual rules pick one and Settings shows the choice.
 ## Where a figure shows
 
 MOSS has no avatar of its own, and a bot's manifest names none (`bot.avatar` is retired: ignored with a warning). The
-bundled avatar plugin (`moss/character`) shows one figure at a time, in a panel of MOSS Code's window beside a session
-and, when the person turns it on, on the screen. A figure is an entry in its point `moss.character.packs`, which any
+bundled avatar plugin (`moss/character`) shows one figure in a panel of MOSS Code's window beside a session, and one at a
+time on the screen: a bot's own character, which the person gives it on the bot's look page in MOSS, or else the plugin's
+figure, when he turned that on. A figure is an entry in its point `moss.character.packs`, which any
 plugin may fill:
 
 ```json
@@ -107,7 +108,7 @@ plugin may fill:
 
 The model's files beside `file` come along, by the kinds the point declares. MOSS draws `vrm` and `live2d`; a renderer
 plugin adds a format (an entry in `moss.character.formats`, and a `ui` entry in the avatar plugin's spot
-`moss.character.renderer` keyed by it; see `examples/example-pngtuber`). The person picks the figure in the avatar
+`moss.character.renderer` keyed by it; see `examples/example-pngtuber`). The person picks MOSS Code's figure in the avatar
 plugin's own Settings section.
 
 ## What is retired

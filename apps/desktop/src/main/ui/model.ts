@@ -46,7 +46,7 @@ export interface UiEntry {
   /** A theme-format file, relative to the plugin's folder. */
   style?: string;
   web?: Readonly<Record<string, unknown>>;
-  window?: { type: "overlay" | "window"; alwaysOnTop?: boolean; transparent?: boolean; placement?: Readonly<Record<string, string>>; front?: "stays" | "steps-aside"; cards?: boolean; summon?: readonly "tap"[] };
+  window?: { type: "overlay" | "window"; alwaysOnTop?: boolean; transparent?: boolean; placement?: Readonly<Record<string, string>>; front?: "stays" | "steps-aside"; cards?: boolean; summon?: readonly "tap"[]; focus?: "never"; moves?: boolean; with?: "apps" };
   declares: Readonly<Record<string, PointDeclaration>>;
   /** The spot's own fields (title, icon, opens…). */
   fields: Readonly<Record<string, unknown>>;

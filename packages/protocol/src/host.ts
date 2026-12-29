@@ -168,9 +168,9 @@ export const HOST_METHODS = {
   }),
   hostFront: defineMethod({
     name: "host.front", owner: "HS", roles: ["app"], direction: "from-daemon",
-    params: z.object({ front: z.boolean() }),
+    params: z.object({ front: z.boolean(), /** Whether MOSS or MOSS Code runs now, with a window or without. */ apps: z.boolean().optional() }),
     result: Ok,
-    doc: "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): the host's island hides its strip line then.",
+    doc: "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): the host's island hides its strip line then. And whether either app runs at all, for a surface that shows only with them.",
   }),
   hostSurfaces: defineMethod({
     /** R12's host half: where the host's surfaces are on this computer's screen now (the island, the pill, its own card,

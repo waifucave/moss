@@ -13,7 +13,7 @@ import { app, ipcMain, protocol, webFrameMain, BrowserWindow, type IpcMainEvent,
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
-import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
+import { checkMenu, frameGesture, mayOpen, menuOpens, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
 import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPageAllowed, serverRequestHolder, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
@@ -782,15 +782,23 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const mount = str(a.mount, 32);
     // The part asking must be in the asking document.
     if (mount === undefined) throw new LayerError("bad request");
-    runtime.partOf(s.frame, mount);
+    const asker = runtime.partOf(s.frame, mount);
     const checked = checkMenu(a);
     if ("error" in checked) throw new LayerError(checked.error);
+    const mayGo = mayOpen(runtime.capabilitiesOf(s.frame, mount));
     const place = runtime.placeOf(s.frame);
     const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
     if (chain.some((r) => r === undefined)) throw new LayerError("the frame's place in the window isn't known");
     const point = menuPoint({ x: typeof a.x === "number" ? a.x : 0, y: typeof a.y === "number" ? a.y : 0 }, chain as Rect[]);
     if (point === undefined) throw new LayerError("no place for the menu");
-    return hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+    const picked = await hooks.menu(place.windowId, checked.items, pointInWindow(point, factorOf(place.windowId)));
+    // The person's own pick in the core's own menu opens its place: the part gets no press for it.
+    const opens = menuOpens(checked.items, picked);
+    if (opens !== undefined) {
+      if (!mayGo) throw new LayerError("opening a place in MOSS's window takes the shell.control capability");
+      await hooks.open(asker, opens);
+    }
+    return picked;
   });
   // A view stands in the window's points and its place comes in its page's own pixels: the text size's factor lies between. A part says its place
   // when it changes, and with another factor the same place is somewhere else: each is kept as said, to be put there again.

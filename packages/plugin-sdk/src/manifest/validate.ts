@@ -286,6 +286,7 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.choices !== undefined && type !== "string") f.warn("setting_options", at, "`choices` applies only to a `string` setting");
   if (s.choices !== undefined && !hasHost) f.error("plugin", "handler_needs_host", [...at, "choices"], "`choices` names a handler of `host.entry`, and the plugin has no `host`");
   if (type !== "number" && (s.min !== undefined || s.max !== undefined)) f.warn("setting_range", at, "`min` and `max` apply only to a `number` setting");
+  if (s.about !== undefined && s.scope !== "bot") f.warn("setting_about", at, "`about` applies only to a setting of scope `bot`");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");
@@ -1354,6 +1355,10 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
       return false;
     };
     if (e.window.alwaysOnTop === true && !needs("alwaysOnTop", "overlay", "an always-on-top surface")) return false;
+    if (e.window.moves === true && e.window.cards === true) {
+      f.error("entry", "ui_window_moves", [...at, "window", "moves"], "a surface that draws the pending cards has its own place: the person doesn't move it");
+      return false;
+    }
     if (e.window.cards === true && !needs("cards", "approvals.all", "a surface that draws the pending cards")) return false;
     if (e.window.cards === true && !ctx.capabilities.includes("approvals")) {
       f.error("entry", "ui_window_capability", [...at, "window", "cards"], "a surface that draws the pending cards needs the `approvals` capability");

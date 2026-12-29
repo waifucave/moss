@@ -340,6 +340,7 @@ export class PluginSettings {
         key, type: f.type, title: f.title ?? key, ...(f.description !== undefined ? { description: f.description } : {}), scope, required: f.required === true, ...(f.hidden === true && f.type !== "secret" ? { hidden: true as const } : {}),
         ...(f.type === "enum" && f.options !== undefined ? { options: f.options } : {}),
         ...(f.type === "string" && f.choices !== undefined ? { choices: true as const } : {}),
+        ...(scope === "bot" && f.about !== undefined ? { about: f.about } : {}),
         ...(f.type === "number" && f.min !== undefined ? { min: f.min } : {}),
         ...(f.type === "number" && f.max !== undefined ? { max: f.max } : {}),
         ...(f.type !== "secret" && asks(key) ? { asks: true as const } : {}),
