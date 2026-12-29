@@ -90,12 +90,18 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Home1 "bots\smoke\memory")
 Set-Content -LiteralPath (Join-Path $Home1 "bots\smoke\memory\note.md") -Value "a bot remembers this"
 
 # The setup as the app's button starts it (win-first-run.ts): elevated, from the installed engine.
+$notes = Join-Path $env:LOCALAPPDATA "sandbox-runtime"
+Write-Output "the launcher's notes before the setup: $(if (Test-Path -LiteralPath $notes) { "there since $((Get-Item -LiteralPath $notes -Force).CreationTimeUtc.ToString('HH:mm:ss.fff'))" } else { 'none' }); now $((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff'))"
 $setupLog = Join-Path $env:RUNNER_TEMP "first-run.log"
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath (Join-Path $Apps.moss.dir "resources\daemon\moss-core.exe") -ArgumentList "sandbox first-run --owner $Sid --log `"$setupLog`"" -Verb RunAs -WindowStyle Hidden -PassThru -Wait
 Get-Content -LiteralPath $setupLog | ForEach-Object { Write-Output "   setup: $_" }
 Write-Output "the sandbox's setup: exit $($p.ExitCode) in $([int]$sw.Elapsed.TotalSeconds) s"
 if ($p.ExitCode -ne 0) { throw "the sandbox's setup failed" }
+foreach ($f in @($notes, (Join-Path $ProgramFilesDir "MOSS Sandbox\$Sid\srt-win.exe"), "$ProgramDataDir\MOSS Sandbox\launcher.json")) {
+  if (Test-Path -LiteralPath $f) { Write-Output "made at $((Get-Item -LiteralPath $f -Force).CreationTimeUtc.ToString('HH:mm:ss.fff')): $f" }
+}
+Get-Content -Raw -LiteralPath "$ProgramDataDir\MOSS Sandbox\launcher.json" | ForEach-Object { Write-Output "the setup's record: $_" }
 $pool = Get-Pool
 $members = @((Get-Content -Raw -LiteralPath $Marker | ConvertFrom-Json).members)
 $groupSid = (Get-LocalGroup -Name "sandbox-runtime-users").SID.Value
