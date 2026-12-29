@@ -75,6 +75,21 @@ describe("the outbox for other environments' sessions", () => {
     expect(outbox.waiting).toBe(0);
   });
 
+  test("a delivery dials even after a recent failed connection when the peer is back", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 30_000, redialBackoffMs: [60_000] } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!, laptop = c.devices.get("Laptop")!, r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    c.net.partition(studio.key.publicKey);
+    await expect(laptop.transport.connect(studio.key.id)).rejects.toThrow();
+    c.net.heal(studio.key.publicKey);
+    const send = linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+    const box = new LinkOutbox({ dir: tempDir(), send, now: () => clock.now(), offlineWindowMs: 0 });
+    stops.push(() => box.close());
+    expect(await box.deliver("Studio", "c_studio1", msg("hello"))).toEqual({ disposition: "turn", seq: 1 });
+    expect(r.taken).toHaveLength(1);
+  });
+
   test("the link remembers when a peer was first found away, even before its first connection", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 0, dialTimeoutMs: 200 } });
     stops.push(() => c.close());
