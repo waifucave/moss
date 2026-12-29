@@ -1,6 +1,6 @@
 #!/bin/bash
 # Picks the simulator a CI job runs on, by NAME (default "iPhone 17"), in the newest iOS runtime of the selected Xcode.
-# `smallest`: the iPhone with the smallest screen that the newest runtime runs on, whatever it is called by then.
+# `smallest`: the iPhone with the smallest screen that the newest iOS runs on, whatever it is called by then.
 # If that runtime has no device of that name, one is created from the device type of the same name. Prints the details to
 # stderr and the udid alone to stdout. CI only.
 set -euo pipefail
@@ -29,9 +29,11 @@ if name == "smallest":
             elif isinstance(one, list):
                 left.extend(one)
         return min(found, key=lambda s: s[0] * s[1], default=(1e6, 1e6))
-    phones = [t for t in rts[-1].get("supportedDeviceTypes", []) if t["name"].startswith("iPhone")]
+    # Of every runtime of that iOS: the newest one can be there for a single new phone.
+    major = rts[-1]["version"].split(".")[0]
+    phones = list({t["name"]: t for r in rts if r["version"].split(".")[0] == major for t in r.get("supportedDeviceTypes", []) if t["name"].startswith("iPhone")}.values())
     if not phones:
-        sys.exit("the newest runtime names no iPhone")
+        sys.exit("the newest iOS names no iPhone")
     sizes = {t["name"]: points(t) for t in phones}
     print("screens in points: " + ", ".join("%s %gx%g" % (n, *s) for n, s in sorted(sizes.items(), key=lambda x: x[1][0] * x[1][1])[:6]), file=sys.stderr)
     name = min(reversed(phones), key=lambda t: sizes[t["name"]][0] * sizes[t["name"]][1])["name"]
