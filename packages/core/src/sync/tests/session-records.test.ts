@@ -128,6 +128,7 @@ class MemoryHost implements SessionHostForSync {
       this.lateRefusals++;
       throw new ContractError("busy", "a turn is running here: ask again once it ended");
     }
+    if (records.length === 0) return;
     this.lateRuns.push(opts.earlierId);
     const s = this.sessions.get(id)!;
     for (const r of records) {
@@ -648,6 +649,37 @@ describe("forks: two environments that wrote the same place", () => {
     expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
     expect(studio.asides).toHaveLength(1);
   }, 30_000);
+
+  for (const [size, n, text] of [["many small records, more than a page holds", 1_100, "x"], ["more than the link takes in one message", 40, "x".repeat(512 * 1024)]] as const) {
+    test(`a set-aside run of ${size} stands unbroken in the main's log, though the main starts a turn as it arrives`, async () => {
+      const { w, studioDev, laptopDev } = await shared();
+      const studio = w.h("Studio"), laptop = w.h("Laptop");
+      for (let i = 0; i < n; i++) studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `A${i} ${text}` } }, 1);
+      laptop.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: "B" } }, 2);
+      // As soon as the main is asked to take the first of them, a turn of its own starts.
+      const append = laptop.appendLate.bind(laptop);
+      let asked = false;
+      laptop.appendLate = (...args) => {
+        append(...args);
+        if (asked) return;
+        asked = true;
+        laptop.record("b_alpha", { type: "turn_started", origin: "user" }, 2);
+        laptop.busy = true;
+        setTimeout(() => { laptop.record("b_alpha", { type: "turn_ended", end: { reason: "end_turn" } }, 2); laptop.busy = false; }, 300);
+      };
+      w.c.net.heal(studioDev.key.publicKey, laptopDev.key.publicKey);
+      await reconnect(laptopDev, studioDev);
+      const all = 10 + 1 + 2 + n;
+      await waitFor(() => laptop.head("b_alpha") === all && studio.head("b_alpha") === all, 20_000);
+      const at = laptop.history("b_alpha").flatMap((r, i) => ((r as { late?: boolean }).late === true ? [i] : []));
+      expect(at).toHaveLength(n);
+      expect(at.at(-1)! - at[0]!).toBe(n - 1);
+      expect(laptop.history("b_alpha").slice(at[0]!, at.at(-1)! + 1).map((r) => (r as { event?: { text?: string } }).event?.text?.split(" ")[0])).toEqual(Array.from({ length: n }, (_, i) => `A${i}`));
+      expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
+      expect(studio.asides).toHaveLength(1);
+      expect(studio.asides[0]!.delivered).toEqual(expect.any(Number));
+    }, 30_000);
+  }
 
   test("a grant and its copy are the same record, by their key (#297 S1)", () => {
     const at = { seq: 6, sessionId: "b_alpha", ts: 1_006, epoch: 1 };

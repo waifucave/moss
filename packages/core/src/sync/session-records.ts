@@ -26,7 +26,8 @@
 //   undelivered goes again when the sync starts and whenever a link comes up (the writer adds nothing twice). A log
 //   is never mixed: no computer ends up with the old main's records under the new main's.
 // * **Pages:** a link takes no message over 16 MiB, and a page of large records (pictures, a command's whole output) can be
-//   more. A push is cut by its bytes; a pull whose answer didn't fit is asked again for half as many, whatever version answers.
+//   more. A push is cut by its bytes; a set-aside run goes whole, and in parts only where the link refuses its size, which the
+//   writer puts in together; a pull whose answer didn't fit is asked again for half as many, whatever version answers.
 // * **Late, per record:** in a batch, only the records from an earlier lease are marked late.
 import type { SessionView } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -202,10 +203,10 @@ export class SessionRecordSync {
       },
       push: (raw, from) => {
         this.#mustBeComputer(from);
-        const p = raw as { stream?: unknown; base?: unknown; entries?: unknown; head?: unknown; late?: unknown } | undefined;
+        const p = raw as { stream?: unknown; base?: unknown; entries?: unknown; head?: unknown; late?: unknown; earlierId?: unknown; part?: unknown; parts?: unknown } | undefined;
         const id = sessionOf(p?.stream);
         if (id && this.#apart(id)) return { ok: false, reason: "refused" };
-        if (p?.late === true && id && Array.isArray(p.entries)) return this.#keptFirst(id, this.#takeLate(id, p.entries as Entry[], from, typeof (p as { earlierId?: unknown }).earlierId === "string" ? (p as { earlierId: string }).earlierId : undefined));
+        if (p?.late === true && id && Array.isArray(p.entries)) return this.#keptFirst(id, this.#takeLate(id, p.entries as Entry[], from, p));
         if (!id || typeof p?.base !== "number" || !Array.isArray(p.entries)) throw new ContractError("invalid", "sync.push: bad params");
         return this.#keptFirst(id, this.#take(id, p.base, p.entries as Entry[], from, typeof p.head === "number" ? p.head : undefined));
       },
@@ -225,7 +226,7 @@ export class SessionRecordSync {
           }, (e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
           void this.#sendAllLate();
         }
-      } else if (!v.up) { this.#up.delete(v.peer); this.#askedBack.delete(v.peer); }
+      } else if (!v.up) { this.#up.delete(v.peer); this.#askedBack.delete(v.peer); this.#lateParts.delete(v.peer); }
     };
     this.#offs.push(t.watch(linked));
     // At a start the link is often up before this is: that computer is caught up from now, not when its link next drops.
@@ -712,11 +713,7 @@ export class SessionRecordSync {
               again = true;
               return;
             }
-            let r: { ok: boolean; reason?: string } = { ok: true };
-            for (const page of pages(records)) {
-              r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, late: true, earlierId: e.id, entries: page.map((rec) => this.#entry(rec, undefined)) });
-              if (!r.ok) break;
-            }
+            const r = await this.#sendRun(link, id, e.id, records);
             if (!r.ok) {
               this.#lateSaid(id, `session ${id}: ${view.computer} didn't take what this environment set aside (${r.reason ?? "refused"}); trying again: ${lateRefusalWhy(r.reason)}; kept and shown here meanwhile`);
               again = true;
@@ -735,6 +732,22 @@ export class SessionRecordSync {
       this.#sendingLate.delete(id);
       if (again) this.#retryLate(id);
     }
+  }
+
+  /** One set-aside run, in one message: the runner puts it in as one block. Only a run the link refuses for its size goes in parts, each saying its
+   *  place among them, which the runner keeps until it has the last (`#takeLate`). */
+  async #sendRun(link: Link, id: string, earlierId: string, records: readonly SessionRecord[]): Promise<{ ok: boolean; reason?: string }> {
+    const send = (some: readonly SessionRecord[], place: { part?: number; parts?: number } = {}) =>
+      link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, late: true, earlierId, ...place, entries: some.map((rec) => this.#entry(rec, undefined)) });
+    try { return await send(records); } catch (err) {
+      if (!(err instanceof ContractError && err.code === "refused") || records.length < 2) throw err;
+    }
+    const all = [...pages(records)];
+    for (const [part, some] of all.entries()) {
+      const r = await send(some, { part, parts: all.length });
+      if (!r.ok) return r;
+    }
+    return { ok: true };
   }
 
   /** Per session, the last line said about its set-aside records waiting: said again only when it changes. */
@@ -763,8 +776,19 @@ export class SessionRecordSync {
     this.#lateTries.set(id, t);
   }
 
-  /** Another computer's set-aside records for a session this computer runs: appended at the end, marked late. */
-  #takeLate(id: string, entries: Entry[], from: string, earlierId?: string): { ok: boolean; reason?: string } {
+  /** Per peer and session, the set-aside run it is sending in parts: what came of it so far. Its link going, or a part that isn't the next one, drops it, and the
+   *  sender, which was never told that the run is here, begins again. */
+  readonly #lateParts = new Map<string, Map<string, { run?: string; next: number; records: SessionRecord[] }>>();
+
+  /** Another computer's set-aside records for a session this computer runs: appended at the end, marked late. A run in parts goes in with its last one,
+   *  so nothing of this computer's stands inside it. */
+  #takeLate(id: string, entries: Entry[], from: string, p: { earlierId?: unknown; part?: unknown; parts?: unknown }): { ok: boolean; reason?: string } {
+    // The run's id names its one "Earlier on <computer>" note there.
+    const earlierId = typeof p.earlierId === "string" && p.earlierId.length <= 128 ? p.earlierId : undefined;
+    const parts = this.#lateParts.get(from) ?? new Map<string, { run?: string; next: number; records: SessionRecord[] }>();
+    this.#lateParts.set(from, parts);
+    const held = parts.get(id);
+    parts.delete(id);
     const no = (reason: string, why: string) => {
       this.#log(`session ${id}: didn't take what ${this.#o.registry.get(from)?.computer ?? from} set aside (${reason}): ${why}`);
       return { ok: false, reason };
@@ -772,7 +796,7 @@ export class SessionRecordSync {
     const view = this.#o.host.get(id);
     if (!view) return no("refused", "this environment doesn't hold that session");
     if (view.computer !== this.#o.computer()) return no("not_runner", `this environment reads ${view.computer} as running it`);
-    const records: SessionRecord[] = [];
+    let records: SessionRecord[] = [];
     for (const e of entries) {
       const r = e?.payload?.record;
       if (!r || r.sessionId !== id) return no("refused", "a record in them isn't that session's");
@@ -780,10 +804,18 @@ export class SessionRecordSync {
     }
     const computer = this.#o.registry.get(from)?.computer;
     if (computer === undefined) return no("refused", "the sender isn't a paired environment here");
+    let more = false;
+    if (typeof p.part === "number" && typeof p.parts === "number") {
+      if (p.part !== 0 && (held === undefined || held.run !== earlierId || held.next !== p.part)) return no("refused", "a part of them came without the ones before it");
+      if (p.part !== 0) records = held!.records.concat(records);
+      more = p.part < p.parts - 1;
+      if (more) parts.set(id, { run: earlierId, next: p.part + 1, records });
+    }
     try {
-      // The run's id names its one "Earlier on <computer>" note there, however many pages it comes in.
-      this.#o.host.appendLate(id, records, { from, computer, ...(earlierId !== undefined && earlierId.length <= 128 ? { earlierId } : {}) });
+      // (With none: only whether it takes them now, so a run that can't go in isn't sent to its end.)
+      this.#o.host.appendLate(id, more ? [] : records, { from, computer, ...(earlierId !== undefined ? { earlierId } : {}) });
     } catch (e) {
+      parts.delete(id);
       // Not now (lane D refuses while one of this computer's own turns runs): the sender asks again.
       if (e instanceof ContractError) return no(e.code, e.message);
       throw e;
