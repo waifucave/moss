@@ -45,7 +45,7 @@ Dragging an app to the Trash leaves its caches, preferences and logs. These are 
 
 ## Removing the apps without erasing
 
-After you remove the last app, the engine can still start at login because it runs from its own copy in `~/.moss`. Quit both apps and remove its login start first, which also stops the engine:
+The engine runs from its own copy in `~/.moss`, so it stays there after you remove the last app. At the next login it looks for an app, and with none installed it removes its login start and stops. To remove login start at once, quit both apps and run this first, which also stops the engine:
 
 ```sh
 moss autostart remove
@@ -60,6 +60,6 @@ On macOS, the login start it removes is `~/Library/LaunchAgents/com.waifucave.mo
 
 - Each app's Homebrew cask removes it only when the other app isn't installed, and `--zap` follows the same rule.
 - On Windows, removing the last of the two apps removes the scheduled tasks.
-- On Linux, removing a package leaves the user service. Deleting an AppImage can also leave helper files under `$XDG_DATA_HOME/moss/bin` (usually `~/.local/share/moss/bin`) and a MOSS Screen desktop entry.
+- On Linux, removing a package leaves the user service until the next login. Deleting an AppImage can also leave helper files under `$XDG_DATA_HOME/moss/bin` (usually `~/.local/share/moss/bin`) and a MOSS Screen desktop entry.
 
 Your data stays in `~/.moss` until you erase it or delete that folder yourself. On macOS your keys aren't in that folder: they are Keychain items of the service `com.waifucave.moss.core`, which you can remove in Keychain Access by searching for that name. On Windows and Linux your keys are in `~/.moss/secrets.enc` and go with the folder. The key that unlocks that file is beside it, or in Credential Manager or the Secret Service under the name `com.waifucave.moss.core.key`.
