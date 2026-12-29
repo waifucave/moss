@@ -877,6 +877,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "session.detach":
         c.attached.delete(String(params.id));
         return { ok: true };
+      case "plugin.ui":
+        return { plugins: [] };
       case "plugin.update":
         return params.list === true ? { updated: [], offered: [{ id: "weather-notes", from: "1.0.0", to: "1.1.0", why: "New version" }] }
           : { updated: [{ id: params.id, from: "1.0.0", to: "1.1.0" }] };

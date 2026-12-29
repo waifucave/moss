@@ -5,7 +5,6 @@ import { configureLayer, LayerRoot, setWindowStrings, usePluginApi } from "@waif
 import type { LayerBridge, LayerMessage, MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { resolveTokens } from "../../../../../packages/plugin-sdk/src/formats/theme";
 import kit from "../../../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
-import { setWindowStrings as setFrameStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import ja from "../locales/ja.json" with { type: "json" };
 import { writeFromPage } from "../../../../../plugins/creative/client/large";
 import type { EditProps } from "../../../../../vendor/craft/edit";
@@ -135,7 +134,6 @@ function Document({ info, Component, View }: { info: EditorInfo; Component: Edit
 async function start() {
   const info = await port.info();
   const own = info.language.startsWith("ja") ? { ...kit.strings, ...ja.strings } : {};
-  setFrameStrings({ lang: info.language, strings: own });
   const strings = { ...info.locale, strings: { ...info.locale.strings, ...own } };
   setWindowStrings(strings);
   const mount = info.id, pluginId = info.plugin;

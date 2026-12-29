@@ -16,7 +16,12 @@ import { fileNameOf, type FileName } from "./shown-files";
 import { daemonEndpoint, type DaemonClient } from "./client";
 
 export const EDITOR_SCHEME = "moss-editor";
-const imports = JSON.stringify(IMPORT_MAP);
+// The frame's own window words import the bridge subpath. The SDK re-exports
+// it, so they and the plugin must resolve to the same language table.
+const imports = JSON.stringify({ imports: {
+  ...IMPORT_MAP.imports,
+  "@waifucave/moss-plugin-sdk/ui/bridge": IMPORT_MAP.imports["@waifucave/moss-plugin-sdk/ui"],
+} });
 const hash = createHash("sha256").update(imports).digest("base64");
 const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/frame.css"><div id="moss-root"></div><script type="importmap">${imports}</script><script type="module" src="/frame.js"></script>`;
 const policy = [
