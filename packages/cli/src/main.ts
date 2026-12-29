@@ -1,6 +1,7 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
 import { makeV1CliCall } from "./v1-call";
 import { askLine, askYes } from "./ask";
+import { hasStyle } from "./chat/run";
 import { readSecret } from "./read-secret";
 import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, ENGINE_PREPARE_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
 import { heardHello, LOST, nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
@@ -25,8 +26,8 @@ import { streamAction } from "./stream-state";
 import { updateSubagents, type CliSubagent } from "./subagent-state";
 import { decodeKey, footerKeyAction } from "./keys";
 import {
-  DIM,
-  RESET,
+  DIM as DIM_CODE,
+  RESET as RESET_CODE,
   SPINNER_FRAMES,
   NONTTY_TASK_LINE,
   NONTTY_SPAWN_LINE,
@@ -78,7 +79,19 @@ import { COMPUTER_WAKE_CLIENT_NAME, endedWords, stoppedWords, waitingWords, type
 /** A build define (`compile:core`: false; `verify:fd-receiver`: true): the plugin-run probe route (#234). */
 declare const MOSS_PLUGIN_RUN_PROBE: boolean | undefined;
 
-const AQUA = "\x1b[38;2;53;214;232m";
+// The codes a line is coloured with, or nothing: `colourOff` empties them before a command prints (`printsColour`).
+let AQUA = "\x1b[38;2;53;214;232m";
+let DIM: string = DIM_CODE;
+let RESET: string = RESET_CODE;
+let YELLOW = "\x1b[33m";
+function colourOff(): void { AQUA = DIM = RESET = YELLOW = ""; }
+
+/** Whether this command's lines carry colour codes: in a terminal that has colours and a person who didn't turn them off, never in a pipe
+ *  or a file. The one exception is a turn printed by `-p`, `init` or `resume` with a message: programs read those lines to the byte, codes
+ *  included (nontty-bytes.test.ts), so in a pipe they stay as they are. */
+export function printsColour(o: { terminal: boolean; turn: boolean; env: Record<string, string | undefined> }): boolean {
+  return o.terminal ? hasStyle(o.env) : o.turn;
+}
 
 /** A raw-mode control-key listener (2e-iii-b Task 6) that owns stdin ONLY while a turn is running
  *  on a TTY (esc-interrupt, shift+tab policy cycle, ↑/↓/Enter footer selection — see §0/§4/§7).
@@ -3211,6 +3224,8 @@ if (import.meta.main) {
   if (helpAsked(argv)) { console.log(await usageOf(argv, AUTOSTART_USAGE)); process.exit(0); }
   const isTTY = !!(process.stdin.isTTY && process.stdout.isTTY);
   const route = routeCliInvocation(argv, isTTY);
+  const turn = argv[0] === "-p" || argv[0] === "init" || route.kind === "chat" || route.kind === "resumeOneShot";
+  if (!printsColour({ terminal: process.stdout.isTTY === true, turn, env: process.env })) colourOff();
 
   if (argv[0] === "-p") {
     // `--model <tag>` is parsed and checked BEFORE anything connects: `connect()` launches the app when the
@@ -3694,7 +3709,7 @@ if (import.meta.main) {
         const st = (await openMossSecretStore({ home, service: keychainService(profileOf(), home) })).status();
         console.log(`${AQUA}secrets${RESET} ${DIM}${st.backend}${"keySource" in st && st.keySource ? ` (${st.keySource}${"tpm" in st && st.tpm ? ", TPM" : ""})` : ""}${RESET}`);
         const warning = secretStoreWarning(st);
-        if (warning) console.log(`  \x1b[33mwarning:\x1b[0m ${warning}`);
+        if (warning) console.log(`  ${YELLOW}warning:${RESET} ${warning}`);
       } catch (err) { console.log(`${AQUA}secrets${RESET} ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`); }
       console.log(`${AQUA}runtimes${RESET}`);
       let report: Awaited<ReturnType<typeof diagnoseRuntimes>>;
