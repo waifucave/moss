@@ -37,9 +37,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.InputDeviceBuilder
+import org.robolectric.shadows.ShadowInputEvent
 
 private fun event(code: Int, with: Int = 0, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0) = KeyEvent(0, 0, action, code, repeat, with)
 private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
@@ -48,15 +48,12 @@ private const val META = KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON
 
 private const val KEYBOARD = 7
 
-/** A keyboard with letters is attached to the phone, as number [KEYBOARD]. */
-@Implements(InputDevice::class)
-class AttachedKeyboard {
-    companion object {
-        @JvmStatic @Implementation
-        fun getDevice(id: Int): InputDevice? = if (id != KEYBOARD) null else InputDeviceBuilder.newBuilder().setId(id).setName("Keyboard")
-            .setSources(InputDevice.SOURCE_KEYBOARD).setKeyboardType(InputDevice.KEYBOARD_TYPE_ALPHABETIC).build()
+/** A key of a keyboard with letters that is attached to the phone, or of the one on its screen. */
+private fun keyOf(code: Int, with: Int = 0, action: Int = KeyEvent.ACTION_DOWN, attached: Boolean = true): KeyEvent =
+    KeyEvent(0, 0, action, code, 0, with, if (attached) KEYBOARD else KeyCharacterMap.VIRTUAL_KEYBOARD, 0).also { e ->
+        if (attached) Shadow.extract<ShadowInputEvent>(e).setDevice(InputDeviceBuilder.newBuilder().setId(KEYBOARD).setName("Keyboard")
+            .setSources(InputDevice.SOURCE_KEYBOARD).setKeyboardType(InputDevice.KEYBOARD_TYPE_ALPHABETIC).build())
     }
-}
 
 /** The iPad's shortcuts on an attached keyboard. */
 @RunWith(RobolectricTestRunner::class)
@@ -85,23 +82,23 @@ class PhoneKeysTest {
         there("composer-input")
         return fake
     }
-    /** A press that reaches what has the cursor, from the attached keyboard or, with [on], another one. */
-    private fun typed(code: Int, with: Int = 0, on: Int = KEYBOARD) {
+    /** A press that reaches what has the cursor, from the attached keyboard or the one on the screen. */
+    private fun typed(code: Int, with: Int = 0, attached: Boolean = true) {
         val root = requireNotNull(compose.onNodeWithTag("composer-input").fetchSemanticsNode().root)
-        compose.runOnIdle { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) root.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(KeyEvent(0, 0, action, code, 0, with, on, 0))) }
+        compose.runOnIdle { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) root.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(keyOf(code, with, action, attached))) }
         compose.waitForIdle()
     }
     private fun box() = compose.onNodeWithTag("composer-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
-    @Test @Config(shadows = [AttachedKeyboard::class]) fun inTheMessageBoxReturnSendsWithShiftItIsALineAndEscapeStops() {
+    @Test fun inTheMessageBoxReturnSendsWithShiftItIsALineAndEscapeStops() {
         val fake = code()
         val before = fake.sent.size
-        compose.runOnIdle { assertTrue("the keyboard counts as attached", PhoneKeys.attached(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0, KEYBOARD, 0))) }
+        compose.runOnIdle { assertTrue("the keyboard counts as attached", PhoneKeys.attached(keyOf(KeyEvent.KEYCODE_A))) }
         compose.onNodeWithTag("composer-input").performClick().performTextInput("First")
         typed(KeyEvent.KEYCODE_ENTER, SHIFT)
         assertEquals("First\n", box()); assertEquals("a line sends nothing", before, fake.sent.size)
         compose.onNodeWithTag("composer-input").performTextInput("second")
-        typed(KeyEvent.KEYCODE_ENTER, on = KeyCharacterMap.VIRTUAL_KEYBOARD)
+        typed(KeyEvent.KEYCODE_ENTER, attached = false)
         assertEquals("the screen's own Return sends nothing", before, fake.sent.size)
         compose.onNodeWithTag("composer-input").performTextReplacement("First\nsecond")
         typed(KeyEvent.KEYCODE_ENTER)
