@@ -9,6 +9,7 @@ const root = join(import.meta.dir, "../apps/ios/Packages");
 /** A piece of the line, and why its keys can't repeat. */
 const cannotRepeat: [file: string, piece: string, why: string][] = [
   ["MossPhoneKit/Sources/MossPhoneKit/Models/ScreenWatchModels.swift", "shifted: [Character: Int]", "a string written in the source"],
+  ["MossPhoneKit/Sources/MossPhoneKit/Models/PagePoint.swift", "kinds = Dictionary(uniqueKeysWithValues: [\"Link\"", "a list written in the source"],
   ["MossPhoneKit/Sources/MossPhoneKit/Views/CodeColours.swift", "keywords.keys.compactMap", "the keys of a dictionary"],
   ["MossPhoneKit/Sources/MossPhoneKit/Views/ConversationRows.swift", "read.links.compactMap", "the keys of a dictionary"],
   ["MossPhoneKit/Sources/MossPhoneKit/Client/FakeEngineClient.swift", "SampleData.fileStates", "sample data written in the source"],
