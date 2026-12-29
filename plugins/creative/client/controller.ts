@@ -180,7 +180,7 @@ export class PanelController {
         // An editor may take a document it gave a copy of for saved.
         this.#stale = true;
         const began = Date.now();
-        const r = await o.editor.copy(format, withExt(name, format));
+        const r = await o.editor.copy(format, withExt(name, format), true);
         const tookMs = Date.now() - began;
         this.#fromEditor();
         if (!looksLike(format, r.bytes)) throw new Error(`the editor's copy isn't a .${format} file`);

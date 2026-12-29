@@ -65,6 +65,8 @@ export class FakeVector extends FakeBase {
   files = new Map<string, Uint8Array>();
   /** What `file.close` needs of a document with unsaved work: a parameter that says so (`force`), or never. */
   closeNeeds: "force" | "never" = "force";
+  /** What the document held when it was last stored as its file: `document.setSaved` calls that saved, and nothing else. */
+  storedAs?: string;
   /** An editor whose `document.setSaved` doesn't clear the unsaved flag. */
   setSavedWorks = true;
   /** The bytes `file.saveAs` reports against what it stores (a mismatch). */
@@ -94,10 +96,12 @@ export class FakeVector extends FakeBase {
         if (this.askForOptions) return { pending: "saveOptions" };
         const bytes = svgFile(d.content);
         this.files.set(String(params.path), bytes);
+        // The document is that file from now on; a copy leaves it the one it was.
+        if (command === "file.saveAs") this.storedAs = d.content;
         return { bytes: this.lieAboutBytes ? bytes.length + 5 : bytes.length, format: "svg", path: params.path, warnings: ["SVG keeps the artwork"] };
       }
       if (command === "document.setSaved") {
-        if (this.setSavedWorks && this.shown !== undefined) this.shown.dirty = false;
+        if (this.setSavedWorks && this.shown !== undefined && this.storedAs === this.shown.content) this.shown.dirty = false;
         return {};
       }
       if (command === "shape.rectangle") {

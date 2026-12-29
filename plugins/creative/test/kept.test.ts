@@ -28,6 +28,17 @@ for (const [id, ext, make] of [["vectorcraft", "svg", svgFile], ["figcraft", "fi
     }
   });
 
+  if (id === "vectorcraft") test("a copy leaves the drawing unsaved in the editor too; changed again and saved in the same panel, it is saved and the copy is gone", async () => {
+    const w = await world(id, { [A]: a0 }, { tab: "s1/t" });
+    await w.tool("CreativeOpen", { path: A, app: id });
+    w.craft.edit("+one");
+    await w.editor.refresh();
+    await w.rest();
+    expect(w.craft.shown!.dirty).toBe(true);
+    w.craft.edit("+two");
+    expect((await w.tool("CreativeSave", { app: id, path: "home/S/B.svg" })).error).toBe(false);
+    expect([textOf(w.fs.store.get("home/S/B.svg")).includes("first+one+two"), w.ctl.view.dirty, w.ctl.view.copied, w.craft.shown!.dirty]).toEqual([true, false, undefined, false]);
+  });
   if (id === "figcraft") test("a copy was made, the design changes again and is saved in the same panel, by the button and by the person's own key: it is saved and the copy is gone", async () => {
     const w = await world(id, { [A]: a0 }, { tab: "s1/t" });
     await w.tool("CreativeOpen", { path: A, app: id });

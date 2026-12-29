@@ -39,7 +39,8 @@ export interface EditorLike {
   /** The shown document's bytes in `format`, only if the editor shows the document Creative opened. */
   save(format: string): Promise<{ name: string; bytes: Uint8Array }>;
   /** The same as a copy named `name` (what a Save as… or a bot's path writes). */
-  copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }>;
+  /** `aside`: a copy that becomes no file of the document (plugins/office/client/kept.ts). */
+  copy(format: string, name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }>;
   /** The file was stored under `name`: the editor is told, and its report of the shown document is read again. */
   saved(name: string): Promise<void>;
   /** The document's file has another name now; what is open, and whether it is saved, stays as it is. */
@@ -204,7 +205,7 @@ export abstract class BaseEditor implements EditorLike {
   }
   /** Asks the editor to close the shown document (forced: unsaved work too). Says what it threw or answered. */
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
-  protected abstract produce(format: string, name: string, own: boolean): Promise<Uint8Array>;
+  protected abstract produce(format: string, name: string, own: boolean, aside?: true): Promise<Uint8Array>;
   protected abstract afterSaved(): Promise<void>;
   /** Whether the editor's report after an open shows the file as a new document it shows. */
   protected judge(before: Snapshot, after: Snapshot, name: string): { confirmed: DocRef } | { none: true } {
@@ -386,11 +387,11 @@ export abstract class BaseEditor implements EditorLike {
     });
   }
 
-  copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
+  copy(format: string, name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       this.checkReady();
       await this.assertBound();
-      const bytes = await this.produce(format, name, false);
+      const bytes = await this.produce(format, name, false, aside);
       await this.assertBound();
       return { name, bytes };
     });
@@ -525,14 +526,14 @@ export class VectorEditor extends BaseEditor {
     return { ...(threw !== undefined ? { threw } : {}), answer };
   }
 
-  /** `file.saveAs { path, svg: {} }` (`file.saveCopy` for a copy: the document stays the one it is, and as unsaved as it is) with captured downloads, then `readFile`: the answer's own byte count, the format and the
+  /** `file.saveAs { path, svg: {} }` (`file.saveCopy` for a copy `aside`: the document stays the one it is, and as unsaved as it is; `document.setSaved` clears it only after the other) with captured downloads, then `readFile`: the answer's own byte count, the format and the
    *  file's own beginning must agree, or nothing is handed over. */
-  protected async produce(format: string, _name: string, own: boolean): Promise<Uint8Array> {
+  protected async produce(format: string, _name: string, _own: boolean, aside?: true): Promise<Uint8Array> {
     if (format !== "svg") throw new Error(`${this.app.title} saves .svg only`);
     const api = this.#api();
     api.captureDownloads(true);
     const path = `moss-save-${++this.#n}.svg`;
-    const command = own ? "file.saveAs" : "file.saveCopy";
+    const command = aside === true ? "file.saveCopy" : "file.saveAs";
     const res = await this.within(api.execute(command, { path, svg: {} }), 30_000, command) as { pending?: unknown; bytes?: unknown; format?: unknown; path?: unknown } | null;
     if (res !== null && typeof res === "object" && "pending" in res) throw new Error(`${this.app.title} asked for options instead of saving, so nothing was written`);
     if (res?.format !== undefined && res.format !== "svg") throw new Error(`${this.app.title} saved a ${String(res.format)} file, not an .svg, so nothing was written`);
