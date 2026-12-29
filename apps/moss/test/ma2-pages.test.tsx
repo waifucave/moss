@@ -1334,7 +1334,7 @@ describe("Settings", () => {
 
   test("what a plugin adds to how a bot looks stands on its look page, and not among its settings", async () => {
     const rows: BotSetting[] = [
-      { pluginId: "acme/pets", pluginName: "Acme Pets", key: "pet", type: "enum", title: "Pet", options: [{ value: "", title: "None" }, { value: "fox", title: "Fox" }], value: "", set: false, about: "look" },
+      { pluginId: "acme/pets", pluginName: "Acme Pets", key: "pet", type: "enum", title: "Pet", options: [{ value: "none", title: "None" }, { value: "fox", title: "Fox" }], value: "none", set: false, about: "look" },
       { pluginId: "acme/pets", pluginName: "Acme Pets", key: "out", type: "boolean", title: "Outside", value: true, set: false, about: "look" },
       { pluginId: "acme/tides", pluginName: "Acme Tides", key: "night", type: "boolean", title: "Night tides", value: false, set: false },
     ];

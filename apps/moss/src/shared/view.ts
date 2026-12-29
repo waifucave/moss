@@ -18,11 +18,16 @@ export type PieceState = "ready" | "waiting" | "failed";
 
 export type ConnectionKind = "connecting" | "starting-engine" | "connected" | "reconnecting" | "behind" | "refused" | "unavailable" | "stopped";
 
+/** How large a bot's character stands at the top of its chat. */
+export type FigureSize = "small" | "medium" | "large";
+
 export interface BotRow {
   id: string;
   name: string;
   /** The traits the person pinned (shape, colour); the rest comes from the name. */
   face?: BotFace;
+  /** Its picture, where it has a character: square, for a circle (a `data:` URL). */
+  portrait?: string;
   /** From the activity feed; `idle` until the feed says otherwise. */
   mood: ActivityState;
   /** The tool's wire name while `working`, never its arguments. */
@@ -516,6 +521,8 @@ export interface BotSetting {
   set: boolean;
   /** `look`: about how the bot looks, so it stands on its look page. */
   about?: "look";
+  /** What it needs isn't there now: not shown. */
+  idle?: true;
 }
 
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
@@ -663,7 +670,7 @@ export interface MossBridge {
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
   /** The document of a bot's character, or undefined where it has none; `have`: the one shown now, answered again while it still holds. */
-  figureOpen?(bot: string, have?: string): Promise<string | undefined>;
+  figureOpen?(bot: string, have?: string): Promise<{ src: string; size: FigureSize } | undefined>;
   figureClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;

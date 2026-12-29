@@ -343,6 +343,9 @@ export interface SurfaceRequest {
   move?: true;
   /** Its size on this display, as a factor of `width` and `height` (0.4 to 3), kept for the display (a surface with `window.moves`). */
   zoom?: number;
+  /** It stands on the display's lower edge (on a taskbar or panel; on a Mac behind the Dock): the person slides it along that, and it grows
+   *  upward (a surface with `window.moves`). */
+  stands?: boolean;
   /** Put away until the person calls it back (its line in the tray), or called back. */
   away?: boolean;
   /** Also over another app's full screen, and also in pictures and recordings of the screen (a surface with `window.moves`; both off

@@ -10,10 +10,15 @@
 }
 /* On the screen it is fitted by what is drawn, and holds nothing else: what is laid over it takes the drag and the menu. */
 .cl-figure[data-place="screen"] { background: transparent; --moss-avatar-crop: 1; --moss-avatar-headroom: 0.05; }
-/* At the top of its bot's chat: head and shoulders, in the room of a face. */
-.cl-figure[data-place="head"] { background: transparent; --moss-avatar-framing: bust; }
+/* One that stands on the screen's lower edge: its own lower edge a hair under that, so no breath lifts it off. */
+.cl-figure[data-place="screen"][data-stands] { --moss-avatar-crop: 0.98; --moss-avatar-anchor: bottom; }
+/* At the top of its bot's chat: the face and a little more, in the room of a face; made large, head and shoulders. */
+.cl-figure[data-place="head"] { background: transparent; --moss-avatar-framing: face; }
+@media (min-height: 130px) { .cl-figure[data-place="head"] { --moss-avatar-framing: bust; } }
 /* (A renderer keeps its figure from getting too low in a page; here the room is a face's.) */
 .cl-figure[data-place="head"] * { min-height: 0; }
+.cl-figure-portrait { position: absolute; top: 0; left: 0; display: flex; overflow: hidden; opacity: 0; pointer-events: none; --moss-avatar-framing: face; --moss-avatar-crop: initial; --moss-avatar-anchor: initial; }
+.cl-figure-portrait * { min-height: 0; }
 .cl-figure-screen { position: relative; display: flex; width: 100%; height: 100%; overflow: hidden; }
 .cl-figure-screen__hold { position: absolute; inset: 0; cursor: grab; touch-action: none; user-select: none; }
 .cl-figure-screen__hold:active { cursor: grabbing; }

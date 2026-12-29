@@ -274,6 +274,10 @@ export const PluginSettingView = z.object({
   choices: z.literal(true).optional(),
   /** A bot's value about how it looks: shown on its look page. */
   about: z.enum(["look"]).optional(),
+  /** Another of the bot's settings, which this one needs, is at its default: this one means nothing now, and isn't shown. */
+  idle: z.literal(true).optional(),
+  /** Read with no bot named, a bot's `boolean`: it is on for a bot that is there. */
+  someBot: z.literal(true).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),
@@ -559,6 +563,9 @@ export const PLUGINS_METHODS = {
       /** Never a `secret` field (the app sets it for its Plugins page: a key is entered only in the app's own key
        *  dialog). */
       noSecret: z.literal(true).optional(),
+      /** The person's own hand in a window of MOSS on this environment (main sets it): a setting only they switch on takes it, and what goes on with
+       *  a value they pick goes on. Never from a tool. */
+      byHand: z.literal(true).optional(),
     }),
     /** From a paired phone: a plain field alone (a key goes through the settings list's own entry), never a bot's here. */
     roleParams: { remote: z.strictObject({ id: AnyPluginId, key: utf16(128, 1), value: z.unknown().nullable(), noSecret: z.literal(true) }) },

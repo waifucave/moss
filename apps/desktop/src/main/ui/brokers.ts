@@ -226,6 +226,12 @@ export function inRegions(point: { x: number; y: number }, regions: readonly Rec
 
 /** How click-through follows the cursor where the OS doesn't forward its moves to an ignoring window (Linux). */
 export const CLICK_THROUGH_POLL_MS = 120;
+/** And with the cursor on a window whose shape matters, or as near as a hand moves it between two looks. */
+export const CLICK_THROUGH_NEAR_MS = 16;
+export const CLICK_THROUGH_NEAR_PX = 240;
+export function cursorNear(at: { x: number; y: number }, b: { x: number; y: number; width: number; height: number }): boolean {
+  return at.x >= b.x - CLICK_THROUGH_NEAR_PX && at.y >= b.y - CLICK_THROUGH_NEAR_PX && at.x < b.x + b.width + CLICK_THROUGH_NEAR_PX && at.y < b.y + b.height + CLICK_THROUGH_NEAR_PX;
+}
 
 /** A surface's click-through (§5.5, G's ask): it takes clicks inside its regions and lets the rest through to what is
  *  under it. On macOS and Windows the OS forwards the cursor's moves to a window that ignores the mouse, so the window

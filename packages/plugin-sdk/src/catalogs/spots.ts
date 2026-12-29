@@ -70,6 +70,9 @@ export const SPOTS: readonly SpotInfo[] = [
   // The app's core points (§5.3).
   { name: "app.root", shape: "single", declaredBy: "app", botsOffer: false, fields: none, props: z.object({ session: z.string().optional() }),
     doc: "A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window)." },
+  { name: "bot.head", shape: "list", declaredBy: "app", botsOffer: false, fields: z.object({ size: z.string().min(1).max(128).optional() }),
+    props: z.object({ bot: z.string(), stands: z.unknown() }),
+    doc: "What stands in MOSS at the top of a bot's chat, in a circle in the place of its face, such as a character: the first entry whose bot has something. `size` names the plugin's `bot` setting that says how large it stands there (`small`, `medium` or `large`); while that setting `needs` another that is at its default, the bot has nothing here and its face shows. The part says `stands(true)` once it is drawn; until then, and after `stands(false)`, the face shows." },
   { name: "app.surface", shape: "list", declaredBy: "app", botsOffer: false, context: ["surface", "os"], fields: titledOpt,
     props: z.object({ surface: z.string() }),
     doc: "Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float." },

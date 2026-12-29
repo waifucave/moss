@@ -50,3 +50,24 @@ export function drawnShape(canvas: HTMLCanvasElement, frame: Element = canvas): 
     return undefined;
   }
 }
+
+/** What `canvas` shows now as a square picture of `side` pixels, small enough to be kept as a setting (`max` characters), with nothing behind it.
+ *  Asked in the same task as the drawing, as `drawnShape`. Undefined where it can't be read or shows nothing. */
+export function drawnPicture(canvas: HTMLCanvasElement, side: number, max = 16_000): string | undefined {
+  const to = canvas.ownerDocument.createElement("canvas"), ctx = to.getContext("2d", { willReadFrequently: true });
+  const cut = Math.min(canvas.width, canvas.height);
+  if (ctx === null || cut < 1) return undefined;
+  try {
+    for (const size of [side, Math.round(side * 0.8), Math.round(side * 0.6)]) {
+      to.width = to.height = size;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(canvas, (canvas.width - cut) / 2, (canvas.height - cut) / 2, cut, cut, 0, 0, size, size);
+      if (!ctx.getImageData(0, 0, size, size).data.some((v, i) => i % 4 === 3 && v >= DRAWN)) return undefined;
+      for (const quality of [0.92, 0.85, 0.75, 0.65, 0.55, 0.45]) {
+        const url = to.toDataURL("image/webp", quality);
+        if (url.startsWith("data:image/webp;base64,") && url.length <= max) return url;
+      }
+    }
+  } catch { /* a canvas that can't be read */ }
+  return undefined;
+}

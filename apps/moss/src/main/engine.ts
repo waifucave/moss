@@ -680,7 +680,7 @@ export class MossEngine {
       const a = this.activity.get(r.id);
       const mood: ActivityState = a !== undefined && (ACTIVITY_STATES as readonly string[]).includes(a.state) ? a.state : "idle";
       return {
-        id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), mood,
+        id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), ...(r.portrait !== undefined ? { portrait: r.portrait } : {}), mood,
         ...(mood === "working" && a?.tool !== undefined ? { tool: a.tool } : {}),
         ...(this.steps.has(r.id) ? { step: this.steps.get(r.id)! } : {}),
         ...(s?.last !== undefined ? { last: s.last } : {}), unread: s?.unread === true,
@@ -858,7 +858,7 @@ export class MossEngine {
       this.screenUses = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
-    }
+    } else this.settingsRev++; // What the window read of the engine before is read again: another engine may answer now.
     this.changed();
   }
 
@@ -1899,7 +1899,7 @@ export class MossEngine {
     const out: BotSetting[] = [];
     for (const p of r.plugins) {
       for (const s of p.settings) {
-        if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
+        if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret" || s.idle === true) continue;
         const { scope: _scope, options, choices, title, description, ...rest } = s;
         // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
         const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
@@ -1925,8 +1925,9 @@ export class MossEngine {
     return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : []));
   }
 
+  /** The person's own press on the window (`moss:set-bot-setting` checks it). */
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
-    const set = (await this.read("plugins", "plugin.settings.set", { id: pluginId, key, value, bot, noSecret: true })) !== undefined;
+    const set = (await this.read("plugins", "plugin.settings.set", { id: pluginId, key, value, bot, noSecret: true, byHand: true })) !== undefined;
     // What the window draws from it (a bot's character) reads it again.
     if (set) { this.settingsRev++; this.changed(); }
     return set;

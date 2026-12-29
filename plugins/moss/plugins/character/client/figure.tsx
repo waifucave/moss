@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
 import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
 import { cuesFor, followed, merge, type ActivityView } from "./mood";
+import { BotPortrait } from "./portrait";
 import { S } from "./strings";
 
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
@@ -24,9 +25,9 @@ declare const __MOSS_ACCEPTANCE_BUILD__: string | false | undefined;
 const marked = (): boolean => (typeof __MOSS_TEST_BUILD__ === "string" && __MOSS_TEST_BUILD__ !== "") || (typeof __MOSS_ACCEPTANCE_BUILD__ === "string" && __MOSS_ACCEPTANCE_BUILD__ !== "");
 
 /** How the figure is framed, as the renderer's `framing` prop: the theme's `--moss-avatar-framing` (`full`, `bust`,
- *  `waist`), `--moss-avatar-crop` (0.2 to 1) and `--moss-avatar-headroom` (0 to 0.6; 0.03 when it says none), each only
+ *  `waist`, or `face`: the face and a little more, down to about the collar, for a circle), `--moss-avatar-crop` (0.2 to 1) and `--moss-avatar-headroom` (0 to 0.6; 0.03 when it says none), each only
  *  when valid. CSS variables do not cross into a renderer's own frame, so they are read here and handed over as data. */
-export interface FigureFraming { mode?: "full" | "bust" | "waist"; crop?: number; headroom?: number }
+export interface FigureFraming { mode?: "full" | "bust" | "face" | "waist"; crop?: number; headroom?: number }
 
 export function readFraming(style: { getPropertyValue(name: string): string }): FigureFraming | undefined {
   const mode = style.getPropertyValue("--moss-avatar-framing").trim();
@@ -34,7 +35,7 @@ export function readFraming(style: { getPropertyValue(name: string): string }): 
   const show = num("--moss-avatar-crop");
   const headroom = num("--moss-avatar-headroom");
   const out: FigureFraming = {
-    ...(mode === "full" || mode === "bust" || mode === "waist" ? { mode } : {}),
+    ...(mode === "full" || mode === "bust" || mode === "face" || mode === "waist" ? { mode } : {}),
     ...(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { crop: show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03 } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
@@ -94,27 +95,33 @@ export function figureTakesCall(at: { place: "panel" | "screen" | "head"; sessio
  *  The pictures a second of a small figure beside a conversation: enough for its size, and never under 10 while it moves. */
 const HEAD_FPS = { quiet: 30, typing: 20, calm: 15, speaking: 30 };
 
+/** What a small figure's textures may take of the graphics memory, in MiB. */
+export const SMALL_TEXTURES = 96;
+
 /** How often, and how many times, the figure asks its renderer to say its names again before they arrive. */
 const ASK_EVERY_MS = 1_000;
 const ASK_TIMES = 15;
 
 /** The renderer drawing this mount: what it reported (its names and box), and how to send it a cue. */
-function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; shape: FigureShape | undefined; cue(c: FigureCue): void } {
+function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; shape: FigureShape | undefined; failed: string | undefined; cue(c: FigureCue): void } {
   const api = usePluginApi();
   const [names, setNames] = useState<FigureNames | undefined>(undefined);
   const [box, setBox] = useState<FigureBox | undefined>(undefined);
   const [shape, setShape] = useState<FigureShape | undefined>(undefined);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const renderer = format?.renderer;
   useEffect(() => {
+    setFailed(undefined);
     setNames(undefined);
     setBox(undefined);
     setShape(undefined);
     if (renderer === undefined) return;
     return api.points.onMessage(RENDERER_SPOT, (m: PointMessage) => {
-      const v = m.value as { mount?: unknown; names?: unknown; box?: unknown; shape?: unknown } | null;
+      const v = m.value as { mount?: unknown; names?: unknown; box?: unknown; shape?: unknown; failed?: unknown } | null;
       if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount) return;
+      if (typeof v.failed === "string") setFailed(v.failed.slice(0, 300));
       if (v.names === null) setNames(undefined);
-      else if (v.names !== undefined) { const n = cleanFigureNames(v.names); if (n !== undefined) setNames((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)); }
+      else if (v.names !== undefined) { const n = cleanFigureNames(v.names); if (n !== undefined) setFailed(undefined); if (n !== undefined) setNames((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)); }
       if (v.shape !== undefined) { const s = cleanFigureShape(v.shape); if (s !== undefined) setShape((was) => (was?.cells === s.cells && was.columns === s.columns ? was : s)); }
       if (v.box === null) setBox(undefined);
       else if (v.box !== undefined) { const b = cleanFigureBox(v.box); if (b !== undefined) setBox((was) => (JSON.stringify(was) === JSON.stringify(b) ? was : b)); }
@@ -123,18 +130,19 @@ function useRendererLink(mount: string, format: FormatDecl | undefined): { repor
   // This plugin may start listening after its renderer first spoke (a frame of its own loads apart, an inline one mounts
   // first): until the model's names arrive it asks the renderer to say them again, once a second for a while.
   useEffect(() => {
-    if (renderer === undefined || names !== undefined) return;
+    if (renderer === undefined || names !== undefined || failed !== undefined) return;
     let asked = 0;
     const timer = setInterval(() => {
       if (++asked > ASK_TIMES) return clearInterval(timer);
       void api.points.send(RENDERER_SPOT, { mount, ask: "report" }, { to: renderer }).catch(() => undefined);
     }, ASK_EVERY_MS);
     return () => clearInterval(timer);
-  }, [api, mount, renderer, names]);
+  }, [api, mount, renderer, names, failed]);
   const report = useMemo<FigureReport | undefined>(() => (format === undefined ? undefined : { format: format.format, renderer: format.renderer, capabilities: format.capabilities, ...(names !== undefined ? { names } : {}), ...(box !== undefined ? { box } : {}) }), [format, names, box]);
   return {
     report,
     shape,
+    failed,
     cue: (c) => {
       if (renderer !== undefined) void api.points.send(RENDERER_SPOT, { mount, cue: c }, { to: renderer }).catch(() => undefined);
     },
@@ -146,7 +154,7 @@ export interface OnScreen {
   /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
   bot?: string;
   figure?: string;
-  heard(now: { id: string | undefined; name: string | undefined; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; play(cue: FigureCue): void }): void;
+  heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; play(cue: FigureCue): void }): void;
 }
 
 export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
@@ -229,22 +237,31 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   heard.current = screen?.heard;
   const { box, names: said } = link.report ?? {};
   useEffect(() => {
-    heard.current?.({ id: shown?.id, name: shown?.name, box, shape: link.shape, names: said, play: (c) => { playRef.current(c); } });
-  }, [shown?.id, shown?.name, box, link.shape, said]);
+    heard.current?.({ id: shown?.id, name: shown?.name, whole: shown?.whole === true, box, shape: link.shape, names: said, failed: link.failed, play: (c) => { playRef.current(c); } });
+  }, [shown?.id, shown?.name, shown?.whole, box, link.shape, said, link.failed]);
+
+  // Why a bot's own character can't be shown is kept for its look page (the host half says it with the pick).
+  const kept = useSetting<string>("botFigureFailed", bot);
+  useEffect(() => {
+    if (bot === undefined || kept === undefined || shown === undefined || shown.id !== screen?.figure) return;
+    const now = link.failed ?? (names !== undefined ? "" : undefined);
+    if (now !== undefined && now !== kept) void api.settings.set("botFigureFailed", now, { bot }).catch(() => undefined);
+  }, [api, bot, kept, shown?.id, screen?.figure, link.failed, names === undefined]);
 
   if (!ready) return null;
   // A bot whose character is gone (its plugin removed) shows none, never another's.
   if (screen?.figure !== undefined && screen.figure !== "" && shown?.id !== screen.figure) return null;
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
   return (
-    <div ref={setEl} className="cl-figure" data-place={place} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
+    <div ref={setEl} className="cl-figure" data-place={place} data-stands={place === "screen" && shown?.whole !== true ? "" : undefined} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
       {shown === undefined
         ? <p className="cl-figure__empty" role="status">{S.noFigure}</p>
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never" } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
+      {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );
 }
 
-function figureProps(mount: string, c: FigureChoice, framing: FigureFraming | undefined): Record<string, unknown> {
-  return { mount, src: c.src, file: c.src, format: c.format, name: c.name, ...(c.portrait !== undefined ? { portrait: c.portrait } : {}), ...(framing !== undefined ? { framing } : {}) };
+export function figureProps(mount: string, c: FigureChoice, framing: FigureFraming | undefined): Record<string, unknown> {
+  return { mount, src: c.src, file: c.src, format: c.format, name: c.name, ...(c.portrait !== undefined ? { portrait: c.portrait } : {}), ...(c.face !== undefined ? { face: c.face } : {}), ...(framing !== undefined ? { framing } : {}) };
 }

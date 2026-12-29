@@ -1,14 +1,11 @@
-// A bot's character, in a document of its own (main/figures.ts): the avatar plugin's part and the renderers, each on its own plugin's
-// connection. It says to the page around it whether the character stands; until then, and wherever it can't, the bot's face does.
+// A bot's character, in a document of its own (main/figures.ts): the part at `bot.head` and what fills the spots it declares (the renderers), each
+// its plugin's own built client on its plugin's own connection. It says to the page around it whether the character stands; until then, and wherever it can't, the bot's face does.
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { configureLayer, LayerRoot, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import type { LayerBridge, LayerMessage, MountInfo, SpotView } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { resolveTokens } from "../../../../../packages/plugin-sdk/src/formats/theme";
-import { BotFigure } from "../../../../../plugins/moss/plugins/character/client";
-import * as live2d from "../../../../../plugins/moss/plugins/live2d/client";
-import * as vrm from "../../../../../plugins/moss/plugins/vrm/client";
-import { FIGURE, type FigurePort } from "../../shared/figures";
+import type { FigurePart, FigurePort } from "../../shared/figures";
 
 const port = (window as Window & typeof globalThis & { figure: FigurePort }).figure;
 const says = (stands: boolean) => window.parent.postMessage({ stands }, "moss-app://app");
@@ -19,44 +16,54 @@ const tokens = () => {
 };
 
 async function start() {
-  const info = await port.info();
-  const strings = { lang: info.language, strings: {} };
+  const info = await port.info(), { head } = info, all = [head, ...info.parts];
+  const strings = { ...head.strings, strings: Object.assign({}, ...info.parts.map((p) => p.strings.strings), head.strings.strings) as FigurePart["strings"]["strings"] };
   setWindowStrings(strings);
+  for (const href of new Set(all.flatMap((p) => p.css))) {
+    const sheet = document.createElement("link");
+    sheet.rel = "stylesheet";
+    sheet.href = href;
+    document.head.append(sheet);
+  }
+  // A part whose module doesn't load is left out: what it would have drawn isn't drawn.
+  const loaded = new Map<string, Record<string, ComponentType>>();
+  await Promise.all([...new Map(all.map((p) => [p.plugin, p])).values()].map(async (p) => {
+    try { loaded.set(p.plugin, await import(p.module) as Record<string, ComponentType>); } catch (e) { if (p.plugin === head.plugin) throw e; }
+  }));
+  const Head = loaded.get(head.plugin)![head.component] as ComponentType<{ bot: string; stands: (on: boolean) => void }> | undefined;
+  if (Head === undefined) throw new Error("no such part");
+  const parts: FigurePart[] = info.parts.filter((p) => loaded.get(p.plugin)?.[p.component] !== undefined);
   const mount = info.id;
   const context: MountInfo["context"] = {
     bot: info.bot, os: navigator.platform.startsWith("Mac") ? "macos" : navigator.platform.startsWith("Win") ? "windows" : "linux",
     material: "none", safeMode: false, window: { narrow: false },
   };
-  // Whose each place is: the avatar plugin's own, or a renderer's in its spot.
-  const owners = new Map([[mount, FIGURE.plugin as string]]);
+  // Whose each place is: the head's own, or that of a part in one of its spots.
+  const owners = new Map([[mount, head.plugin]]);
   let receive: (message: LayerMessage) => void = () => {};
   const unavailable = (): never => { throw new Error("Unavailable in a character's frame"); };
-  const root: MountInfo = { mount, pluginId: FIGURE.plugin, strings, component: FIGURE.component, entryId: FIGURE.component, spot: "panel", props: {}, tokens: tokens(), css: [], context };
+  const root: MountInfo = { mount, pluginId: head.plugin, strings, component: head.component, entryId: head.entry, spot: head.spot, props: {}, tokens: tokens(), css: [], context };
   const bridge: LayerBridge = {
     token: undefined, describe: async () => root,
     async resolve(_mount, spot, key): Promise<SpotView> {
-      const r = spot === FIGURE.renderers ? info.renderers.find((x) => x.format === key) : undefined;
-      const place = `${mount}:${String(key)}`;
-      if (r !== undefined) owners.set(place, r.plugin);
-      return {
-        spot, ...(key !== undefined ? { key } : {}), shape: "keyed", hidden: false, conflict: false,
-        items: r === undefined ? [] : [{ kind: "inline", mount: place, ref: `${r.plugin}#${r.format}`, pluginId: r.plugin, entryId: r.format, component: r.component, context }],
-      };
+      const items = parts.filter((p) => p.spot === spot && (key === undefined || p.key === key)).map((p, i) => {
+        const place = `${mount}:${spot}:${p.key ?? ""}:${i}`;
+        owners.set(place, p.plugin);
+        return { kind: "inline" as const, mount: place, ref: `${p.plugin}#${p.entry}`, pluginId: p.plugin, entryId: p.entry, component: p.component, context };
+      });
+      return { spot, ...(key !== undefined ? { key } : {}), shape: key !== undefined ? "keyed" : "list", hidden: false, conflict: false, items: key !== undefined ? items.slice(0, 1) : items };
     },
     entries: async () => [], setProps() {}, release() {}, reportSize() {}, sleep() {}, holdAwake() {},
     callback: unavailable, wake: unavailable, rectReply: unavailable, menu: unavailable, surface: unavailable, surfaceEnvironment: unavailable,
     open: unavailable, viewFrame: unavailable, webFrame: unavailable, activeSession: unavailable, windowDrag: unavailable, composer: unavailable,
     shell: unavailable, shellReport: unavailable, terminalInput: unavailable, userSend: unavailable, dragOffer: unavailable, dragClaim: unavailable, sealedFrame: unavailable,
     onMessage(fn) { receive = fn; return () => { receive = () => {}; }; },
-    api: (m, method, params) => port.api(owners.get(m) ?? FIGURE.plugin, method, params),
+    api: (m, method, params) => port.api(owners.get(m) ?? head.plugin, method, params),
     async reload() { location.reload(); return undefined; },
   };
   configureLayer({
     bridge,
-    modules: {
-      [FIGURE.plugin]: { [FIGURE.component]: () => <BotFigure bot={info.bot} stands={says} /> },
-      "moss/live2d": live2d as unknown as Record<string, ComponentType>, "moss/vrm": vrm as unknown as Record<string, ComponentType>,
-    },
+    modules: Object.fromEntries([...loaded].map(([id, m]) => [id, id === head.plugin ? { ...m, [head.component]: () => <Head bot={info.bot} stands={says} /> } : m])),
   });
   port.event((pluginId, method, params) => receive({ type: "api-event", pluginId, method, params }));
   scheme.addEventListener("change", () => receive({ type: "tokens", tokens: Object.fromEntries([...owners.keys()].map((m) => [m, tokens()])) }));

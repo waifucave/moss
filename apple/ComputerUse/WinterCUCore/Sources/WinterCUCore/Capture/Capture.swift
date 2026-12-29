@@ -103,6 +103,18 @@ actor CUCapturer {
             CUFloors.excludedFromScreenshots($0.bundleIdentifier, extra: extra) || $0.processID == ownPid
         }
 
+        // The product's own windows that asked to be left out of pictures (a character on the screen): the agent looks for what is under them.
+        let leftOut = Self.leftOut(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []) {
+            NSRunningApplication(processIdentifier: $0)?.bundleIdentifier?.hasPrefix("com.waifucave.moss") == true
+        }
+        func filter(_ d: SCDisplay) -> SCContentFilter {
+            if leftOut.isEmpty { return SCContentFilter(display: d, excludingApplications: excludedApps, exceptingWindows: []) }
+            let apps = Set(excludedApps.map(\.processID))
+            return SCContentFilter(display: d, excludingWindows: content.windows.filter {
+                leftOut.contains($0.windowID) || ($0.owningApplication.map { apps.contains($0.processID) } ?? false)
+            })
+        }
+
         // Global frames (points, top-left origin) and their union.
         let frames = chosen.map { CGDisplayBounds($0.displayID) }
         let union = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
@@ -113,7 +125,7 @@ actor CUCapturer {
 
         let image: CGImage
         if chosen.count == 1 {
-            let filter = SCContentFilter(display: chosen[0], excludingApplications: excludedApps, exceptingWindows: [])
+            let filter = filter(chosen[0])
             let config = SCStreamConfiguration()
             config.width = w
             config.height = h
@@ -127,7 +139,7 @@ actor CUCapturer {
             ctx.setFillColor(CGColor(gray: 0, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
             for (d, f) in zip(chosen, frames) {
-                let filter = SCContentFilter(display: d, excludingApplications: excludedApps, exceptingWindows: [])
+                let filter = filter(d)
                 let config = SCStreamConfiguration()
                 config.width = max(1, Int(f.width * pxPerPt))
                 config.height = max(1, Int(f.height * pxPerPt))
@@ -143,6 +155,16 @@ actor CUCapturer {
         }
         let encoded = try encode(image, width: w, height: h, quality: budget.quality, maxBytes: budget.maxBytes)
         return CUCapturedImage(jpeg: encoded.data, width: encoded.width, height: encoded.height, pointsRect: union)
+    }
+
+    /// The windows among `windows` (the window list's own dictionaries) that asked to be in no picture, of the programs `ours` names.
+    static func leftOut(in windows: [[String: Any]], ours: (pid_t) -> Bool) -> Set<CGWindowID> {
+        Set(windows.compactMap { w in
+            guard let state = w[kCGWindowSharingState as String] as? NSNumber, state.uint32Value == CGWindowSharingType.none.rawValue,
+                  let id = w[kCGWindowNumber as String] as? NSNumber, let pid = w[kCGWindowOwnerPID as String] as? NSNumber,
+                  ours(pid.int32Value) else { return nil }
+            return CGWindowID(id.uint32Value)
+        })
     }
 
     static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {

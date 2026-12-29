@@ -126,12 +126,23 @@ test("removing a bot while its look is open closes the editor even after Bring b
   r.unmount();
 });
 
+test("a bot with a portrait is shown by it wherever it is small, and one without keeps its face", async () => {
+  const portrait = "data:image/webp;base64,UklGRg==", v = view();
+  const r = await draw({ ...v, bots: [{ ...v.bots[0]!, portrait }, v.bots[1]!] }, { bot: "juniper", messages: [], hasMore: false });
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}]`)!;
+  expect([row("juniper").querySelector("img.bot-portrait")?.getAttribute("src"), row("juniper").querySelector(".face"), row("juniper").querySelector("[data-unread]") !== null]).toEqual([portrait, null, true]);
+  expect([row("kite").querySelector(".bot-portrait"), row("kite").querySelector(".face") !== null]).toEqual([null, true]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-find-open]")!); });
+  expect(document.querySelectorAll("[role=dialog] img.bot-portrait").length).toBe(1);
+  r.unmount();
+});
+
 test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
   const asked: string[] = [], closed: string[] = [];
   const src = "moss-figure://one/";
   const v = view(), api = stub(v, { bot: "juniper", messages: [], hasMore: false });
   let has = true;
-  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? src : undefined; }, figureClose: (s: string) => { closed.push(s); } });
+  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? { src, size: "medium" as const } : undefined; }, figureClose: (s: string) => { closed.push(s); } });
   window.moss = api;
   const r = render(h(App));
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
@@ -143,7 +154,7 @@ test("a bot's character stands in the place of its face once it can be drawn, an
   await say(true, "https://example.com");
   expect(head().querySelector(".face")).not.toBeNull();
   await say(true);
-  expect([head().querySelector(".face"), head().querySelector("[data-character]") !== null]).toEqual([null, true]);
+  expect([head().querySelector(".face"), head().querySelector("[data-character]")?.getAttribute("data-size")]).toEqual([null, "medium"]);
   await say(false);
   expect(head().querySelector(".face")).not.toBeNull();
   await say(true);

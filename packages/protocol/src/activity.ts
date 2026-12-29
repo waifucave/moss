@@ -151,6 +151,8 @@ export const ActivityView = z.strictObject({
   name: utf16(200).optional(),
   tool: utf16(128).regex(/^[A-Za-z0-9_.-]+$/).optional(),
   since: Timestamp,
+  /** A bot that was removed: heard once, and in no list. */
+  gone: z.literal(true).optional(),
 });
 export type ActivityView = z.infer<typeof ActivityView>;
 

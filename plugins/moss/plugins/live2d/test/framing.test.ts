@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BUST_HEIGHT, bustFor, drawnBounds, eyesBox, frameFor, readCrop, type DrawnRuntime, type EyesRuntime } from "../src/ui/framing";
+import { BUST_HEIGHT, bustFor, drawnBounds, eyesBox, eyesFrom, FACE_HEIGHT, frameFor, readCrop, readFace, type DrawnRuntime, type EyesRuntime } from "../src/ui/framing";
 
 const rt = (boxes: Record<string, { minX: number; minY: number; maxX: number; maxY: number }>, visible: number[], opacity: number[]): DrawnRuntime => ({
   model: { meshes: { ids: Object.keys(boxes) } },
@@ -65,6 +65,15 @@ describe("the framing fixtures", () => {
   });
 });
 
+test("standing: the lowest part shown lies on the box's lower edge, in a wide box and a narrow one", () => {
+  const drawn = { minX: -1, maxX: 1, minY: -2, maxY: 2 }, canvas = { left: -2, right: 2, bottom: -2, top: 2 }, crop = { show: 1, headroom: 0.05, foot: true as const };
+  for (const px of [{ width: 800, height: 400 }, { width: 100, height: 400 }]) {
+    const f = frameFor(drawn, canvas, crop, px, 50)!;
+    expect(f.y - px.height / (f.zoom * 50) / 2).toBeCloseTo(-2, 6);
+  }
+  expect(readCrop(style({ "--moss-avatar-crop": "0.98", "--moss-avatar-headroom": "0.05", "--moss-avatar-anchor": "bottom" }))).toEqual({ show: 0.98, headroom: 0.05, foot: true });
+});
+
 describe("head and shoulders", () => {
   /** Two eyes of one moving point each, and hair that no eye moves. */
   const model = (ids: string[]): EyesRuntime & { sets: number } => {
@@ -92,8 +101,16 @@ describe("head and shoulders", () => {
     expect(f.zoom * 10 * 0.2 * BUST_HEIGHT).toBeCloseTo(68, 6);
     expect(f.x).toBeCloseTo(0, 6);
     // Its top is over the eyes, and never far above what is drawn.
-    expect(f.y + (0.2 * BUST_HEIGHT) / 2).toBeCloseTo(0.83, 6);
+    expect(f.y + (0.2 * BUST_HEIGHT) / 2).toBeCloseTo(0.82, 6);
     expect(bustFor(eyes, { minX: -2, maxX: 2, minY: -3, maxY: 0.6 }, canvas, { width: 112, height: 68 }, 10)!.y + (0.2 * BUST_HEIGHT) / 2).toBeCloseTo(0.61, 6);
+  });
+  test("a face for a circle shows less of it, by the eyes or by where its pack says the face is", () => {
+    const eyes = { minX: -0.1, maxX: 0.1, minY: 0.5, maxY: 0.5 }, drawn = { minX: -2, maxX: 2, minY: -3, maxY: 1 }, canvas = { left: -1, right: 1, bottom: -1, top: 1 }, px = { width: 160, height: 160 };
+    expect(bustFor(eyes, drawn, canvas, px, 10, FACE_HEIGHT)!.zoom).toBeGreaterThan(bustFor(eyes, drawn, canvas, px, 10)!.zoom);
+    const said = eyesFrom({ x: 0.5, y: 0.13, width: 0.075 }, drawn);
+    expect([said.minX, said.maxX, said.minY].map((n) => Math.round(n * 100) / 100)).toEqual([-0.1, 0.1, 0.5]);
+    expect([readFace({ x: 0.5, y: 0.2, width: 0.1 }), readFace({ x: 2, y: 0, width: 1 }), readFace("no"), readFace(undefined)]).toEqual([{ x: 0.5, y: 0.2, width: 0.1 }, undefined, undefined, undefined]);
+    expect(readCrop(style({ "--moss-avatar-framing": "face" }))).toEqual({ show: 0.4, headroom: 0.02, bust: true, face: true });
   });
   test("a theme's bust asks for it, and a crop of its own goes before it", () => {
     expect(readCrop(style({ "--moss-avatar-framing": "bust" }))).toEqual({ show: 0.5, headroom: 0.02, bust: true });

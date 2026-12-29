@@ -288,6 +288,8 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.choices !== undefined && !hasHost) f.error("plugin", "handler_needs_host", [...at, "choices"], "`choices` names a handler of `host.entry`, and the plugin has no `host`");
   if (type !== "number" && (s.min !== undefined || s.max !== undefined)) f.warn("setting_range", at, "`min` and `max` apply only to a `number` setting");
   if (s.about !== undefined && s.scope !== "bot") f.warn("setting_about", at, "`about` applies only to a setting of scope `bot`");
+  if (s.scope !== "bot" && (s.here === true || s.needs !== undefined || s.turnsOn !== undefined)) f.warn("setting_bot_only", at, "`here`, `needs` and `turnsOn` apply only to a setting of scope `bot`");
+  if (s.byHand === true && type !== "boolean") f.warn("setting_by_hand", at, "`byHand` applies only to a `boolean` setting");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");

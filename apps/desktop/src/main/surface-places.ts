@@ -40,22 +40,37 @@ export function displayFor<D extends Display>(kept: KeptPlaces | undefined, disp
   return displays.find((d) => displayKey(d) === kept?.last) ?? primary;
 }
 
+/** The line a surface stands on when it stands on the display's lower edge (`SurfaceRequest.stands`). A taskbar or a panel runs along the
+ *  whole edge: it stands on that. macOS's Dock is a shorter bar with the desktop at both its sides and lies over ordinary windows: there it
+ *  stands on the display's own edge, behind the Dock, so nothing of it ever ends in the air. */
+export function standLine(display: Pick<Display, "bounds" | "workArea">, platform: string): number {
+  const at = platform === "darwin" ? display.bounds : display.workArea;
+  return at.y + at.height;
+}
+
+/** Where the person's drag takes one that stands: along the lower edge of the display the cursor is on, its middle never past the edge's ends. */
+export function slideTo(to: { x: number; y: number }, size: { width: number; height: number }, display: Display, platform: string): { x: number; y: number } {
+  const b = display.bounds, middle = Math.min(b.x + b.width, Math.max(b.x, to.x + size.width / 2));
+  return { x: Math.round(middle - size.width / 2), y: Math.round(standLine(display, platform) - size.height) };
+}
+
 /** The window's place on `display` for a surface that asked for `size`: where the person left it there, else by its manifest's
- *  `placement` (`bottom-right`, `bottom-left`, `bottom`, `top`…), on the lower edge. Its middle never leaves the display. */
-export function placeOn(display: Display, kept: KeptPlace | undefined, size: { width: number; height: number }, placement = "bottom-right"): Rect {
+ *  `placement` (`bottom-right`, `bottom-left`, `bottom`, `top`…), on the lower edge. Its middle never leaves the display. `line`: it
+ *  stands there (`standLine`), at whatever height it was left. */
+export function placeOn(display: Display, kept: KeptPlace | undefined, size: { width: number; height: number }, placement = "bottom-right", line?: number): Rect {
   const zoom = kept?.zoom ?? 1;
   const w = display.workArea;
   // Never larger than the display's free area, and never cut to another shape.
-  const fit = Math.min(1, w.width / (size.width * zoom), w.height / (size.height * zoom));
+  const fit = Math.min(1, w.width / (size.width * zoom), ((line ?? w.y + w.height) - w.y) / (size.height * zoom));
   const width = Math.max(40, Math.round(size.width * zoom * fit)), height = Math.max(24, Math.round(size.height * zoom * fit));
   if (kept === undefined) {
     const x = placement.endsWith("right") ? w.x + w.width - width - 16 : placement.endsWith("left") ? w.x + 16 : w.x + (w.width - width) / 2;
-    const y = placement.startsWith("top") ? w.y : placement.startsWith("bottom") ? w.y + w.height - height : w.y + (w.height - height) / 2;
+    const y = line !== undefined ? line - height : placement.startsWith("top") ? w.y : placement.startsWith("bottom") ? w.y + w.height - height : w.y + (w.height - height) / 2;
     return { x: Math.round(x), y: Math.round(y), width, height };
   }
   const b = display.bounds;
   const middle = Math.min(b.x + b.width, Math.max(b.x, b.x + kept.x));
-  const foot = Math.min(b.y + b.height + height / 2, Math.max(w.y + height / 2, b.y + kept.y));
+  const foot = line ?? Math.min(b.y + b.height + height / 2, Math.max(w.y + height / 2, b.y + kept.y));
   return { x: Math.round(middle - width / 2), y: Math.round(foot - height), width, height };
 }
 

@@ -33,11 +33,13 @@ if (where === "moss-figure:" && window.parent === window.top && window !== windo
     event: receive => { ipcRenderer.on("moss:figure-event", (_e, plugin, method, params) => receive(plugin, method, params)); },
   };
   contextBridge.exposeInMainWorld("figure", figure);
-  const pause = atRoot(document, paused => {
-    document.documentElement.toggleAttribute("data-moss-paused", paused === true);
-    document.dispatchEvent(new Event("moss:visibilitychange"));
-  });
-  ipcRenderer.on("moss:window-paused", (_e, paused: unknown) => pause(paused));
+  for (const [channel, attribute] of [["moss:window-paused", "data-moss-paused"], ["moss:window-resting", "data-moss-resting"]] as const) {
+    const mark = atRoot(document, on => {
+      document.documentElement.toggleAttribute(attribute, on === true);
+      document.dispatchEvent(new Event("moss:visibilitychange"));
+    });
+    ipcRenderer.on(channel, (_e, on: unknown) => mark(on));
+  }
 }
 
 // The trusted pointer-down report (§5.5): in every frame, a trusted pointerdown in this frame's own document is reported

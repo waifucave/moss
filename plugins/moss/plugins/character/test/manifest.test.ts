@@ -31,10 +31,10 @@ describe("moss.json (spec §5.9, format 1)", () => {
   });
 
   test("it shows in a panel of its own and on the screen, each declaring its own renderer spot (keyed), and in Settings, which declares its own points", () => {
-    expect(ui.map((e) => [e.spot, e.id])).toEqual([["panel", "figure"], ["app.surface", "on-screen"], ["app.tray", "put-away"], ["settings.section", "settings"]]);
-    for (const place of ui.slice(0, 2)) expect(Object.keys(place.declares ?? {})).toEqual(["moss.character.renderer"]);
+    expect(ui.map((e) => [e.spot, e.id])).toEqual([["panel", "figure"], ["bot.head", "bot-head"], ["app.surface", "on-screen"], ["app.tray", "put-away"], ["settings.section", "settings"]]);
+    for (const place of ui.slice(0, 3)) expect(Object.keys(place.declares ?? {})).toEqual(["moss.character.renderer"]);
     expect(JSON.stringify(ui[0]!.declares)).toBe(JSON.stringify(ui[1]!.declares));
-    expect(Object.keys(ui[3]!.declares ?? {}).sort()).toEqual(["moss.character.figure", "moss.character.formats", "moss.character.packs"]);
+    expect(Object.keys(ui[4]!.declares ?? {}).sort()).toEqual(["moss.character.figure", "moss.character.formats", "moss.character.packs"]);
     // What plugs in is named on its card, in this plugin's words: a renderer, a pack, a controller.
     expect(ui[0]!.declares!["moss.character.renderer"]!.fills?.ok).toMatch(/model files/);
     expect(ui[3]!.declares!["moss.character.packs"]!.fills?.ok).toMatch(/picker/);
@@ -50,12 +50,14 @@ describe("moss.json (spec §5.9, format 1)", () => {
 
   test("a bot is given a character on its look page; its window on the screen never takes the keyboard, is the person's to move, and is there only while something may stand on it", () => {
     for (const key of ["botFigure", "botOnScreen", "botStays"]) expect(manifest.settings[key]).toMatchObject({ scope: "bot", about: "look", title: { en: expect.any(String), ja: expect.any(String) }, description: { en: expect.any(String), ja: expect.any(String) } });
-    expect(manifest.settings.botFigure).toMatchObject({ default: "", choices: "figureChoices" });
-    const surface = manifest.contributes.ui[1];
-    expect(surface.when).toEqual({ setting: { screenUsed: true } });
+    expect(manifest.settings.botFigure).toMatchObject({ default: "none", choices: "figureChoices" });
+    // On the screen is this environment's own word, and the person's: a pick by hand switches it on, nothing else does.
+    expect([manifest.settings.botFigure.turnsOn, manifest.settings.botOnScreen, manifest.settings.botStays].map((x) => (typeof x === "string" ? x : [x.default, x.here, x.byHand === true]))).toEqual(["botOnScreen", [false, true, true], [false, true, false]]);
+    const surface = manifest.contributes.ui.find((e: { spot: string }) => e.spot === "app.surface");
+    expect(surface.when).toEqual({ anySetting: ["onScreen", "botOnScreen"] });
     expect(surface.window).toMatchObject({ type: "overlay", transparent: true, focus: "never", moves: true, with: "apps" });
-    for (const key of ["overFullScreen", "inPictures", "screenUsed"]) expect(manifest.settings[key]).toMatchObject({ default: false, scope: "device" });
-    expect(manifest.contributes.ui[2].toggles).toBe("on-screen");
+    for (const key of ["overFullScreen", "inPictures"]) expect(manifest.settings[key]).toMatchObject({ default: false, scope: "device" });
+    expect(manifest.contributes.ui[3].toggles).toBe("on-screen");
   });
 
   test("lane B's validator finds nothing it would report, loaded as a bundled part of moss", () => {

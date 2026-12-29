@@ -3,9 +3,10 @@
 import { useEffect, useRef } from "react";
 import { useSetting } from "./choice";
 import { Figure } from "./figure";
+import { given } from "../shared/none";
 
 export function BotFigure({ bot, stands }: { bot: string; stands(now: boolean): void }) {
-  const figure = useSetting<string>("botFigure", bot) ?? "";
+  const figure = given(useSetting<string>("botFigure", bot));
   const told = useRef(false);
   const tell = (now: boolean) => { if (told.current !== now) { told.current = now; stands(now); } };
   useEffect(() => { if (figure === "") tell(false); }, [figure]);

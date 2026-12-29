@@ -1,0 +1,82 @@
+// The figure on the screen (the `host` unit): the background host's own floating window, opened by its switch whichever of the engine's parts
+// woke first, moved by a real press, asked for its menu, and still while nobody can see it. run.ts drives the processes; what the host saw and
+// did is read from its log and its page. The window is drawn for real but invisible (macOS, Windows) or offscreen (Linux), as every host of a run.
+import type { Cdp } from "./cdp";
+import type { MossClient } from "./client";
+
+export const CHARACTER_SCREEN_STEP = "the figure on the screen: none while it is off; switched on, the background host opens its floating window, which never takes the keyboard; a press on the figure drags it along the screen's lower edge, a right press opens its menu, where a size is picked; it stands still while the computer sleeps; after a restart of the engine and the host it stands there again with nothing else asked for, and switched off its window is gone";
+
+const REF = "moss/character#on-screen";
+const page = (cdp: Cdp) => [...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=on-screen"));
+
+export async function characterScreenStep(o: {
+  c(): Promise<MossClient>;
+  hostLog(): string;
+  hostCdp(): Promise<Cdp>;
+  /** A line of the host's screen seam. */
+  play(command: string): Promise<void>;
+  /** The engine and the host, ended and started again. */
+  again(): Promise<void>;
+  until<T>(what: string, ms: number, fn: () => Promise<T | undefined> | T | undefined, every?: number): Promise<T>;
+  fail(why: string): never;
+}): Promise<string> {
+  const { until, fail } = o;
+  const said = (re: RegExp, from = 0): number => (o.hostLog().slice(from).match(re) ?? []).length;
+  const opened = /surface: moss\/character#on-screen opened/g, closed = /surface: moss\/character#on-screen closed/g;
+  const set = async (on: boolean) => { await (await o.c()).request("plugin.settings.set", { id: "moss/character", key: "onScreen", value: on }); };
+
+  if (said(opened) > 0) fail(`the host opened ${REF} while it was off`);
+  await set(true);
+  await until("the figure's window, opened by its switch", 60_000, () => (said(opened) > 0 ? true : undefined), 300);
+  let cdp = await o.hostCdp();
+  /** The figure's part: the document it is drawn in, and how it stands there. */
+  const part = async (): Promise<{ session: string; running: boolean; x: number; y: number; w: number; h: number; focus: boolean } | undefined> => {
+    for (const d of await cdp.documents()) {
+      const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector(".cl-figure-screen__hold"), f = document.querySelector(".cl-figure [data-state=ready]"); if (!e || !f) return ""; const r = e.getBoundingClientRect();
+        return JSON.stringify({ running: f.hasAttribute("data-running"), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: innerWidth, h: innerHeight, focus: document.hasFocus() }); })()`).catch(() => "");
+      if (typeof v === "string" && v !== "") return { session: d.session, ...(JSON.parse(v) as Omit<NonNullable<Awaited<ReturnType<typeof part>>>, "session">) };
+    }
+    return undefined;
+  };
+  const drawn = await until("the figure drawn and moving", 120_000, async () => { const p = await part(); return p?.running === true ? p : undefined; }, 500);
+  const top = await until("its window's own page", 20_000, () => page(cdp), 200);
+  const mouse = (type: string, x: number, y: number, button: "left" | "right" | "none", buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, ...(type === "mouseMoved" ? {} : { clickCount: 1 }) }, top.session);
+
+  // The person's drag, by the press and the moves the host itself saw.
+  let from = o.hostLog().length;
+  await mouse("mouseMoved", drawn.x, drawn.y, "none", 0);
+  await mouse("mousePressed", drawn.x, drawn.y, "left", 1);
+  await until("the part's word that the press moves it", 10_000, () => (/surface: a request move/.test(o.hostLog().slice(from)) ? true : undefined), 100);
+  for (let i = 1; i <= 6; i++) await mouse("mouseMoved", drawn.x - i * 8, drawn.y - i * 4, "left", 1);
+  await mouse("mouseReleased", drawn.x - 48, drawn.y - 24, "left", 0);
+  const drag = await until("the end of the drag", 10_000, () => /window: moved by its title area, from \((-?\d+), (-?\d+)\) to \((-?\d+), (-?\d+)\)/.exec(o.hostLog().slice(from)) ?? undefined, 200);
+  const [x0, y0, x1, y1] = drag.slice(1).map(Number) as [number, number, number, number];
+  if (x1 >= x0 || y1 !== y0) fail(`the drag to the left took it from (${x0}, ${y0}) to (${x1}, ${y1}): it slides along the lower edge`);
+  if ((await part())?.focus === true) fail("the press gave its window the keyboard");
+
+  // Its menu; the size picked there (the run's stand-in for the native menu answers with the largest).
+  from = o.hostLog().length;
+  const right = (await part()) ?? fail("the figure went after the drag");
+  await mouse("mouseMoved", right.x, right.y, "none", 0);
+  await mouse("mousePressed", right.x, right.y, "right", 2);
+  await mouse("mouseReleased", right.x, right.y, "right", 0);
+  const items = await until("its menu", 10_000, () => /menu: (\d+) item\(s\)/.exec(o.hostLog().slice(from))?.[1], 100);
+  const larger = await until("its window larger, as picked", 15_000, async () => { const p = await part(); return p !== undefined && p.h > right.h * 1.3 ? p : undefined; }, 300);
+
+  // Nobody sees it: it doesn't move. Somebody does again: it goes on.
+  await o.play("suspend");
+  await until("it standing still while the computer sleeps", 15_000, async () => ((await part())?.running === false ? true : undefined), 200);
+  await o.play("resume");
+  await until("it moving again", 15_000, async () => ((await part())?.running === true ? true : undefined), 200);
+
+  // The engine and the host start again: the switch alone brings it back, with no part of the plugin's own half asked for anything.
+  cdp.close();
+  await o.again();
+  await until("the figure's window after a restart", 90_000, () => (said(opened) > 0 ? true : undefined), 300);
+  cdp = await o.hostCdp();
+  await until("the figure drawn after a restart", 120_000, part, 500);
+  await set(false);
+  await until("its window gone once it is off", 20_000, () => (said(closed) > 0 ? true : undefined), 200);
+  cdp.close();
+  return `its window opened by its switch (${drawn.w}x${drawn.h}, never with the keyboard), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone when off`;
+}

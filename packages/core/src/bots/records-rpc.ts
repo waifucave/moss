@@ -2,7 +2,7 @@
 // source (`bots/source.ts`); with plugins as the source only `bot.move.status` is served, and the rest stay "not served
 // yet". Owner: lane BT. The server checks roles, capabilities and `userOnly` before a handler runs; each handler that
 // changes something checks the caller again (`requireUser`): a bot's or a plugin's call never counts as the person's.
-import { BOTS_METHODS, type ChangeResult } from "@waifucave/moss-protocol";
+import { BOT_PORTRAITS_MAX, BOTS_METHODS, type ChangeResult } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { mainSessionIdFor } from "../sessions/ids";
@@ -46,7 +46,15 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
   };
   return {
     ...status,
-    [M.botRecords.name]: handler(M.botRecords, async () => ({ bots: store.list() })),
+    [M.botRecords.name]: handler(M.botRecords, async () => {
+      // The pictures of very many bots would crowd the answer out of a phone's link: from there on a bot comes with its face alone.
+      let room = BOT_PORTRAITS_MAX;
+      return { bots: store.list().map((b) => {
+        if (b.portrait === undefined || (room -= b.portrait.length) >= 0) return b;
+        const { portrait: _portrait, ...rest } = b;
+        return rest;
+      }) };
+    }),
     [M.botCreate.name]: handler(M.botCreate, async ({ name, instructions, model, effort, face }, ctx) => {
       const caller = requireUser(ctx, "make a bot");
       // A phone's call (the owner's decision of 2026-11-24): the same call, from a phone that is still paired with an answer key

@@ -1,7 +1,7 @@
 // A surface the person moves: where it stands on each display, the shape it takes clicks in, and an app that fills the display.
 import { describe, expect, test } from "bun:test";
 import type { OsWindow } from "../src/main/overlap";
-import { appFills, checkMask, displayFor, inMask, maskRects, notePlace, placeOn, readPlaces, type Display, type KeptPlaces } from "../src/main/surface-places";
+import { appFills, checkMask, displayFor, inMask, maskRects, notePlace, placeOn, readPlaces, slideTo, standLine, type Display, type KeptPlaces } from "../src/main/surface-places";
 
 const main: Display = { id: 1, bounds: { x: 0, y: 0, width: 1512, height: 982 }, workArea: { x: 0, y: 33, width: 1512, height: 879 } };
 const second: Display = { id: 2, bounds: { x: 1512, y: -200, width: 1920, height: 1080 }, workArea: { x: 1512, y: -200, width: 1920, height: 1040 } };
@@ -43,6 +43,22 @@ describe("where it stands", () => {
     const at = placeOn(main, { x: 9000, y: 9000, zoom: 1 }, size);
     expect(at.x + at.width / 2).toBe(1512);
     expect(at.y + at.height / 2).toBe(982);
+  });
+
+  test("one that stands on the display's edge: on a taskbar or panel, on a Mac behind the Dock, whatever height it was left at; larger, it grows upward", () => {
+    expect([standLine(main, "darwin"), standLine(main, "win32"), standLine(main, "linux")]).toEqual([982, 912, 912]);
+    const kept = { x: 600, y: 300, zoom: 1 };
+    expect(placeOn(main, kept, size, "bottom-right", 982)).toEqual({ x: 450, y: 582, ...size });
+    expect(placeOn(main, { ...kept, zoom: 1.5 }, size, "bottom-right", 982)).toEqual({ x: 375, y: 382, width: 450, height: 600 });
+    expect(placeOn(main, undefined, size, "bottom-right", 982)).toEqual({ x: 1196, y: 582, ...size });
+    expect(placeOn(main, { ...kept, zoom: 3 }, size, "bottom-right", 982).y).toBe(33);
+  });
+
+  test("dragged, it slides along the edge of the display the cursor is on, and no further than its ends", () => {
+    expect(slideTo({ x: 200, y: -500 }, size, main, "darwin")).toEqual({ x: 200, y: 582 });
+    expect(slideTo({ x: 1900, y: 40 }, size, second, "darwin")).toEqual({ x: 1900, y: 480 });
+    expect(slideTo({ x: 1900, y: 40 }, size, second, "win32")).toEqual({ x: 1900, y: 440 });
+    expect(slideTo({ x: -900, y: 40 }, size, main, "darwin").x).toBe(-150);
   });
 
   test("the kept file: anything that isn't a place is left out", () => {

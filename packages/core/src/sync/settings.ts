@@ -171,7 +171,7 @@ const PENDING_MAX = 512;
 export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSettingsPart {
   const log = d.log ?? (() => {});
   /** The manifest's field when it syncs: not a `secret` (keys travel in the keys stream), not one that feeds a host or a
-   *  program (`settingTemplated`: only the user, on a sealed card, changes those), scope `account` or `bot`. */
+   *  program (`settingTemplated`: only the user, on a sealed card, changes those), scope `account` or `bot`, and of a bot's not one kept here alone (`here`). */
   const syncing = (pluginId: string, key: string): { scope: Slot; choices?: string[] } | "unknown" | undefined => {
     const record = d.registry.get(pluginId);
     const fields = record?.manifest?.settings;
@@ -179,7 +179,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
     const f = Object.hasOwn(fields, key) ? fields[key] : undefined;
     if (f === undefined) return "unknown";
     const scope = f.scope ?? "account";
-    if (f.type === "secret" || scope === "device" || settingTemplated(record.manifest, key)) return undefined;
+    if (f.type === "secret" || scope === "device" || f.here === true || settingTemplated(record.manifest, key)) return undefined;
     return { scope, ...(f.type === "enum" ? { choices: (f.options ?? []).map((o) => typeof o === "string" ? o : o.value) } : {}) };
   };
   // Values for a plugin or field not known here yet: plain settings values only, kept apart from the plugin's own settings

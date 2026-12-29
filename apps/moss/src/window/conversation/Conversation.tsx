@@ -47,7 +47,8 @@ import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
-import { Face, faceMotion, STEADY_FPS } from "../faces/Face";
+import { faceMotion, STEADY_FPS } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { BotHead } from "./BotHead";
 import { bridge, dividerTime, receiveFiles } from "../bridge";
 import { MAC } from "../keys";
@@ -1027,7 +1028,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
   return (
     <div className="status-line" data-status-line>
       {props.bot.mood === "asking"
-        ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
+        ? <BotIcon bot={props.bot} mood="asking" size={32} surface="page" />
         : <WrittenStep words={props.phrase} />}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>

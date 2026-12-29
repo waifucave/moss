@@ -172,6 +172,12 @@ export const HOST_METHODS = {
     result: Ok,
     doc: "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): the host's island hides its strip line then. And whether either app runs at all, for a surface that shows only with them.",
   }),
+  hostScreenFilled: defineMethod({
+    name: "host.screenFilled", owner: "HS", roles: ["app"],
+    params: z.object({}).strict(),
+    result: z.object({ filled: z.boolean() }),
+    doc: "Whether another program fills the screen now, as Windows says it: the host's surfaces that ask for it stay off it then. False where the engine can't tell.",
+  }),
   hostSurfaces: defineMethod({
     /** R12's host half: where the host's surfaces are on this computer's screen now (the island, the pill, its own card,
      *  the parts it shows), sent when they move, show or hide. The engine keeps them as this computer's MOSS windows

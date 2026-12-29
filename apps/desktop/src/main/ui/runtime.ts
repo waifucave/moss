@@ -256,15 +256,16 @@ export const TRAY_LINES_PER_PLUGIN = 3;
 export const TRAY_LINES_MAX = 12;
 
 /** A surface to open (see `surfaceEntries`). */
-export interface SurfaceEntry { id: string; ref: string; pluginId: string; /** What it is called, in the app's language. */ title: string; window: NonNullable<UiEntry["window"]>; floats: boolean; cards: boolean; stepsAside: boolean; /** The person moves it (`window.moves`). */ moves: boolean; /** It shows only while MOSS or MOSS Code runs (`window.with`). */ withApps: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>> }
+export interface SurfaceEntry { id: string; ref: string; pluginId: string; /** What it is called, in the app's language. */ title: string; window: NonNullable<UiEntry["window"]>; floats: boolean; cards: boolean; stepsAside: boolean; /** The person moves it (`window.moves`). */ moves: boolean; /** It shows only while MOSS or MOSS Code runs (`window.with`). */ withApps: boolean; tap: boolean; /** Its `when.setting`: the surface is opened only while its plugin's settings hold these values. */ setting?: Readonly<Record<string, unknown>>; /** Its `when.anySetting`: opened only while one of these is on. */ anySetting?: readonly string[] }
 /** A line a plugin adds to the tray menu (see `trayEntries`): `surface` is the ref of the surface it hides and shows. */
 export interface TrayEntry { ref: string; pluginId: string; /** Its plugin's name (a command's line says whose it is). */ pluginName: string; title: string; surface?: string; command?: string }
 
 /** Whether a surface's `when.setting` holds now (undefined: not known yet). */
-export function surfaceSettingHolds(want: Readonly<Record<string, unknown>> | undefined, have: ReadonlyMap<string, unknown> | undefined): boolean | undefined {
-  if (want === undefined) return true;
+export function surfaceSettingHolds(want: Readonly<Record<string, unknown>> | undefined, have: ReadonlyMap<string, unknown> | undefined, any?: readonly string[]): boolean | undefined {
+  if (want === undefined && any === undefined) return true;
   if (have === undefined) return undefined;
-  return Object.entries(want).every(([k, v]) => JSON.stringify(have.get(k) ?? null) === JSON.stringify(v ?? null));
+  if (any !== undefined && !any.some((k) => have.get(k) === true)) return false;
+  return Object.entries(want ?? {}).every(([k, v]) => JSON.stringify(have.get(k) ?? null) === JSON.stringify(v ?? null));
 }
 
 export class LayerError extends Error {
@@ -1582,6 +1583,7 @@ export class UiRuntime {
           moves: e.window.moves === true,
           withApps: e.window.with === "apps",
           ...(e.when?.setting !== undefined ? { setting: e.when.setting } : {}),
+          ...(e.when?.anySetting !== undefined ? { anySetting: e.when.anySetting } : {}),
         });
       }
     }

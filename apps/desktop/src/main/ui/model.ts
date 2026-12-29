@@ -26,6 +26,7 @@ export interface UiWhen {
   os?: readonly string[];
   session?: string | readonly string[];
   setting?: Readonly<Record<string, unknown>>;
+  anySetting?: readonly string[];
 }
 
 /** One `ui` entry of one plugin, as the runtime mounts it. */

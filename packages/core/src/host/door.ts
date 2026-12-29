@@ -12,6 +12,7 @@
 //   input on: MOSS Code's, a code session's tab or the person's own; MOSS's (the bots app), a bot's tab. Taking a bot's
 //   tab over from MOSS's window is the owner's ruling of 2026-12-10 (the spec's browser section); MOSS Code's sees no
 //   bot's tab once the bots are MOSS's.
+import { screenFilled } from "./full-screen";
 import { ERR, MOSS_ERR, HOST_METHODS, type HostExitReason, type MidWork, type MossWindow, type Program, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { randomUUID } from "node:crypto";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
@@ -82,8 +83,10 @@ export interface HostDoorDeps {
   botsShownIn?(): BotsShownIn;
   /** Whether a window of the product is focused and visible now (the router's `front()`); the host hears it on ready. */
   windowFront?(): boolean;
-  /** Whether a MOSS or MOSS Code program is connected now. */
+  /** Whether MOSS or MOSS Code runs (apps-run.ts). */
   appsRun?(): boolean;
+  /** Whether another program fills the screen (full-screen.ts). */
+  screenFilled?(): boolean;
   /** A tab the browser knows, by id (the MOSS Browser's `BrowserService`). */
   tab(id: string): TabView | undefined;
   /** Gives a tab the person holds back to its bot (`BrowserService.hold(id, false)`): called when the window whose view of it
@@ -246,6 +249,10 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       // After the answer has gone: the host is told to stop as part of quitting everything.
       setTimeout(() => deps.quitEverything(), 0);
       return { done: true };
+    },
+    [HOST_METHODS.hostScreenFilled.name]: (conn) => {
+      fromHost(conn, "host.screenFilled");
+      return { filled: (deps.screenFilled ?? screenFilled)() };
     },
     [HOST_METHODS.hostSurfaces.name]: (conn, raw) => {
       fromHost(conn, "host.surfaces");

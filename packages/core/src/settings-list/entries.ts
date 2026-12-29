@@ -29,6 +29,8 @@ import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline }
 export interface SetHow {
   terminal: boolean;
   confirmed: boolean;
+  /** The person's own press in a window here: not a tool's, nor another device's. */
+  hand: boolean;
 }
 
 /** One entry of this environment's list, with the setter that calls the owning handler (none: it is shown only). */
@@ -727,15 +729,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
-        if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
+        if (v.scope !== "bot" || v.hidden === true || v.asks === true || v.idle === true) continue;
         const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({
           id: `bot:${bot.id}.plugin:${pluginId}.${v.key}`, section, title: cut(`${name}: ${plainText(v.title) || v.key}`, 200), apps: MOSS, ...field,
           ...(v.type === "secret" ? { set: v.set } : { value: value ?? null }), belongs, rule: "open",
-        }, async (val) => {
-          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id })) as { applied?: boolean };
+        }, async (val, how) => {
+          const r = (await s.call("plugin.settings.set", { id: pluginId, key: v.key, value: val, bot: bot.id, ...(how.hand ? { byHand: true } : {}) })) as { applied?: boolean };
           if (r?.applied === false) throw new ContractError("refused", `${name}'s setting asks on a card on ${self.name} first`);
         });
       }
