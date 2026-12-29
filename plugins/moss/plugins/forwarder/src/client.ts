@@ -403,6 +403,7 @@ export class ForwarderClient {
     if (this.isDone()) return;
     const bye = this.bye;
     this.bye = null;
+    this.log(code === CLOSE_REAUTH || bye === "reauth" ? "info" : "warn", `the connection was closed from the other side (code ${code}${bye === null ? "" : `, ${bye}`})`);
     if (code === CLOSE_REVOKED || bye === "revoked") {
       this.revoked();
       return;
@@ -449,7 +450,7 @@ export class ForwarderClient {
       }
       // One wait at a time, from the oldest keep-alive not answered yet: any answer ends it. (A second one started beside it would take
       // its place here, and the first, no longer known, would drop a socket that has answered since.)
-      this.pongTimer ??= this.clock.setTimeout(() => this.abandon(socket, "no keep-alive answer"), this.pongTimeoutMs);
+      this.pongTimer ??= this.clock.setTimeout(() => this.abandon(socket, `no keep-alive answer in ${this.pongTimeoutMs} ms`), this.pongTimeoutMs);
       this.schedulePing(socket);
     }, this.pingIntervalMs);
   }

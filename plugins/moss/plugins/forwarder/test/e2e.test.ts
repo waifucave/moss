@@ -12,7 +12,7 @@ import { watchWorkerChild } from "@waifucave/moss-service-shared/testing/worker-
 import { ForwarderClient, type ClientState, type Delivery } from "../src/client";
 import { memoryKeys, type ForwarderKeys } from "../src/keys";
 import { b64u, fromUtf8, utf8 } from "../src/wire/bytes";
-import { PONG } from "../src/wire/protocol";
+import { PING, PONG } from "../src/wire/protocol";
 
 const serviceDir = join(import.meta.dir, "../../../../../services/forwarder");
 const ready = existsSync(join(serviceDir, "node_modules/wrangler/package.json"));
@@ -88,14 +88,30 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>)
   const deliveries: Delivery[] = [];
   const states: ClientState[] = [];
   let answered = 0;
+  // What a failed row says: the states, what the client logged (why it dropped a connection), its keep-alives' slowest answer, and how long this process stood still.
+  const from = performance.now(), said: string[] = [];
+  const say = (what: string) => void said.push(`${Math.round(performance.now() - from)} ms ${what}`);
+  const waiting: number[] = [];
+  let slowest = 0, still = 0, ticked = performance.now();
+  const ticks = setInterval(() => { const now = performance.now(); still = Math.max(still, now - ticked - 50); ticked = now; }, 50);
+  ticks.unref();
+  const story = () => [...said, `slowest keep-alive answer ${Math.round(slowest)} ms, ${waiting.length} not answered${waiting.length === 0 ? "" : ` (the oldest for ${Math.round(performance.now() - waiting[0]!)} ms)`}, this process stood still for ${Math.round(still)} ms at most`].join("\n  ");
   const client = new ForwarderClient({
     // The client's own kind of socket, its answered keep-alives counted.
     connect: (url) => {
       const socket = new WebSocket(url);
-      socket.addEventListener("message", (event) => { if (event.data === PONG) answered++; });
+      const send = socket.send.bind(socket);
+      waiting.length = 0;
+      socket.send = (data) => { if (data === PING) waiting.push(performance.now()); send(data); };
+      socket.addEventListener("message", (event) => {
+        if (event.data !== PONG) return;
+        answered++;
+        slowest = Math.max(slowest, performance.now() - (waiting.shift() ?? performance.now()));
+      });
       return socket;
     },
-    onState: (state) => states.push(state),
+    onState: (state) => { states.push(state); say(state); },
+    log: (level, message) => say(`${level}: ${message}`),
     origin: harness.url,
     fetch: async (url, init = {}) => {
       const headers = new Headers(init.headers);
@@ -108,7 +124,7 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>)
     pingIntervalMs: 100,
     pongTimeoutMs: 2_000,
   });
-  return { client, deliveries, states, answered: () => answered };
+  return { client, deliveries, states, answered: () => answered, story };
 }
 
 async function until(predicate: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
@@ -162,7 +178,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
   }, 30_000);
 
   row("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
-    const { client, deliveries, states, answered } = computer("e2e-account-1", "laptop", memoryKeys());
+    const { client, deliveries, states, answered, story } = computer("e2e-account-1", "laptop", memoryKeys());
     await client.start();
     await until(() => client.state === "open", "the connection");
     const routineKey = key();
@@ -175,8 +191,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     // Several keep-alives, each answered by the auto-response, on the one connection made at the start.
     const before = answered();
     await until(() => answered() >= before + 3, "three more keep-alives' answers");
-    expect(client.state).toBe("open");
-    expect(states.filter((s) => s === "open")).toHaveLength(1);
+    if (states.filter((s) => s === "open").length !== 1 || client.state !== "open") throw new Error(`the connection didn't last:\n  ${story()}`);
     await nothingHeld(client);
     const routines = await client.listRoutines();
     expect(routines).toEqual([{ id: "on-push", device: "laptop", held: 0, allowGet: false }]);
