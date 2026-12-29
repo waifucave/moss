@@ -8,6 +8,8 @@ export interface WindowOverProps {
   /** What the cross says ("Close"). */
   closeLabel: string;
   onClose(): void;
+  /** What Escape does, where that is not what the cross does (a window that stays for something typed in it). */
+  onEscape?(): void;
   /** Its size, held to the window's: 520 wide and as high as what it holds, unless said otherwise. */
   width?: number;
   height?: number;
@@ -20,7 +22,7 @@ export interface WindowOverProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-export function WindowOver({ title, closeLabel, onClose, width, height, className, onSubmit, children, foot, ref }: WindowOverProps) {
+export function WindowOver({ title, closeLabel, onClose, onEscape, width, height, className, onSubmit, children, foot, ref }: WindowOverProps) {
   const id = useId();
   const size = { ...(width !== undefined ? { "--cl-over-width": `${width}px` } : {}), ...(height !== undefined ? { "--cl-over-height": `min(100%, ${height}px)` } : {}) } as CSSProperties;
   const inside = (
@@ -36,7 +38,7 @@ export function WindowOver({ title, closeLabel, onClose, width, height, classNam
         if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        (onEscape ?? onClose)();
       }}>
       <header className="cl-over__head">
         <h2 className="cl-over__title" id={id}>{title}</h2>

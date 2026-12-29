@@ -2390,6 +2390,18 @@ test("Tell every session sends the person's words once to all of them, closes wh
   expect(sent[2]!.clientMessageId).not.toBe(sent[0]!.clientMessageId);
 });
 
+test("what was written to every session stays through Escape and a press beside the window; Cancel closes it", async () => {
+  await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  const field = screen.getByRole("textbox", { name: "Message to every session of Storefront" }) as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "メートルを使ってください。" } });
+  fireEvent.keyDown(field, { key: "Escape" });
+  fireEvent.mouseDown(document.querySelector(".cl-over-ground")!);
+  expect([screen.queryByRole("dialog") !== null, field.value]).toEqual([true, "メートルを使ってください。"]);
+  fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("Tell every session isn't drawn over a request that waits in the conversation", async () => {
   await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } })], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
   fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
