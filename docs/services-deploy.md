@@ -30,7 +30,7 @@ check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
   never re-puts a secret already there, whatever the env file holds now. `--rotate MOSS_TAG_KEYS,...` replaces the named ones.
   `MOSS_ACCOUNT_ID_KEY` names each account's object: a new value orphans every account's held webhooks for good, so replacing it needs
   `--rotate MOSS_ACCOUNT_ID_KEY --rotate-account-id-key` and prints a warning.
-- **An account's deletion waits for the services that run, and no other.** With accounts in the deploy, the script also reads which of the others Cloudflare has and tells the accounts Worker (`DELETION_SERVICES`); the plan names them. So a service that is new (`handshake`, `push`, `forwarder`, `cloud`) is deployed together with accounts: alone it is refused, since no deletion would reach it.
+- **An account's deletion waits for the services that run, and no other.** With accounts in the deploy, the script also reads which of the others Cloudflare has and tells the accounts Worker (`DELETION_SERVICES`); the plan names them. So a service that is new (`handshake`, `push`, `forwarder`, `cloud`) is deployed together with accounts: alone it is refused, since no deletion would reach it. A device's removal goes to the same list.
 - **Each deploy is checked.** After a Worker's deploy the script reads its secret names again and stops if one it was to put is not there.
 - **A failure stops everything at once** and says what was already deployed; run the same command again after fixing it.
 - `--only accounts,push` deploys part; `--skip-secrets` redeploys code only; `--strict` makes the dry run fail while a required name is unset.
@@ -78,7 +78,8 @@ Worker without a line in the manifest fails it).
 
 | In the product | Points at | Through |
 |---|---|---|
-| the engine's account client | accounts (`https://waifucave.com/auth`), handshake | `PRODUCTION_ACCOUNT_SERVICE` in `packages/core/src/identity/account-config.ts` and `WAIFUCAVE_DEVICE_SERVICES` in `packages/core/src/devices/account-devices.ts`, built in. A release build ignores `MOSS_ACCOUNT_*` and `MOSS_HANDSHAKE_URL` (dev and test builds take them). The sign-in project's `authUrl` and `anonKey` come from `<home>/account.json`. |
+| the engine's account client | accounts (`https://waifucave.com/auth`), handshake | `PRODUCTION_ACCOUNT_SERVICE` in `packages/core/src/identity/account-config.ts` and `WAIFUCAVE_DEVICE_SERVICES` in `packages/core/src/devices/account-devices.ts`, built in. A release build ignores `MOSS_ACCOUNT_*` and `MOSS_HANDSHAKE_URL` (dev and test builds take them). The sign-in project's `authUrl` and `anonKey` are built in too (`PRODUCTION_ACCOUNT_SETTINGS`); a dev build may take them from `<home>/account.json`. |
+| the engine's notices to the paired phones | push | `packages/core/src/notify/phone-push.ts` (`WAIFUCAVE_DEVICE_SERVICES`); the plugin below isn't needed for them |
 | `plugins/moss/plugins/push` | push | `DEFAULT_ORIGIN` in its `host/index.ts`, capability `network:push.waifucave.com`; parked `not-yet`, reason `push-origin` |
 | `plugins/moss/plugins/forwarder` (and `trigger-webhook`) | forwarder | `DEFAULT_ORIGIN`, `network:hooks.waifucave.com`; on |
 | `plugins/moss/plugins/companion-web` | handshake, web | `DEFAULT_HANDSHAKE`, `DEFAULT_WEB`; parked, reason `pairing-registry` |
@@ -116,15 +117,9 @@ After it you can: sign in once and see one account on two computers; pair a comp
 - **The `<domain>/auth/v1/*` and `<domain>/auth/.well-known/*` routes** need the apex name to have a proxied (orange-cloud) DNS record in the zone, or requests never reach the Worker. `MOSS_ACCOUNTS_HOST` gives accounts a host of its own as a custom domain instead (which Cloudflare creates the record for), but then the engine's built-in issuer differs.
 - The committed `env.production` profiles name `waifucave.com` as a default and leave `AUTH_URL`, `APNS_*` and `VAPID_PUBLIC_KEY` empty; the deploy script overrides all of them, and a test fails if a rendered configuration still names `waifucave`.
 
-## To do (not config-only): a revoked device reaches the forwarder and push
+## A removed device is off everywhere at once
 
-`DELETE /v1/devices/:id` on the accounts Worker marks a device revoked in the account's list and stops minting it tokens, but nothing tells the
-forwarder or push. Each keeps that device's targets and held webhooks until the device's last account token (5 minutes) expires, and a device
-revoked by a path that skips a core stays listed there until then; each of those two services has its own `DELETE /v1/devices/:id` (an account
-token for its audience, `revokeDevice` in its Durable Object) that today only a core calls.
-
-Closing it takes code in the accounts Worker, not only a binding: after a revocation it would call the other two Workers' `DELETE /v1/devices/:id`
-with a token it signs for that audience (it already holds the signing keys) through two new service bindings (`wrangler.jsonc`, accounts) to the forwarder and push.
-That reverses the dependency the deploy order is built on (they bind to accounts, which is why accounts goes first), so it needs a rule for
-the first deploy (bind after the others exist, or call by their public addresses instead), a retry for a call that fails (the revocation itself must not wait
-on them), and a Miniflare test with the three Workers. Not done; the 5-minute window is the current behaviour.
+`DELETE /v1/devices/:id` on the accounts Worker marks the device revoked, stops minting it tokens and tells the forwarder, push and the handshake,
+each where it runs, so nothing waits for the device's last token (5 minutes) to end. A call that fails is made again until the service confirms it.
+It takes nothing more to deploy: the calls go the way an account's deletion does (`DELETION_SERVICES`, and each service by its public address), so no Worker
+is bound to one that isn't there yet and the order above stays. The details are in `services/accounts/PROTOCOL.md`, "Revocation".

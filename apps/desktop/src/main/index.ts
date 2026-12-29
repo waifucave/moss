@@ -74,6 +74,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible, SEALED_LOOK_NOW } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
 import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
@@ -116,7 +117,7 @@ import { IconSessions } from "./icon-sessions";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
-import { pairStatusLine, type TrayState } from "./tray-menu";
+import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -126,7 +127,7 @@ import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
-import { LayerError, surfaceSettingHolds, UiRuntime, type SealedAskOutcome } from "./ui/runtime";
+import { LayerError, STAYED_UP_MS, surfaceSettingHolds, UiRuntime, type PartEnd, type SealedAskOutcome } from "./ui/runtime";
 import { HeldBy } from "./held-by";
 import { HELD_CHANNEL } from "./held-press";
 import { PluginKeys, keysMayRun, type HoldStep } from "./plugin-keys";
@@ -633,6 +634,8 @@ async function ready(): Promise<void> {
     os, platform: process.platform, safeMode, log,
     sealed,
     onHoldChange: () => unsavedReport.changed(),
+    onWorkLost: (titles) => { lostWork.add(titles); tellBell(); },
+    onSurfaceStopped: (windowId) => surfaceGaveUp(windowId),
     windowChanged: (windowId, closed, document) => replacer.lost(windowId, closed, document === undefined ? undefined : `p:${document.processId}:${document.routingId}`),
     onGone: (mount) => {
       views.drop(mount);
@@ -1249,7 +1252,7 @@ async function ready(): Promise<void> {
     appKnown: (key) => webViews.appKnown(key),
     appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
-  startCensus(runtime);
+  startCensus(runtime, { stop: stopLayer, stopped: stoppedLayers, endPage, ...(smokeSilentMs > 0 ? { silentMs: smokeSilentMs, intervalMs: 1_000 } : {}) }, log);
   // Asked for (`MOSS_IPC_STATS=1`, or an `ipc-stats` file in the home): every five seconds, in this log, what crossed and what each process cost (counts, no payloads).
   if (ipcStats !== undefined) log("ipc: counters on (every 5 s: messages by channel, CPU by process; no payloads)");
   if (ipcStats !== undefined) startIpcStats(ipcStats, cpuMeter(() => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, ...(m.cpu.cumulativeCPUUsage !== undefined ? { seconds: m.cpu.cumulativeCPUUsage } : {}) }))), log);
@@ -1576,6 +1579,8 @@ const sessionNames = new Map<string, string>();
 /** The sessions that wait for the person: the first rows of the bell's list in MOSS Code's windows, which read it again as they change. */
 /** Who waits, once for all of this app: the bell's rows, and the small window's mark (`waits`, told when a session's answer to that turns). */
 const waiting = new WaitingSessions((id) => floatNow?.sessionChanged(id));
+/** What was lost with a page that stopped, for the bell's list. */
+const lostWork = new LostWork();
 function tellBell(): void {
   if (program !== "code") return;
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
@@ -3116,6 +3121,10 @@ const pageDeps = {
   page: () => corePage,
   noticesMayFloat: () => !sealed.anyPending(),
   waiting: () => waiting.rows(),
+  ownNotices: {
+    rows: () => lostWork.rows((which) => nativeText(runtime.coreStrings())("notices.work-lost", { which })),
+    take: (what: "seen" | "dismiss", id?: string) => lostWork.take(what, id),
+  },
   openSession: (id: string) => void mainWindowAt(id),
   noticesRead: (any: boolean, unseen: boolean) => {
     if (any === noticesAny && unseen === noticesUnseen) return;
@@ -4083,15 +4092,22 @@ function stopWork(id: string): void {
   void pair?.client?.request("session.interrupt", { id }, 15_000).catch((err: unknown) => log(`tray: a stop wasn't done (${why(err)})`));
 }
 
-/** The tray's menu as the plugins' lines and the surfaces' states say. */
-function refreshTray(): void {
-  if (trayState === undefined) return;
+/** The plugins' lines in the tray's menu, as the surfaces' states say. A surface that keeps stopping (`gaveUp`) and has no line gets one while it is away:
+ *  its Show is the person's way to have it back. */
+function trayLines(): TrayLine[] {
   const lines = runtime.trayEntries().map((t) => {
     // A command's line says whose it is (a plugin's own words are not the menu's); a toggle's verb is MOSS's.
     if (t.surface === undefined) return { ref: t.ref, title: `${t.title} (${t.pluginName})` };
     const s = [...surfaces.values()].find((x) => x.ref === t.surface);
-    return { ref: t.ref, title: t.title, hidden: s !== undefined && modeOf(s) === "hidden" };
+    return { ref: t.ref, title: t.title, hidden: s !== undefined && (modeOf(s) === "hidden" || gaveUp.has(s.ref)) };
   });
+  const away = runtime.surfaceEntries().filter((e) => gaveUp.has(e.ref) && surfaces.has(e.ref) && trayToggleOf(e.ref) === undefined);
+  return [...lines, ...away.map((e) => ({ ref: e.ref, title: e.title, hidden: true }))];
+}
+/** The tray's menu as it is now. */
+function refreshTray(): void {
+  if (trayState === undefined) return;
+  const lines = trayLines();
   const tapTitles = [...surfaces.values()].filter((s) => s.tap).map((s) => trayToggleOf(s.ref)?.title ?? s.id);
   trayState = { ...trayState, lines, tapTitles, atWork: atWorkRows, ...(touches !== null && touches !== undefined ? { fourFingerTap: prefs.fourFingerTap } : {}) };
   tray?.show(trayState);
@@ -4101,10 +4117,10 @@ function refreshTray(): void {
  *  core lists as this plugin's own (a line can't run another plugin's). */
 function runTrayLine(ref: string): void {
   const line = runtime.trayEntries().find((t) => t.ref === ref);
-  if (line === undefined) return;
+  if (line === undefined) { const s = surfaces.get(ref); if (s !== undefined) askedFor(s); return; }
   if (line.surface !== undefined) {
     const s = [...surfaces.values()].find((x) => x.ref === line.surface);
-    if (s !== undefined) setSurfaceMode(s, afterTray(modeOf(s)), "from the tray");
+    if (s !== undefined && askedFor(s) === undefined) setSurfaceMode(s, afterTray(modeOf(s)), "from the tray");
     return;
   }
   if (line.command === undefined) return;
@@ -4164,7 +4180,7 @@ function syncFourFingerTapUnguarded(): void {
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
     fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
+      for (const s of [...surfaces.values()]) if (s.tap && askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
     }, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());
@@ -4209,6 +4225,7 @@ function frontRule(s: Surface) {
 
 function applyVisibility(s: Surface): void {
   if (s.win.isDestroyed()) return;
+  if (gaveUp.has(s.ref)) { if (s.win.isVisible()) hideSurface(s); return; }
   // lane HS (R12): a plugin's overlay stands down while a card is pending here, so nothing it draws is over a sealed button
   // (decided, and said, whether or not the part has asked to show yet).
   const down = overlayStandsDown(s, sealed.anyPending(), drawerExempt(s, sealed.pendingHeldIn(s.win.id), (id) => enginePlaces.get(id)?.kind === "island", (id) => runtime?.cardSurfaceMayDraw?.(id) !== false));
@@ -4237,6 +4254,47 @@ const frontWatcher = new FrontWatcher({
   settleMs: 120,
 });
 const surfaces = new Map<string, Surface>();
+
+/** The surfaces and background parts that kept stopping, by their ref: put away, and opened again when the person asks for one or after a while. None has
+ *  a place that could say so, as a panel's has. */
+const gaveUp = new Map<string, ReturnType<typeof setTimeout>>();
+/** One of them stopped once too often. False for any other window. */
+function surfaceGaveUp(windowId: number): boolean {
+  const ref = [...surfaces, ...backgrounds].find(([, x]) => !x.win.isDestroyed() && x.win.id === windowId)?.[0];
+  if (ref === undefined) return false;
+  if (gaveUp.has(ref)) return true;
+  const timer = setTimeout(() => openAnew(ref), STAYED_UP_MS);
+  timer.unref?.();
+  gaveUp.set(ref, timer);
+  log(`surface: ${ref} keeps stopping; it is opened again in ${STAYED_UP_MS / 60_000} minutes, or when it is asked for`);
+  const s = surfaces.get(ref);
+  if (s !== undefined) applyVisibility(s);
+  // A card placed there is placed again now.
+  replacer.lost(windowId, true);
+  refreshTray();
+  return true;
+}
+/** One that gave up gets a window of its own again, as at the app's start. */
+function openAnew(ref: string): void {
+  clearTimeout(gaveUp.get(ref));
+  if (!gaveUp.delete(ref)) return;
+  const s = surfaces.get(ref), b = backgrounds.get(ref);
+  if (s !== undefined) clearInterval(s.poll);
+  surfaces.delete(ref);
+  backgrounds.delete(ref);
+  for (const w of [s?.win, b?.win]) if (w !== undefined && !w.isDestroyed()) w.destroy();
+  if (s !== undefined) syncSurfaces();
+  if (b !== undefined) syncBackgrounds();
+  refreshTray();
+}
+/** The surface as the person asks for it (the tray's line, the four-finger tap): one that gave up is there again, and not put away. */
+function askedFor(s: Surface): Surface | undefined {
+  if (!gaveUp.has(s.ref)) return undefined;
+  openAnew(s.ref);
+  const again = surfaces.get(s.ref);
+  if (again !== undefined && modeOf(again) === "hidden") setSurfaceMode(again, "auto", "from the tray");
+  return again ?? s;
+}
 
 /** The app's one mute over all plugin sound: every page of the app (the bots' voices in the main window, a background part's
  *  sound) is muted at once and stays muted as new ones open. The choice is kept across restarts. */
@@ -4281,6 +4339,8 @@ function syncBackgrounds(): void {
   }
   for (const w of wanted) {
     if (backgrounds.has(w.ref)) continue;
+    clearTimeout(gaveUp.get(w.ref));
+    gaveUp.delete(w.ref);
     const win = new BrowserWindow({
       show: false, width: 64, height: 64, frame: false, focusable: false, skipTaskbar: true, paintWhenInitiallyHidden: true,
       title: `${identity.productName} background`,
@@ -4341,6 +4401,8 @@ function syncSurfaces(): void {
   }
   for (const w of wanted) {
     if (surfaces.has(w.ref)) continue;
+    clearTimeout(gaveUp.get(w.ref));
+    gaveUp.delete(w.ref);
     log(`surface: ${w.ref} opened`);
     // A surface floats above everything, on every Space, when its plugin holds `overlay` (its OK card says so); no id decides it.
     const floats = w.floats;
@@ -4800,9 +4862,52 @@ const hangs = new HangWatch((windowId) => {
   void restart(true);
 });
 
+/** The processes the app ended because nothing in them answered: what the census says of the parts that were in them. */
+const stoppedLayers = new Set<number>();
+function stopLayer(pid: number): void {
+  log(`layers: stopping a hung layer's process (${pid})`);
+  try {
+    process.kill(pid, "SIGKILL");
+    stoppedLayers.add(pid);
+  } catch (err) {
+    log(`layers: could not stop process ${pid}: ${why(err)}`);
+  }
+}
+
+/** The smoke run's test of a part that never answers after its start shortens the wait (unpackaged runs only). */
+const smokeSilentMs = args.smoke && !app.isPackaged ? Number(process.env.MOSS_SMOKE_SILENT_MS ?? "0") : 0;
+
+/** Windows whose own page never answered after its start: the app ends its process, and `pageGone` loads it again. */
+const silentPages = new Set<number>();
+function endPage(windowId: number): void {
+  const win = BrowserWindow.fromId(windowId);
+  if (win === null || win.isDestroyed()) return;
+  silentPages.add(windowId);
+  const pid = win.webContents.getOSProcessId();
+  if (pid > 0 && pid !== process.pid) stopLayer(pid);
+  // One that has no process to end (it never got as far) is loaded again all the same.
+  setTimeout(() => { if (silentPages.has(windowId)) void pageGone(win, { reason: "launch-failed", exitCode: 0 }); }, 1_000);
+}
+
+/** The process of a window's own page ended: the whole window is empty then. The page is loaded again and its parts with it; one that keeps ending
+ *  asks the person first, in a dialog of the system's (there is no page to say it in). */
+async function pageGone(win: BrowserWindow, details: { reason: string; exitCode: number }): Promise<void> {
+  // Not in the event itself, and never for a window on its way out.
+  await new Promise((r) => setTimeout(r, 100));
+  if (win.isDestroyed()) return;
+  const end: PartEnd = silentPages.delete(win.id) ? { why: "silent" } : { why: "ended", exit: { reason: details.reason, code: details.exitCode } };
+  if (!runtime.pageEnded(win.id, end)) {
+    if (surfaceGaveUp(win.id) || headless || !win.isVisible()) return;
+    const t = nativeText(runtime.coreStrings());
+    await dialog.showMessageBox(win, { type: "warning", message: t("root.stopped"), buttons: [t("root.reload")], noLink: true });
+    if (win.isDestroyed()) return;
+  }
+  win.webContents.reload();
+}
+
 /** A window went unresponsive: which of its documents? Each is pinged; a plugin layer that doesn't answer has its
- *  process killed (its parent then shows "This part stopped" with a reload), and only a core root that doesn't answer
- *  starts the countdown to a safe-mode restart. */
+ *  process killed (the census finds its parts gone: MOSS's own load again, another's place says "This part stopped"),
+ *  and only a core root that doesn't answer starts the countdown to a safe-mode restart. */
 async function diagnoseHang(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return;
   const docs = runtime.documents().filter((d) => d.windowId === win.id);
@@ -4820,14 +4925,7 @@ async function diagnoseHang(win: BrowserWindow): Promise<void> {
   const verdict = hangVerdict(results, process.pid);
   const silent = results.filter((r) => !r.answered).map((r) => `${r.layer} (${r.mount})`);
   log(`window ${win.id} went unresponsive; not answering: ${silent.length === 0 ? "none" : silent.join(", ")}`);
-  for (const pid of verdict.kill) {
-    log(`layers: stopping a hung layer's process (${pid})`);
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch (err) {
-      log(`layers: could not stop process ${pid}: ${why(err)}`);
-    }
-  }
+  for (const pid of verdict.kill) stopLayer(pid);
   if (verdict.restart) hangs.unresponsive(win.id);
   // Every document answers, yet the window doesn't (the GPU process or the compositor, or a hang killing a layer
   // didn't end): it gets the longer window to come back.
@@ -5093,7 +5191,8 @@ function watchWindow(win: BrowserWindow): void {
     sends.forgetFrame(`${frameProcessId}:${frameRoutingId}`);
     heldBy.gone(`${frameProcessId}:${frameRoutingId}`);
   });
-  win.webContents.on("render-process-gone", () => {
+  win.webContents.on("render-process-gone", (_event, details) => {
+    void pageGone(win, details);
     // A renderer gone takes its frames' records with it; its new render starts empty.
     const gone = keyFrames.get(id);
     if (gone !== undefined) {
@@ -5380,6 +5479,32 @@ async function smoke(): Promise<void> {
   let goneSeen = false;
   const waitMounts = Object.fromEntries((process.env.MOSS_SMOKE_WAIT_MOUNTS ?? "").split(",").filter((t) => t.includes(":")).map((t) => [t.slice(0, t.indexOf(":")), Number(t.slice(t.indexOf(":") + 1))])) as Partial<Record<"root" | "frame" | "inline" | "web", number>>;
   let hung = false;
+  // The window's own shell stops (`MOSS_SMOKE_STOP`, unpackaged runs only): `ends`, its process ends while words stand in its message box; `silent`, it
+  // answers nothing from its start on; `page`, the process of the window's own page ends; `anew`, the window's page loads anew with such words, and the app looks for lost pages all the while. Nothing is
+  // pressed after that: the run waits for the shell to be there again by itself. `held-own`, `held-above`, `held-window`: another part holds work that isn't
+  // saved, and its own process, the shell's or the window's page's ends: what the bell then says. `surface-<id>`: that surface's page ends four times,
+  // and its line in the tray's menu is pressed.
+  const stopHow = app.isPackaged ? undefined : process.env.MOSS_SMOKE_STOP;
+  const box = JSON.stringify(".cl-window textarea, .cl-window [contenteditable=true]");
+  const unsent = "words that are not sent yet";
+  let stoppedShell: { pid: number } | undefined;
+  let cameBack: { before: number; after: number; words?: string } | undefined;
+  const windowShell = () => {
+    const d = runtime.documents().find((x) => x.windowId === win.id && x.layer === "moss");
+    return (d === undefined ? undefined : webFrameMain.fromId(d.frame.processId, d.frame.routingId)) ?? undefined;
+  };
+  if (stopHow === "silent") {
+    const atStart = setInterval(() => {
+      const f = windowShell();
+      if (f === undefined) return;
+      clearInterval(atStart);
+      stoppedShell = { pid: f.osProcessId };
+      void f.executeJavaScript("for (;;) {}").catch(() => undefined);
+    }, 50);
+  }
+  let toldOfLost: string[] | undefined;
+  let surfaceBack: boolean | undefined;
+  let surfaceEnds = 0, surfacePid = 0;
   let dropPhase: string = "waiting for media";
   let dragTarget: number | undefined;
   // The UI test's user on the core's own pages (unpackaged runs only): a page to open once everything has drawn, and
@@ -5409,6 +5534,59 @@ async function smoke(): Promise<void> {
       hung = true;
       win.webContents.emit("unresponsive");
     }
+    if (stopHow?.startsWith("held-") === true && drawn) {
+      if (stoppedShell === undefined) {
+        const d = runtime.documents().find((x) => x.windowId === win.id && x.layer === "fixture-composer");
+        const f = d === undefined ? undefined : webFrameMain.fromId(d.frame.processId, d.frame.routingId);
+        await f?.executeJavaScript("window.mossLayer.holdAwake(true)").catch(() => undefined);
+        const pid = stopHow === "held-own" ? f?.osProcessId : stopHow === "held-above" ? windowShell()?.osProcessId : win.webContents.getOSProcessId();
+        if (pid !== undefined && runtime.heldTitles().length > 0) {
+          stoppedShell = { pid };
+          process.kill(pid, "SIGKILL");
+          await new Promise((r) => setTimeout(r, 1_000));
+        }
+      } else if (runtime.documents().some((x) => x.windowId === win.id && x.layer === "fixture-composer")) {
+        const said = await win.webContents.mainFrame.executeJavaScript("(() => { const b = document.querySelector('.moss-notices__pill'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); return [...document.querySelectorAll('.moss-notices__item .moss-notices__text')].map((x) => x.textContent); })()").catch(() => []) as string[];
+        if (said.length > 0) toldOfLost = said;
+      }
+      if (toldOfLost === undefined) { await new Promise((r) => setTimeout(r, 200)); continue; }
+    } else if (stopHow?.startsWith("surface-") === true && drawn && surfaceBack !== true) {
+      const part = [...surfaces.values()].find((x) => x.id === stopHow.slice("surface-".length));
+      const page = part === undefined ? undefined : runtime.documents().find((x) => x.windowId === part.win.id && x.layer === "core")?.frame.osPid;
+      if (surfaceEnds < 4 && page !== undefined && page !== surfacePid) {
+        surfacePid = page;
+        surfaceEnds++;
+        process.kill(page, "SIGKILL");
+      } else if (surfaceEnds === 4 && surfaceBack === undefined) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        // It is not there by itself any more.
+        surfaceBack = false;
+        const line = trayLines().find((l) => l.hidden === true && (l.ref === part?.ref || l.ref === trayToggleOf(part?.ref ?? "")?.ref));
+        if (line !== undefined) runTrayLine(line.ref);
+      } else if (surfaceBack === false && page !== undefined && page !== surfacePid && runtime.documents().some((x) => x.windowId === part?.win.id && x.layer === "moss")) surfaceBack = true;
+      if (surfaceBack !== true) { await new Promise((r) => setTimeout(r, 200)); continue; }
+    } else if (stopHow !== undefined && stopHow !== "silent" && drawn && stoppedShell === undefined) {
+      const f = windowShell();
+      const typed = await f?.executeJavaScript(`(() => { const e = document.querySelector(${box}); if (!e) return false; if ("value" in e) Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, ${JSON.stringify(unsent)}); else e.textContent = ${JSON.stringify(unsent)}; e.dispatchEvent(new Event("input", { bubbles: true })); return window.__mossSmokeFirst = true; })()`).catch(() => false);
+      if (typed === true && f !== undefined) {
+        // A moment for the box to take them, as between a person's last key and what happens next.
+        await new Promise((r) => setTimeout(r, 1_000));
+        stoppedShell = { pid: f.osProcessId };
+        if (stopHow === "ends") process.kill(f.osProcessId, "SIGKILL");
+        else if (stopHow === "page") process.kill(win.webContents.getOSProcessId(), "SIGKILL");
+        else {
+          win.webContents.reload();
+          for (const until = Date.now() + 1_500; Date.now() < until; await new Promise((r) => setTimeout(r, 5))) app.emit("render-process-gone");
+        }
+        continue;
+      }
+    }
+    if (stoppedShell !== undefined && cameBack === undefined && drawn) {
+      const now = await windowShell()?.executeJavaScript(`(() => { const e = document.querySelector(${box}); return { first: window.__mossSmokeFirst === true, words: e ? (e.value ?? e.textContent) : null, }; })()`).catch(() => undefined) as { first: boolean; words: string | null } | undefined;
+      const words = now?.words ?? undefined;
+      if (now?.first === false && (stopHow === "silent" ? shell.osPid !== stoppedShell.pid : words === unsent)) cameBack = { before: stoppedShell.pid, after: shell.osPid, ...(words !== undefined ? { words } : {}) };
+    }
+    if (stopHow !== undefined && cameBack === undefined && toldOfLost === undefined && surfaceBack !== true) { await new Promise((r) => setTimeout(r, 200)); continue; }
     // Every layer's part has drawn, as many other layers as the run expects are there, and any text it waits for.
     // A sealed run (E-M3) breaks once its click landed, even if the shell's composer never draws: the click needs
     // only the fixture layer's sealed frames laid out, not the shell.
@@ -5948,6 +6126,9 @@ async function smoke(): Promise<void> {
     // The hidden windows of the background parts that run now (`app.background`), each its own.
     backgrounds: [...backgrounds.keys()],
     web: webFacts,
+    ...(cameBack !== undefined ? { cameBack } : {}),
+    ...(toldOfLost !== undefined ? { toldOfLost } : {}),
+    ...(surfaceBack !== undefined ? { surfaceBack } : {}),
     housing: (() => {
       if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
       return { addOn: screens !== undefined, notch: housingFor(screen.getPrimaryDisplay().id, screens) };

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachDmg, BUSY_WAITS, createDmg, detachDmg, diskImageState, diskutilAttachCommand, hdiutilAttachCommand, runWhileBusy, whileBusy, whileBusyCommand, type Runner } from "./disk-image";
+import { attachDmg, attachedImages, BUSY_WAITS, createDmg, detachDmg, detachLeftover, diskImageState, diskutilAttachCommand, hdiutilAttachCommand, mountDmg, runWhileBusy, spawnRunner, unmountDmg, whileBusy, whileBusyCommand, type Runner } from "./disk-image";
+import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 
 /** A runner that answers by the command's tool, and keeps what it was asked. */
 function runner(works: Record<string, boolean>, asked: string[][]): Runner {
@@ -66,6 +67,69 @@ describe("mounting a dmg (scripts/release/disk-image.ts)", () => {
     expect(detachDmg("/w/m", runner({}, []), {}, at(false))).toEqual({ ok: true, why: "" });
     expect(detachDmg("/w/m", runner({}, []), {}, at(true)).ok).toBe(false);
   });
+
+  const entry = (image: string, device: string, mount = "") => `image-path      : ${image}\nimage-alias     : /private${image}\nshadow-path     : <none>\n${device}\tGUID_partition_scheme\t\n${device}s1\tApple_HFS\t${mount}\n`;
+  const table = (...entries: string[]) => ["framework       : 710\nimages          : 1\n", ...entries].join("================================================\n");
+
+  test("the table says each image's file, its own device and where it is mounted", () => {
+    expect(attachedImages(table(entry("/var/w/a.dmg", "/dev/disk4", "/private/var/w/m m"), entry("/private/var/w/b.dmg", "/dev/disk6")))).toEqual([
+      { image: "/var/w/a.dmg", device: "/dev/disk4", mounts: ["/var/w/m m"] }, { image: "/var/w/b.dmg", device: "/dev/disk6", mounts: [] },
+    ]);
+    expect(attachedImages(table())).toEqual([]);
+    expect(attachedImages("")).toEqual([]);
+  });
+
+  // The release scan's row on a Mac, twice: the volume was gone from the mount point, the image stayed attached, and letting go had answered that it had.
+  test("an image whose volume let go and whose disk didn't is let go of by its device, and only then is it done", () => {
+    for (const image of [undefined, "/var/w/a.dmg"]) {
+      const asked: string[] = [];
+      let now = table(entry("/var/w/a.dmg", "/dev/disk4", "/private/var/w/m"), entry("/var/w/other.dmg", "/dev/disk6"));
+      const run: Runner = (cmd) => {
+        asked.push(cmd.join(" "));
+        if (cmd[1] === "eject") { now = now.replace("/private/var/w/m", ""); return { ok: false, why: "diskutil exit 1: Volume failed to eject" }; }
+        if (cmd[2] !== "/dev/disk4") return { ok: false, why: "hdiutil exit 1: hdiutil: detach failed - No such file or directory" };
+        now = table(entry("/var/w/other.dmg", "/dev/disk6"));
+        return { ok: true, why: "" };
+      };
+      const gone = () => 1;
+      expect(unmountDmg("/var/w/m", run, { force: true, ...(image === undefined ? {} : { image }) }, () => now, gone)).toEqual({ ok: true, why: "", tries: 1 });
+      expect(asked).toEqual(["diskutil eject /var/w/m", "hdiutil detach /var/w/m -force", "hdiutil detach /dev/disk4 -force"]);
+    }
+  });
+
+  test("an image that stays attached is said, one that went by itself meanwhile is done, and one mounted elsewhere is left alone", () => {
+    const refuses = (asked: string[][]): Runner => (cmd) => { asked.push(cmd); return { ok: false, why: "hdiutil exit 1: no" }; };
+    const held = table(entry("/var/w/a.dmg", "/dev/disk4"));
+    expect(detachLeftover("/private/var/w/a.dmg", refuses([]), {}, () => held)).toEqual({ ok: false, why: "hdiutil exit 1: no" });
+    let reads = 0;
+    expect(detachLeftover("/var/w/a.dmg", refuses([]), {}, () => (reads++ === 0 ? held : table()))).toEqual({ ok: true, why: "" });
+    const asked: string[][] = [];
+    expect(detachLeftover("/var/w/a.dmg", refuses(asked), {}, () => table(entry("/var/w/a.dmg", "/dev/disk4", "/Volumes/A")))).toEqual({ ok: true, why: "" });
+    expect(asked).toEqual([]);
+  });
+
+  darwinTest("a real image whose eject only unmounts it: no mount point names it any more, and it is let go of all the same", () => {
+    const work = mkdtempSync(join(tmpdir(), "moss-disk-image-left-")), from = join(work, "from"), dmg = join(work, "a.dmg"), at = join(work, "m");
+    const attached = () => attachedImages(String(spawnSync("hdiutil", ["info"], { encoding: "utf8" }).stdout)).filter((a) => a.image.endsWith(`${dmg.split("/").at(-2)}/a.dmg`));
+    // What the machine did twice: the eject takes the volume away and then doesn't let go of the disk.
+    const half: Runner = (cmd) => cmd[1] === "eject" ? (spawnRunner(["diskutil", "unmount", "force", cmd[2]!]), { ok: false, why: "diskutil exit 1: the disk stays" }) : spawnRunner(cmd);
+    try {
+      mkdirSync(from);
+      mkdirSync(at);
+      writeFileSync(join(from, "readme.txt"), "app bytes");
+      expect(createDmg(from, dmg, "MOSS Left", spawnRunner)).toMatchObject({ ok: true });
+      expect(mountDmg(dmg, at, spawnRunner)).toMatchObject({ ok: true });
+      expect(attached()).toHaveLength(1);
+      // By the mount point alone it counts as gone, with the image still attached.
+      expect(detachDmg(at, half, { force: true })).toEqual({ ok: true, why: "" });
+      expect(attached().map((a) => a.mounts)).toEqual([[]]);
+      expect(unmountDmg(at, half, { force: true, image: dmg })).toMatchObject({ ok: true });
+      expect(attached()).toEqual([]);
+    } finally {
+      for (const a of attached()) spawnRunner(["hdiutil", "detach", a.device, "-force"]);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 600_000);
 
   test("the command line entry (for scripts/try/verify.sh) answers a usage line and exit 1 when it is asked nothing it knows", () => {
     const r = spawnSync(process.execPath, [`${import.meta.dir}/disk-image.ts`, "frobnicate"], { encoding: "utf8" });

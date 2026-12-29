@@ -254,6 +254,11 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
     switch (method) {
       case "events.subscribe":
         return reply({ ok: true });
+      case "notices.list":
+        return reply({ notices: [] });
+      case "notices.seen":
+      case "notices.dismiss":
+        return reply({ ok: true });
       case "device.answerKey.set":
         // The app registers its answer key on every connection, and a press waits for it: the fake takes it.
         return reply({ applied: true });

@@ -320,6 +320,17 @@ describe("glyphs", () => {
   });
 });
 
+test("a question: the Return that takes a word from an input method answers nothing", () => {
+  const onAdvance = mock(() => {});
+  const { container } = render(<QuestionCardBody card={QUESTION} draft={{ visible: 0, selections: {}, others: { 0: "りりーす" } }} onAdvance={onAdvance} />);
+  const field = container.querySelector(".clp-other")!;
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+  expect(onAdvance).toHaveBeenCalledTimes(0);
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onAdvance).toHaveBeenCalledTimes(1);
+});
+
 test("a card about an app: its question, Always allow, and the other three answers once More options is pressed", () => {
   const { container } = render(<SealedKitContext.Provider value={mockSealedKit(SEALED)}><CardBody card={APP_ACCESS} draft={emptyDraft()} /></SealedKitContext.Provider>);
   const answers = () => [...container.querySelectorAll("[data-option]")].map((b) => b.getAttribute("data-option"));

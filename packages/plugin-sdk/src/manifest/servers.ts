@@ -84,12 +84,14 @@ export function outsideServerProblems(
   o: { bundled?: boolean } = {},
 ): OutsideServerProblem[] {
   const out: OutsideServerProblem[] = [];
+  // A field that isn't a list is the schema's finding; there is nothing in it to check here.
+  const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
   // A staged file is named the same way in `programs`, `servers` and `spawns`, and only a plugin MOSS ships may.
   const stagedProblem = (p: string, at: (string | number)[]): void => {
     if (parseStagedProgram(p) === undefined) out.push({ path: at, code: "staged_program_invalid", message: `"${p}" isn't a file the build staged: "staged:" and a plain path from the tree's top folder (no "..", no empty part)` });
     else if (o.bundled !== true) out.push({ path: at, code: "staged_program_bundled_only", message: `"${p}" names a file MOSS's build stages, which only the plugins MOSS ships have` });
   };
-  (outside?.programs ?? []).forEach((p, i) => {
+  list(outside?.programs).forEach((p, i) => {
     if (typeof p === "string" && p.startsWith(STAGED_PROGRAM_PREFIX)) stagedProblem(p, ["programs", i]);
   });
   const downloadProblem = (p: string, at: (string | number)[]): void => {
@@ -100,11 +102,11 @@ export function outsideServerProblems(
       out.push({ path: at, code: "download_program_unknown", message: `"${p}" names the download "${parsed.name}", which its manifest's \`downloads\` doesn't have` });
     }
   };
-  (outside?.programs ?? []).forEach((p, i) => {
+  list(outside?.programs).forEach((p, i) => {
     if (typeof p === "string" && p.startsWith(DOWNLOAD_PROGRAM_PREFIX)) downloadProblem(p, ["programs", i]);
   });
   const seen = new Set<string>();
-  (outside?.servers ?? []).forEach((s, i) => {
+  list(outside?.servers).forEach((s, i) => {
     if (typeof s !== "object" || s === null) return; // the schema's
     const { name, program } = s as { name?: unknown; program?: unknown };
     if (typeof name === "string") {
@@ -117,7 +119,7 @@ export function outsideServerProblems(
     else if (!programOk(program)) out.push({ path: ["servers", i, "program"], code: "server_program_invalid", message: `"${program}" isn't a program: a name found on the PATH, an absolute path with no "..", or "download:" and a file of one of its downloads` });
   });
   // A spawn's name is also unique across the servers' (`outside.stop(name)` covers both); its program is checked as a server's.
-  (outside?.spawns ?? []).forEach((s, i) => {
+  list(outside?.spawns).forEach((s, i) => {
     if (typeof s !== "object" || s === null) return; // the schema's
     const { name, program } = s as { name?: unknown; program?: unknown };
     if (typeof name === "string") {

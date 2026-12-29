@@ -2,6 +2,7 @@
 // protocol's caps all go through `utf16`, a refine on `.length`. This test holds under zod 4.4 and under 4.6.6 or later.
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import * as protocol from "../src/index";
 import { NoteEvent, PluginMessageEvent } from "../src/sessions";
 import { utf16 } from "../src/strings";
 
@@ -54,5 +55,40 @@ describe("utf16", () => {
     expect(note(EMOJI.repeat(61)).success).toBe(false);
     const msg = PluginMessageEvent.safeParse({ type: "plugin_message", seq: 1, sessionId: "s_alpha", ts: 1, from: { kind: "plugin", pluginId: "blender" }, text: "x", app: { callId: EMOJI.repeat(65) } });
     expect(msg.success).toBe(false);
+  });
+
+  test("no capped string anywhere in the protocol takes more UTF-16 units than its cap", () => {
+    // Every schema the package exports, the methods' and events' and the mount's tables included. A string with a
+    // `.max()` or `.length()` of N is given N + 2 units in fewer than N code points: it is refused, by the cap or by
+    // any other check of its own.
+    const seen = new Set<unknown>();
+    const taken: string[] = [];
+    let capped = 0;
+    const walk = (v: unknown, path: string, depth: number): void => {
+      if ((typeof v !== "object" && typeof v !== "function") || v === null || depth > 40 || seen.has(v)) return;
+      seen.add(v);
+      const def = (v as { _zod?: { def?: Record<string, unknown> } })._zod?.def;
+      if (def === undefined) {
+        if (typeof v === "function" || v instanceof RegExp || v instanceof Set) return;
+        for (const [k, x] of v instanceof Map ? v : Object.entries(v)) walk(x, `${path}/${String(k)}`, depth + 1);
+        return;
+      }
+      if (def.type === "string") {
+        const checks = ((def.checks ?? []) as { _zod: { def: { check: string; maximum?: number; length?: number } } }[]).map((c) => c._zod.def);
+        const cap = checks.find((c) => c.check === "max_length")?.maximum ?? checks.find((c) => c.check === "length_equals")?.length;
+        if (cap === undefined || cap < 2) return;
+        capped++;
+        for (const astral of [EMOJI, "\u{20BB7}"]) {
+          const over = astral.repeat(Math.floor(cap / 2) + 1);
+          if ((v as z.ZodString).safeParse(over).success) { taken.push(`${path}: capped at ${cap}, takes ${over.length}`); break; }
+        }
+        return;
+      }
+      for (const x of Object.values(def)) walk(x, path, depth + 1);
+      if (typeof def.getter === "function") walk((def.getter as () => unknown)(), path, depth + 1);
+    };
+    walk(protocol, "", 0);
+    expect(capped).toBeGreaterThan(1000);
+    expect(taken).toEqual([]);
   });
 });

@@ -129,6 +129,7 @@ class BranchScreensTest {
         open("c2")
         shows(hasTestTag("branch-answer"))
         compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Organize").performClick()
         compose.onNodeWithText("Branch off").performClick()
         shows(hasTestTag("branch-worktree")); settled()
         compose.onNodeWithText("Both sessions work on the same files.").assertExists()
@@ -147,6 +148,19 @@ class BranchScreensTest {
         shows(hasText("Move the settings page to the new form (branch)", substring = true))
     }
 
+    /** On a small phone with large letters the menu scrolls to each of its entries, and to each that Organize opens. */
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun everyEntryOfTheMenuIsReachedOnASmallPhone() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        open("c2")
+        shows(hasTestTag("branch-answer"))
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        fun reached(vararg names: String) { for (name in names) compose.onNode(hasText(name) and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().assertIsDisplayed() }
+        reached("New session", "Mark unread", "Session tools", "Pin", "Rename", "Organize", "Archive", "Changes", "Files", "Folders", "Options", "Side chats")
+        compose.onNodeWithTag("session-menu-organize").performScrollTo().performClick()
+        reached("Move", "Branch off", "Nest under", "Copy session ID")
+    }
+
     @Test fun withNothingToChooseItOpensAtOnce() {
         open("c3")
         shows(hasTestTag("branch-answer"))
@@ -157,9 +171,10 @@ class BranchScreensTest {
     @Test fun oneThatCantBeMadeSaysWhy() {
         open("c4")
         compose.waitUntil(10_000) {
-            if (compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isEmpty()) compose.onAllNodesWithContentDescription("Session actions").onFirst().performClick()
-            compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isNotEmpty()
+            if (compose.onAllNodesWithText("Organize").fetchSemanticsNodes().isEmpty()) compose.onAllNodesWithContentDescription("Session actions").onFirst().performClick()
+            compose.onAllNodesWithText("Organize").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText("Organize").performClick()
         compose.onNodeWithText("Branch off").performClick()
         shows(hasText("There is no answer to go on from yet."))
     }
@@ -171,6 +186,8 @@ class BranchScreensTest {
         compose.onAllNodesWithTag("branch-answer").assertCountEquals(0)
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.onNodeWithText("Rename").assertExists()
+        compose.onNodeWithText("Organize").performClick()
+        compose.onNodeWithText("Copy session ID").assertExists()
         compose.onAllNodesWithText("Branch off").assertCountEquals(0)
     }
 }

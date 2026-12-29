@@ -305,6 +305,8 @@ describe("the Plugins page", () => {
     const press = async (label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll("button")].find((b) => b.textContent === label)!); }); };
     await press("From a folder…");
     await until(() => callsOf(e, "plugin.install").length === 1);
+    // (The buttons are held until the first one's answer is in.)
+    await until(() => [...r.container.querySelectorAll("button")].find((b) => b.textContent === "From a file…")!.disabled === false);
     await press("From a file…");
     await until(() => callsOf(e, "plugin.install").length === 2);
     expect(callsOf(e, "plugin.install")).toEqual([{ source: { from: "folder", path: "/nowhere" } }, { source: { from: "wrap", kind: "agent-file", value: "/nowhere.md" } }]);

@@ -174,6 +174,16 @@ describe("the Dispatch pill", () => {
     expect((field as HTMLTextAreaElement).value).toBe("half a thought");
   });
 
+  test("Escape that only cancels a word's conversion leaves the typing pill as it is", () => {
+    const pill = mount();
+    const field = screen.getByLabelText("Message Alpha");
+    fireEvent.change(field, { target: { value: "りりーす" } });
+    pill.clock.run(1500);
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    pill.clock.run(1500);
+    expect(pill.size().width).toBe(PILL.expandedWidth);
+  });
+
   test("while its bot works: the plume, the stop circle, and a click opens the typing pill over the turn", () => {
     const onStop = mock(() => {});
     const pill = mount({ running: true, onStop, thrown: [{ id: "t1", kind: { tool: "terminal" } }] });

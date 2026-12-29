@@ -6,6 +6,7 @@
 // host may ever appear, never a path, a command or any other argument: the line is glanceable and may be
 // seen by someone beside the person. `safeDetail` is the only place a detail is made, from the tool call's own input. A
 // web search also says what it looks for, in the conversation's own line only (`stepOfTool`): the lists of bots don't.
+import { cutText } from "./visible-text";
 import type { ActivityState } from "./activity";
 
 /** The phrases, every one through here (the app's strings): `{}` is the detail or the title. */
@@ -69,10 +70,10 @@ const AGENT_CALLS: readonly string[] = ["agent", "agentmodels"];
 
 const fill = (words: string, detail: string | undefined, bare: string): string => (detail === undefined ? bare : words.replace("{}", detail));
 
-/** One line of plain text, at most `max` UTF-16 units: control, bidirectional and zero-width characters dropped. */
+/** One line of plain text, at most `max` UTF-16 units and never half a character at its end: control, bidirectional and zero-width characters dropped. */
 export function oneLine(text: string, max: number): string {
   // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return cutText(text.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, " ").replace(/\s+/g, " ").trim(), max);
 }
 
 /** A tool's last name segment (`mcp__moss_browser__Open` → `Open`), lower case, with `_` and `-` taken out. */

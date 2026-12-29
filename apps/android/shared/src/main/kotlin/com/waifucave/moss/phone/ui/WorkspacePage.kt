@@ -170,10 +170,8 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
     fun reload() { selected = null; revision++ }
     val chosen = selected
     if (chosen == null) {
-        val places = sessions.rows.filter { !it.chat && it.kind == "coding" && it.root != null && it.backend != null }.distinctBy { it.computer to it.root }
-        var place by remember { mutableStateOf(session?.takeIf { it in places } ?: places.firstOrNull()) }
-        if (places.isNotEmpty()) AdvancedChoice(phoneText("Start in"), places.map { it.computer + " · " + it.project }, places.indexOf(place)) { place = places[it] }
-        place?.let { row -> TextButton({ selected = CodingRoutine(null, row.computer, "", "0 9 * * 1-5", row.root.orEmpty(), row.backend.orEmpty(), row.model) }) { Text(phoneText("New routine")) } }
+        // A new one begins where the person is: in this session's folder with its agent, else as the last session was started.
+        TextButton({ op.run(phoneText("Couldn’t load from this environment")) { selected = newRoutine(sessions, session) } }, enabled = !op.busy) { Text(phoneText("New routine")) }
         CodeRead(revision, { code.routines() }) { list ->
             if (list.away.isNotEmpty()) CodeNote(phoneText("Offline · ") + list.away.joinToString())
             if (list.rows.isEmpty()) CodeNote(phoneText("No coding routines."))
@@ -187,24 +185,18 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
     TextButton({ reload() }) { Text(phoneText("All routines")) }
     CodeRead(chosen, { if (chosen.id == null) CodingRuns(chosen, emptyList()) else code.routine(chosen) }) { details ->
         val r = details.routine
-        var draft by remember(r) { mutableStateOf(r) }
+        val form = remember(r) { CodingRoutineModel(sessions.client, r) }
         fun update(task: suspend () -> Unit) = op.run { task(); reload() }
-        CodeNote(r.computer)
-        // A line that is longer than its field fades, everywhere in the form.
-        @Composable fun line(title: String, value: String, tag: String, keepsEnd: Boolean = false, change: (String) -> Unit) =
-            NameField(value, change, title, OutlinedTextFieldDefaults.colors(), Modifier.fillMaxWidth().padding(8.dp).testTag(tag), most = 4096, keepsEnd = keepsEnd)
-        line(phoneText("Name"), draft.name, "routine-name") { draft = draft.copy(name = it) }
-        line(phoneText("Schedule"), draft.schedule, "routine-schedule") { draft = draft.copy(schedule = it) }
-        CodeNote(RoutineSchedule.of(draft.schedule).words())
-        CodeField(phoneText("Instructions"), draft.instructions, "routine-instructions", false) { draft = draft.copy(instructions = it) }
-        line(phoneText("Working folder"), draft.root, "routine-root", keepsEnd = true) { draft = draft.copy(root = it) }
-        CodeRead(r.computer, { sessions.client.backends(r.computer) }) { agents ->
-            AdvancedChoice(phoneText("Agent"), agents.map { it.name }, agents.indexOfFirst { it.id == draft.backend }) { draft = draft.copy(backend = agents[it].id, model = null, effort = null) }
+        var others by remember { mutableStateOf(emptyList<String>()) }
+        var used by remember { mutableStateOf(emptyList<String>()) }
+        LaunchedEffect(r) {
+            others = workReply { sessions.client.codeDirectory().environments.map { it.name } }.orEmpty()
+            used = workReply { sessions.client.recentStart().roots }.orEmpty()
         }
-        line(phoneText("Model"), draft.model.orEmpty(), "routine-model") { draft = draft.copy(model = it.ifBlank { null }) }
-        line(phoneText("Effort"), draft.effort.orEmpty(), "routine-effort") { draft = draft.copy(effort = it.ifBlank { null }) }
-        Button(enabled = !op.busy && draft.name.isNotBlank() && draft.instructions.isNotBlank() && draft.schedule.isNotBlank() && draft != r,
-            onClick = { update { code.saveRoutine(draft) } }) { Text(phoneText("Save routine")) }
+        CodingRoutineForm(form, code, (listOf(r.computer) + others + sessions.sessions.map { it.computer }).distinct().let { listOf(it.first()) + it.drop(1).sorted() },
+            used + sessions.sessions.mapNotNull { it.root.takeIf { _ -> !it.chat } })
+        Button(enabled = !op.busy && form.canSave, onClick = { update { code.saveRoutine(form.draft.let { it.copy(name = it.name.trim(), instructions = it.instructions.trim(), root = it.root.trim()) }) } }) {
+            Text(if (r.id == null) phoneText("Create routine") else phoneText("Save routine")) }
         if (r.id != null) {
             r.next?.let { CodeNote(phoneText("Next run · ") + java.util.Date(it)) }
             TextButton(enabled = !op.busy, onClick = { update { code.pauseRoutine(r, !r.paused) } }) { Text(if (r.paused) phoneText("Resume") else phoneText("Pause")) }
@@ -222,4 +214,12 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
             }
         }
     }
+}
+
+private suspend fun newRoutine(sessions: SessionsListModel, session: SessionRow?): CodingRoutine {
+    fun of(computer: String, root: String?, backend: String?) = CodingRoutine(null, computer, "", "0 9 * * 1-5", root.orEmpty(), backend.orEmpty())
+    if (session != null && !session.chat && session.root != null) return of(session.computer, session.root, session.backend)
+    val last = sessions.client.recentStart()
+    val here = sessions.client.pairedComputer()?.name ?: last.roots.firstOrNull()?.split('/')?.getOrNull(1).orEmpty()
+    return of(here, last.roots.firstOrNull { it.startsWith("home/$here/") }, last.last?.backend)
 }

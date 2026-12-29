@@ -37,6 +37,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { outputOf } from "../../platform/program-answer";
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
+import { realPathSync } from "../../real-path";
 import { inPlaced } from "../../registry/placed";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
@@ -83,8 +84,8 @@ function stagedSite(program: string, path: string, pluginId: string, staged: Sta
   const placed = staged.inPlace?.get(topPluginIdOf(pluginId));
   const inPlace = placed !== undefined && inPlaced(placed.folders, path);
   try {
-    copy = realpathSync(inPlace ? dirname(placed.tree) : staged.dir);
-    tree = realpathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
+    copy = realPathSync(inPlace ? dirname(placed.tree) : staged.dir);
+    tree = realPathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
   } catch {
     throw new ContractError("refused", `${program} isn't staged on this environment, so it doesn't run`);
   }

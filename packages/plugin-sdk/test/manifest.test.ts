@@ -669,6 +669,20 @@ describe("JSON with comments", () => {
     const bad = parseJsonc('{\n  "a": 1\n  "b": 2\n}');
     expect(bad.ok).toBe(false);
   });
+
+  test("a failure says the line and column of the mistake", () => {
+    const at = (text: string) => { const r = parseJsonc(text); return r.ok ? "ok" : `${r.error.line}:${r.error.column}`; };
+    expect(at('{\n  "a": 1\n  "b": 2\n}')).toBe("3:3"); // the comma is missing before "b"
+    expect(at('{\n  "manifest": 1,\n  "name": oops\n}')).toBe("3:11"); // a word without quotes
+    expect(at('{\n  "name": "never closed\n}')).toBe("2:11"); // where the string opens
+    expect(at('{\n  // a note\n  "a": [1, 2,, 3]\n}')).toBe("3:14"); // two commas
+    expect(at('{\n  "a": 1\n')).toBe("3:1"); // the file ends too soon
+    expect(at('{ "a": 1 }\n{ "b": 2 }')).toBe("2:1"); // a second value
+    expect(at('{\n  "a": "x\\q"\n}')).toBe("2:10"); // an escape JSON doesn't have
+    expect(at('{\n  "a": 01\n}')).toBe("2:9"); // a number with a leading zero
+    expect(at("")).toBe("1:1");
+    expect(validateManifest('{\n  "manifest": 1,\n  "name": oops\n}').issues[0]!.message).toContain("(line 3, column 11)");
+  });
 });
 
 describe("lane A's asks: settings in hosts, the core's own sign-ins, a Bun process of its own", () => {

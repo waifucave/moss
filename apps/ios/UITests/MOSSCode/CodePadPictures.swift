@@ -137,6 +137,9 @@ final class CodePadPictures: XCTestCase {
             }
             try shot("branch-answer", when: app.buttons.matching(identifier: "branch-answer").firstMatch)
             app.buttons.matching(identifier: "session-more").firstMatch.tap()
+            let organize = app.buttons["Organize"].firstMatch
+            XCTAssertTrue(organize.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            organize.tap()
             let branch = app.buttons.matching(NSPredicate(format: "label == %@", "Branch off")).firstMatch
             try shot("branch-menu", when: branch)
             branch.tap()
