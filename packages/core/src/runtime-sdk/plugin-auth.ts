@@ -231,6 +231,8 @@ export interface PluginAuth {
 export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
   const now = deps.now ?? Date.now;
   const running = new Map<string, "refreshing" | { failed: string }>();
+  /** The page a browser sign-in that is going on opened, until it ends: a person who closed it and presses Sign in again gets it back. */
+  const pages = new Map<string, string>();
   const record = (id: string): PluginRecord => {
     const r = deps.registry.get(id);
     if (r === undefined) throw new ContractError("not_found", `no plugin ${id}`);
@@ -319,8 +321,9 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     running.set(key, "refreshing");
     void announce(id, index);
     void done.then(
-      async () => { running.delete(key); await afterKeyChange(covers); await announce(id, index); },
+      async () => { pages.delete(key); running.delete(key); await afterKeyChange(covers); await announce(id, index); },
       async (err: unknown) => {
+        pages.delete(key);
         // The error's class only, never its message: that could carry what the provider sent back.
         running.set(key, { failed: say?.(err) ?? `the sign-in didn't finish (${errorClass(err)})` });
         deps.log?.(`[plugin-auth] ${id} sign-in ${index} failed (${errorClass(err)})`);
@@ -386,6 +389,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       : startXaiLogin(store, { onAuthStatus: (s) => { const u = urlIn(s.output); if (u !== undefined) resolveUrl(u); } });
     background(id, index, [provider], run.then(() => undefined));
     const first = await Promise.race([url, run.then(() => undefined, () => undefined)]);
+    if (typeof first === "string" && running.get(`${id}#${index}`) === "refreshing") pages.set(`${id}#${index}`, first);
     return { state: "refreshing", ...(typeof first === "string" ? { authorizeUrl: first } : {}) };
   };
 
@@ -509,7 +513,11 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       const runKey = `${id}#${index}`;
       // One that waits for the person's account goes on waiting, whichever way they sign in to it.
       if (running.get(runKey) === "refreshing" && isAccountFlow(entry)) return { state: "refreshing" };
-      if (running.get(runKey) === "refreshing") throw new ContractError("busy", "this sign-in is already running");
+      // Pressed again while its page is open somewhere, or closed by mistake: the same page again, and still one sign-in.
+      if (running.get(runKey) === "refreshing" && key === undefined) {
+        const page = pages.get(runKey);
+        return { state: "refreshing", ...(page !== undefined ? { authorizeUrl: page } : {}) };
+      }
       if (entry.method === "api-key") {
         if (key === undefined) throw new ContractError("invalid", "an API key sign-in needs the key");
         // The file Google gives is JSON on several lines: kept on one, once it is known to be one of those.
@@ -550,6 +558,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
         const authorizeUrl = await flow.authorizeUrl.catch((err: unknown) => {
           throw new ContractError("refused", `the sign-in couldn't start (${errorClass(err)})`);
         });
+        if (running.get(runKey) === "refreshing") pages.set(runKey, authorizeUrl);
         return { state: "refreshing", authorizeUrl };
       }
       if (entry.method === "custom") {
@@ -578,6 +587,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       if (connector !== undefined) return deps.connectors!.signIns.signOut(id, connector);
       const { n, provider, covers } = numbered(id, index);
       running.delete(`${id}#${index}`);
+      pages.delete(`${id}#${index}`);
       if (isAccountFlow(n.entry)) await deps.pluginSecrets.delete({ owner: { kind: "plugin", pluginId: id }, name: ACCOUNT_USE });
       else if (provider !== undefined) {
         if (provider === "codex-oauth") {
