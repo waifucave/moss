@@ -136,8 +136,6 @@ export class SessionRecordSync {
   #ups = 0;
   /** The computers whose first catch-up this engine start has logged (`first sync with … done`). */
   readonly #firstSynced = new Set<string>();
-  /** Per peer, sessions whose push needs a resend from history. */
-  readonly #resend = new Map<string, Set<string>>();
   /** Sessions whose fork is being resolved now. */
   readonly #forking = new Set<string>();
   /** Sessions whose set-aside records are being sent now. */
@@ -455,13 +453,26 @@ export class SessionRecordSync {
   }
 
   async #push(peer: string, id: string, records: SessionRecord[], view: SessionView): Promise<void> {
+    const key = `${peer}\u0000${id}`;
+    const all = [...overlapping(records)];
+    // One message goes at once, as the link keeps its order. Several, each waiting for the last one's answer, go in turn.
+    if (all.length > 1 || this.#turns.has(key)) return this.#inTurn(key, () => this.#sendPages(peer, id, all, view, () => this.#resendFrom(peer, id)));
+    return this.#sendPages(peer, id, all, view, () => {
+      const going = this.#resending.get(key) ?? this.#inTurn(key, () => this.#resendFrom(peer, id)).finally(() => this.#resending.delete(key));
+      this.#resending.set(key, going);
+      return going;
+    });
+  }
+
+  /** `lacking`: the peer holds another base. */
+  async #sendPages(peer: string, id: string, all: readonly SessionRecord[][], view: SessionView, lacking: () => Promise<void>): Promise<void> {
     try {
       const link = await this.#o.transport.connect(peer);
-      const head = records.at(-1)!.seq;
-      for (const page of overlapping(records)) {
-        const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, base: page[0]!.seq - 1, entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)), head });
+      const last = all.at(-1)!.at(-1)!.seq;
+      for (const page of all) {
+        const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, base: page[0]!.seq - 1, entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)), head: this.#headNow(id, last) });
         if (r.ok) continue;
-        if (r.reason === "stale_base") await this.#resendFrom(peer, id);
+        if (r.reason === "stale_base") await lacking();
         return;
       }
     } catch {
@@ -469,35 +480,47 @@ export class SessionRecordSync {
     }
   }
 
-  /** The peer holds another base: send it what it lacks, from this computer's history. */
+  /** Where this computer's log ends as a page goes out, `sent` at least: the peer can hold no record of this log past it by then, so what it holds
+   *  past it is its own. */
+  #headNow(id: string, sent: number): number {
+    return Math.max(sent, this.#o.host.get(id) === undefined ? -1 : this.#told(id) - 1);
+  }
+
+  /** Per peer and session, the last send of several messages under way or waiting. */
+  readonly #turns = new Map<string, Promise<void>>();
+  /** Per peer and session, the resend a live push of one message asked for, waiting or under way: every other such push joins it. */
+  readonly #resending = new Map<string, Promise<void>>();
+
+  /** Runs `send` once the sends in turn before it are over, and keeps every later push of that session to that peer behind it. */
+  #inTurn(key: string, send: () => Promise<void>): Promise<void> {
+    const before = this.#turns.get(key);
+    const run = before === undefined ? send() : before.then(send);
+    const over = run.catch(() => {}).then(() => { if (this.#turns.get(key) === over) this.#turns.delete(key); });
+    this.#turns.set(key, over);
+    return run;
+  }
+
+  /** The peer holds another base: send it what it lacks, from this computer's history. Run in turn (`#inTurn`). */
   async #resendFrom(peer: string, id: string): Promise<void> {
-    const pending = this.#resend.get(peer) ?? new Set<string>();
-    if (pending.has(id)) return;
-    pending.add(id);
-    this.#resend.set(peer, pending);
-    try {
-      const link = await this.#o.transport.connect(peer);
-      const stream = `${PREFIX}${id}`;
-      const { heads } = await link.request<{ heads: Record<string, { seq: number }> }>("sync.heads", { streams: [stream] });
-      const view = this.#o.host.get(id);
-      if (!view) return;
-      const last = this.#told(id) - 1;
-      // From the peer's last record (or this computer's, if the peer holds more), one record overlapping: a fork shows
-      // there, and the peer's own records past this computer's head show as its being ahead (`head`).
-      let after = Math.min(heads[stream]?.seq ?? -1, last) - 1;
-      for (;;) {
-        const records = this.#o.host.history(id, { afterSeq: Math.max(-1, after), limit: BATCH });
-        if (records.length === 0) break;
-        const page: SessionRecord[] = overlapping(records).next().value!;
-        const r = await link.request<{ ok: boolean }>("sync.push", { stream, base: Math.max(-1, after), head: last, entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)) });
-        if (!r.ok) break;
-        const sent = page.at(-1)!.seq;
-        if (sent >= last) break;
-        // The next page overlaps by one too.
-        after = sent - 1;
-      }
-    } finally {
-      pending.delete(id);
+    const link = await this.#o.transport.connect(peer);
+    const stream = `${PREFIX}${id}`;
+    const { heads } = await link.request<{ heads: Record<string, { seq: number }> }>("sync.heads", { streams: [stream] });
+    const view = this.#o.host.get(id);
+    if (!view) return;
+    // (What is written from here on has a push of its own, behind this.)
+    const last = this.#told(id) - 1;
+    // From the peer's last record (or this computer's, if the peer holds more), one record overlapping: a fork shows
+    // there, and the peer's own records past this computer's head show as its being ahead (`head`).
+    let after = Math.min(heads[stream]?.seq ?? -1, last) - 1;
+    for (;;) {
+      const records = this.#o.host.history(id, { afterSeq: Math.max(-1, after), limit: BATCH });
+      if (records.length === 0) break;
+      const page: SessionRecord[] = overlapping(records).next().value!;
+      const sent = page.at(-1)!.seq;
+      const r = await link.request<{ ok: boolean }>("sync.push", { stream, base: Math.max(-1, after), head: this.#headNow(id, sent), entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)) });
+      if (!r.ok || sent >= last) break;
+      // The next page overlaps by one too.
+      after = sent - 1;
     }
   }
 
