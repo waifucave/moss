@@ -11,8 +11,10 @@ let accepting: ChannelAcceptHandle | undefined;
 const front = new Set<Channel>();
 const pending = new Map<string, string>();
 
+let copies: KeptCopies | undefined;
 export function start(api: HostPluginApi) {
-  const kept = new KeptCopies(api.storage?.dataFolder), now = fileNow(() => api.files!);
+  const kept = copies = new KeptCopies(api.storage?.dataFolder), now = fileNow(() => api.files!);
+  kept.tend();
   accepting = acceptChannels(api, CHANNEL, (channel, meta) => {
     channel.onClose(() => front.delete(channel));
     channel.on(async (message, bytes, reply) => {
@@ -33,6 +35,7 @@ export function start(api: HostPluginApi) {
   accepting.opened.catch(() => undefined);
 }
 export function stop() {
+  copies?.end(); copies = undefined;
   accepting?.(); accepting = undefined;
   front.clear(); pending.clear();
 }

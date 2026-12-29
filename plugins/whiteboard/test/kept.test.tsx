@@ -68,6 +68,8 @@ test("the same file opened elsewhere asks: Discard leaves it as it is, Keep has 
   const asks = () => screen.queryByRole("alertdialog");
   expect(asks()?.getAttribute("aria-label")).toMatch(/^Plan\.whiteboard has changes from .* that weren't saved\.$/);
   expect(screen.queryByText("Bind")).toBeNull();
+  // It takes no key: a person who types as it comes presses nothing.
+  expect(asks()!.contains(document.activeElement)).toBe(false);
   await answer("keep");
   expect(asks()).toBeNull();
   expect(screen.getByRole("button", { name: "Bind" })).toBeTruthy();

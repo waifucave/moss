@@ -21,7 +21,7 @@ type PanelProps = { props?: { tab?: string; privateChat?: boolean; closing?: boo
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a strip over the editor's canvas. */
-export function CreativePanel({ tab, privateChat, closing, aside, save, app, documentId, usedLast, session, editor }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (plugins/office/client/kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; awaits?: true; onDirty(dirty: boolean, kept?: boolean): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
+export function CreativePanel({ tab, privateChat, closing, aside, save, app, documentId, usedLast, session, editor }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (plugins/office/client/kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; awaits?: true; onDirty(dirty: boolean, kept?: boolean | "older"): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const own = usePluginApi();
   const api = useMemo(() => (aside === undefined ? own : aside.place.api(own)), [own, aside?.place]);
   const restart = useRestartFrame();
@@ -55,7 +55,7 @@ export function CreativePanel({ tab, privateChat, closing, aside, save, app, doc
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   const [away, setAway] = useState(false);
   useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
-  const holds = view.dirty && !away, kept = view.copied !== undefined;
+  const holds = view.dirty && !away, kept = view.copied === undefined ? false : view.copied === "older" ? view.copied : true;
   useEffect(() => aside?.onDirty(holds, kept), [holds, kept]);
   const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
   useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
@@ -383,7 +383,7 @@ export function CreativeEdit({ app, props, editor }: { app: CreativeApp; props: 
   const place = useMemo(() => new EditPlace(() => latest.current, (ext) => !app.inPlace.includes(ext)), [props.id]);
   useEffect(() => place.given(props.place), [place, props.place]);
   useEffect(() => () => place.end(), [place]);
-  const aside = useMemo(() => ({ place, ...((props.path ?? props.place?.path) !== undefined ? { awaits: true as const } : {}), onDirty: (dirty: boolean, kept?: boolean) => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty, ...(dirty && kept === true ? { kept: true } : {}) }); }, onSaved: (save: number, saved: boolean) => { if (saved) place.saved(); latest.current.onState?.(latest.current.id, { dirty: !saved, saved: save }); } }), [place]);
+  const aside = useMemo(() => ({ place, ...((props.path ?? props.place?.path) !== undefined ? { awaits: true as const } : {}), onDirty: (dirty: boolean, kept?: boolean | "older") => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty, ...(dirty && kept ? { kept } : {}) }); }, onSaved: (save: number, saved: boolean) => { if (saved) place.saved(); latest.current.onState?.(latest.current.id, { dirty: !saved, saved: save }); } }), [place]);
   const documentId = useMemo(() => crypto.randomUUID(), [props.id]);
   const [why, setWhy] = useState<string | undefined>(undefined);
   // The file, or after the editor had to start again the one this document was saved as.

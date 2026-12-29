@@ -16,13 +16,22 @@ export interface KeptOf {
   /** Where Save writes, as the panel says it; handed back as it was. */
   target?: unknown;
 }
-export interface KeptFound extends KeptOf { id: string; at: number }
+export interface KeptFound extends KeptOf {
+  id: string;
+  at: number;
+  /** Its file holds something else now than when the document was opened: the person is asked, and Save doesn't write over that. */
+  changed?: true;
+  /** The page that opened it last stopped before it said that it stands: it isn't opened again without a word. */
+  stopped?: true;
+}
 
 export type KeptToHost =
   /** `disk` false: a private chat, or a tab that isn't known yet. The copy stays in memory and goes a minute after the panel. */
   | { op: "kept-save"; id: string; of: KeptOf; disk: boolean }
-  /** The newest copy of this tab (`tab`), of this file (`file`), or of a new document that was edited outside a session (`fresh`). */
-  | { op: "kept-find"; app: string; tab?: string; file?: string; fresh?: true }
+  /** The newest copy of this tab (`tab`), of this file (`file`), of a new document that was edited outside a session (`fresh`), or this very one (`id`). */
+  | { op: "kept-find"; app: string; tab?: string; file?: string; fresh?: true; id?: string; /** But not this one. */ not?: string }
+  /** The document of this copy is open in this panel, and stands. Answers whether the copy is there. */
+  | { op: "kept-hold"; id: string }
   | { op: "kept-read"; id: string }
   | { op: "kept-drop"; id: string };
 

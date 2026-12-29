@@ -18,12 +18,12 @@ type PanelProps = { props?: { tab?: string; privateChat?: boolean; closing?: boo
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS (`app.bundled`). */
-export function MediaPanel({ tab, privateChat, closing, app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (plugins/office/client/kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
+export function MediaPanel({ aside, tab, privateChat, closing, app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { /** A project in no session (controller.ts). */ aside?: { awaits: boolean }; /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (plugins/office/client/kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "media";
   const restart = useRestartFrame();
   const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
-  const ctl = useMemo(() => new PanelController({ api, app, documentId, sequenceFrom, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, sequenceFrom, ...(aside !== undefined ? { aside } : {}), ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   const tokens = useTokens();
   const appearance = appearanceOf(tokens);
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it; it is told MOSS's whole look.
@@ -50,7 +50,7 @@ export function MediaPanel({ tab, privateChat, closing, app, documentId, usedLas
   useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
   const [away, setAway] = useState(false);
   useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
-  useHoldAwake(view.dirty && !away, { kept: view.kept !== undefined });
+  useHoldAwake(view.dirty && !away, { kept: view.kept === undefined ? false : view.kept === "older" ? view.kept : true });
   const target = view.target?.kind === "path" ? view.target.path : view.target?.token;
   useEffect(() => { if (target) onFile?.(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
 

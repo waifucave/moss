@@ -504,7 +504,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       go(away);
       return true;
     }
-    guard.request(titleOfView(heldId), elOfView(heldId), () => { dropTab(id); go(away); });
+    guard.request(titleOfView(heldId), elOfView(heldId), () => letGo(heldId, () => { dropTab(id); go(away); }));
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
@@ -677,7 +677,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
     const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) finish();
-    else guard.request(titleOfView(heldId), elOfView(heldId), finish);
+    else guard.request(titleOfView(heldId), elOfView(heldId), () => letGo(heldId, finish));
   };
   // A page's tab closes back to the session last shown here, if its tab is still open, else to the last tab, else to the start page.
   const lastSession = useRef<string | undefined>(undefined);
@@ -988,6 +988,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Pages the session's browser holds (a bot opened one) join the row whatever the panel is doing: while no browser page is in front, a hidden view watches.
   const watchesPages = kind !== undefined && settled && filled.has("browser") && !(model.shown && T.frontTab(model)?.kind === "browser");
 
+  /** "Close anyway" is the person's word that the changes may go: the part lets its copy of them go first (it holds nothing then), or a second is up. */
+  const letGo = (vid: string, done: () => void) => {
+    if (!guard.holds(elOfView(vid), true)) return done();
+    setClosing(vid);
+    const until = Date.now() + 1_000;
+    const look = () => { if (guard.holds(elOfView(vid)) && Date.now() < until) return void setTimeout(look, 30); setClosing(undefined); done(); };
+    setTimeout(look, 30);
+  };
   /** Closes one tab. A tab whose frame (or one under it) holds unsaved work asks first. A browser page's tab closes its page. */
   const closeTabAsking = (id: string) => {
     const tab = model.tabs.find((t) => t.id === id);
@@ -1002,15 +1010,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.closeTab(m, id));
     };
     const el = shared(tab.kind) ? null : elOfView(vid);
-    // "Close anyway" is the person's word that the changes may go: the part lets its copy of them go first (it holds nothing then), or a second is up.
-    const putAway = () => {
-      if (!guard.holds(el, true)) return done();
-      setClosing(vid);
-      const until = Date.now() + 1_000;
-      const look = () => { if (guard.holds(el) && Date.now() < until) return void setTimeout(look, 30); setClosing(undefined); done(); };
-      setTimeout(look, 30);
-    };
-    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, putAway);
+    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, () => letGo(vid, done));
     else done();
   };
   /** What a side chat's tab says of a question on its way, or one that didn't go. */

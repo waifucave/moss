@@ -1217,6 +1217,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect([editor(), tabRow()]).toEqual([null, []]);
   });
 
+  test("closing the chat's own tab with \"Close anyway\" tells the editor too; leaving the tab lets its copy be", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" })]);
+    await openOption("sheets#sheets");
+    const editor = () => document.querySelector<HTMLElement>('[data-moss-mount="m-kept"]');
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-kept", held: true, kept: "older" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close The panels" }));
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect(editor()?.dataset.closing).toBe("true");
+    await act(() => Bun.sleep(120));
+    expect(editor()).toBeNull();
+  });
+
   test("a panel hidden with the panel button comes back with its tabs; a hidden panel whose tab holds unsaved work asks before it goes", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
     await act(async () => emitLayerMessage({ type: "child-hold", child: "m-term", held: true }));

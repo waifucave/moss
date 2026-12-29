@@ -18,6 +18,8 @@ import { Snapshot } from "./Snapshot";
 import { windowText } from "../../shared/window-words";
 import { extensionOf, type EditorInfo, type EditorPort } from "../../shared/editors";
 
+/** The person closes the file, or MOSS, with changes they discard: the editor lets its copy of them go. */
+let closes: () => void = () => {};
 const port = (window as Window & typeof globalThis & { editor: EditorPort }).editor;
 const send = (change: object) => window.parent.postMessage(change, "moss-app://app");
 const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -35,7 +37,7 @@ function Media({ props }: { props: EditProps }) {
     void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
       .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
   }, [props.id]);
-  return <>{why && <p role="alert">{why}</p>}<MediaPanel app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} /></>;
+  return <>{why && <p role="alert">{why}</p>}<MediaPanel aside={{ awaits: props.path !== undefined }} app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} closing={props.closing} /></>;
 }
 const parts: Record<string, ComponentType<{ props: EditProps }>> = {
   DocumentsEdit, SheetsEdit, SlidesEdit, DesignEdit, PhotoEdit, VectorEdit, PdfEdit, WhiteboardEdit, DataEdit, VideoEdit: Media, MotionEdit: Media,
@@ -53,6 +55,8 @@ function Document({ info }: { info: EditorInfo }) {
   const [changed, setChanged] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [revision, setRevision] = useState<string>();
+  const [closing, setClosing] = useState(false);
+  useEffect(() => { closes = () => setClosing(true); return () => { closes = () => {}; }; }, []);
   const pending = useRef<{ id: string; path: string; name: string } | undefined>(undefined);
   useEffect(() => {
     const changed = (event: Event) => setDirty((event as CustomEvent<boolean>).detail);
@@ -127,7 +131,7 @@ function Document({ info }: { info: EditorInfo }) {
       {!dirty && (path === info.path || (!info.path && place?.path === path)) && <button onClick={() => location.reload()}>{windowText("moss.bots.editor.reopen")}</button>}
       <button onClick={() => setChanged(false)}>{windowText("moss.bots.close")}</button></div>}
     {!snapshot && <div className="editor-body"><Component props={{
-      id: info.id, extension, path: first.current, place,
+      id: info.id, extension, path: first.current, place, ...(closing ? { closing } : {}),
       onState: (_, s) => setDirty(s.dirty),
       onFile: (next, version) => {
         setRevision(version);
@@ -151,6 +155,9 @@ function Document({ info }: { info: EditorInfo }) {
     }} /></div>}
   </div>;
 }
+
+port.closing(() => closes());
+window.addEventListener("message", e => { if (e.source === window.parent && e.origin === "moss-app://app" && e.data?.closing === true) closes(); });
 
 async function start() {
   const info = await port.info();

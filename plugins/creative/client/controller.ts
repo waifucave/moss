@@ -47,8 +47,8 @@ export interface PanelView {
   sheet?: { text: string };
   /** A copy of unsaved work of the file that was opened: the person keeps or discards it (plugins/office/client/kept.ts). `why`: "Keep" didn't work. */
   offer?: KeptOffer & { why?: string };
-  /** The unsaved changes have a copy: as they stand now, or as they were a moment ago. */
-  copied?: "current" | "behind";
+  /** The unsaved changes have a copy: as they stand now, as they were a moment ago, or as they were longer ago. */
+  copied?: "current" | "behind" | "older";
 }
 
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
@@ -191,7 +191,7 @@ export class PanelController {
       ask: (m, bytes) => (this.#channel === undefined ? Promise.reject(new Error("the Creative plugin isn't connected; try again in a moment")) : this.#channel.request(m, bytes, { timeoutMs: WRITE_MS })),
       changed: () => {
         const w = this.#work!;
-        this.#update({ offer: w.offer, copied: !w.kept ? undefined : w.current ? "current" : "behind" });
+        this.#update({ offer: w.offer, copied: w.state });
       },
     });
   }
@@ -199,7 +199,8 @@ export class PanelController {
   /** The copy is the document from now on, unsaved, with the file it is of as its own. */
   async #restore(copy: KeptCopy): Promise<string | undefined> {
     if (this.view.offer === undefined && this.view.name !== undefined) return "another document was opened";
-    const r = await this.#o.editor.open(copy.name, copy.bytes, true);
+    if (this.view.dirty) return "something here isn't saved";
+    const r = await this.#o.editor.open(copy.name, copy.bytes, false);
     if (!r.opened) return r.reason;
     // Opened from a file the editor doesn't write (an .ai, a .fig): the document has no file of its own yet.
     const of = copy.target as Target | undefined, target = of !== undefined && extOf(targetName(of)) === extOf(copy.name) ? of : undefined;

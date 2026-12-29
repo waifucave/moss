@@ -125,6 +125,7 @@ export function start(a: HostPluginApi): void {
   own = a.storage?.dataFolder;
   store = new BackupStore(own);
   copies = new KeptCopies(own);
+  copies.tend();
   frames = new Frames({ send: (event, data) => a.ui.send(event, data), onReady: (f) => void drainWaiting(f) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
@@ -147,6 +148,7 @@ async function drainWaiting(frame: { app: string; state?: { hidden?: boolean }; 
 }
 
 export function stop(): void {
+  copies.end();
   accepting?.();
   accepting = undefined;
   frames = undefined;

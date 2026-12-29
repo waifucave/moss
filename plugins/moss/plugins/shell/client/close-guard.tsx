@@ -16,7 +16,7 @@ function HeldFeed({ held }: { held: Held }) {
   useLayerMessage((m) => {
     if (m.type === "child-hold") {
       // A hold whose work comes back by itself (`survivesQuit`) keeps its frame awake but is nothing to ask about.
-      if (m.held && m.survivesQuit !== true) held.current.set(m.child, { kept: m.kept === true });
+      if (m.held && m.survivesQuit !== true) held.current.set(m.child, { kept: m.kept !== undefined });
       else held.current.delete(m.child);
     } else if (m.type === "child-gone" || m.type === "child-reload") held.current.delete(m.child);
   });

@@ -105,3 +105,20 @@ test("a motion project: its copy leaves it the project it is and unsaved, the ed
   expect(x.ctl.view).toMatchObject({ name: "Intro.ecproj", target: { kind: "path", path: INTRO }, dirty: true });
   expect(x.fake.items.map((i) => i.name)).toEqual(["Comp 1", "One", "Two"]);
 });
+
+test("a new project in no session is asked about in the next new one, and not where a file is on its way", async () => {
+  const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { aside: { awaits: false } });
+  await w.editor.importMedia("Mine.mp4", png);
+  await w.editor.refresh();
+  await w.rest();
+  w.ctl.dispose();
+  const x = await world({}, { of: w, aside: { awaits: true } });
+  await x.tool("MediaOpen", { path: EDIT });
+  await Bun.sleep(50);
+  expect(x.ctl.view.offer).toBeUndefined();
+  x.ctl.dispose();
+  const y = await world({}, { of: w, aside: { awaits: false } });
+  await until(() => y.ctl.view.offer !== undefined);
+  y.ctl.discardOffer();
+  expect(y.ctl.view.offer).toBeUndefined();
+});

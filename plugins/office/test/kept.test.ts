@@ -1,6 +1,6 @@
 // The copies of unsaved work the editors share (host/kept-store.ts, client/kept.ts): where they lie, how many, for how long, and which of them is offered.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Channel } from "@waifucave/moss-plugin-sdk";
@@ -60,23 +60,68 @@ test("a copy that was cut short is no copy, and goes", async () => {
   expect(readdirSync(join(dir, "kept"))).toEqual([]);
 });
 
-test("one that is older than its file isn't offered, and goes; the file it was made of, or one changed before it, is no reason", async () => {
-  const a = host(home()), p = a.panel(), q = a.panel(), file = "home/Mac/Plan.docx";
+test("one whose file changed since stays, and that is said; the file it was made of says nothing", async () => {
+  const dir = home(), a = host(dir), p = a.panel(), q = a.panel(), file = "home/Mac/Plan.docx";
   await save(p, 1, "mine", { file, was: "v1" });
   p.close();
   a.t.files.set(file, { held: "v1", at: 9_000_000 });
-  expect(await find(q, { file: "HOME/Mac/plan.docx" })).toMatchObject({ id: id(1) });
-  a.t.files.set(file, { held: "v2", at: 999_000 });
-  expect(await find(q, { file })).toMatchObject({ id: id(1), was: "v1" });
-  a.t.files.set(file, { held: "v2", at: 1_000_001 });
-  expect(await find(q, { file })).toBeNull();
-  a.t.files.set(file, { held: "v1", at: 0 });
-  expect(await find(q, { file })).toBeNull();
+  expect(await find(q, { file })).toEqual({ app: "docs", name: "1.docx", file, was: "v1", id: id(1), at: 1_000_000 } as never);
+  // One name in two spellings on a Mac and on Windows, two files on Linux.
+  expect((await find(q, { file: "HOME/Mac/plan.docx" }))?.id).toBe(process.platform === "linux" ? undefined as never : id(1));
+  for (const at of [999_000, 1_000_001]) {
+    a.t.files.set(file, { held: "v2", at });
+    expect(await find(q, { file })).toMatchObject({ id: id(1), was: "v1", changed: true });
+  }
+  expect(readdirSync(join(dir, "kept"))).toEqual([id(1)]);
   // The same in the tab it was made in.
   await save(q, 2, "mine", { file, was: "v1", tab: "s/t" });
   q.close();
-  a.t.files.set(file, { held: "v2", at: 1_000_001 });
-  expect(await find(a.panel(), { tab: "s/t" })).toBeNull();
+  expect(await find(a.panel(), { tab: "s/t" })).toMatchObject({ id: id(2), changed: true });
+});
+
+test("a copy whose page stopped as it came back says so until a page that has it stands", async () => {
+  const a = host(home()), p = a.panel();
+  await save(p, 1, "x", { tab: "s/t" });
+  p.close();
+  const q = a.panel();
+  await q.ask({ op: "kept-read", id: id(1) });
+  q.close();
+  const r = a.panel();
+  expect(await find(r, { tab: "s/t" })).toMatchObject({ id: id(1), stopped: true });
+  await r.ask({ op: "kept-read", id: id(1) });
+  expect((await r.ask({ op: "kept-hold", id: id(1) })).msg).toEqual({ there: true });
+  expect(await find(r, { tab: "s/t" })).not.toHaveProperty("stopped");
+  expect((await r.ask({ op: "kept-hold", id: id(9) })).msg).toEqual({ there: false });
+});
+
+test("copies go when their time is up though no editor is opened, and one taken away with its chat is offered no more", async () => {
+  const dir = home(), a = host(dir), p = a.panel();
+  await save(p, 1, "x", { file: "f" });
+  await save(p, 2, "y", { file: "g" });
+  p.close();
+  rmSync(join(dir, "kept", id(1)), { recursive: true });
+  expect(await find(a.panel(), { file: "f" })).toBeNull();
+  const later = host(dir);
+  later.t.now += KEPT_MS + 1;
+  later.store.tend();
+  for (let i = 0; i < 100 && readdirSync(join(dir, "kept")).length > 0; i++) await Bun.sleep(5);
+  later.store.end();
+  expect(readdirSync(join(dir, "kept"))).toEqual([]);
+});
+
+test("a copy that can't be read just now stays, and is there once it can", async () => {
+  const dir = home(), a = host(dir), p = a.panel(), meta = join(dir, "kept", id(1), "meta.json");
+  await save(p, 1, "x", { file: "f" });
+  p.close();
+  // (A folder in its place can't be read as a file, on every system.)
+  const was = readFileSync(meta);
+  rmSync(meta);
+  mkdirSync(meta);
+  const b = host(dir), q = b.panel();
+  expect(await find(q, { file: "f" })).toBeNull();
+  rmSync(meta, { recursive: true });
+  writeFileSync(meta, was);
+  expect(await find(q, { file: "f" })).toMatchObject({ id: id(1) });
 });
 
 test("a copy another panel is working on isn't offered; the same tab gets its own", async () => {
@@ -141,7 +186,8 @@ function panelOf(h: ReturnType<typeof host>, o: { tab?: string; disk?: boolean; 
   w.place(o.tab, o.disk !== false);
   const type = (s: string) => { doc.text += s; on.get("keydown")!(); w.look(); };
   const after = async (ms: number) => { clock.now += ms; await w.tick(); };
-  return { w, doc, type, after, on, stop: () => { w.dispose(); p.close(); } };
+  const settled = async () => { for (let i = 0; i < 5; i++) await Bun.sleep(1); };
+  return { w, doc, type, after, on, src, settled, stop: () => { w.dispose(); p.close(); } };
 }
 
 test("a copy is made once the hands are off it, not again while nothing was done, and at most every fifteen seconds", async () => {
@@ -154,7 +200,7 @@ test("a copy is made once the hands are off it, not again while nothing was done
   await a.after(60_000);
   expect(a.doc.takes).toBe(1);
   a.type("i");
-  expect([a.w.kept, a.w.current]).toEqual([true, false]);
+  expect([a.w.state, a.w.kept]).toEqual(["behind", true]);
   await a.after(1_000);
   expect(a.doc.takes).toBe(2);
   a.type("!");
@@ -242,4 +288,101 @@ test("with no answer from the plugin's half nothing counts as kept, and it is tr
   w.type("x");
   await w.after(3_000);
   expect(w.w.kept).toBe(false);
+});
+
+test("a copy the work went on without for a minute is an older one: it is no word that nothing is lost", async () => {
+  const a = panelOf(host(home()), { tab: "s/t", took: 2_000 });
+  a.type("H");
+  await a.after(3_000);
+  a.type("i");
+  await a.after(20_000);
+  expect([a.w.state, a.w.kept]).toEqual(["behind", true]);
+  for (let i = 0; i < 9; i++) { a.on.get("keydown")!(); await a.after(5_000); }
+  expect([a.doc.takes, a.w.state, a.w.kept]).toEqual([1, "older", "older"]);
+  // Somebody who never leaves it has one at a longer pause, some minutes after the last.
+  for (let i = 0; i < 60; i++) { a.on.get("keydown")!(); await a.after(5_000); }
+  expect(a.doc.takes).toBe(1);
+  await a.after(9_000);
+  expect([a.doc.takes, a.w.state]).toEqual([2, "current"]);
+  a.stop();
+});
+
+test("a later copy that fails leaves the older one: that is said, and put away it goes too", async () => {
+  const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" });
+  a.type("H");
+  await a.after(3_000);
+  const take = a.src.take;
+  a.src.take = async () => { throw new Error("no answer"); };
+  a.type("i");
+  await a.after(20_000);
+  expect([a.w.state, a.w.kept]).toEqual(["older", "older"]);
+  a.src.take = take;
+  await a.w.forget();
+  expect(readdirSync(join(dir, "kept"))).toEqual([]);
+  a.stop();
+});
+
+test("the file changed since: its tab asks instead of bringing the work back by itself, and Keep has it", async () => {
+  const h = host(home()), a = panelOf(h, { tab: "s/t" });
+  h.t.files.set("f", { held: "v1", at: 0 });
+  a.doc.file = "f"; a.type("mine");
+  await a.after(3_000);
+  a.stop();
+  h.t.files.set("f", { held: "v2", at: 9_000_000 });
+  const b = panelOf(h, { tab: "s/t" });
+  expect(await b.w.connected()).toBeUndefined();
+  expect([b.doc.text, b.w.offer]).toMatchObject(["", { changed: true }]);
+  expect(await b.w.keep()).toBeUndefined();
+  expect(b.doc.text).toBe("mine");
+  b.stop();
+});
+
+test("somebody began to type: nothing is asked over it, and one that is asked goes as they type; it is asked again once that is saved", async () => {
+  const h = host(home()), a = panelOf(h, { tab: "s/t" });
+  h.t.files.set("f", { held: "v1", at: 0 });
+  a.doc.file = "f"; a.type("mine");
+  await a.after(3_000);
+  a.stop();
+  const b = panelOf(h, { tab: "s/u" });
+  b.doc.file = "f"; b.doc.text = b.doc.saved = "old";
+  b.type(" and new");
+  await b.w.opened("f");
+  await b.settled();
+  expect(b.w.offer).toBeUndefined();
+  b.doc.saved = b.doc.text; h.t.files.set("f", { held: "v2", at: 0 }); b.w.look();
+  await b.settled();
+  expect(b.w.offer).toMatchObject({ changed: true });
+  b.type("!");
+  expect([b.w.offer, await b.w.keep(), b.doc.text]).toEqual([undefined, undefined, "old and new!"]);
+  b.doc.saved = b.doc.text; b.w.look();
+  await b.settled();
+  // Typed in the very moment of the press.
+  b.doc.text += "?";
+  expect(await b.w.keep()).toBeString();
+  expect([b.doc.text, b.w.offer]).toEqual(["old and new!?", undefined]);
+  b.doc.saved = b.doc.text; b.w.look();
+  await b.settled();
+  expect(await b.w.keep()).toBeUndefined();
+  expect(b.doc.text).toBe("mine");
+  b.stop();
+});
+
+test("the connection was gone: the copy is the panel's again, and one that isn't there any more is made anew", async () => {
+  const h = host(home()), a = panelOf(h, { tab: "s/t", disk: false });
+  a.type("Hello");
+  await a.after(3_000);
+  let p = h.panel();
+  a.src.ask = p.ask;
+  await a.w.connected();
+  expect([a.w.kept, a.doc.takes]).toEqual([true, 1]);
+  // The other one's going lets it be; the plugin's half starting again has nothing in memory.
+  const again = host(undefined);
+  p = again.panel();
+  a.src.ask = p.ask;
+  await a.w.connected();
+  expect(a.w.kept).toBe(false);
+  await a.after(16_000);
+  expect([a.w.state, a.doc.takes]).toEqual(["current", 2]);
+  expect(await find(again.panel(), { tab: "s/t" })).toMatchObject({ name: "Plan.docx" });
+  a.stop();
 });

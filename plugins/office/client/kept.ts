@@ -1,7 +1,8 @@
 // One panel's side of the copies of unsaved work (kept-store.ts has them). While a document has changes that aren't saved, a copy of it is handed to
 // the plugin's half in the engine: only after something was done to it, a while after the last one, and when the person's hands are off it, because
 // the editor makes its file on the page's own thread. The panel that comes back in the same tab gets its work back by itself; the same file opened
-// anywhere else says that there is a copy, and the person keeps or discards it. Saved, or put away, the copy is gone.
+// anywhere else says that there is a copy, and the person keeps or discards it: never over changes made meanwhile, which would go with "Keep". Saved, or
+// put away, the copy is gone.
 import { KEPT_MAX, type KeptFound, type KeptOf, type KeptToHost } from "../shared/kept-wire";
 
 export interface KeptCopy extends KeptFound { bytes: Uint8Array }
@@ -13,6 +14,12 @@ const RESTS = 40;
 /** The hands are off it for so long: a copy that takes no time needs a breath only, one that isn't known yet or holds the page needs a pause, and
  *  one that takes over a second waits until the person is away from it. */
 const BREATH_MS = 800, PAUSE_MS = 3_000, AWAY_MS = 30_000;
+/** Somebody who never goes away from such a document has a copy at a longer pause, once the last one is this old. */
+const OLD_MS = 5 * 60_000, REST_MS = 8_000;
+/** A copy says how the work is while what was done since is no older than this. */
+export const FRESH_MS = 60_000;
+/** A document that came back stands when its page is still there after this. */
+const STANDS_MS = 5_000;
 const QUICK_MS = 100, LONG_MS = 1_000;
 const LOOK_MS = 1_000;
 
@@ -47,16 +54,32 @@ export class KeptWork {
   static readonly ASKING = "the person is being asked whether to keep changes that weren't saved; try again once they have answered";
   /** What waits for the person's word. */
   offer: KeptOffer | undefined;
-  /** A copy of the changes is on this computer: they are there again when this page stops. */
-  kept = false;
+  /** The last copy went well: it is how the work was a moment ago. */
+  #made = false;
   /** The document is as the copy has it. */
-  get current(): boolean { return this.kept && !this.#touched; }
+  get current(): boolean { return this.#made && !this.#touched; }
+  /** The changes have a copy: as they stand, as they were a moment ago, or as they were longer ago (what was done since would be lost). */
+  get state(): "current" | "behind" | "older" | undefined {
+    if (this.current) return "current";
+    if (this.#made && this.#now() - this.#since <= FRESH_MS) return "behind";
+    return this.#sent === undefined ? undefined : "older";
+  }
+  /** What the hold says of it (`useHoldAwake`'s `kept`). */
+  get kept(): boolean | "older" { const is = this.state; return is === "older" ? is : is !== undefined; }
 
   #tab?: string;
   #disk = false;
   #id: string = crypto.randomUUID();
   #unsaved = false;
   #touched = false;
+  /** When the first thing was done that the copy hasn't. */
+  #since = 0;
+  #told: string | undefined;
+  /** Copies the person is asked about once nothing in the panel is unsaved, and those of them that have waited (they are looked at again first). */
+  #waiting: KeptFound[] = [];
+  readonly #late = new Set<string>();
+  #looking = false;
+  #stands?: ReturnType<typeof setTimeout>;
   #busy = false;
   #ended = false;
   #tooLarge = false;
@@ -84,13 +107,15 @@ export class KeptWork {
     if (doc.defaultView) on(doc.defaultView, "blur", () => { this.#left = true; this.#down = false; });
   }
 
+  #tell(): void { this.#told = this.state; this.o.changed(); }
+
   #now(): number { return (this.o.now ?? Date.now)(); }
 
   /** Which tab this panel is in, and whether its copies may lie on the disk (never those of a private chat). */
   place(tab: string | undefined, disk: boolean): void {
     this.#tab = tab;
     this.#disk = disk;
-    if (this.kept && disk !== this.#sentOnDisk) this.#touched = true;
+    if (this.#sent !== undefined && disk !== this.#sentOnDisk) this.#behind();
   }
 
   /** Something was done to the document, by the person or a bot. */
@@ -98,18 +123,33 @@ export class KeptWork {
     this.#hand = this.#now();
     this.#left = false;
     if (this.#touched) return;
+    this.#behind();
+    if (this.#made) this.#tell();
+  }
+
+  #behind(): void {
+    if (!this.#touched) this.#since = this.#now();
     this.#touched = true;
-    if (this.kept) this.o.changed();
   }
 
   /** The panel's state changed: from the first change to the save, copies are made. */
   look(): void {
     if (this.#busy || this.#ended) return;
     const unsaved = this.o.unsaved();
+    // Something was done to the document under the question: it goes, and is asked once that is saved.
+    if (unsaved && this.offer !== undefined) {
+      this.#late.add(this.offer.id);
+      this.#waiting.unshift(this.offer);
+      this.offer = undefined;
+      this.#tell();
+    }
     if (unsaved === this.#unsaved) return;
     this.#unsaved = unsaved;
-    if (!unsaved) return this.#let();
-    this.#touched = true;
+    if (!unsaved) {
+      this.#let();
+      return void this.#next();
+    }
+    this.#behind();
     this.#timer ??= setInterval(() => void this.tick(), LOOK_MS);
   }
 
@@ -117,12 +157,13 @@ export class KeptWork {
   #let(): void {
     clearInterval(this.#timer);
     this.#timer = undefined;
-    const id = this.#id, had = this.#sent !== undefined || this.kept;
+    const id = this.#id, had = this.#sent !== undefined;
     this.#id = crypto.randomUUID();
     this.#sent = this.#last = undefined;
     this.#touched = this.#tooLarge = false;
     if (had) void this.o.ask({ op: "kept-drop", id }).catch(() => undefined);
-    if (this.kept) { this.kept = false; this.o.changed(); }
+    this.#made = false;
+    if (had) this.#tell();
   }
 
   #due(): boolean {
@@ -130,12 +171,13 @@ export class KeptWork {
     if (this.#last !== undefined && now - this.#last < Math.max(EVERY_MS, (took ?? 0) * RESTS)) return false;
     if (this.#down) return false;
     const off = now - this.#hand;
-    if (took !== undefined && took > LONG_MS) return off >= AWAY_MS || (this.#left && off >= PAUSE_MS);
+    if (took !== undefined && took > LONG_MS) return off >= AWAY_MS || (this.#left && off >= PAUSE_MS) || (off >= REST_MS && now - (this.#last ?? this.#since) >= OLD_MS);
     return off >= (took !== undefined && took <= QUICK_MS ? BREATH_MS : PAUSE_MS);
   }
 
   /** Looks whether a copy is due (its own clock asks every second). */
   async tick(): Promise<void> {
+    if (this.#told !== this.state) this.#tell();
     if (!this.#unsaved || !this.#touched || this.#busy || this.#ended || this.#tooLarge || this.offer !== undefined || this.o.doc?.hidden === true || !this.o.ready() || !this.#due()) return;
     await this.#copy();
   }
@@ -151,7 +193,7 @@ export class KeptWork {
       this.#took = tookMs;
       if (bytes.length > KEPT_MAX) {
         this.#tooLarge = true;
-        this.kept = false;
+        this.#made = false;
         return;
       }
       const is = await sum(bytes);
@@ -161,48 +203,91 @@ export class KeptWork {
         this.#sent = is;
         this.#sentOnDisk = disk;
       }
-      this.kept = true;
+      this.#made = true;
     } catch {
       // No channel, or an editor that didn't answer: tried again. What is there from before stays, but it isn't the work as it is now.
       this.#last = this.#now();
-      this.#touched = true;
-      this.kept = false;
+      this.#behind();
+      this.#made = false;
     } finally {
       this.#busy = false;
-      if (!this.#ended) { this.look(); this.o.changed(); }
+      if (!this.#ended) { this.look(); this.#tell(); }
     }
   }
 
-  async #find(by: { tab?: string; file?: string; fresh?: true }): Promise<KeptFound | undefined> {
+  async #find(by: { tab?: string; file?: string; fresh?: true; id?: string; not?: string }): Promise<KeptFound | undefined> {
     return ((await this.o.ask({ op: "kept-find", app: this.o.app, ...by })).msg as { kept?: KeptFound | null } | undefined)?.kept ?? undefined;
   }
 
-  /** The editor is up and the plugin's half answers. The first time, with nothing open, this tab's own work comes back: answers when it is from. A new
-   *  document made outside a session is offered. A file that was opened before anybody answered is asked about now. */
+  /** The editor is up and the plugin's half answers. The first time, with nothing open, this tab's own work comes back: answers when it is from. It is
+   *  asked about instead when its file changed since, when its page stopped as it came back, or when something was begun here meanwhile; so is a new
+   *  document made outside a session. A file that was opened before anybody answered is asked about now. Later times (the connection was gone): the copy
+   *  is this panel's again, or made anew where it isn't there any more. */
   async connected(): Promise<number | undefined> {
+    if (this.#sent !== undefined) await this.#again();
     if (this.#unasked !== undefined) return void (await this.opened(this.#unasked));
-    if (this.#came || this.#ended || !this.o.empty()) return undefined;
+    if (this.#came || this.#ended || (this.#tab === undefined && !this.o.empty())) return undefined;
     this.#came = true;
     const own = await this.#find(this.#tab !== undefined ? { tab: this.#tab } : { fresh: true }).catch(() => void (this.#came = false));
-    if (own === undefined || this.#ended || !this.o.empty()) return undefined;
-    if (this.#tab === undefined) return void this.#show(own);
-    if ((await this.#open(own)) === undefined) return own.at;
-    return void (this.o.empty() && this.#show(own));
+    if (own === undefined || this.#ended) return undefined;
+    if (this.#tab !== undefined && this.o.empty() && own.changed !== true && own.stopped !== true && (await this.#open(own)) === undefined) {
+      // One that waited for its question as the page stopped waits again.
+      const other = await this.#find({ tab: this.#tab, not: own.id }).catch(() => undefined);
+      if (other !== undefined) this.#ask(other);
+      return own.at;
+    }
+    return void this.#ask(own);
   }
 
-  /** `file` was opened here: a copy of it that no panel is working on is offered. */
+  async #again(): Promise<void> {
+    const id = this.#id;
+    const is = await this.o.ask({ op: "kept-hold", id }).then((r) => (r.msg as { there?: boolean } | undefined)?.there, () => undefined);
+    if (is !== false || id !== this.#id || this.#ended) return;
+    this.#sent = undefined;
+    this.#made = false;
+    this.#behind();
+    this.#tell();
+  }
+
+  /** `file` was opened here: a copy of it that no panel is working on is asked about. */
   async opened(file: string | undefined): Promise<void> {
+    if (this.offer !== undefined) this.#waiting.unshift(this.offer);
     this.offer = this.#unasked = undefined;
-    if (file === undefined) return;
-    const found = await this.#find({ file }).catch(() => void (this.#unasked = file));
-    if (found !== undefined && !this.#ended) this.#show(found);
+    // Those of a file are found again when it is opened; a new document's would be asked about nowhere else.
+    this.#waiting = this.#waiting.filter((k) => k.file === undefined);
+    const found = file === undefined ? undefined : await this.#find({ file }).catch(() => void (this.#unasked = file));
+    if (this.#ended) return;
+    if (found !== undefined) this.#ask(found);
+    else void this.#next();
   }
   #came = false;
   #unasked?: string;
 
-  #show(k: KeptFound): void {
+  #ask(k: KeptFound): void {
+    if (this.#ended || k.id === this.#id || k.id === this.offer?.id || this.#waiting.some((x) => x.id === k.id)) return;
+    this.#waiting.push(k);
+    void this.#next();
+  }
+
+  /** The next question, once nothing here is unsaved. */
+  async #next(): Promise<void> {
+    if (this.#looking || this.#ended || this.offer !== undefined) return;
+    let k = this.#waiting[0];
+    if (k === undefined) return;
+    if (this.o.unsaved()) return void this.#late.add(k.id);
+    if (this.#late.has(k.id)) {
+      this.#looking = true;
+      const id = k.id, now = await this.#find({ id }).catch(() => k);
+      this.#looking = false;
+      if (this.#ended || this.offer !== undefined || this.#waiting[0]?.id !== id) return void this.#next();
+      if (this.o.unsaved()) return;
+      this.#late.delete(id);
+      if (now === undefined) { this.#waiting.shift(); return void this.#next(); }
+      k = now;
+    }
+    this.#waiting.shift();
     this.offer = k;
-    this.o.changed();
+    this.#tell();
   }
 
   async #open(k: KeptFound): Promise<string | undefined> {
@@ -210,14 +295,18 @@ export class KeptWork {
     try {
       const { bytes } = await this.o.ask({ op: "kept-read", id: k.id });
       if (bytes === undefined) throw new Error("this copy isn't there any more");
-      const why = await this.o.restore({ ...k, bytes });
-      if (why !== undefined) return why;
+      const why = this.o.unsaved() ? "something here isn't saved" : await this.o.restore({ ...k, bytes });
+      if (why !== undefined) {
+        void this.o.ask({ op: "kept-hold", id: k.id }).catch(() => undefined);
+        return why;
+      }
       this.#id = k.id;
       this.#sent = await sum(bytes);
       this.#sentOnDisk = this.#disk;
       this.#last = this.#now();
       this.#touched = false;
-      this.kept = this.#unsaved = true;
+      this.#made = this.#unsaved = true;
+      this.#stands = setTimeout(() => void this.o.ask({ op: "kept-hold", id: k.id }).catch(() => undefined), STANDS_MS);
       this.offer = undefined;
       this.#timer ??= setInterval(() => void this.tick(), LOOK_MS);
       return undefined;
@@ -226,7 +315,7 @@ export class KeptWork {
     } finally {
       this.#busy = false;
       this.look();
-      this.o.changed();
+      this.#tell();
     }
   }
 
@@ -242,7 +331,8 @@ export class KeptWork {
     const offer = this.offer;
     this.offer = undefined;
     if (offer !== undefined) void this.o.ask({ op: "kept-drop", id: offer.id }).catch(() => undefined);
-    this.o.changed();
+    this.#tell();
+    void this.#next();
   }
 
   /** The person puts the document away with its changes: its copy goes with it, and no other is made. */
@@ -253,6 +343,7 @@ export class KeptWork {
 
   dispose(): void {
     this.#ended = true;
+    clearTimeout(this.#stands);
     clearInterval(this.#timer);
     this.#timer = undefined;
     for (const off of this.#off.splice(0)) off();

@@ -74,6 +74,11 @@ export class Editors {
   private url(id: string) { return EDITOR_SCHEME + "://" + id + "/"; }
   has(src: string) { return this.frames.has(this.address(src)); }
   get dirty() { return [...this.frames.values()].some(e => e.held); }
+  /** The person discards what isn't saved: each editor that holds some lets its copy of it go first. Done once none holds any, or a second is up. */
+  async letGo(ms = 1_000) {
+    for (const doc of this.frames.values()) if (doc.held && doc.frame && !doc.frame.detached) doc.frame.send("moss:editor-closing");
+    for (const until = Date.now() + ms; this.dirty && Date.now() < until;) await new Promise(done => setTimeout(done, 20));
+  }
   drop(src: string) {
     this.frames.get(src)?.links.closeAll();
     this.frames.delete(src);

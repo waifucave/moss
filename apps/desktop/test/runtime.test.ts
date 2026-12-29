@@ -334,6 +334,17 @@ describe("one of MOSS's own parts that stops comes back by itself", () => {
       expect([none.lost, kept.lost, none.said(), kept.said()]).toEqual([[], [], [], []]);
     });
 
+    test("work that went on without its copy is told as lost, and isn't said to come back; the parents hear that there is one", () => {
+      const e = editing();
+      e.s.rt.holdAwake(e.editor, true, false, true);
+      e.s.sent.length = 0;
+      e.s.rt.holdAwake(e.editor, true, false, "older");
+      expect(e.s.sent.filter((x) => x.m.type === "child-hold" && x.m.child === e.item.mount).map((x) => x.m)).toEqual([{ type: "child-hold", child: e.item.mount, held: true, kept: "older" }]);
+      expect([e.s.rt.heldTitles(), e.s.rt.keptTitles()]).toEqual([["Fixture composer"], []]);
+      e.ends(e.editor);
+      expect(e.lost).toEqual([["Fixture composer"]]);
+    });
+
     test("work that has its copy isn't told as lost, though Quit still names it; the parents hear of the copy", () => {
       const e = editing();
       e.s.sent.length = 0;

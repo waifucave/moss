@@ -87,6 +87,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
 export function start(a: HostPluginApi): void {
   api = a;
   kept = new KeptCopies(a.storage?.dataFolder);
+  kept.tend();
   frames = new Frames({ send: (event, data) => a.ui.send(event, data) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
@@ -96,6 +97,7 @@ export function start(a: HostPluginApi): void {
 }
 
 export function stop(): void {
+  kept.end();
   accepting?.();
   accepting = undefined;
   frames = undefined;

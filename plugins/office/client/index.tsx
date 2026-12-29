@@ -18,7 +18,7 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS
  *  (`app.bundled`) and starts from the plugin's own folder, in MOSS's look (the layer's tokens, live), its own chrome off. */
-export function OfficePanel({ tab, privateChat, closing, aside, save, app, documentId, usedLast, session, editor, bundle }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; awaits?: true; onDirty(dirty: boolean, kept?: boolean): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
+export function OfficePanel({ tab, privateChat, closing, aside, save, app, documentId, usedLast, session, editor, bundle }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; awaits?: true; onDirty(dirty: boolean, kept?: boolean | "older"): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
   const own = usePluginApi();
   const api = useMemo(() => (aside === undefined ? own : aside.place.api(own)), [own, aside?.place]);
   const pluginId = useEntry()?.pluginId ?? "office";
@@ -62,7 +62,7 @@ export function OfficePanel({ tab, privateChat, closing, aside, save, app, docum
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   const [away, setAway] = useState(false);
   useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
-  const holds = (view.dirty || view.held !== undefined) && !away, kept = view.kept !== undefined && view.held === undefined;
+  const holds = (view.dirty || view.held !== undefined) && !away, kept = view.held !== undefined || view.kept === undefined ? false : view.kept === "older" ? view.kept : true;
   useEffect(() => aside?.onDirty(view.dirty && !away, kept), [view.dirty, away, kept]);
   const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
   useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
@@ -295,7 +295,7 @@ export function OfficeEdit({ app, props, editor }: { app: OfficeApp; props: Edit
   const place = useMemo(() => new EditPlace(() => latest.current, () => false), [props.id]);
   useEffect(() => place.given(props.place), [place, props.place]);
   useEffect(() => () => place.end(), [place]);
-  const aside = useMemo(() => ({ place, ...((props.path ?? props.place?.path) !== undefined ? { awaits: true as const } : {}), onDirty: (dirty: boolean, kept?: boolean) => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty, ...(dirty && kept === true ? { kept: true } : {}) }); }, onSaved: (save: number, saved: boolean) => { if (saved) place.saved(); latest.current.onState?.(latest.current.id, { dirty: !saved, saved: save }); } }), [place]);
+  const aside = useMemo(() => ({ place, ...((props.path ?? props.place?.path) !== undefined ? { awaits: true as const } : {}), onDirty: (dirty: boolean, kept?: boolean | "older") => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty, ...(dirty && kept ? { kept } : {}) }); }, onSaved: (save: number, saved: boolean) => { if (saved) place.saved(); latest.current.onState?.(latest.current.id, { dirty: !saved, saved: save }); } }), [place]);
   const documentId = useMemo(() => crypto.randomUUID(), [props.id]);
   const [why, setWhy] = useState<string | undefined>(undefined);
   // The file, or after the editor had to start again the one this document was saved as.

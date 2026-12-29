@@ -46,14 +46,16 @@ export interface PanelView {
   missing: MissingMedia[];
   /** A copy of unsaved work of the project that was opened: the person keeps or discards it (plugins/office/client/kept.ts). `why`: "Keep" didn't work. */
   offer?: KeptOffer & { why?: string };
-  /** The unsaved changes have a copy: as they stand now, or as they were a moment ago. */
-  kept?: "current" | "behind";
+  /** The unsaved changes have a copy: as they stand now, as they were a moment ago, or as they were longer ago. */
+  kept?: "current" | "behind" | "older";
 }
 
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface ControllerOptions {
   documentId?: string;
+  /** A project of the person's own, in no session (MOSS's file tabs): its copies are found by its file, or as a new one's. `awaits`: a file is on its way to it. */
+  aside?: { awaits: boolean };
   /** A clip opened as its own file tab starts a sequence. Ordinary project imports stay in the bin. */
   sequenceFrom?: string;
   api: Api;
@@ -154,7 +156,7 @@ export class PanelController {
     return new KeptWork({
       app: a.id, ...(doc !== undefined ? { doc } : {}), ...(o.now !== undefined ? { now: o.now } : {}),
       unsaved: () => this.view.dirty,
-      empty: () => this.#arriving === 0 && this.view.target === undefined && this.view.name === undefined && !this.view.dirty,
+      empty: () => o.aside?.awaits !== true && this.#arriving === 0 && this.view.target === undefined && this.view.name === undefined && !this.view.dirty,
       ready: () => this.view.editor === "ready" && this.view.busy === undefined && this.view.sheet === undefined && this.#relaying === 0 && this.#arriving === 0,
       take: () => this.#serial(async () => {
         if (!this.view.dirty) return undefined;
@@ -176,7 +178,7 @@ export class PanelController {
       ask: (m, bytes) => (this.#channel === undefined ? Promise.reject(new Error("the Media plugin isn't connected; try again in a moment")) : this.#channel.request(m, bytes, { timeoutMs: WRITE_MS })),
       changed: () => {
         const w = this.#work;
-        this.#update({ offer: w.offer, kept: !w.kept ? undefined : w.current ? "current" : "behind" });
+        this.#update({ offer: w.offer, kept: w.state });
       },
     });
   }
@@ -185,8 +187,9 @@ export class PanelController {
    *  project, and those that were brought in from MOSS's folders. One picked with Import… is named as missing. */
   async #restore(copy: KeptCopy): Promise<string | undefined> {
     if (this.view.offer === undefined && this.view.name !== undefined) return "another project was opened";
+    if (this.view.dirty) return "something here isn't saved";
     const said = (copy.target ?? {}) as { to?: Target; footage?: boolean; media?: string[] };
-    const r = await this.#o.editor.open(copy.name, copy.bytes, true);
+    const r = await this.#o.editor.open(copy.name, copy.bytes, false);
     if (!r.opened) return r.reason;
     this.#openedAt = (this.#o.now ?? Date.now)();
     this.#openedFootage = said.footage === true;
@@ -223,6 +226,7 @@ export class PanelController {
 
   /** Which tab the panel is in, and whether its chat is a private one (not known: it is taken for one). */
   setPlace(tab: string | undefined, privateChat: boolean | undefined): void {
+    if (this.#o.aside !== undefined) return this.#work.place(undefined, true);
     this.#work.place(tab ?? [this.#session, this.#o.documentId ?? this.#o.app.id].join("/"), privateChat === false);
   }
 

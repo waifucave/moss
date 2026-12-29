@@ -38,7 +38,7 @@ const OPTIONS = ["terminal", "diff", "files", "browser"].map((id) => { const Ico
 
 /** An editor's panel whose file has a copy of unsaved work, in one language: the document's words are set for this drawing alone. */
 function Offer({ lang }: { lang: string }) {
-  const [offer] = useState(() => ({ name: "Report.docx", at: new Date(Date.now()).setHours(14, 32, 0, 0) }));
+  const [offer] = useState(() => ({ name: "Report.docx", changed: true as const, at: new Date(Date.now()).setHours(14, 32, 0, 0) }));
   setWindowStrings({ lang, strings: {} });
   try {
     const asked = KeptOffer({ offer, onKeep: noop, onDiscard: noop });

@@ -48,6 +48,8 @@ export interface EditorPort {
   api(method: string, params: unknown): Promise<unknown>;
   event(receive: (method: string, params: unknown) => void): void;
   held(value: boolean): void;
+  /** MOSS closes with changes the person discarded: the editor lets its copy of them go, and holds nothing then. */
+  closing(receive: () => void): void;
   placed(id: string): Promise<boolean>;
   place(name: string, extension: string): Promise<{ name: string; id: string; path: string }>;
 }

@@ -22,8 +22,8 @@ export interface EditProps {
   /** Another number: the person pressed Save outside the editor. */
   save?: number;
   onPlace?: (id: string, ask: number, extension: string) => void;
-  /** `saved`: the `save` that is through; `dirty` then says whether it was saved. `kept`: the changes have their copy (plugins/office/client/kept.ts). */
-  onState?: (id: string, state: { dirty: boolean; saved?: number; kept?: boolean }) => void;
+  /** `saved`: the `save` that is through; `dirty` then says whether it was saved. `kept`: the changes have their copy, or one that is behind them for longer (plugins/office/client/kept.ts). */
+  onState?: (id: string, state: { dirty: boolean; saved?: number; kept?: boolean | "older" }) => void;
   /** The person gave the file another name in the editor: it lies at `path` now, and is the same document still. */
   onRenamed?: (id: string, path: string) => void;
   /** A completed open or save. Lets the host distinguish its own writes from changes on disk. */

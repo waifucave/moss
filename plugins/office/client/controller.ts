@@ -36,8 +36,8 @@ export interface PanelView {
   busy?: string;
   /** A copy of unsaved work of the file that was opened: the person keeps or discards it (kept.ts). `why`: "Keep" didn't work. */
   offer?: KeptOffer & { why?: string };
-  /** The unsaved changes have a copy: as they stand now, or as they were a moment ago. */
-  kept?: "current" | "behind";
+  /** The unsaved changes have a copy: as they stand now, as they were a moment ago, or as they were longer ago. */
+  kept?: "current" | "behind" | "older";
 }
 
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
@@ -199,7 +199,7 @@ export class PanelController {
       ask: (m, bytes) => (this.#channel === undefined ? Promise.reject(new Error("the Office plugin isn't connected; try again in a moment")) : this.#channel.request(m, bytes, { timeoutMs: WRITE_MS })),
       changed: () => {
         const w = this.#work!;
-        this.#update({ offer: w.offer, kept: !w.kept ? undefined : w.current ? "current" : "behind" });
+        this.#update({ offer: w.offer, kept: w.state });
       },
     });
   }
@@ -208,10 +208,11 @@ export class PanelController {
    *  known from the first open, so Save still refuses where it did. */
   async #restore(copy: KeptCopy): Promise<string | undefined> {
     if (this.view.offer === undefined && this.view.name !== undefined) return "another document was opened";
+    if (this.view.dirty) return "something here isn't saved";
     const said = (copy.target ?? {}) as { to?: Target; blocked?: string; verdict?: { path: string; result: { kinds: string } | { passed: true } | { fallback: true; why?: string } } };
     this.#opening++;
     try {
-      const r = await this.#o.editor.open(copy.name, copy.bytes, true);
+      const r = await this.#o.editor.open(copy.name, copy.bytes, false);
       if (!r.opened) return r.reason;
       // A document in a format the editor doesn't write went on in its own: that one has no file yet.
       const target = said.to !== undefined && extOf(targetName(said.to)) === extOf(copy.name) ? said.to : undefined;

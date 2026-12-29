@@ -297,8 +297,8 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const shownItems = useMemo(() => renamedItems.flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [renamedItems, gone]);
   const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
-  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), ...(going ? { closing: true } : {}), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number; kept?: boolean }) => {
-    copied.current = s.kept === true;
+  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), ...(going ? { closing: true } : {}), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number; kept?: boolean | "older" }) => {
+    copied.current = s.kept !== undefined;
     setDirty(s.dirty);
     if (going && !s.dirty) return leaving?.();
     if (!s.dirty) setSaved((n) => n + 1);

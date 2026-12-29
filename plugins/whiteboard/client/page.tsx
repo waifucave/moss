@@ -54,6 +54,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
       return { name: file?.name ?? untitled + "." + ext, ...(file ? { file: file.path, was: file.hash, target: file } : {}), bytes: bytesOf(value), tookMs: 0 };
     },
     async restore(copy) {
+      if (latest.current.value !== latest.current.saved) return L.finish;
       publishing.current({ value: parse(decode(copy.bytes)), saved: format.empty(), past: [], future: [], file: copy.target as File | undefined, fit: latest.current.fit + 1, version: latest.current.version + 1 });
       return undefined;
     },
@@ -68,7 +69,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const [failed, fails] = useState<string>();
   const holds = dirty && !away;
   useHoldAwake(holds, { kept: work.kept });
-  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty: holds, ...(holds && work.kept ? { kept: true } : {}) }); }, [holds, work.kept]);
+  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty: holds, ...(holds && work.kept ? { kept: work.kept } : {}) }); }, [holds, work.kept]);
   const files = (): FilesApi => {
     if (!api.files) throw new Error(L.files);
     return api.files;
@@ -203,7 +204,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
     main={{ id: "save", label: L.save, run: () => save() }}
     state={{ left: false, right: false, ink: dark ? "light" : "dark", redo: !!state.future.length }} />;
   const offer = <KeptOffer offer={work.offer} why={failed} onKeep={() => void work.keep().then(fails)} onDiscard={() => { fails(undefined); work.discard(); }} />;
-  return { ...state, api, channel, offer, held: !holds ? undefined : work.current ? "current" : "behind", top, name, files, dark, busy, commit, save, history, fail, say, run };
+  return { ...state, api, channel, offer, held: !holds ? undefined : work.state, top, name, files, dark, busy, commit, save, history, fail, say, run };
 }
 
 export function Open({ path, kind, title }: { path: string; kind: string; title: string }) {

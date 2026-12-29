@@ -53,6 +53,7 @@ function EditorTab({ file, tabs }: { file: OpenFile; tabs: Tabs }) {
     window.addEventListener("message", message);
     return () => window.removeEventListener("message", message);
   }, [src, file.key, tabs.held, tabs.named]);
+  useEffect(() => { if (file.closing && src) iframe.current?.contentWindow?.postMessage({ closing: true }, src.slice(0, -1)); }, [file.closing, src]);
   useEffect(() => {
     if (failed && !file.draft) tabs.preview(file.key);
   }, [failed, file.key, file.draft, tabs.preview]);

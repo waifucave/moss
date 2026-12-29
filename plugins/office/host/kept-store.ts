@@ -2,7 +2,7 @@
 // everything"): a folder for each document with what it is of and its newest copy, as Mochi Maker's, written beside the old one and put in its place
 // whole, as the Photo library's backup. One of a private chat stays in memory. Used by the host halves of the editors (Office, Creative, Media,
 // Whiteboard). The person's own file is only ever read here.
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
@@ -36,15 +36,21 @@ export const fileNow = (files: () => Pick<FilesApi, "stat" | "readBytes">, piece
 interface Kept extends KeptFound { size: number; copy?: string; bytes?: Uint8Array }
 
 const ID = /^[a-z0-9-]{8,64}$/;
-/** Two spellings of one place (the disks here are case-insensitive). */
-const placeKey = (file: string): string => file.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
+/** Two spellings of one place (a Mac's and Windows' disks take both for one name, Linux' don't). */
+const placeKey = (file: string): string => { const at = file.replace(/\\/g, "/").replace(/\/+/g, "/"); return process.platform === "linux" ? at : at.toLowerCase(); };
+const missing = (e: unknown): boolean => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 const text = (v: unknown, max = 4096): string | undefined => (typeof v === "string" && v !== "" && v.length <= max ? v : undefined);
 
 export class KeptCopies {
   readonly #kept = new Map<string, Kept>();
   /** The panel each copy is of, while it is there. */
   readonly #owner = new Map<string, Channel>();
+  /** Copies a page took to open and hasn't said to stand. */
+  readonly #opening = new Set<string>();
   #read?: Promise<void>;
+  /** Copies that couldn't be read when they were looked at (a lock on Windows): looked at again the next time. */
+  #unread: string[] | undefined;
+  #tending?: ReturnType<typeof setInterval>;
   #line: Promise<unknown> = Promise.resolve();
   readonly #dir?: string;
 
@@ -66,10 +72,18 @@ export class KeptCopies {
     return (this.#read ??= (async () => {
       const dir = this.#dir;
       if (dir === undefined) return;
-      for (const id of await readdir(dir).catch(() => [] as string[])) {
+      for (const id of this.#unread?.splice(0) ?? await readdir(dir).catch((e: unknown) => { if (!missing(e)) this.#read = undefined; return [] as string[]; })) {
+        if (!ID.test(id) || this.#kept.has(id)) continue;
+        let meta: string;
         try {
-          if (!ID.test(id)) throw new Error("not a copy");
-          const m = JSON.parse(await readFile(join(dir, id, "meta.json"), "utf8")) as Kept;
+          meta = await readFile(join(dir, id, "meta.json"), "utf8");
+        } catch (e) {
+          if (missing(e)) await rm(join(dir, id), { recursive: true, force: true }).catch(() => undefined);
+          else { (this.#unread ??= []).push(id); this.#read = undefined; }
+          continue;
+        }
+        try {
+          const m = JSON.parse(meta) as Kept;
           if (typeof m.at !== "number" || typeof m.size !== "number" || text(m.app) === undefined || text(m.name) === undefined || !/^copy-\d+$/.test(m.copy ?? "")) throw new Error("not a copy");
           this.#kept.set(id, { ...m, id });
         } catch {
@@ -80,7 +94,17 @@ export class KeptCopies {
     })());
   }
 
+  /** From the start of the plugin on: copies nobody comes back for go when their time is up, whether or not an editor is opened. */
+  tend(): void {
+    const look = () => void this.#serial(async () => { await this.#load(); await this.#prune(); }).catch(() => undefined);
+    look();
+    this.#tending ??= setInterval(look, 12 * 60 * 60_000);
+    (this.#tending as { unref?(): void }).unref?.();
+  }
+  end(): void { clearInterval(this.#tending); this.#tending = undefined; }
+
   async #forget(id: string): Promise<void> {
+    this.#opening.delete(id);
     this.#owner.delete(id);
     if (this.#kept.delete(id) && this.#dir !== undefined) await rm(join(this.#dir, id), { recursive: true, force: true }).catch(() => undefined);
   }
@@ -131,22 +155,23 @@ export class KeptCopies {
     return at;
   }
 
-  /** The newest copy that may be offered. One that is older than its file goes: the file moved on without it. */
-  async find(by: { app: string; tab?: string; file?: string; fresh?: true }, who: Channel | undefined, now: FileNow): Promise<KeptFound | undefined> {
+  /** The newest copy of what is asked for, with what the person must know of it: that its file changed since is said, and never a reason to let it go. */
+  async find(by: { app: string; tab?: string; file?: string; fresh?: true; id?: string; not?: string }, who: Channel | undefined, now: FileNow): Promise<KeptFound | undefined> {
     await this.#load();
     await this.#prune();
     const there = (k: Kept) => { const o = this.#owner.get(k.id); return o !== undefined && o !== who; };
     const file = by.file === undefined ? undefined : placeKey(by.file);
-    const of = [...this.#kept.values()].filter((k) => k.app === by.app && (by.tab !== undefined ? k.tab === by.tab
+    const of = [...this.#kept.values()].filter((k) => k.app === by.app && k.id !== by.not && (by.id !== undefined ? k.id === by.id && !there(k) : by.tab !== undefined ? k.tab === by.tab
       : !there(k) && (file !== undefined ? k.file !== undefined && placeKey(k.file) === file : by.fresh === true && k.file === undefined && k.tab === undefined)));
     for (const k of of.sort((a, b) => b.at - a.at)) {
-      const is = k.file === undefined ? undefined : await now(k.file).catch(() => undefined);
-      if (is !== undefined && is.held !== k.was && is.at > k.at) {
+      // Taken away with its conversation.
+      if (k.copy !== undefined && this.#dir !== undefined && await stat(join(this.#dir, k.id, k.copy)).then(() => false, missing)) {
         await this.#forget(k.id);
         continue;
       }
+      const is = k.file === undefined ? undefined : await now(k.file).catch(() => undefined);
       const { size: _s, copy: _c, bytes: _b, ...found } = k;
-      return found;
+      return { ...found, ...(is !== undefined && (k.was !== undefined ? is.held !== k.was : is.at > k.at) ? { changed: true as const } : {}), ...(this.#opening.has(k.id) ? { stopped: true as const } : {}) };
     }
     return undefined;
   }
@@ -181,6 +206,7 @@ export class KeptCopies {
             if (bytes === undefined || app === undefined || name === undefined) throw new Error("no copy came");
             const at = await this.save(m.id, { ...m.of, app, name }, bytes, m.disk === true);
             this.#own(m.id, channel);
+            this.#opening.delete(m.id);
             return void (await reply({ at }));
           }
           case "kept-find":
@@ -188,7 +214,15 @@ export class KeptCopies {
           case "kept-read": {
             const got = await this.read(m.id);
             this.#own(m.id, channel);
+            this.#opening.add(m.id);
             return void (await reply({ ok: true }, got));
+          }
+          case "kept-hold": {
+            await this.#load();
+            const there = this.#kept.has(m.id);
+            if (there) this.#own(m.id, channel);
+            this.#opening.delete(m.id);
+            return void (await reply({ there }));
           }
           case "kept-drop":
             await this.#load();
