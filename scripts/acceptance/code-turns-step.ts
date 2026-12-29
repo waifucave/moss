@@ -1,7 +1,7 @@
 // Stopping a turn in MOSS Code's real window as a person does, in the middle of its words, of a command and of a card; and what a very wide and very
 // long reply does to the conversation at the three text sizes, with its folded parts opened and its table selected; the session in a window of its own,
-// written in there and that window closed while the session works; and the window's keys with New project open. It goes on past what it finds and
-// fails once, with all of it. What the transcript's widths and the keys show is said in the row's words and fails nothing: it is looked at, not gated.
+// written in there and that window closed while the session works; and the window's keys with a window up over the page. It goes on past what it finds and
+// fails once, with all of it. What the transcript's widths show is said in the row's words and fails nothing: it is looked at, not gated.
 // The failure lines of the last part, each made for real, do fail it.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { clickTree, deleteSession, fail, openOwnPanel, sleep, toSessionTab, tree
 import { answersTo } from "./fake-anthropic";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
-export const CODE_TURNS_STEP = "stopping a turn in MOSS Code: Escape pressed twice in the middle of its words, Stop pressed twice in the middle of a command, and Stop reached by the keyboard while its card waits each end the turn with nothing said to have failed, and the next message is answered; a reply with a very wide table and a very long line is walked at the three text sizes, its table selected whole; the session opened in a window of its own keeps the words typed in the main one, and closing that window while it works brings back what was typed there, with the turn still running and stoppable";
+export const CODE_TURNS_STEP = "stopping a turn in MOSS Code: Escape pressed twice in the middle of its words, Stop pressed twice in the middle of a command, and Stop reached by the keyboard while its card waits each end the turn with nothing said to have failed, and the next message is answered; a reply with a very wide table and a very long line is walked at the three text sizes, its table selected whole; the session opened in a window of its own keeps the words typed in the main one, and closing that window while it works brings back what was typed there, with the turn still running and stoppable; and with New project, a new routine or Tell every session up and words typed, the window's keys leave it and its words";
 
 const BOX = ".cl-composer textarea";
 const STOP = ".cl-composer__stop";
@@ -256,35 +256,62 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     return "the words typed in the main window were in its own window, what was added there was in the main window after that window was closed, and the turn went on and ended on Stop";
   });
 
-  // Looked at, not gated: what keeps the window standing under these keys is the shell's own key handling, which this walk's lane doesn't hold.
-  // Make it a failure when that is mended.
-  await part("the window's keys with New project open", async () => {
+  await part("the window's keys with a window up", async () => {
     await open();
     if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
-    const NAME = "#cv-project-name", WORDS = "お店の台帳";
+    const WORDS = "お店の台帳";
     const mod = process.platform === "darwin" ? "meta" : "control";
-    const kept = async () => { await sleep(1_500); const doc = await holding(NAME); return doc !== undefined && (await cdp.evaluate(doc, `document.querySelector('${NAME}').value`)) === WORDS; };
+    const click = (what: string, selector: string, text?: string) => clickTree(cdp, what, selector, text);
+    const toPage = async (name: string) => { await toSessionTab(ctx); await click(`the sidebar's ${name}`, ".cl-sidebar__action", name); };
+    // A project, whose main conversation has "Tell every session".
+    mkdirSync(join(ctx.userHome, "walk-project"), { recursive: true });
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+    const project = (await rpc.request<{ project: string }>("projects.create", { name: "Walk project", goal: "Keep the walk's notes", backend: "moss-code", computer, root: `home/${computer}/walk-project` }, 120_000)).project;
+    const windows: { what: string; field: string; up: () => Promise<unknown> }[] = [
+      { what: "New project", field: "#cv-project-name", up: async () => { await toPage("Projects"); await click("New project", "button", "New project"); } },
+      { what: "a new routine", field: "#cv-routine-name", up: async () => { await toPage("Routines"); await click("New routine", "button", "New routine"); } },
+      { what: "Tell every session", field: ".cl-tell__text", up: async () => { await toPage("Projects"); await click("the project", ".cv-projects__open", "Walk project"); await click("Tell every session", "button[aria-label='Tell every session']"); } },
+    ];
+    const pageKey = (key: string, code: string, vk: number) => async (doc: string) => { for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers: mod === "meta" ? 4 : 2 }, doc); };
     const keys: [string, (doc: string) => Promise<unknown>][] = [
-      ["Back", async (doc) => { for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "[", code: "BracketLeft", windowsVirtualKeyCode: 219, modifiers: mod === "meta" ? 4 : 2 }, doc); }],
+      ["Back", pageKey("[", "BracketLeft", 219)],
+      ["Search", pageKey("k", "KeyK", 75)],
       ["New tab", async () => ctx.pressKey!("t", [mod])],
       ["New session", async () => ctx.pressKey!("n", [mod])],
       ["Next tab", async () => ctx.pressKey!("Tab", ["control"])],
       ["Close tab", async () => ctx.pressKey!("w", [mod])],
     ];
     const lost: string[] = [];
-    for (const [name, press] of keys) {
-      await toSessionTab(ctx);
-      await clickTree(cdp, "the sidebar's Projects", ".cl-sidebar__action", "Projects");
-      await clickTree(cdp, "New project", "button", "New project");
-      const doc = await drawn("the New project window", NAME);
-      await cdp.evaluate(doc, `(() => { const e = document.querySelector('${NAME}'); e.focus(); e.select(); })()`);
-      await cdp.send("Input.insertText", { text: WORDS }, doc);
-      await press(doc);
-      if (await kept()) await clickTree(cdp, "its cross", ".cl-over__close");
-      else lost.push(name);
+    try {
+      for (const w of windows) {
+        const raise = async (): Promise<string> => {
+          await w.up();
+          const doc = await drawn(`the window of ${w.what}`, w.field);
+          await cdp.evaluate(doc, `(() => { const e = document.querySelector('${w.field}'); e.focus(); e.select(); })()`);
+          await cdp.send("Input.insertText", { text: WORDS }, doc);
+          return doc;
+        };
+        let doc = await raise();
+        for (const [name, press] of keys) {
+          await press(doc);
+          await sleep(1_500);
+          const at = await holding(w.field);
+          if (at !== undefined && (await cdp.evaluate(at, `document.querySelector('${w.field}').value`)) === WORDS) { doc = at; continue; }
+          lost.push(`${name} with ${w.what} up`);
+          doc = await raise();
+        }
+        await click("its cross", ".cl-over__close");
+        await until(`${w.what} closed`, 10_000, async () => ((await holding(w.field)) === undefined ? true : undefined));
+      }
+      // With no window up the same key acts, so the rows above saw it arrive and leave the page alone.
+      await toPage("Projects");
+      ctx.pressKey!("n", [mod]);
+      await until("the New session page by its key, no window up", 15_000, async () => ((await holding(".cl-new-session, .cv-start__page")) === undefined ? undefined : true));
+    } finally {
+      await deleteSession(ctx, project).catch(() => undefined);
     }
-    if (lost.length > 0) seen.push(`with New project open and a name typed, these keys took the window and the name away: ${lost.join(", ")}`);
-    return `the window's keys were pressed with New project open (${keys.length - lost.length} of ${keys.length} left it standing)`;
+    if (lost.length > 0) fail(`these keys took a window and what was typed in it away: ${lost.join(", ")}`);
+    return "with New project, a new routine and Tell every session up and words typed in each, Back, Search, New tab, New session, Next tab and Close tab left the window and its words; with none up New session opened its page";
   });
 
   // Last: the lines a failure draws, each made for real in a session of its own whose folder is then taken away, pictured light and dark.
