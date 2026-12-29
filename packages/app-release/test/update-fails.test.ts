@@ -1,0 +1,119 @@
+// An update that doesn't work: the server that takes the connection and says nothing, the download that stops, the disk that is full, the install that
+// comes to nothing. The app says so, stays as it is, and never restarts itself again and again for it. Stand-ins only: no feed is asked.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRelease, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/release";
+import { checkAndDownload, InstallAttempts, InstallGate, INSTALL_QUIT_MS, isOfflineError, runsFromImage, StallWatch, verifyingExecutor } from "../src/updater";
+
+const homes: string[] = [];
+const home = (): string => { const h = mkdtempSync(join(tmpdir(), "update-fails-")); homes.push(h); return h; };
+afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
+const settle = () => Bun.sleep(5);
+
+describe("an install that came to nothing", () => {
+  const HOUR = 60 * 60_000;
+  test("is known to the app that starts next, which waits an hour, then a day; the version it wanted has none", () => {
+    const h = home();
+    let now = 1_000;
+    const start = (v: string) => new InstallAttempts(h, "moss", v, () => {}, () => now);
+    expect(start("1.0.0").mayTry("1.1.0")).toBe(true);
+    start("1.0.0").began("1.1.0");
+    const again = start("1.0.0");
+    expect([again.failed("1.1.0"), again.mayTry("1.1.0"), again.mayTry("1.1.0", 2), again.mayTry("1.2.0")]).toEqual([1, false, true, true]);
+    now += HOUR;
+    expect(again.mayTry("1.1.0")).toBe(true);
+    again.began("1.1.0");
+    now += HOUR;
+    expect(start("1.0.0").mayTry("1.1.0")).toBe(false);
+    now += 23 * HOUR;
+    expect(start("1.0.0").mayTry("1.1.0")).toBe(true);
+    // The other app's are its own, and the new version starts with none.
+    expect(new InstallAttempts(h, "code", "1.0.0").failed("1.1.0")).toBe(0);
+    expect(start("1.1.0").failed("1.1.0")).toBe(0);
+    expect(start("1.0.0").failed("1.1.0")).toBe(0);
+  });
+
+  test("restarts the app once, not for ever: each start finds the same download and an idle engine", async () => {
+    const h = home();
+    let installs = 0, starts = 0;
+    const start = async (): Promise<void> => {
+      if (++starts > 5) return;
+      const attempts = new InstallAttempts(h, "moss", "1.0.0");
+      const again: Promise<void>[] = [];
+      const gate = new InstallGate({
+        status: async () => ({ idle: true, busy: [] }), apply: async () => "now", exiting: async () => true, stopApp: () => {}, daemonGone: async () => true,
+        install: () => { installs++; return false; }, recover: () => { again.push(start()); },
+        after: () => {}, every: () => () => {}, log: () => {}, mayTry: (v) => attempts.mayTry(v), began: (v) => attempts.began(v),
+      });
+      await gate.downloaded("1.1.0");
+      await Promise.all(again);
+    };
+    await start();
+    expect([starts, installs]).toEqual([2, 1]);
+  });
+
+  test("an app behind its engine tries twice, then says where to get it, instead of staying at Installing", async () => {
+    const h = home(), attempts = new InstallAttempts(h, "code", "1.0.0"), notices: (ReleaseNotice | undefined)[] = [], waits: { ms: number; fn: () => void }[] = [];
+    let installs = 0;
+    new ReleaseCatchUp({
+      check: async () => ({ kind: "ready", version: "1.1.0" }), install: () => { installs++; return true; },
+      mayTry: (v) => attempts.mayTry(v, 2), began: (v) => attempts.began(v),
+      notice: (n) => notices.push(n), after: (ms, fn) => { waits.push({ ms, fn }); }, log: () => {},
+    }).start("1.1.0");
+    for (let i = 0; i < 4; i++) { await settle(); expect(waits).toHaveLength(1); if (i === 0) expect(waits[0]!.ms).toBe(INSTALL_QUIT_MS); waits.shift()!.fn(); }
+    await settle();
+    expect(installs).toBe(2);
+    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "1.1.0", way: "download" });
+  });
+});
+
+describe("the update server", () => {
+  test("one that takes the connection and never answers: the check ends, and says it can't be reached", async () => {
+    let cancelled = false;
+    const executor = verifyingExecutor({ request: (_options: unknown, _token: unknown) => new Promise<string>(() => {}) }, undefined, "", 20);
+    const err = await executor.request({ path: "/waifucave/moss/releases.atom" }, { cancel: () => { cancelled = true; } }).then(() => undefined, (e: unknown) => e);
+    expect(isOfflineError(err)).toBe(true);
+    expect(cancelled).toBe(true);
+  });
+  test("one that is down, or a download cut short, is the server's fault, not a missing update", () => {
+    for (const m of ["Unable to find latest version on GitHub: HttpError: 503 Service Unavailable", "HttpError: 429", "net::ERR_CONNECTION_CLOSED", "net::ERR_CONTENT_LENGTH_MISMATCH"]) expect(isOfflineError(new Error(m))).toBe(true);
+    expect(isOfflineError(new Error("HttpError: 404 Not Found"))).toBe(false);
+  });
+  test("a download that stops moving is given up; one that moves goes on", async () => {
+    const stalls = new StallWatch(3);
+    let fail: (e: Error) => void = () => {}, cancels = 0;
+    const download = new Promise<void>((_, reject) => { fail = reject; });
+    const asked = checkAndDownload({ checkForUpdates: async () => ({ isUpdateAvailable: true, updateInfo: { version: "1.1.0" }, downloadPromise: download, cancellationToken: { cancel: () => { cancels++; fail(new Error("cancelled")); } } }) }, stalls);
+    await settle();
+    for (let i = 0; i < 10; i++) { stalls.tick(); stalls.moved(); }
+    expect(cancels).toBe(0);
+    for (let i = 0; i < 3; i++) stalls.tick();
+    expect(await asked).toEqual({ kind: "offline" });
+    expect(cancels).toBe(1);
+  });
+  test("a full disk is said as one", async () => {
+    const r = await checkAndDownload({ checkForUpdates: async () => ({ isUpdateAvailable: true, updateInfo: { version: "1.1.0" }, downloadPromise: Promise.reject(Object.assign(new Error("write"), { code: "ENOSPC" })) }) });
+    expect(r).toEqual({ kind: "room" });
+  });
+});
+
+test("a hello refused before the updater has loaded waits for it, and doesn't say there is no update", async () => {
+  let updater: { checkNow(): Promise<UpdateOutcome>; install(): boolean } | undefined;
+  const notices: (ReleaseNotice | undefined)[] = [];
+  const loads = Bun.sleep(20).then(() => { updater = { checkNow: async () => ({ kind: "ready", version: "1.1.0" }), install: () => true }; });
+  const { catchUp } = createRelease({ updater: () => updater, updaterReady: () => loads, bring: async () => ({ state: "waiting" }), changed: (n) => notices.push(n), log: () => {} });
+  catchUp.start("1.1.0");
+  await Bun.sleep(40);
+  expect(notices.map((n) => n?.kind)).toEqual(["updating", "updating"]);
+});
+
+test("a copy opened from its disk image, or macOS' read-only copy of a download, can't be replaced", () => {
+  const no = () => false, yes = () => true;
+  expect(runsFromImage("/Volumes/MOSS 1.0.0/MOSS.app", "darwin", no)).toBe(true);
+  expect(runsFromImage("/private/var/folders/x/T/AppTranslocation/1/d/MOSS.app", "darwin", yes)).toBe(true);
+  expect(runsFromImage("/Volumes/Work/Applications/MOSS.app", "darwin", yes)).toBe(false);
+  expect(runsFromImage("/Applications/MOSS.app", "darwin", no)).toBe(false);
+  expect(runsFromImage("/Volumes/x", "linux", no)).toBe(false);
+});

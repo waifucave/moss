@@ -1,0 +1,61 @@
+// What came of the installs an app started: `<home>/update-attempt-<program>`, one line of JSON written just before the app stops for one. The app
+// that starts next reads it. On the version it wanted, the install worked and the file goes. Still on the old one, it came to nothing (the app's
+// folder can't be written, the installer was stopped, the disk is full): without this record the app downloaded the same update from its cache, found
+// the engine idle and restarted itself and the engine for it again, for ever.
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** How long after an install that came to nothing the app waits before it tries the same version again by itself: the first time, then each time. */
+export const TRY_AGAIN_MS = 60 * 60_000, TRY_AGAIN_LATER_MS = 24 * 60 * 60_000;
+
+interface Attempt { from: string; to: string; tries: number; at: number }
+
+export class InstallAttempts {
+  constructor(private readonly home: string, private readonly program: "moss" | "code", private readonly current: string,
+    private readonly log: (line: string) => void = () => {}, private readonly now: () => number = Date.now) {
+    const a = this.#read();
+    if (a !== undefined && a.from !== current) {
+      if (a.to === current) log(`updater: ${current} is installed`);
+      try { rmSync(this.#path, { force: true }); } catch { /* it says nothing about this version anyway */ }
+    }
+  }
+
+  get #path(): string {
+    return join(this.home, `update-attempt-${this.program}`);
+  }
+
+  #read(): Attempt | undefined {
+    try {
+      const a = JSON.parse(readFileSync(this.#path, "utf8")) as Partial<Attempt> | null;
+      return typeof a?.from === "string" && typeof a.to === "string" && Number.isSafeInteger(a.tries) && typeof a.at === "number" ? a as Attempt : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** An install of `version` starts now. Never throws. */
+  began(version: string): void {
+    const text = `${JSON.stringify({ from: this.current, to: version, tries: this.failed(version) + 1, at: this.now() } satisfies Attempt)}\n`;
+    try {
+      mkdirSync(this.home, { recursive: true });
+      writeFileSync(`${this.#path}.tmp`, text, { mode: 0o600 });
+      renameSync(`${this.#path}.tmp`, this.#path);
+    } catch (err) {
+      this.log(`updater: the attempt wasn't noted: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** How many installs of `version` this version started and is still here after. */
+  failed(version: string): number {
+    const a = this.#read();
+    return a !== undefined && a.from === this.current && a.to === version ? a.tries : 0;
+  }
+
+  /** Whether the app may start installing `version` without being asked: `free` tries at once, then one after an hour, then one a day. */
+  mayTry(version: string, free = 1): boolean {
+    const tries = this.failed(version);
+    if (tries < free) return true;
+    const since = this.now() - this.#read()!.at;
+    return since < 0 || since >= (tries === free ? TRY_AGAIN_MS : TRY_AGAIN_LATER_MS);
+  }
+}
