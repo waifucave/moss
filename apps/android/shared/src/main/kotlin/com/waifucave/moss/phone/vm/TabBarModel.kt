@@ -317,13 +317,15 @@ class TabBarModel(
         reconcile()
     }
 
-    /** Every bar session has its conversation; one that is neither on the bar nor on screen is let go. */
+    /** Every bar session has its conversation; one that is neither on the bar nor on screen is let go, but for a private chat that is still there. */
     private fun reconcile() {
         pruneDeleted()
         val bar = barRows
         val keep = bar.map { it.id }.toMutableSet()
         shownID?.let { keep.add(it) }
         requested?.let { keep.add(it) }
+        // A private chat's unsent words are in no draft store: its conversation is held for as long as the chat is.
+        sessions.privates.forEach { keep.add(it.id) }
         val dropped = kept.keys.filter { it !in keep }
         for (id in dropped) kept.remove(id)?.let { it.events.close(); it.job.cancel(); it.model.blocks.close() }
         for (row in bar) if (row.id !in kept) makeModel(row)
