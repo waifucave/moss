@@ -84,7 +84,7 @@ export function saveAnswerInProject(opts: { root: string; mossHome: string; trus
   mkdirSync(dotMoss, { recursive: true });
   if (linkAt(path)) throw new SavedAnswerRefused(`refusing to save a folder rule — ${path} is a symbolic link, not a real file`);
   const notes = cutSaveNotes(opts.mossHome);
-  finishCutSaves(notes); // before it is read
+  finishCutSaves(notes, path); // before it is read
   let current: Record<string, unknown> = {};
   let raw: string | undefined;
   try { raw = readFileSync(path, "utf8"); } catch (err) {

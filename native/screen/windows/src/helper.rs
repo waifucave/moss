@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
 pub const LOCKED_LINE: &str = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
 /// Said when the screen can be read again: `LOCKED_LINE` is over.
 pub const BACK_LINE: &str = "the view is back";
+/// Said when a stream begun again has video: the lines that it goes as still pictures are over.
+pub const VIDEO_LINE: &str = "it sends video again";
 /// Said when there is no H.264 encoder and the screen goes as still pictures.
 pub const NO_H264_LINE: &str = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
 /// Said when an encoder exists but would not start.
@@ -38,7 +40,7 @@ pub const RESIZE_FAILED_LINE: &str = "the display changed size and the video enc
 
 /// Every sentence the helper sends as a notice or as the ready's video note. All are the helper's own fixed text, none longer
 /// than the engine accepts (200 characters).
-pub const FIXED_SENTENCES: [&str; 6] = [LOCKED_LINE, BACK_LINE, NO_H264_LINE, ENCODER_FAILED_LINE, RESIZE_FAILED_LINE, crate::injector::REFUSED];
+pub const FIXED_SENTENCES: [&str; 7] = [LOCKED_LINE, BACK_LINE, VIDEO_LINE, NO_H264_LINE, ENCODER_FAILED_LINE, RESIZE_FAILED_LINE, crate::injector::REFUSED];
 
 /// What the engine never passes: switches for the CI harness.
 #[derive(Debug, Clone, Copy, Default)]
@@ -58,6 +60,8 @@ enum Msg {
 struct Out {
     stdout: std::io::Stdout,
     broken: bool,
+    /// The lines said that still hold, over a stream that is begun again too.
+    stands: Vec<&'static str>,
 }
 
 impl Out {
@@ -78,7 +82,10 @@ impl Out {
     }
 
     /// A line for the person (the `notice` event) and the same line in the log (an `error` event).
-    fn notice(&mut self, text: &str) {
+    fn notice(&mut self, text: &'static str) {
+        if !self.stands.contains(&text) {
+            self.stands.push(text);
+        }
         self.event(&Notice::event(text));
         self.event(&ErrorMessage::event(text));
     }
@@ -89,8 +96,10 @@ impl Out {
         self.event(&ErrorMessage::event(text));
     }
 
-    /// `what` stands no longer; `text` says so for a moment.
+    /// `what` stands no longer; `text` says so for a moment. Nothing when it wasn't said.
     fn notice_over(&mut self, what: &str, text: &str) {
+        let Some(at) = self.stands.iter().position(|s| *s == what) else { return };
+        self.stands.remove(at);
         self.event(&Notice::over(what, text));
         self.event(&ErrorMessage::event(text));
     }
@@ -367,6 +376,11 @@ impl Helper {
             encoder: encoder_id,
             hardware,
         }));
+        if video {
+            for line in [NO_H264_LINE, ENCODER_FAILED_LINE, RESIZE_FAILED_LINE] {
+                self.out.notice_over(line, VIDEO_LINE);
+            }
+        }
         self.stream = Some(stream);
     }
 
@@ -428,6 +442,8 @@ impl Stream {
         let wait = if due_soon { (self.next_encode_ms - now_ms).clamp(0.0, 8.0) as u32 } else { 8 };
         match self.cap.step(wait) {
             Step::Changed => {
+                // A stream begun again while it was locked has no "restored" of its own: its first picture says it.
+                out.notice_over(LOCKED_LINE, BACK_LINE);
                 self.dirty = true;
                 if let Mode::Stills { plan, .. } = &mut self.mode {
                     plan.mark_changed();
@@ -705,7 +721,7 @@ pub fn run(opts: Options) -> i32 {
     let mut h = Helper {
         clock: Instant::now(),
         opts,
-        out: Out { stdout: std::io::stdout(), broken: false },
+        out: Out { stdout: std::io::stdout(), broken: false, stands: Vec::new() },
         injector: Injector::new(WinInput::new()),
         stream: None,
         refused_at: None,
@@ -771,6 +787,22 @@ mod tests {
             // Nothing that looks like a path, a window or a user.
             assert!(!s.contains('\\') && !s.contains(":/") && !s.contains('"'), "{s}");
         }
+    }
+
+    #[test]
+    fn a_line_stands_until_it_is_over_and_is_taken_back_once() {
+        // (Nothing is written: its stdout counts as gone.)
+        let mut out = Out { stdout: std::io::stdout(), broken: true, stands: Vec::new() };
+        out.notice(ENCODER_FAILED_LINE);
+        out.notice(LOCKED_LINE);
+        out.notice(LOCKED_LINE);
+        out.brief_notice(crate::injector::REFUSED);
+        assert_eq!(out.stands, [ENCODER_FAILED_LINE, LOCKED_LINE]);
+        out.notice_over(LOCKED_LINE, BACK_LINE);
+        out.notice_over(RESIZE_FAILED_LINE, VIDEO_LINE);
+        assert_eq!(out.stands, [ENCODER_FAILED_LINE]);
+        out.notice_over(ENCODER_FAILED_LINE, VIDEO_LINE);
+        assert!(out.stands.is_empty());
     }
 
     #[test]

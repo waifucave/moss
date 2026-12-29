@@ -180,8 +180,16 @@ $records = "$ProgramDataDir\MOSS Sandbox"
 $acl = Get-Acl -LiteralPath $records; $acl.SetOwner([Security.Principal.SecurityIdentifier]::new($Sid)); Set-Acl -LiteralPath $records -AclObject $acl
 $code = Invoke-Limited "the same command with the folder's owner changed" $homeEngine @("sandbox", "uninstall") 300
 if ($code -ne 6 -or (Get-Accounts).Count -ne 5) { throw "with the folder's owner changed the uninstall exited $code and $((Get-Accounts).Count) accounts are there" }
-& takeown.exe /a /r /f "$records" | Out-Null
-Write-Output "given back: takeown exit $LASTEXITCODE; $((Get-Acl -LiteralPath $records).Owner)"
+# With a link in it to a folder of the person's: the command as the page and the dialog give it leaves that one theirs.
+$theirFolder = Join-Path $env:RUNNER_TEMP "theirs"; New-Item -ItemType Directory -Force -Path "$theirFolder\inside" | Out-Null
+$acl = Get-Acl -LiteralPath "$theirFolder\inside"; $acl.SetOwner([Security.Principal.SecurityIdentifier]::new($Sid)); Set-Acl -LiteralPath "$theirFolder\inside" -AclObject $acl
+New-Item -ItemType Junction -Path "$records\link" -Target $theirFolder | Out-Null
+$give = (Get-Content -LiteralPath (Join-Path $Root "services/site/content/docs/uninstall.md") | Where-Object { $_ -like "takeown *" })
+& cmd.exe /c $give | Out-Null
+$insideOwner = (Get-Acl -LiteralPath "$theirFolder\inside").GetOwner([Security.Principal.SecurityIdentifier]).Value
+Write-Output "given back: '$give' exit $LASTEXITCODE; the folder: $((Get-Acl -LiteralPath $records).Owner); the person's folder behind the link: $(if ($insideOwner -eq $Sid) { 'still theirs' } else { $insideOwner })"
+if ($insideOwner -ne $Sid) { throw "the command took the person's folder behind the link" }
+[IO.Directory]::Delete("$records\link")
 $code = Invoke-Limited "the command the uninstaller names, with both apps gone" $homeEngine @("sandbox", "uninstall") 900
 $left = @(Get-Left)
 $left | ForEach-Object { Write-Output "  LEFT: $_" }
@@ -193,7 +201,7 @@ Set-UpAgain
 $p = Start-Process -FilePath $homeEngine -ArgumentList "sandbox uninstall --owner $Sid" -Verb RunAs -WindowStyle Hidden -PassThru
 for ($i = 0; $i -lt 600 -and (Get-Accounts).Count -gt 4; $i++) { Start-Sleep -Milliseconds 200 }
 & taskkill.exe /T /F /PID $p.Id | Out-Null
-Write-Output "ended part way: $((Get-Accounts).Count) of 5 accounts are there"
+Write-Output "ended part way: $((Get-Accounts).Count) of 5 accounts are there; the launcher's own list of shut folders: $(@((Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\sandbox-runtime' -Name AmbientDenies -ErrorAction SilentlyContinue).AmbientDenies | Where-Object { $_ }).Count), kept: $(@((Get-Content -Raw -LiteralPath "$records\pool\$Sid\removing.json" | ConvertFrom-Json).shut).Count)"
 if ((Get-Accounts).Count -notin 1..4) { throw "the removal wasn't ended part way" }
 Set-UpAgain
 $code = Invoke-Limited "the removal after a new setup" $homeEngine @("sandbox", "uninstall") 900
@@ -201,6 +209,24 @@ $left = @(Get-Left)
 $left | ForEach-Object { Write-Output "  LEFT: $_" }
 if ($code -ne 0 -or $left.Count -gt 0) { throw "after a removal that ended part way and a new setup, the uninstall exited $code and left $($left.Count) thing(s)" }
 Write-Output "nothing is left after a removal that ended part way and a new setup"
+
+# The same, run again with no new setup, as after the computer went off: the entries on the system folders go too.
+Set-UpAgain
+$p = Start-Process -FilePath $homeEngine -ArgumentList "sandbox uninstall --owner $Sid" -Verb RunAs -WindowStyle Hidden -PassThru
+for ($i = 0; $i -lt 1200 -and (Get-Accounts).Count -gt 4; $i++) { Start-Sleep -Milliseconds 50 }
+& taskkill.exe /T /F /PID $p.Id | Out-Null
+$still = (Get-Accounts).Count
+if ($still -notin 1..4) { throw "the removal wasn't ended part way ($still accounts)" }
+# The moment that matters: the launcher has emptied its list and MOSS hasn't given it back.
+& reg.exe add "HKLM\SOFTWARE\sandbox-runtime" /v AmbientDenies /t REG_MULTI_SZ /d "" /f | Out-Null
+$list = @((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\sandbox-runtime" -Name AmbientDenies).AmbientDenies | Where-Object { $_ })
+if ($list.Count -ne 0) { throw "the launcher's list isn't empty" }
+Write-Output "ended part way with the launcher's list empty: $still of 5 accounts are there"
+$code = Invoke-Limited "the removal run again" $homeEngine @("sandbox", "uninstall") 900
+$left = @(Get-Left)
+$left | ForEach-Object { Write-Output "  LEFT: $_" }
+if ($code -ne 0 -or $left.Count -gt 0) { throw "run again after it ended part way, the uninstall exited $code and left $($left.Count) thing(s)" }
+Write-Output "nothing is left after a removal that ended part way and was run again"
 
 # The launcher asked to take away an account that isn't there: a removal that is run again relies on its answer.
 $gone = $pool[0]
