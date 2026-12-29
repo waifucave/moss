@@ -19,6 +19,9 @@ final class BranchUITests: XCTestCase {
         let app = launch("c2")
         XCTAssertTrue(app.buttons["branch-answer"].waitForExistence(timeout: 20))
         app.buttons["session-more"].tap()
+        let organize = app.buttons["Organize"].firstMatch
+        XCTAssertTrue(organize.waitForExistence(timeout: 10))
+        organize.tap()
         let off = app.buttons["Branch off"].firstMatch
         XCTAssertTrue(off.waitForExistence(timeout: 10))
         off.tap()

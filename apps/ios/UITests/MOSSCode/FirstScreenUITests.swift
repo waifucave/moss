@@ -188,7 +188,7 @@ final class FirstScreenCodeUITests: XCTestCase {
     }
     @MainActor
     func testTheListMenusViewHoldsTheOrders() throws {
-        try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived"], at: ["View"])
+        try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived", "Session tabs"], at: ["View"])
     }
     @MainActor
     func testTheListMenusMoreHoldsThePlaces() throws {
