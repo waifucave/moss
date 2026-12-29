@@ -1,6 +1,6 @@
 // moss/pictures' host half over a stand-in for the plugin API: which model draws, what is told of its cost and when, and which files it reads.
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,9 +55,18 @@ describe("GenerateImage", () => {
     const link = r.content[1]!;
     expect([link.type, link.name, link.mimeType, link._meta]).toEqual(["resource_link", "A-red-boat-at-dawn", "image/png", { "moss/output": true }]);
     expect([...await readFile(fileURLToPath(String(link.uri)))]).toEqual([1, 2, 3]);
+    // The room taken for it became the picture: none is left over.
+    expect((await readdir(temp)).filter((f) => f.endsWith(".room"))).toEqual([]);
     expect(r.structuredContent).toEqual({ kind: "cost", label: "Lite", value: "about $0.03" });
     expect(r._meta).toEqual({ "moss/spend": { provider: "google", model: "lite", usd: 0.03 } });
     expect(w.said).toEqual(["spend google/lite 0.03", "asked the maker"]);
+  }));
+
+  test("with no room to keep a picture, none is asked for and nothing is billed", () => inTemp(async (temp) => {
+    await writeFile(join(temp, "file"), "x");
+    const w = world();
+    const r = await tool(w.api, { temp: join(temp, "file") }).make({ prompt: "x" }, { notice: w.notice });
+    expect([text(r), r._meta, drawn(w).length, w.said]).toEqual(["There isn't room on this environment's disk to keep a picture, so none was asked for. Free some space first.", { "moss/spend": { none: true } }, 0, []]);
   }));
 
   test("a maker that isn't ready is passed over, and with none ready it says why", () => inTemp(async (temp) => {

@@ -7,7 +7,7 @@
 // * The pictures go back as files the engine puts in the session's outputs folder (`moss/output`); the pictures a call names are the copies the engine made in this
 //   process's temporary folder (`moss/inputFiles`), and no other path is read.
 import { randomUUID } from "node:crypto";
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { open, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -158,6 +158,39 @@ const slug = (prompt: string): string => prompt.normalize("NFC").replace(/[^\p{L
 const MIME: Readonly<Record<string, string>> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
 const FORMAT: Readonly<Record<string, string>> = { png: "png", jpg: "jpeg", jpeg: "jpeg", webp: "webp", gif: "gif" };
 
+/** Room taken for each picture before the maker is asked: a file of zeros the picture is then written over, so what is paid for can be kept. */
+const ROOM_BYTES = 8 * 1024 * 1024;
+export async function takeRoom(temp: string, count: number): Promise<string[] | undefined> {
+  const taken: string[] = [];
+  try {
+    const zeros = new Uint8Array(ROOM_BYTES);
+    for (let i = 0; i < count; i++) {
+      const path = join(temp, `${randomUUID()}.room`);
+      taken.push(path);
+      await writeFile(path, zeros, { mode: 0o600, flag: "wx" });
+    }
+    return taken;
+  } catch {
+    await giveBack(taken);
+    return undefined;
+  }
+}
+const giveBack = (paths: readonly string[]): Promise<unknown> => Promise.all(paths.map((p) => unlink(p).catch(() => {})));
+
+/** A picture written into its room, under its own name. A picture larger than the room gets what the others' held. */
+async function writeIn(room: string | undefined, others: readonly string[], to: string, bytes: Uint8Array): Promise<void> {
+  if (room === undefined) return writeFile(to, bytes, { mode: 0o600, flag: "wx" });
+  if (bytes.length > ROOM_BYTES) await giveBack(others);
+  const h = await open(room, "r+");
+  try {
+    for (let at = 0; at < bytes.length; ) at += (await h.write(bytes, at, bytes.length - at, at)).bytesWritten;
+    await h.truncate(bytes.length);
+  } finally {
+    await h.close();
+  }
+  await rename(room, to);
+}
+
 /** A picture the engine handed over: a file of this process's temporary folder, and no other. */
 async function handed(path: unknown, temp: string): Promise<{ bytes: Uint8Array; format: string } | undefined> {
   if (typeof path !== "string") return undefined;
@@ -228,33 +261,39 @@ export function tool(api: PicturesApi, o: { temp?: string } = {}) {
       const estimate = spendOf(picked.model.id, q.usd);
       const may = `${q.title} didn't finish. It may still be billed, so it wasn't asked for again.`;
       const { images: _i, mask: _m, model: _model, ...rest } = asked;
-      await more.notice?.(estimate);
-      let drawn: Awaited<ReturnType<typeof readDrawn>>;
+      const room = await takeRoom(temp, q.count);
+      if (room === undefined) return refusal("There isn't room on this environment's disk to keep a picture, so none was asked for. Free some space first.");
       try {
-        drawn = await readDrawn(await api.points.stream(PROVIDERS, picked.entry, "draw",
-          { ...rest, model: picked.model.id, ...(images.length === 0 ? {} : { images }), ...(mask === undefined ? {} : { mask: mask.bytes }) },
-          { timeoutMs: DRAW_MS, ...(more.signal === undefined ? {} : { signal: more.signal }) }));
-      } catch {
-        return refusal(may, estimate);
+        await more.notice?.(estimate);
+        let drawn: Awaited<ReturnType<typeof readDrawn>>;
+        try {
+          drawn = await readDrawn(await api.points.stream(PROVIDERS, picked.entry, "draw",
+            { ...rest, model: picked.model.id, ...(images.length === 0 ? {} : { images }), ...(mask === undefined ? {} : { mask: mask.bytes }) },
+            { timeoutMs: DRAW_MS, ...(more.signal === undefined ? {} : { signal: more.signal }) }));
+        } catch {
+          return refusal(may, estimate);
+        }
+        const { head, pictures: made } = drawn;
+        if (typeof head.refused === "string") return refusal(head.refused, head.billed === "maybe" ? estimate : undefined);
+        if (made.length === 0) return refusal(may, estimate);
+        const usd = typeof head.costUsd === "number" && head.costUsd > 0 ? head.costUsd : q.usd;
+        const links: Record<string, unknown>[] = [];
+        for (const [i, m] of made.entries()) {
+          const path = join(temp, `${randomUUID()}.${m.format === "jpeg" ? "jpg" : m.format}`);
+          await writeIn(room[i], room.slice(i + 1), path, m.bytes);
+          const name = `${slug(asked.prompt)}${made.length === 1 ? "" : `-${i + 1}`}`;
+          links.push({ type: "resource_link", uri: pathToFileURL(path).href, name, mimeType: MIME[m.format], _meta: { "moss/output": true } });
+        }
+        const cost = usd === undefined ? "billed by tokens" : `about ${money(usd)}`;
+        const why = picked.by === "cheapest" ? " No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings." : "";
+        return {
+          content: [{ type: "text", text: `Drawn with ${q.title} (${nameOf(picked.entry)}), ${cost}.${why}` }, ...links],
+          structuredContent: { kind: "cost", label: q.title, value: cost },
+          _meta: { "moss/spend": spendOf(picked.model.id, usd) },
+        };
+      } finally {
+        await giveBack(room);
       }
-      const { head, pictures: made } = drawn;
-      if (typeof head.refused === "string") return refusal(head.refused, head.billed === "maybe" ? estimate : undefined);
-      if (made.length === 0) return refusal(may, estimate);
-      const usd = typeof head.costUsd === "number" && head.costUsd > 0 ? head.costUsd : q.usd;
-      const links: Record<string, unknown>[] = [];
-      for (const [i, m] of made.entries()) {
-        const path = join(temp, `${randomUUID()}.${m.format === "jpeg" ? "jpg" : m.format}`);
-        await writeFile(path, m.bytes, { mode: 0o600, flag: "wx" });
-        const name = `${slug(asked.prompt)}${made.length === 1 ? "" : `-${i + 1}`}`;
-        links.push({ type: "resource_link", uri: pathToFileURL(path).href, name, mimeType: MIME[m.format], _meta: { "moss/output": true } });
-      }
-      const cost = usd === undefined ? "billed by tokens" : `about ${money(usd)}`;
-      const why = picked.by === "cheapest" ? " No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings." : "";
-      return {
-        content: [{ type: "text", text: `Drawn with ${q.title} (${nameOf(picked.entry)}), ${cost}.${why}` }, ...links],
-        structuredContent: { kind: "cost", label: q.title, value: cost },
-        _meta: { "moss/spend": spendOf(picked.model.id, usd) },
-      };
     },
   };
 }

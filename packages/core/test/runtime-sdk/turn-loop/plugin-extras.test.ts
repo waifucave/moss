@@ -8,7 +8,11 @@ import { pathToFileURL } from "node:url";
 import { Card, type Caller } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../../src/approvals/broker";
 import { handedFile, keepOutputFiles, saveFiles, type McpResult } from "../../../src/computers/mcp";
+import { placeHeld, putNew } from "../../../src/computers/held-files";
 import { MossFence } from "../../../src/fence/fence";
+import { clearPluginTemp } from "../../../src/plugin-host/plugin-tmp-clear";
+import { toolSpendRow } from "../../../src/usage/counter";
+import { UsageLedger } from "../../../src/usage/ledger";
 import { fileById, fileIdsIn, withFileIds } from "../../../src/sessions/file-by-id";
 import { replyRefusal } from "../../../src/sessions/reply-files-deps";
 import { Listeners } from "../../../src/contracts/common";
@@ -96,7 +100,7 @@ describe("a plugin tool's marks", () => {
     writeFileSync(join(dir, "c-0-boat.png"), "kept");
     writeFileSync(join(from, "x.png"), PNG);
     const link = handedFile({ type: "resource_link", uri: pathToFileURL(join(from, "x.png")).href, name: "boat", mimeType: "image/png", _meta: { "moss/output": true } } as never, from);
-    const r = await keepOutputFiles({ content: [link] } as McpResult, { real: dir }, "c", async () => undefined);
+    const r = await keepOutputFiles({ content: [link] } as McpResult, { real: dir }, { session: "s1", callId: "c", preview: async () => undefined });
     expect([readFileSync(join(dir, "c-0-boat.png"), "utf8"), existsSync(join(dir, "c-0-boat-2.png")), r.content.length]).toEqual(["kept", true, 1]);
   });
 
@@ -186,13 +190,64 @@ describe("a plugin tool's marks", () => {
   });
 });
 
+describe("a picture that was paid for is never lost", () => {
+  const made = (home: string) => {
+    const tmp = join(home, "run", "plugin-tmp", "moss");
+    mkdirSync(tmp, { recursive: true });
+    writeFileSync(join(tmp, "x.png"), PNG);
+    const link = handedFile({ type: "resource_link", uri: pathToFileURL(join(tmp, "x.png")).href, name: "boat", mimeType: "image/png", _meta: { "moss/output": true } } as never, tmp);
+    return { tmp, link };
+  };
+  const full = async () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
+
+  test("with no room for it, it is kept where it is, said, left by the start's clearing, and put away once there is room", async () => {
+    const home = temp(), out = join(home, "outputs", "s1");
+    mkdirSync(out, { recursive: true });
+    const { tmp, link } = made(home);
+    const r = await keepOutputFiles({ content: [link] } as McpResult, { real: out }, { session: "s1", callId: "c", preview: async () => undefined, put: full as never });
+    const held = join(tmp, "held~s1~c-0-boat.png");
+    expect(r.content).toEqual([{ type: "text", text: `A file was made but couldn't be put in the outputs folder: it couldn't be moved (ENOSPC). It is kept at ${held}, and is moved to the outputs folder once there is room. Don't make it again.` }]);
+    clearPluginTemp(home);
+    expect(readFileSync(held)).toEqual(PNG);
+    expect(await placeHeld(home, { put: full as never })).toBe(0);
+    expect(await placeHeld(home)).toBe(1);
+    expect([readFileSync(join(out, "c-0-boat.png")), existsSync(held)]).toEqual([PNG, false]);
+  });
+
+  test("a name already there is never written over, and a copy that fails leaves the first whole", async () => {
+    const from = temp(), dir = temp();
+    writeFileSync(join(from, "a"), PNG);
+    writeFileSync(join(dir, "boat.png"), "kept");
+    const refused = async () => { throw Object.assign(new Error("no second names"), { code: "EPERM" }); };
+    await expect(putNew(join(from, "a"), dir, "boat.png", { link: refused as never, copy: full as never })).rejects.toThrow("full");
+    expect(existsSync(join(from, "a"))).toBe(true);
+    expect(await putNew(join(from, "a"), dir, "boat.png")).toBe("boat-2.png");
+    expect([readFileSync(join(dir, "boat.png"), "utf8"), existsSync(join(from, "a"))]).toEqual(["kept", false]);
+  });
+});
+
+describe("what a picture cost stands in the ledger the Usage page reads", () => {
+  test("per session and bot, an unknown sum as unknown, a private chat's by its amount alone", () => {
+    const ledger = new UsageLedger({ path: join(temp(), "moss.db"), computer: "Studio", timeZone: "UTC" });
+    const at = Date.parse("2026-05-02T08:30:00Z");
+    ledger.add([toolSpendRow({ bot: "luna" }, "s1", "a", { provider: "google", model: "lite", usd: 0.03 }, at)]);
+    ledger.add([toolSpendRow(undefined, "s2", "b", { provider: "openai", model: "flare" }, at)]);
+    ledger.add([toolSpendRow({ private: true, bot: "luna" }, "s3", "c", { provider: "google", model: "lite", usd: 0.5 }, at)]);
+    const rows = ledger.rows({ since: 0 }).rows.map((r) => [r.session, r.bot, r.model, r.costUsd, r.inputTokens]);
+    expect(rows).toContainEqual(["s1", "luna", "lite", 0.03, 0]);
+    expect(rows).toContainEqual(["s2", undefined, "flare", undefined, 0]);
+    expect(rows.some((r) => r[0] === "s3")).toBe(false);
+    ledger.close();
+  });
+});
+
 describe("a bot sends what it drew by its id", () => {
   test("the saved line takes an id, the picture isn't saved twice, and the bot may read the file", async () => {
     const home = realpathSync(temp()), moss = join(home, ".moss"), outputs = join(moss, "outputs", "s1"), from = temp();
     mkdirSync(outputs, { recursive: true });
     writeFileSync(join(from, "x.png"), PNG);
     const link = handedFile({ type: "resource_link", uri: pathToFileURL(join(from, "x.png")).href, name: "boat", mimeType: "image/png", _meta: { "moss/output": true } } as never, from);
-    const kept = await keepOutputFiles({ content: [link] } as McpResult, { real: outputs }, "c", async () => "c21hbGw=");
+    const kept = await keepOutputFiles({ content: [link] } as McpResult, { real: outputs }, { session: "s1", callId: "c", preview: async () => "c21hbGw=" });
     // What a computer's node does with a result: no holder is reached, for there is no file left to save.
     const saved = await saveFiles(undefined as never, kept, () => { throw new Error("no folder is named"); }, "c", { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Caller);
     expect(saved.content).toEqual(kept.content);

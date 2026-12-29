@@ -73,6 +73,17 @@ const infoOf = (view: { bot?: string; model?: string; routine?: string; private?
   ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }), ...(isOwnWork(view.routine) ? { own: true as const } : {}),
 });
 
+/** The row for what one call of a plugin's tool cost, as the plugin estimates it (`moss/spend`): money with no tokens, and no sum where it couldn't say one. A
+ *  bot's and a private chat's are counted as their turns are. */
+export function toolSpendRow(view: Parameters<typeof infoOf>[0] | undefined, session: string, callId: string, spend: { provider: string; model: string; usd?: number }, at: number): LedgerRowInput {
+  const info = view === undefined ? {} : infoOf(view);
+  const row: LedgerRowInput = {
+    source: "moss", dedupe: `${session}:tool:${callId}`, at, session, ...(info.bot === undefined ? {} : { bot: info.bot }), ...(info.own === true ? { kind: "own" as const } : {}),
+    provider: spend.provider, model: spend.model, inputTokens: 0, outputTokens: 0, ...(spend.usd === undefined ? {} : { costUsd: spend.usd }),
+  };
+  return info.private === true ? { ...row, dedupe: `${PRIVATE_CHATS_USAGE}:${randomUUID()}`, session: PRIVATE_CHATS_USAGE, at: new Date(at).setHours(0, 0, 0, 0) } : row;
+}
+
 /** A session the catch-up hasn't finished. */
 interface Behind {
   info: SessionInfo;

@@ -131,7 +131,9 @@ import { APP_ACCESS_LABEL } from "./sessions/wire";
 import { isUnrunnableStoredMode } from "./sessions/session-mode";
 import { CallThreads } from "./sessions/call-threads";
 import { reapEmptySessions } from "./sessions/reaper";
-import { ensureOutdir } from "./sessions/outdir";
+import { ensureOutdir, outdirPath } from "./sessions/outdir";
+import { placeHeld } from "./computers/held-files";
+import { toolSpendRow } from "./usage/counter";
 import { writeDiff, type DiffHeader } from "./diffs/store";
 import type { ActivityDeriver, SessionSignalsDeriver } from "./sessions/activity";
 import { startIpcServer, type InternalSessionCreator, type IpcServer, type IpcServerOptions } from "./ipc/server";
@@ -5813,6 +5815,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The engine is stopping (the registry's open took the time): no plugin process is started, nothing is cleared.
     if (partsStopping) return opened.registry;
     clearPluginTemp(mossHome, (line) => console.error(line));
+    // What a tool made and couldn't put away before waits there still (`computers/held-files.ts`).
+    await placeHeld(mossHome).catch(() => 0);
     point("plugins: the plugin host starting");
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets, starts,
@@ -6277,16 +6281,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     pluginMcp = new PluginMcp({
       // A plugin tool's marks (`runtime-sdk/turn-loop/plugin-extras.ts`): where its file goes, what it cost, and the pictures it may be handed.
       outputs: (session) => {
-        const real = ensureOutdir(mossHome, session);
+        // A disk with no room for a new folder: the file is then kept where it is and said so.
+        let real: string;
+        try { real = ensureOutdir(mossHome, session); } catch { real = outdirPath(mossHome, session); }
         const tree = daemonParts?.node?.tree.toTreePath(thisComputer(), real);
         return { real, ...(tree ? { tree } : {}) };
       },
       preview: (path) => makePreview(path, { side: 1568, maxBytes: 700_000 }),
       spend: (session, callId, spend) => {
-        let mode: string | undefined;
-        try { mode = store.meta(session).mode; } catch { mode = undefined; }
-        usage?.service.recordToolSpend(session, mode, callId, spend);
+        // The ledger the Usage page reads (`moss.db`).
+        try { daemonParts?.usage?.add([toolSpendRow(daemonParts.bots?.host.get(session), session, callId, spend, Date.now())]); } catch (e) { console.error(`[usage] could not record a tool's cost: ${String(e)}`); }
       },
+      sweepHeld: async () => { await placeHeld(mossHome); },
       inputFiles: async (o) => (pluginInputFiles === undefined ? { refused: "Pictures of yours can't be read here yet." } : pluginInputFiles(o)),
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),

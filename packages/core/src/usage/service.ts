@@ -351,16 +351,6 @@ export class UsageService {
     try { this.deps.db.insert(records); } catch (err) { this.deps.log?.warn?.("[usage] could not record a turn", { error: String(err) }); }
   }
 
-  /** What a plugin tool's call cost, as the plugin estimates it (`moss/spend`): money with no tokens, and no sum where it couldn't say one. */
-  recordToolSpend(sessionId: string, mode: string | undefined, callId: string, spend: { provider: string; model: string; usd?: number }): void {
-    const record: UsageRecordInput = {
-      dedupe: `winter:${sessionId}:tool:${callId}`, source: "winter", at: this.now(), sessionId, ...(mode === undefined ? {} : { mode }),
-      provider: spend.provider, model: spend.model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0,
-      ...(spend.usd === undefined ? { costBasis: "unknown" as const } : { costUsd: spend.usd, costBasis: "estimate" as const }),
-    };
-    try { this.deps.db.insert([record]); } catch (err) { this.deps.log?.warn?.("[usage] could not record a tool's cost", { error: String(err) }); }
-  }
-
   // ── the external ingest (on demand) ────────────────────────────────────────────────────────────
 
   /** Start (or join) an ingest pass unless one ran within the throttle; resolves when the pass is done. */

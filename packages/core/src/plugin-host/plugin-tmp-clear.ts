@@ -5,6 +5,7 @@
 // `run/plugin-tmp`, and no recursive remove is used.
 import { lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { HELD_PREFIX } from "../computers/held-files";
 
 const DEPTH_MAX = 64;
 
@@ -19,6 +20,8 @@ function empty(dir: string, depth: number, log?: (line: string) => void): number
   }
   for (const name of names) {
     const path = join(dir, name);
+    // A file a tool made that waits for room in its session's outputs folder (`computers/held-files.ts`).
+    if (name.startsWith(HELD_PREFIX)) continue;
     try {
       const st = lstatSync(path);
       if (st.isDirectory() && !st.isSymbolicLink()) {

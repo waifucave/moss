@@ -47,8 +47,8 @@ A **point** is a place other plugins can add to. The engine owns some; a plugin 
 
 A `host` server's tool may ask four things of the engine through MCP `_meta` (`runtime-sdk/turn-loop/plugin-extras.ts`). A connector's or a command's server gets none of them.
 
-- A handed file (`resource_link`) marked `moss/output` goes to the calling session's outputs folder, under a name the engine picks; nothing is written over. A picture also reaches the model, made small.
-- `moss/spend` `{ provider, model, usd? }` is written to the usage ledger as an estimate. Send `notifications/moss/spend` with the call's `requestId` before the money is asked, so a stopped call still writes it; `{ "none": true }` in the result says nothing was billed.
+- A handed file (`resource_link`) marked `moss/output` goes to the calling session's outputs folder, under a name the engine picks; nothing is written over. A picture also reaches the model, made small. It is never lost: moved there (which takes no room), and where that fails it waits in the plugin's temporary folder as `held~<session>~<name>`, which the clearing at start leaves, until it can be put there (`computers/held-files.ts`).
+- `moss/spend` `{ provider, model, usd? }` is written to the ledger the Usage page reads (`moss.db`), per session and bot, as the plugin's estimate; no `usd`, unknown. Send `notifications/moss/spend` with the call's `requestId` before the money is asked, so a stopped call still writes it; `{ "none": true }` in the result says nothing was billed.
 - A listed tool's `moss/cardLine` names an unlisted tool of the same server that says in one sentence what a call would do. It stands on the card beside the engine's words. Its `moss/fixed` comes back with the call, its `moss/sendsTo` says who files go to.
 - A listed tool's `moss/inputFiles` names input fields holding the session's pictures. The engine reads them as the session does (`sessions/input-pictures.ts`) and hands copies in the plugin's temporary folder for that call. A bot names library ids.
 

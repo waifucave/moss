@@ -93,6 +93,7 @@ const ABOUT_TIMEOUT_MS = 60_000;
 const PROBE_QUIET_MS = 1_500;
 /** The most an MCP block's instructions may hold (spec §6.1, "about 4 KB"). */
 const INSTRUCTIONS_MAX_CHARS = 4_096;
+const HELD_SWEEP_MS = 60_000;
 /** How long a card waits for the plugin's sentence, and how many fixed cards are remembered at most. */
 const CARD_LINE_TIMEOUT_MS = 5_000;
 const FIXED_MAX = 256;
@@ -504,6 +505,8 @@ export interface PluginMcpOptions {
   outputs?(session: string): { real: string; tree?: string };
   /** A small copy of a picture, for the model. */
   preview?(path: string): Promise<string | undefined>;
+  /** Puts the files that wait for room where they belong (`computers/held-files.ts`); asked once a minute. */
+  sweepHeld?(): Promise<void>;
   /** What a call cost, as its plugin estimates it. */
   spend?(session: string, callId: string, spend: ToolSpend): void;
   /** Copies of the session's pictures a call names (`moss/inputFiles`), in `into`; `by` names each copy. */
@@ -740,6 +743,11 @@ export class PluginMcp {
   readonly #treeWaits = new Map<string, { went: boolean; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(o: PluginMcpOptions) {
+    // A file that waits for room is put away once there is some, also one from before this start.
+    if (o.sweepHeld !== undefined) {
+      this.#heldSweep = setInterval(() => void o.sweepHeld!().catch(() => {}), HELD_SWEEP_MS);
+      (this.#heldSweep as { unref?: () => void }).unref?.();
+    }
     this.#o = o;
     this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
     const offWatch = o.registry.watch((change) => {
@@ -2277,8 +2285,11 @@ export class PluginMcp {
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const checked = { ...capped, content: capped.content.map((c) => handedFile(c, tmp)) };
     const folder = own && session !== undefined && as.kind === "session" ? this.#o.outputs?.(session) : undefined;
-    return folder === undefined ? checked : keepOutputFiles(checked, folder, callId.slice(0, 8), async (path) => this.#o.preview?.(path));
+    if (folder === undefined) return checked;
+    return keepOutputFiles(checked, folder, { session: session!, callId: callId.slice(0, 8), preview: async (path) => this.#o.preview?.(path) });
   };
+
+  #heldSweep: ReturnType<typeof setInterval> | undefined;
 
   /** What the calls' cards fixed, until each call takes its own. */
   readonly #fixed = new Map<string, unknown>();
@@ -2417,6 +2428,7 @@ export class PluginMcp {
 
   close(): void {
     this.#closed = true;
+    clearInterval(this.#heldSweep);
     for (const key of [...this.#retries.keys()]) this.#clearRetry(key);
     for (const [key] of [...this.#expected]) this.#release(key);
     this.#off();

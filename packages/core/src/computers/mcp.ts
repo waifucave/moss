@@ -30,11 +30,12 @@ import { attachFirst } from "../tree/attach-first";
 //   tools carry no `computer` field, so their schemas never change when it attaches elsewhere.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { copyFile, lstat, rename, unlink } from "node:fs/promises";
-import { constants, lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join as joinPath, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
 import { checkRoomToCopy, NoRoomToCopy } from "./copy-room";
+import { holdFile, putNew } from "./held-files";
 import type { HereJudge } from "../tree/here-judge";
 import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -183,44 +184,35 @@ const shownOnly = new WeakSet<object>();
 
 /** A handed file its tool marked `moss/output` (a `host` server's alone: the caller's to hold to), moved into the session's outputs folder. The engine names it
  *  and picks a free name there, so nothing is written over and no path comes from the plugin. A picture is shown to the model too, as `preview` makes it
- *  small; the file stays whole. Any other item is returned as it is. */
-export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, callId: string, preview: (path: string) => Promise<string | undefined>): Promise<McpResult> {
+ *  small; the file stays whole. One that can't be put there is kept and said so, never removed (`held-files.ts`). Any other item is returned as it is. */
+export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, o: { session: string; callId: string; preview(path: string): Promise<string | undefined>; put?: typeof putNew }): Promise<McpResult> {
   const marked = (c: McpContent): boolean => handed.has(c) && (c as { _meta?: Record<string, unknown> })._meta?.["moss/output"] === true;
   if (!(result.content ?? []).some(marked)) return result;
   const out: McpContent[] = [];
   let i = 0;
-  for (const c of result.content) {
+  for (const c of result.content ?? []) {
     if (!marked(c)) {
       out.push(c);
       continue;
     }
     const link = handed.get(c)!;
-    const name = savedFileName(callId, i++, c), dot = name.lastIndexOf(".");
+    const name = savedFileName(o.callId, i++, c);
+    let at: string, said: string;
     try {
-      let saved: string | undefined;
-      for (let n = 1; saved === undefined; n++) {
-        const next = n === 1 ? name : `${name.slice(0, dot)}-${n}${name.slice(dot)}`;
-        const dest = joinPath(dir.real, next);
-        try {
-          checkRoomToCopy(link.size, dir.real);
-          await copyFile(link.path, dest, constants.COPYFILE_EXCL);
-          saved = next;
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== "EEXIST" || n > 200) throw e;
-        }
-      }
-      const real = joinPath(dir.real, saved);
-      const small = /\.(png|jpe?g|webp|gif)$/i.test(saved) ? await preview(real) : undefined;
-      if (small !== undefined) {
-        const picture = { type: "image", data: small, mimeType: "image/jpeg" } as McpContent;
-        shownOnly.add(picture);
-        out.push(picture);
-      }
-      out.push({ type: "text", text: `Saved a file to ${dir.tree === undefined ? real : `${dir.tree.replace(/\/+$/, "")}/${saved}`}` });
+      const saved = await (o.put ?? putNew)(link.path, dir.real, name);
+      at = joinPath(dir.real, saved);
+      said = `Saved a file to ${dir.tree === undefined ? at : `${dir.tree.replace(/\/+$/, "")}/${saved}`}`;
     } catch (e) {
-      out.push(notSaved(e instanceof NoRoomToCopy ? e.message : moveFailure(e)));
+      at = await holdFile(link.path, o.session, name);
+      said = `A file was made but couldn't be put in the outputs folder: ${moveFailure(e)}. It is kept at ${at}, and is moved to the outputs folder once there is room. Don't make it again.`;
     }
-    await unlink(link.path).catch(() => {});
+    const small = /\.(png|jpe?g|webp|gif)$/i.test(at) ? await o.preview(at).catch(() => undefined) : undefined;
+    if (small !== undefined) {
+      const picture = { type: "image", data: small, mimeType: "image/jpeg" } as McpContent;
+      shownOnly.add(picture);
+      out.push(picture);
+    }
+    out.push({ type: "text", text: said });
   }
   return { ...result, content: out };
 }
