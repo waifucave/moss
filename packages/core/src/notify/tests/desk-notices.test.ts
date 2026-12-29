@@ -242,6 +242,23 @@ test("answering a question leaves the desktop notice pointing at the approval st
   expect(w.closed.at(-1)).toBe("code:s_a");
 });
 
+test("an archived session still working sends its question and approval to the phone", async () => {
+  const w = world(), driver = w.open("s_archive");
+  await w.say("s_archive");
+  w.host.organize("s_archive", { archived: true });
+  w.now.here = false;
+  await w.settle();
+  expect(driver.running).toBe(true);
+  driver.emit(QUESTION);
+  await w.settle();
+  const waiting = w.card("s_archive");
+  await w.due();
+  expect(w.pushed).toEqual(["question s_archive", "card s_archive"]);
+  expect(w.shown).toEqual([]);
+  w.approvals.withdrawSession("s_archive");
+  await waiting;
+});
+
 test("a held phone push is only for what still waits when the person leaves", async () => {
   const w = world(), a = w.open("s_a"), b = w.open("s_b");
   await w.say("s_a");

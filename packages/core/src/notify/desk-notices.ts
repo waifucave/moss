@@ -56,7 +56,7 @@ interface Known {
 }
 
 export interface DeskNoticesOptions {
-  host: Pick<SessionHost, "watch" | "list">;
+  host: Pick<SessionHost, "watch" | "list" | "get">;
   clock: Pick<Clock, "setTimeout" | "clearTimeout">;
   desktop: DesktopPort;
   level(): DeskLevel;
@@ -214,8 +214,17 @@ export class DeskNotices {
         const here = await this.telling();
         if (this.#closed) return;
         if (needs) {
+          if (this.#pendingPush.get(key) !== push) return;
           const now = this.#known.get(session);
-          if (this.#pendingPush.get(key) !== push || !now || (kind === "card" ? now.cards : now.questions) === 0) return;
+          // Archiving hides a session from desktop notices, but doesn't stop
+          // its running work. Its phone is still needed while the request stands.
+          if (now === undefined) {
+            const view = this.o.host.get(session);
+            if (view?.archived && view.status !== "stopped" && view.status !== "failed" &&
+              (view.needsYou?.[kind === "card" ? "cards" : "questions"] ?? 0) > 0) send();
+            return;
+          }
+          if ((kind === "card" ? now.cards : now.questions) === 0) return;
         } else if (n > 0) {
           const open = this.#open(session);
           if (open === undefined || NEEDS.has(open)) return;
