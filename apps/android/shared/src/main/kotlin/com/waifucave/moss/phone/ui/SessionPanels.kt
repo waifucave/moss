@@ -59,7 +59,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
         }
         action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Rename session")) },
             text = {
-                if (!row.isPrivate) KeptField("rename/${row.id}", title, { title = it })
+                if (!row.isPrivate) KeptField("rename/${row.id}", title, { title = it }, base = row.title.orEmpty(), label = phoneText("Title"))
                 OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(phoneText("Title")) }, modifier = Modifier.testTag("session-rename"))
             },
             dismissButton = { TextButton(onClick = close) { Text(phoneText("Cancel")) } },
