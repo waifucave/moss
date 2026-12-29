@@ -75,8 +75,6 @@
     "moss.screen-view.said.direct": "直接接続",
     "moss.screen-view.said.throughRelay": "中継経由",
     "moss.screen-view.said.video": "動画での送信に戻りました。",
-    "moss.screen-view.said.lockedOlder": "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。",
-    "moss.screen-view.said.waitingOlder": "その環境で許可されるのを待っています。",
     "moss.screen-view.said.pasteFiles": "2つの画面の間でファイルは貼り付けられません。",
     "moss.screen-view.said.pastePictures": "中継接続中は画像を貼り付けられません。",
     "moss.screen-view.said.pasteLarge": "8 MBを超えるため貼り付けませんでした。",

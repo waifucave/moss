@@ -28,14 +28,20 @@ describe("the lines said while a screen is watched", () => {
       ...quoted("packages/core/src/screen/clip.ts", /return "([^"]+)"/g), "Not copied: that is more than 8 MB.", "Not copied: that is more than 256 KB, the most through a relay.",
       ...quoted("packages/plugin-sdk/src/screen-viewer/viewer.ts", /this\.#notice\("([^"]+)"/g),
       ...[pasteProblem("png", 1, true), pasteProblem("text", 2 ** 30, false), pasteProblem("text", 2 ** 30, true)].map((why) => why!),
-      // An environment with an older MOSS calls itself a computer.
-      "this computer is locked or showing a Windows security prompt; the view comes back when it closes", "waiting for someone at the computer to allow it",
     ];
-    expect(lines).toHaveLength(27);
+    expect(lines).toHaveLength(25);
     for (const line of lines) expect(said(line)).toBe(line);
     japanese();
     expect(lines.filter((line) => said(line) === line || !/[ぁ-ん]/.test(said(line)))).toEqual([]);
     expect(said("install libopenh264-7 for smooth video")).toStartWith("libopenh264-7");
+  });
+
+  test("what an environment with an older MOSS says of itself is said as today, in both languages", () => {
+    const pairs = [["this computer is locked or showing a Windows security prompt; the view comes back when it closes", "this environment is locked or showing a Windows security prompt; the view comes back when it closes"],
+      ["waiting for someone at the computer to allow it", "waiting for someone at the environment to allow it"]] as const;
+    for (const [older, now] of pairs) expect(said(older)).toBe(now);
+    japanese();
+    for (const [older, now] of pairs) expect([said(older), /[ぁ-ん]/.test(said(older))]).toEqual([said(now), true]);
   });
 
   test("so are the view's own words beside them; a sentence of another version stays as it came", () => {

@@ -75,8 +75,6 @@
     "moss.screen-view.said.direct": "Direct",
     "moss.screen-view.said.throughRelay": "Through a relay",
     "moss.screen-view.said.video": "it sends video again",
-    "moss.screen-view.said.lockedOlder": "this computer is locked or showing a Windows security prompt; the view comes back when it closes",
-    "moss.screen-view.said.waitingOlder": "waiting for someone at the computer to allow it",
     "moss.screen-view.said.pasteFiles": "Files aren't pasted between the two screens.",
     "moss.screen-view.said.pastePictures": "Pictures aren't pasted while the connection goes through a relay.",
     "moss.screen-view.said.pasteLarge": "Not pasted: that is more than 8 MB.",
