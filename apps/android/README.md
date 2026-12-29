@@ -66,6 +66,10 @@ A text file of a session's folder can be changed where it is shown (`FileEditor`
 opened: one that changed on the environment meanwhile isn't written over, and the person replaces it, loads the new one or goes on editing.
 Unsaved words are asked about before the file is left.
 
+In the browser tab a phone watches, the person can point at a part of the page (`PagePointer`; `browser.point`): they choose in a picture of
+it, so the page gets no press, and the part goes into the message as a picture with the page's own words as a file, each line marked as the page's.
+**Device** shows the page as a phone's or a tablet's, turned or at a size of their own (`browser.device`), while this phone watches it.
+
 ## Sharing and the icon's shortcuts
 
 On a hardware keyboard in either composer, Ctrl+Enter sends and Enter adds a line. While a coding agent takes

@@ -1131,7 +1131,19 @@ class ConversationModel(
     }
 
     /** The watching of the conversation's tab, for the Browser screen. */
-    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn) }
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn, into = ::stagePointed) }
+
+    /** A part of a page the person pointed at: its picture and the page's words, both or neither. */
+    internal suspend fun stagePointed(part: PointedPart): Boolean {
+        if (offers?.let { it.pictures && it.files } == false || staged.size >= PICTURES_MOST || stagedFiles.size >= minOf(offers?.fileCount ?: FILES_MOST, FILES_MOST)) return false
+        val pictures = staged; val files = stagedFiles
+        stage(part.picture, part.thumbnail)
+        if (staged.size == pictures.size) error("not added")
+        val words = part.words.encodeToByteArray()
+        stageFile(part.file, words.size.toLong()) { words }
+        if (stagedFiles.size == files.size) { staged = staged.filter { s -> pictures.any { it.path == s.path } }; error("not added") }
+        return true
+    }
 
     // Composer
 

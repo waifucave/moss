@@ -399,4 +399,90 @@ class TabWatchTest {
         assertFalse(r.model.held)
         assertEquals(TabWatchModel.State.Ended("Your environment couldn't keep showing this tab."), r.model.state)
     }
+
+    // Pointing at a part of the page, and the page's size
+
+    private val box = mutableListOf<PointedPart>()
+    private fun kotlinx.coroutines.test.TestScope.pointing(room: Boolean = true): Triple<TabWatchModel, FakeEngineClient, StubVideo> {
+        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)) }
+        val video = StubVideo()
+        val m = TabWatchModel(SampleData.alphaTab, client, video, { TabPicture(null) }, backgroundScope, into = { if (room) box += it; room },
+            cut = { _, at -> com.waifucave.moss.phone.vm.BoxPicture("${at.width.toInt()}x${at.height.toInt()}".toByteArray(), byteArrayOf(1)) })
+        m.start(); testScheduler.runCurrent()
+        return Triple(m, client, video)
+    }
+
+    @Test fun aChosenPartGoesIntoTheMessageAsItsPictureAndThePagesWords() = runTest {
+        val (m, client) = pointing()
+        assertTrue(m.canPoint)
+        m.startPointing(); testScheduler.runCurrent()
+        val page = m.pointing!!
+        m.choose(PageChoice.Part(PagePoints.partAt(page.parts, 60.0, 250.0)!!))
+        var added = false
+        m.addPointed { added = true }; testScheduler.runCurrent()
+        assertTrue(added); assertNull(m.pointing)
+        assertEquals("Button “Download”", box.single().name)
+        assertEquals("184x72", box.single().picture.decodeToString())
+        assertEquals("What the page says.txt", box.single().file)
+        assertTrue(box.single().words.endsWith("Its words:\n> Download\n> as a table\n"))
+        assertEquals(listOf<PageChoice>(PageChoice.Part(2)), client.code.pointedAt)
+        assertFalse(m.held); assertEquals(0, client.watches.last().takes)
+    }
+
+    @Test fun aMarkedAreaGoesAsItIs() = runTest {
+        val (m) = pointing()
+        m.startPointing(); testScheduler.runCurrent()
+        m.choose(PageChoice.Marked(PageArea(10.0, 10.0, 90.0, 40.0)))
+        m.addPointed {}; testScheduler.runCurrent()
+        assertEquals("Marked area", box.single().name); assertEquals("90x40", box.single().picture.decodeToString())
+    }
+
+    @Test fun whatHasNoRoomOrCannotBeReadIsSaidAndTheChoiceStays() = runTest {
+        val (m, client) = pointing(room = false)
+        m.startPointing(); testScheduler.runCurrent()
+        m.choose(PageChoice.Part(0))
+        m.addPointed { fail("not added") }; testScheduler.runCurrent()
+        assertEquals("Your message has no room for this. Send it first.", m.pointNote); assertNotNull(m.pointing); assertEquals(PageChoice.Part(0), m.chosen)
+        client.code.pageAway = true
+        m.addPointed { fail("not added") }; testScheduler.runCurrent()
+        assertEquals("This part couldn't be read. Choose it again.", m.pointNote)
+        m.stopPointing()
+        m.startPointing(); testScheduler.runCurrent()
+        assertNull(m.pointing); assertEquals("The page couldn't be read. Try again.", m.pointNote)
+    }
+
+    @Test fun anEnvironmentThatOffersNeitherShowsNeither() = runTest {
+        val (m, client) = pointing()
+        assertTrue(m.canPoint && m.canResize)
+        client.code.controls.value = PhoneControls(setOf("private"))
+        assertFalse(m.canPoint || m.canResize)
+        assertFalse("no message box", Rig(backgroundScope, jpegScript(1000)).model.also { it.start(); testScheduler.runCurrent() }.canPoint)
+    }
+
+    @Test fun thePageIsShownAsAPhonesAndAgainAfterAnotherWatch() = runTest {
+        val (m, client) = pointing()
+        val phone = PageDevice.of(PageDevice.Kind.phone)
+        m.show(phone); testScheduler.runCurrent()
+        assertEquals(phone, m.device)
+        client.watches.last().resize(390, 844, byteArrayOf(1)); testScheduler.runCurrent()
+        assertEquals(Size(390f, 844f), m.size)
+        m.retry(); testScheduler.runCurrent()
+        m.show(null); testScheduler.runCurrent()
+        assertEquals(listOf(phone, phone, null), client.code.shownAs)
+    }
+
+    @Test fun aSizeThatIsRefusedStaysAsItWas() = runTest {
+        val (m, client) = pointing()
+        client.code.pageAway = true
+        m.show(PageDevice.of(PageDevice.Kind.tablet)); testScheduler.runCurrent()
+        assertNull(m.device); assertEquals("Couldn't change the page's size.", m.deviceNote)
+    }
+
+    @Test fun whatIsPointedAtStandsInTheConversationsMessage() = runTest {
+        val client = FakeEngineClient(Scenario.browserTab)
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        m.refreshBrowser()
+        assertTrue(m.stagePointed(PointedPart("Button", byteArrayOf(1), byteArrayOf(2), "What the page says.txt", "> Pay")))
+        assertEquals(1, m.staged.size); assertEquals("What the page says.txt", m.stagedFiles.single().name)
+    }
 }

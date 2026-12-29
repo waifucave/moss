@@ -1938,6 +1938,11 @@ class FakeEngineClient(
 /** A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped. */
 class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false) : TabWatching {
     private val channel = Channel<TabPiece>(Channel.UNLIMITED)
+    override val stream = "tab-stream"
+    /** The page's size changed: the stream says the new one, and brings a picture of it. */
+    fun resize(width: Int, height: Int, picture: ByteArray) {
+        channel.trySend(TabPiece.Config(TabVideoCodec.jpeg, width, height, "jpeg")); channel.trySend(TabPiece.Frame(true, 9_000, picture))
+    }
     /** What was acknowledged, in order. */
     val acked = mutableListOf<Long>()
     var stopped = false

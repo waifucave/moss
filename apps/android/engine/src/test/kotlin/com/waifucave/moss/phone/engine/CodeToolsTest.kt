@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonElement
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -70,6 +71,40 @@ class CodeToolsTest {
         val project = ProjectInfo("c1", "Notes", "Studio", "home/Studio/notes")
         calls.saveProject(project, project.copy(goal = "Ship", pinned = true))
         assertEquals("c9", calls.runRoutine(CodingRoutine("r_morning", "Laptop", "Morning", "0 9 * * *", "home/Laptop/notes", "moss-code")))
+    }
+
+    @Test fun aFileIsSavedAsItWasOpenedAndWhatChangedIsSaid() = runBlocking {
+        val asked = mutableListOf<JsonElement>()
+        var answer = """{"saved":true,"size":4,"modified":9}"""
+        val calls = EngineCalls({ method, p -> assertEquals("session.saveFile", method); asked += p; Decode.parse(answer) }) { it }
+        assertEquals(FileSaved.Yes(FileStamp(4, 9)), calls.saveFile("c1", "notes.md", "Mine".toByteArray(), FileStamp(3, 7)))
+        assertEquals(Decode.parse("""{"id":"c1","path":"notes.md","data":"TWluZQ==","was":{"size":3,"modified":7}}"""), asked.last())
+        answer = """{"saved":false,"why":"changed"}"""
+        assertEquals(FileSaved.Not(gone = false), calls.saveFile("c1", "notes.md", "Mine".toByteArray(), FileStamp(3, 7)))
+        answer = """{"saved":false,"why":"gone"}"""
+        assertEquals(FileSaved.Not(gone = true), calls.saveFile("c1", "notes.md", "Mine".toByteArray(), null))
+        assertEquals(null, asked.last()["was"])
+    }
+
+    @Test fun aPageIsPointedAtAndShownAsAPhonesOnTheEnvironmentItIsOn() = runBlocking {
+        val asked = mutableListOf<Pair<String, JsonElement>>()
+        val calls = EngineCalls({ method, p ->
+            asked += method to p
+            Decode.parse(when {
+                method == "browser.device" -> """{"ok":true}"""
+                p["of"] == null -> """{"title":"Shop","url":"https://example.com","width":390.5,"height":844,"parts":[{"x":1,"y":2.5,"width":30,"height":40,"kind":"button","name":"Pay"}],"picture":{"format":"jpeg","data":"AQID"}}"""
+                else -> """{"words":"Pay\nnow","place":"main"}"""
+            })
+        }) { it }
+        val page = calls.pointAt("t1", "Laptop")
+        assertEquals(390.5, page.width, 0.0); assertEquals(PagePart(PageArea(1.0, 2.5, 30.0, 40.0), "button", "Pay"), page.parts.single())
+        assertEquals(PartWords("Pay\nnow", "main"), calls.pointed("t1", PageChoice.Part(0), "Laptop"))
+        calls.pointed("t1", PageChoice.Marked(PageArea(1.0, 2.0, 3.0, 4.0)), null)
+        calls.showAs("t1", "s1", PageDevice.of(PageDevice.Kind.phone), "Laptop")
+        calls.showAs("t1", "s1", null, null)
+        assertEquals(listOf(
+            """{"id":"t1","computer":"Laptop"}""", """{"id":"t1","of":0,"computer":"Laptop"}""", """{"id":"t1","of":{"x":1.0,"y":2.0,"width":3.0,"height":4.0}}""",
+            """{"id":"t1","stream":"s1","device":{"kind":"phone","width":390,"height":844},"computer":"Laptop"}""", """{"id":"t1","stream":"s1"}"""), asked.map { it.second.toString() })
     }
 
     @Test fun archiveShowsOnlyTheTwoMessageKindsAndKeepsTheCursor() = runBlocking {

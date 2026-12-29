@@ -402,6 +402,47 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phonePage() = page("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phonePageLargest() = page("phone-largest", 2f)
+
+    /** The page a session has open: shown as a phone's at a chosen size, and a part of it pointed at. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun page(device: String, scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val fake = com.waifucave.moss.phone.client.FakeEngineClient(Scenario.browserTab)
+        val box = mutableListOf<com.waifucave.moss.phone.model.PointedPart>()
+        var left = false
+        val model = com.waifucave.moss.phone.vm.TabWatchModel(SampleData.alphaTab, fake, into = { box += it; true })
+        compose.setContent { Themed(dark, scale) { com.waifucave.moss.phone.ui.TabWatchScreen(model) { left = true } } }
+        fun picture(name: String) { compose.waitForIdle(); captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-page-$name-${if (dark) "dark" else "light"}.png") }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Point at a part of the page").fetchSemanticsNodes().isNotEmpty() }
+        picture("live")
+        compose.onNodeWithContentDescription("Point at a part of the page").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("page-pointer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("point-add").assertIsNotEnabled()
+        // On the button, which stands inside a section.
+        compose.onNodeWithTag("page-pointer").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 120f / 640f, height * 264f / 400f)) }
+        compose.onNodeWithTag("page-chosen-name").assertTextEquals("Button “Download”")
+        picture("point")
+        compose.onNodeWithTag("page-pointer").performTouchInput { swipe(androidx.compose.ui.geometry.Offset(width * 0.1f, height * 0.1f), androidx.compose.ui.geometry.Offset(width * 0.7f, height * 0.6f)) }
+        compose.onNodeWithTag("page-chosen-name").assertTextEquals("Marked area")
+        compose.onNodeWithTag("point-add").performClick()
+        compose.waitUntil(10_000) { left }
+        assertEquals("Marked area", box.single().name)
+        fake.code.onShowAs = { d -> d?.let { fake.watches.last().resize(it.width, it.height, SampleData.tabJPEG(217, "Quarterly report")) } }
+        compose.onNodeWithContentDescription("Device").performClick()
+        compose.onNodeWithTag("page-phone").performClick()
+        compose.onNodeWithTag("page-width").performTextReplacement("120")
+        compose.onNodeWithTag("page-apply").assertIsNotEnabled()
+        compose.onNodeWithTag("page-width").performTextReplacement("360")
+        compose.onNodeWithTag("page-apply").performClick()
+        compose.waitForIdle()
+        picture("size")
+        assertEquals(listOf(390 to 844, 360 to 844), fake.code.shownAs.map { it?.width to it?.height })
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminalProgram() = program("phone", 1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminalProgramLargest() = program("phone-largest", 2f)
