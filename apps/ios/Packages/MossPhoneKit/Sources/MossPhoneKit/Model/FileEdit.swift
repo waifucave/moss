@@ -40,6 +40,8 @@ final class FileEdit: Identifiable {
     }
 
     let session, path: String
+    /// The file, as it was read, holds characters that are not seen; they stay as they are.
+    private(set) var hidden = false
     nonisolated var id: String { session + "\n" + path }
     var name: String { (path as NSString).lastPathComponent }
     /// What stands in the editor now.
@@ -64,6 +66,7 @@ final class FileEdit: Identifiable {
         guard let words = Words(data) else { return nil }
         self.client = client; self.session = session; self.path = path; self.words = words
         text = words.text; saved = words.text; was = stamp
+        hidden = Sealed.visible(words.text) != words.text
     }
 
     /// By their letters as they are written: two spellings of one letter are a change too.
@@ -108,6 +111,7 @@ final class FileEdit: Identifiable {
         } catch { failed = true }
     }
     private func take(_ now: Words, _ stamp: FileStamp) {
+        hidden = Sealed.visible(now.text) != now.text
         words = now; saved = now.text; was = stamp; text = now.text; dirty = false; version += 1
     }
 

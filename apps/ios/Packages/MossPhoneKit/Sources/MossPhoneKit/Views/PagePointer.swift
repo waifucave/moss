@@ -80,9 +80,12 @@ struct PointControls: View {
     let added: () -> Void
     var body: some View {
         VStack(spacing: 8) {
-            Text(model.chosen.map { PagePart.name(of: page.part(of: $0)) } ?? phoneText("Choose a part of the page, or drag over an area. It goes into your message."))
-                .font(.footnote).foregroundStyle(model.chosen == nil ? Theme.subtle : .primary).multilineTextAlignment(.center)
-                .lineLimit(4).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("page-chosen-name")
+            if let chosen = model.chosen {
+                Text(PagePart.name(of: page.part(of: chosen))).fadesWhenLong(wrapLines: 2).font(.footnote).accessibilityIdentifier("page-chosen-name")
+            } else {
+                Text("Choose a part of the page, or drag over an area. It goes into your message.").font(.footnote).foregroundStyle(Theme.subtle)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
             if let note = model.pointNote { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { buttons }

@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 
 /// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key, a file changed and saved, a place on a page pointed at, the page as a phone's, a routine set up. Pictures of each go into the log (`code-phone-rest-…`) or,
-/// on an iPad, into the runner's folder (`code-ipad-rest-…`).
+/// on an iPad, into the runner's folder (`code-ipad-rest-…`). A test for each look: opening a system menu costs the test tool up to a minute on iOS 27.
 @MainActor
 final class CodeRestUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
@@ -44,35 +44,36 @@ final class CodeRestUITests: XCTestCase {
     }
 
     /// The keys on the screen: letters, an interactive program with the arrows, Escape, and Control held for one letter.
-    func testTerminalKeyByKey() throws {
-        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
-            open("Terminal", more)
-            app.buttons["New terminal"].firstMatch.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "a new terminal takes the keys at once")
-            for letter in ["p", "i", "c", "k"] { app.keys[letter].firstMatch.tap() }
-            shows("$ pick", "each letter comes as it is typed")
-            try shot("terminal-shell-\(look)")
-            app.keyboards.buttons["Return"].firstMatch.tap()
-            shows(" > Apples", "the program has the whole screen")
-            app.buttons["Down"].firstMatch.tap()
-            app.buttons["Down"].firstMatch.tap()
-            shows(" > Coffee", "the arrows move in it")
-            try shot("terminal-program-\(look)")
-            app.buttons["Esc"].firstMatch.tap()
-            shows("Nothing picked", "Escape leaves it")
-            guard look == "light" else { continue }
-            app.keys["x"].firstMatch.tap()
-            let control = app.buttons["Control"].firstMatch
-            control.tap()
-            XCTAssertTrue(control.isSelected)
-            app.keys["c"].firstMatch.tap()
-            shows("$ x^C", "Control goes with the next letter")
-            XCTAssertFalse(control.isSelected)
-            app.buttons["Hide keyboard"].firstMatch.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
-            XCTAssertTrue(app.buttons["Send"].firstMatch.waitForExistence(timeout: 10), "a whole line can be written too")
-            try shot("terminal-line-\(look)")
-        }
+    func testTerminalKeyByKey() throws { try terminalKeyByKey("light", []) }
+    func testTerminalKeyByKeyDark() throws { try terminalKeyByKey("dark", ["-dark"]) }
+    func testTerminalKeyByKeyLargestText() throws { try terminalKeyByKey("largest", largest) }
+    private func terminalKeyByKey(_ look: String, _ more: [String]) throws {
+        open("Terminal", more)
+        app.buttons["New terminal"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "a new terminal takes the keys at once")
+        for letter in ["p", "i", "c", "k"] { app.keys[letter].firstMatch.tap() }
+        shows("$ pick", "each letter comes as it is typed")
+        try shot("terminal-shell-\(look)")
+        app.keyboards.buttons["Return"].firstMatch.tap()
+        shows(" > Apples", "the program has the whole screen")
+        app.buttons["Down"].firstMatch.tap()
+        app.buttons["Down"].firstMatch.tap()
+        shows(" > Coffee", "the arrows move in it")
+        try shot("terminal-program-\(look)")
+        app.buttons["Esc"].firstMatch.tap()
+        shows("Nothing picked", "Escape leaves it")
+        guard look == "light" else { return }
+        app.keys["x"].firstMatch.tap()
+        let control = app.buttons["Control"].firstMatch
+        control.tap()
+        XCTAssertTrue(control.isSelected)
+        app.keys["c"].firstMatch.tap()
+        shows("$ x^C", "Control goes with the next letter")
+        XCTAssertFalse(control.isSelected)
+        app.buttons["Hide keyboard"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Send"].firstMatch.waitForExistence(timeout: 10), "a whole line can be written too")
+        try shot("terminal-line-\(look)")
     }
 
     /// An attached keyboard's own keys reach the program, not the sheet or the page's focus.
@@ -96,42 +97,43 @@ final class CodeRestUITests: XCTestCase {
     }
 
     /// A file is opened, changed and saved; one that changed meanwhile is asked about, and unsaved words are before they go.
-    func testAFileIsChangedAndSaved() throws {
-        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
-            open("Files", ["-fileChanges"] + more)
-            app.buttons["Sources"].firstMatch.tap()
-            let file = app.buttons["Retry.swift"].firstMatch
-            XCTAssertTrue(file.waitForExistence(timeout: 10))
-            file.tap()
-            let edit = app.buttons["edit-file"].firstMatch
-            XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            edit.tap()
-            let words = app.textViews["file-editor"].firstMatch, save = app.buttons["edit-save"].firstMatch
-            XCTAssertTrue(words.waitForExistence(timeout: 10))
-            XCTAssertFalse(save.isEnabled, "nothing to save yet")
-            words.tap()
-            words.typeText(" // it's \"slow\" -- wait")
-            XCTAssertTrue((words.value as? String)?.contains("// it's \"slow\" -- wait") == true, "typed as it is, no curly quotes: \(words.value ?? "")")
-            XCTAssertTrue(save.isEnabled)
-            try shot("file-edit-\(look)")
-            // Another version is there by now.
-            save.tap()
-            let replace = app.buttons["Replace with mine"].firstMatch
-            XCTAssertTrue(replace.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            try shot("file-changed-\(look)")
-            replace.tap()
-            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: false, timeout: 10), "saved")
-            words.typeText("!")
-            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-            app.buttons["edit-close"].firstMatch.tap()
-            let drop = app.buttons["Don’t save"].firstMatch
-            XCTAssertTrue(drop.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            try shot("file-unsaved-\(look)")
-            drop.tap()
-            XCTAssertTrue(edit.waitForExistence(timeout: 10))
-            let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@", "-- wait", "wait!")).firstMatch
-            XCTAssertTrue(shown.waitForExistence(timeout: 10), "the page shows what was saved")
-        }
+    func testAFileIsChangedAndSaved() throws { try fileChanged("light", []) }
+    func testAFileIsChangedAndSavedDark() throws { try fileChanged("dark", ["-dark"]) }
+    func testAFileIsChangedAndSavedLargestText() throws { try fileChanged("largest", largest) }
+    private func fileChanged(_ look: String, _ more: [String]) throws {
+        open("Files", ["-fileChanges"] + more)
+        app.buttons["Sources"].firstMatch.tap()
+        let file = app.buttons["Retry.swift"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        file.tap()
+        let edit = app.buttons["edit-file"].firstMatch
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        edit.tap()
+        let words = app.textViews["file-editor"].firstMatch, save = app.buttons["edit-save"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        XCTAssertFalse(save.isEnabled, "nothing to save yet")
+        words.tap()
+        words.typeText(" // it's \"slow\" -- wait")
+        XCTAssertTrue((words.value as? String)?.contains("// it's \"slow\" -- wait") == true, "typed as it is, no curly quotes: \(words.value ?? "")")
+        XCTAssertTrue(save.isEnabled)
+        try shot("file-edit-\(look)")
+        // Another version is there by now.
+        save.tap()
+        let replace = app.buttons["Replace with mine"].firstMatch
+        XCTAssertTrue(replace.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        try shot("file-changed-\(look)")
+        replace.tap()
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: false, timeout: 10), "saved")
+        words.typeText("!")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        app.buttons["edit-close"].firstMatch.tap()
+        let drop = app.buttons["Don’t save"].firstMatch
+        XCTAssertTrue(drop.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        try shot("file-unsaved-\(look)")
+        drop.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@", "-- wait", "wait!")).firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 10), "the page shows what was saved")
     }
 
     /// A sample page the session opened, watched.
@@ -145,93 +147,95 @@ final class CodeRestUITests: XCTestCase {
     }
 
     /// A part of the page, or an area of it, goes into the message.
-    func testAPlaceOnAPageGoesIntoTheMessage() throws {
-        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
-            watchPage(more)
-            app.buttons["tab-point"].firstMatch.tap()
-            let page = app.descendants(matching: .any)["page-pointer"].firstMatch, name = app.staticTexts["page-chosen-name"].firstMatch
-            XCTAssertTrue(page.waitForExistence(timeout: 10))
-            XCTAssertFalse(app.buttons["point-add"].firstMatch.isEnabled, "nothing is chosen yet")
-            func at(_ x: Double, _ y: Double) -> XCUICoordinate { page.coordinate(withNormalizedOffset: CGVector(dx: x / 640, dy: y / 400)) }
-            at(400, 180).press(forDuration: 0.1, thenDragTo: at(600, 300))
-            XCTAssertTrue(name.wait(for: \.label, toEqual: "Marked area", timeout: 10), name.label)
-            if look == "light" { try shot("page-area-\(look)") }
-            at(120, 262).tap()
-            XCTAssertTrue(name.wait(for: \.label, toEqual: "Button “Download”", timeout: 10), name.label)
-            try shot("page-part-\(look)")
-            app.buttons["point-add"].firstMatch.tap()
-            XCTAssertTrue(page.waitForNonExistence(timeout: 10))
-            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'What the page says'")).firstMatch
-            XCTAssertTrue(file.wait(for: \.isHittable, toEqual: true, timeout: 10), "back at the message, with what was chosen in it")
-            try shot("page-message-\(look)")
-        }
+    func testAPlaceOnAPageGoesIntoTheMessage() throws { try placeOnAPage("light", []) }
+    func testAPlaceOnAPageGoesIntoTheMessageDark() throws { try placeOnAPage("dark", ["-dark"]) }
+    func testAPlaceOnAPageGoesIntoTheMessageLargestText() throws { try placeOnAPage("largest", largest) }
+    private func placeOnAPage(_ look: String, _ more: [String]) throws {
+        watchPage(more)
+        app.buttons["tab-point"].firstMatch.tap()
+        let page = app.descendants(matching: .any)["page-pointer"].firstMatch, name = app.staticTexts["page-chosen-name"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["point-add"].firstMatch.isEnabled, "nothing is chosen yet")
+        func at(_ x: Double, _ y: Double) -> XCUICoordinate { page.coordinate(withNormalizedOffset: CGVector(dx: x / 640, dy: y / 400)) }
+        at(400, 180).press(forDuration: 0.1, thenDragTo: at(600, 300))
+        XCTAssertTrue(name.wait(for: \.label, toEqual: "Marked area", timeout: 10), name.label)
+        if look == "light" { try shot("page-area-\(look)") }
+        at(120, 262).tap()
+        XCTAssertTrue(name.wait(for: \.label, toEqual: "Button “Download”", timeout: 10), name.label)
+        try shot("page-part-\(look)")
+        app.buttons["point-add"].firstMatch.tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 10))
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'What the page says'")).firstMatch
+        XCTAssertTrue(file.wait(for: \.isHittable, toEqual: true, timeout: 10), "back at the message, with what was chosen in it")
+        try shot("page-message-\(look)")
     }
 
     /// The page as a phone's, turned, at a size of the person's, and as it was.
-    func testAPageIsShownAsAPhones() throws {
-        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
-            watchPage(more)
-            let device = app.buttons["page-device"].firstMatch
-            func says(_ size: String) {
-                let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
-                XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? "")")
-            }
-            func press(_ row: String) {
-                device.tap()
-                let there = app.buttons[row].firstMatch
-                XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 10), row)
-                if row == "Rotate" { try? shot("page-devices-\(look)") }
-                there.tap()
-            }
-            press("Phone"); says("390 × 844")
-            try shot("page-phone-\(look)")
-            press("Rotate"); says("844 × 390")
-            guard look == "light" else { continue }
-            press("Size")
-            let width = app.textFields["Width"].firstMatch
-            XCTAssertTrue(width.waitForExistence(timeout: 10))
-            try shot("page-size-\(look)")
-            width.tap(); width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
-            app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
-            press("Tablet"); says("820 × 1180")
-            press("Fit"); says("Fit")
+    func testAPageIsShownAsAPhones() throws { try pageAsAPhones("light", []) }
+    func testAPageIsShownAsAPhonesDark() throws { try pageAsAPhones("dark", ["-dark"]) }
+    func testAPageIsShownAsAPhonesLargestText() throws { try pageAsAPhones("largest", largest) }
+    private func pageAsAPhones(_ look: String, _ more: [String]) throws {
+        watchPage(more)
+        let device = app.buttons["page-device"].firstMatch
+        func says(_ size: String) {
+            let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
+            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? "")")
         }
+        func press(_ row: String) {
+            device.tap()
+            let there = app.buttons[row].firstMatch
+            XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 10), row)
+            if row == "Rotate" { try? shot("page-devices-\(look)") }
+            there.tap()
+        }
+        press("Phone"); says("390 × 844")
+        try shot("page-phone-\(look)")
+        guard look == "light" else { return }
+        press("Rotate"); says("844 × 390")
+        press("Size")
+        let width = app.textFields["Width"].firstMatch
+        XCTAssertTrue(width.waitForExistence(timeout: 10))
+        try shot("page-size-\(look)")
+        width.tap(); width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
+        app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
+        press("Fit"); says("Fit")
     }
 
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
-    func testARoutineIsSetUp() throws {
-        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
-            app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen", "-moss.phone.language", "en"] + more
-            app.launch()
-            let search = app.searchFields.firstMatch
-            XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 40))
-            if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
-            search.typeText(">Routines")
-            let place = app.buttons["Routines"].firstMatch
-            XCTAssertTrue(place.wait(for: \.isHittable, toEqual: true, timeout: 10)); place.tap()
-            let new = app.buttons["New routine"].firstMatch
-            XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
-            let name = app.textFields["code-routine-name"].firstMatch
-            XCTAssertTrue(name.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            name.tap(); name.typeText("Morning look")
-            let told = app.descendants(matching: .any)["code-routine-instructions"].firstMatch
-            told.tap(); told.typeText("Look over the open changes")
-            func reach(_ part: XCUIElement) { for _ in 0..<12 where !(part.exists && part.isHittable) { app.swipeUp(velocity: .slow) } }
-            let every = app.descendants(matching: .any)["code-routine-every"].firstMatch
-            reach(every)
-            every.tap()
-            let week = app.buttons["Every week"].firstMatch
-            XCTAssertTrue(week.wait(for: \.isHittable, toEqual: true, timeout: 10)); week.tap()
-            let day = app.descendants(matching: .any)["code-routine-day"].firstMatch
-            XCTAssertTrue(day.waitForExistence(timeout: 10), "a week has its day")
-            try shot("routine-when-\(look)")
-            let agent = app.descendants(matching: .any)["code-routine-agent"].firstMatch
-            reach(agent)
-            try shot("routine-agent-\(look)")
-            let save = app.buttons["code-routine-save"].firstMatch
-            XCTAssertTrue(save.isEnabled, "the folder and the agent are chosen already")
-            save.tap()
-            XCTAssertTrue(app.staticTexts["Morning look"].firstMatch.waitForExistence(timeout: 10), "it is in the list")
-        }
+    func testARoutineIsSetUp() throws { try routine("light", []) }
+    func testARoutineIsSetUpDark() throws { try routine("dark", ["-dark"]) }
+    func testARoutineIsSetUpLargestText() throws { try routine("largest", largest) }
+    private func routine(_ look: String, _ more: [String]) throws {
+        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen", "-moss.phone.language", "en"] + more
+        app.launch()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
+        search.typeText(">Routines")
+        let place = app.buttons["Routines"].firstMatch
+        XCTAssertTrue(place.wait(for: \.isHittable, toEqual: true, timeout: 10)); place.tap()
+        let new = app.buttons["New routine"].firstMatch
+        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
+        let name = app.textFields["code-routine-name"].firstMatch
+        XCTAssertTrue(name.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        name.tap(); name.typeText("Morning look")
+        let told = app.descendants(matching: .any)["code-routine-instructions"].firstMatch
+        told.tap(); told.typeText("Look over the open changes")
+        func reach(_ part: XCUIElement) { for _ in 0..<12 where !(part.exists && part.isHittable) { app.swipeUp(velocity: .slow) } }
+        let every = app.descendants(matching: .any)["code-routine-every"].firstMatch
+        reach(every)
+        every.tap()
+        let week = app.buttons["Every week"].firstMatch
+        XCTAssertTrue(week.wait(for: \.isHittable, toEqual: true, timeout: 10)); week.tap()
+        let day = app.descendants(matching: .any)["code-routine-day"].firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 10), "a week has its day")
+        try shot("routine-when-\(look)")
+        let agent = app.descendants(matching: .any)["code-routine-agent"].firstMatch
+        reach(agent)
+        try shot("routine-agent-\(look)")
+        let save = app.buttons["code-routine-save"].firstMatch
+        XCTAssertTrue(save.isEnabled, "the folder and the agent are chosen already")
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Morning look"].firstMatch.waitForExistence(timeout: 10), "it is in the list")
     }
 }

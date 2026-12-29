@@ -16,6 +16,7 @@ struct FileEditor: View {
             Group {
                 if edit.failed { note(phoneText("The environment didn’t confirm the save. Your changes are still here.")) }
                 if edit.tooLarge { note(phoneText("This file is too large to save from here.")) }
+                if edit.hidden { note(phoneText("Has hidden characters")) }
                 if edit.dirty, !edit.failed, !edit.tooLarge { note(phoneText("Unsaved changes")) }
             }
             CodeEditor(edit: edit, language: (edit.path as NSString).pathExtension, theme: appearance?.theme ?? "theme", name: appearance?.name)
@@ -78,7 +79,7 @@ private struct CodeEditor: UIViewRepresentable {
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
         view.adjustsFontForContentSizeCategory = true
-        view.backgroundColor = .clear
+        view.backgroundColor = .clear; view.tintColor = .label
         view.textContainerInset = UIEdgeInsets(top: 8, left: 11, bottom: 24, right: 11)
         view.font = font; view.textColor = .label
         view.text = edit.text

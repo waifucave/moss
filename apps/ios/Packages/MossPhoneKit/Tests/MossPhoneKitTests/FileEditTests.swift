@@ -74,6 +74,11 @@ final class FileEditTests: XCTestCase {
         await edit.look()
         XCTAssertEqual(edit.text, "new words")
         XCTAssertGreaterThan(edit.version, version)
+        XCTAssertFalse(edit.hidden)
+        await client.changeSample("one\u{200b}two")
+        await edit.look()
+        XCTAssertTrue(edit.hidden, "characters that are not seen are said")
+        XCTAssertEqual(edit.text, "one\u{200b}two", "and stay as they are")
         edit.text = "mine"
         await client.changeSample("newer words")
         await edit.look()
