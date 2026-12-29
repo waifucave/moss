@@ -4,6 +4,8 @@
 // person's, and the real engine never sees it.
 import type { MossApprovalRequest } from "../../../../packages/core/src/approvals/broker";
 import { cardSay } from "../../../../packages/core/src/approvals/card-words";
+import { editCard } from "../../../../packages/core/src/bots/edit-bot";
+import { confirmChange } from "../../../../packages/core/src/settings-list/bot-tools";
 import { partCard } from "../../../../packages/core/src/plugin-host/part-connect";
 import { setUpCardOf } from "../../../../packages/core/src/plugin-host/set-up-cards";
 import { setUpList } from "../../../../packages/core/src/registry/connector-list";
@@ -200,6 +202,20 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
 export function editBotCard(now: number): Card {
   const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
   return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
+}
+
+/** What widens what bots' pages reach, asked in Juniper's conversation with the engine's own requesters: the built-in browser's proxy, and another
+ *  bot's local network. */
+export function networkCard(now: number, which: "proxy" | "bot-lan"): Card {
+  let r = { computers: [], effect: "other", ...editCard({ editor: "juniper", target: { id: "kite", name: "Kite" }, byRule: false, instructions: undefined, lines: [{ label: "Local network", was: "Off", now: "On" }] }) } as unknown as MossApprovalRequest;
+  if (which === "proxy") {
+    void confirmChange({ request: async (asked: MossApprovalRequest) => { r = asked; return false; }, origin: () => "user", session: "bot:juniper", bot: "juniper", granted: () => true } as never,
+      "Change the proxy of the built-in browser?", { Environment: "Studio", Setting: "Your proxy's address", Now: "None", To: "http://192.168.1.5:3128" });
+  }
+  return sealedCard({
+    id: `card_juniper_${which}`, kind: "change", change: "core-setting", computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null, fields: r.fields, options: r.options!,
+    say: cardSay({ card: { kind: "change", change: "core-setting", fields: r.fields, options: r.options! }, effect: r.effect, bot: "juniper", name: "Juniper", computers: [], words: r.words! }),
+  } as Omit<Card, "hash">);
 }
 
 /** A command a coding agent of Juniper's asks to run, in the shape the engine gives such a card (agents/manager.ts `cardFields`). */

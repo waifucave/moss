@@ -1176,6 +1176,10 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: `browser-settings${ja}-refused`, go, run: row(`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "http://name:password@proxy.example:3128");
         field.dispatchEvent(new Event("input", { bubbles: true }));`), press: "[data-item='browser.proxyAddress'] form button", after: `new Promise((r) => setTimeout(r, 800))` },
       { name: `browser-settings${ja}-bot`, go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 800))` },
+      // What the switch says, opened; and the cards an agent's change of either waits for.
+      { name: `browser-settings${ja}-bot-help`, go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); document.querySelector("[data-bot-lan]").closest(".ma2-row").querySelector("[data-help-mark] button").focus(); await new Promise((r) => setTimeout(r, 400)); if (!document.querySelector("[data-help-text]")) throw new Error("the question mark says nothing"); })()` },
+      { name: `browser-settings${ja}-card`, cards: "proxy", go: { bot: "juniper", panel: false, strip: false } },
+      { name: `browser-settings${ja}-card-bot`, cards: "bot-lan", go: { bot: "juniper", panel: false, strip: false } },
     ];
   }
   // A routine's form in the strip (render.ts gives the fake engine what can start one): `triggers-form` is drawn by an app from before it too (`app_from`).
