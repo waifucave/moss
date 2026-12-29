@@ -77,7 +77,7 @@ export const SETTINGS_ACTIONS = {
   "home.erase": "Erase everything here, no undo",
   "account.signOut": "Sign out here. Sign in again to reconnect",
   "account.delete": "Permanently delete the waifucave account, no undo",
-  "routine.list": "Optional bot. Create with the Routine tool",
+  "routine.list": "Optional bot. Create with CreateRoutine",
   "routine.get": "bot, id",
   "routine.edit": "bot, id, patch with schedule, name, instructions, thread (main, fork or new) or paused. Restore previous fields with routine.edit",
   "routine.runNow": "id. Runs it once now",

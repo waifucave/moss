@@ -3261,7 +3261,8 @@ export class AgentManager {
   }
 
   /** `TaskStop`: a bot stops one of its own agents (the user may stop any). */
-  async stop(sessionId: string, by: { bot?: string } = {}): Promise<void> {
+  /** `hadEnded`: it was over before this call. */
+  async stop(sessionId: string, by: { bot?: string } = {}): Promise<{ hadEnded: boolean }> {
     const view = this.#o.host.get(sessionId);
     if (!view || (view.kind !== "agent" && view.kind !== "coding")) throw new ContractError("not_found", `no agent ${sessionId}`);
     if (by.bot !== undefined && view.bot !== by.bot) throw new ContractError("refused", "a bot may stop only its own agents");
@@ -3279,6 +3280,7 @@ export class AgentManager {
     const failed = await this.#peers?.stopSettled(sessionId, { again: ended });
     if (failed?.why === "unreachable") throw new ContractError("computer_offline", `Not delivered: ${failed.computer} is off, so the stop didn't reach it; ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
     if (failed !== undefined) throw new ContractError("timeout", `Not confirmed: ${failed.computer} didn't confirm the stop, so ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
+    return { hadEnded: ended };
   }
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by
