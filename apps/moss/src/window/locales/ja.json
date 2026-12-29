@@ -327,6 +327,7 @@
     "moss.bots.checkAgain": "再確認",
     "moss.bots.repairSignIn": "ログインを修復",
     "moss.bots.keysAndSignInsYouAddHere": "追加したキーとログイン情報は他の環境でも使えます。",
+    "moss.bots.guide.defaultModel": "新しい会話には {model} を使います。「設定」›「モデル」で変更できます。",
     "moss.bots.newConversationsUseThisModel": "新しい会話にはこのモデルを使います。",
     "moss.bots.giveMeALook": "外観を選ぶ",
     "moss.bots.botName": "ボット名",
