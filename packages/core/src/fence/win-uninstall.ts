@@ -58,15 +58,18 @@ export function otherOwners(markers: readonly string[], ownerSid: string): strin
 export const LAUNCHER_KEY = "HKLM\\SOFTWARE\\sandbox-runtime";
 export const launcherFolder = (programData: string): string => P.join(programData, "sandbox-runtime");
 
-/** Which of the two weren't there before MOSS's first setup on this computer: only those are MOSS's to take away. Beside the markers, where only
- *  administrators write; a setup from before this record says nothing, and both then stay. */
-export interface LauncherRecord { readonly key: boolean; readonly folder: boolean }
+/** And its notes in a person's own app data: which folders it gave an entry on, for whom. */
+export const launcherStore = (profile: string): string => P.join(profile, "AppData", "Local", "sandbox-runtime");
+
+/** What of these wasn't there before MOSS's first setup on this computer (`stores`: the people whose notes weren't): only that is MOSS's to take
+ *  away. Beside the markers, where only administrators write; a setup from before this record says nothing, and all of it then stays. */
+export interface LauncherRecord { readonly key: boolean; readonly folder: boolean; readonly stores: readonly string[] }
 export const launcherRecordPath = (programData: string): string => P.join(programData, "MOSS Sandbox", "launcher.json");
 export function parseLauncherRecord(text: string | null): LauncherRecord {
   try {
-    const o = JSON.parse(text ?? "") as { key?: unknown; folder?: unknown };
-    return { key: o.key === true, folder: o.folder === true };
-  } catch { return { key: false, folder: false }; }
+    const o = JSON.parse(text ?? "") as { key?: unknown; folder?: unknown; stores?: unknown };
+    return { key: o.key === true, folder: o.folder === true, stores: Array.isArray(o.stores) ? o.stores.filter((x): x is string => typeof x === "string") : [] };
+  } catch { return { key: false, folder: false, stores: [] }; }
 }
 
 /** The system folders the launcher keeps shut to its accounts (its own list). Its uninstall takes ONE account's entries off them and then empties
@@ -101,6 +104,39 @@ export function removeEmptyFolders(folders: readonly string[]): string[] {
     try { rmdirSync(f); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") left.push(f); }
   }
   return left;
+}
+
+/** A person's notes of the launcher deleted when they hold nothing any more (every table empty); why not, or undefined when they are gone. */
+export async function removeLauncherStore(folder: string): Promise<string | undefined> {
+  const file = P.join(folder, "state.db");
+  try {
+    if (existsSync(file)) {
+      const { Database } = await import("bun:sqlite");
+      const db = new Database(file, { readwrite: true, create: false });
+      try {
+        for (const { name } of db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]) {
+          if (db.query(`SELECT 1 FROM "${name.replaceAll('"', '""')}" LIMIT 1`).get() !== null) return "something is noted in it";
+        }
+      } finally { db.close(true); }
+    }
+    const held = heldWait();
+    for (const f of ["state.db", "state.db-wal", "state.db-shm", ".acl-init.lock"]) held(P.join(folder, f), () => rmSync(P.join(folder, f), { force: true }));
+  } catch (e) { return (e as Error).message; }
+  return removeEmptyFolders([folder]).length > 0 ? "there are other files in it" : undefined;
+}
+
+/** Every entry of these accounts off these folders' own lists, the accounts gone or not (icacls doesn't find one that is gone). Exit 0 when none is left. */
+export function removeEntriesArgs(folders: readonly string[], sids: readonly string[]): readonly string[] {
+  for (const s of sids) if (!SID_SHAPE.test(s)) throw new Error(`not a SID: ${s}`);
+  const list = (xs: readonly string[]): string => `@(${xs.map((x) => `'${x.replaceAll("'", "''")}'`).join(",")})`;
+  return psEncodedArgs([
+    "$ErrorActionPreference='Stop'; $bad = 0",
+    `foreach ($p in ${list(folders)}) { if (-not (Test-Path -LiteralPath $p)) { continue }`,
+    "try { $d = [IO.DirectoryInfo]::new($p); $a = $d.GetAccessControl('Access')",
+    `foreach ($s in ${list(sids)}) { $a.PurgeAccessRules([Security.Principal.SecurityIdentifier]::new($s)) }`,
+    "$d.SetAccessControl($a) } catch { Write-Output ($p + ': ' + $_.Exception.Message); $bad = 1 } }",
+    "exit $bad",
+  ].join("; "));
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------

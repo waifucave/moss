@@ -36,7 +36,6 @@ import {
   isTemporaryProfile,
   icaclsDenyArgs,
   icaclsDeleteDenyArgs,
-  icaclsRemoveDenyArgs,
   mkdirArgs,
   removeDirArgs,
   claimDirArgs,
@@ -680,7 +679,6 @@ describe("the icacls/cmd shapes (measured on the VM)", () => {
     const sid = "S-1-5-21-1-2-3-1025";
     expect(icaclsDenyArgs("C:\\s", sid)).toEqual(["icacls", "C:\\s", "/deny", `*${sid}:(OI)(CI)F`]);
     expect(icaclsDeleteDenyArgs("C:\\m", sid)).toEqual(["icacls", "C:\\m", "/deny", `*${sid}:(D)`]);
-    expect(icaclsRemoveDenyArgs("C:\\s", sid)).toEqual(["icacls", "C:\\s", "/remove:d", `*${sid}`]);
   });
   test("mkdir uses encoded powershell (cmd /c quoting breaks spaced paths under Bun.spawn)", () => {
     const a = mkdirArgs("C:\\Users\\x\\Startup");

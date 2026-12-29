@@ -46,7 +46,7 @@ export {
   protectedCopyPath, isProtectedCopy, profileLaunchCheck, sandboxHomeEnv,
   setDescriptionArgs, getDescriptionArgs, descriptionMatches, principalOwner, parseWhoamiSid,
   warmUpArgs, profileQueryArgs, parseProfileImagePath as sandboxProfileImagePath, startupFolders,
-  mkdirArgs, removeDirArgs, claimDirArgs, icaclsDenyArgs, icaclsRemoveDenyArgs, isTemporaryProfile,
+  mkdirArgs, removeDirArgs, claimDirArgs, icaclsDenyArgs, isTemporaryProfile,
   installerTargetSid, psEncodedArgs, knownFolderArgs,
   sessionGrantArgs, sessionGrantInput, sessionRevokeArgs, sessionForgetArgs, sessionRestoreArgs,
   installMarkerPath, formatInstallMarker, parseInstallMarker as parseSandboxInstallMarker, markerAllowsSetup, markerAllowsRemove,

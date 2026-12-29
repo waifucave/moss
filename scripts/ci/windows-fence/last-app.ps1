@@ -35,7 +35,8 @@ function Get-Machine {
   $m["hidden account"] = @(if ($null -ne $hidden) { $hidden.GetValueNames() })
   $com = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction
   $m["COM launch restriction"] = @(if ($null -eq $com) { "none" } else { [Convert]::ToBase64String($com) })
-  $m["access list"] = @($Watched | ForEach-Object { "$_ $((Get-Acl -LiteralPath $_).Sddl)" })
+  # (Without the "this list was worked out by inheritance" flag, which Windows sets at any later write and which grants nothing.)
+  $m["access list"] = @($Watched | ForEach-Object { "$_ $((Get-Acl -LiteralPath $_).Sddl -replace 'D:(P?)(AR)?(AI)?\(', 'D:$1(')" })
   return $m
 }
 function Compare-Machine($Before, $After) {
@@ -107,7 +108,10 @@ Invoke-BotCommand "between"
 $homeBefore = Get-HomeFiles
 Invoke-Uninstaller "code"
 
-$left = @(Compare-Machine $before (Get-Machine))
+# Not the sandbox's: the apps' own data in the person's AppData and the engine's folder of links to their other computers (tree/root.ts).
+$kept = @("$ProgramDataDir\MOSS", "$env:LOCALAPPDATA\MOSS", "$env:LOCALAPPDATA\@waifucavemoss-desktop-updater", "$env:LOCALAPPDATA\@waifucavemoss-moss-updater")
+$left = @()
+foreach ($d in Compare-Machine $before (Get-Machine)) { if ($kept | Where-Object { $d -eq "folder, not there before: $_" }) { Write-Output "kept, not the sandbox's: $d" } else { $left += $d } }
 foreach ($m in $pool) {
   $st = & $srtKept status --sublayer-guid $m.sublayer | ConvertFrom-Json
   if ($st.wfp.filters -gt 0) { $left += "network filter, not there before: $($st.wfp.filters) under $($m.sublayer)" }
@@ -117,7 +121,12 @@ $sids = @($members | ForEach-Object principalSid) + $groupSid
 $places = @(Get-Item -LiteralPath $env:USERPROFILE -Force) + @(Get-ChildItem -LiteralPath $env:USERPROFILE -Force -Depth 2 -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath (Join-Path $Home1 "scratch") -Force -Recurse -ErrorAction SilentlyContinue)
 foreach ($f in $places) {
   $sddl = try { (Get-Acl -LiteralPath $f.FullName).Sddl } catch { "" }
-  foreach ($s in $sids) { if ($sddl.Contains($s)) { $left += "access entry of ${s}: $($f.FullName)"; break } }
+  foreach ($s in $sids) {
+    if (-not $sddl.Contains($s)) { continue }
+    # A file a bot's command wrote in the bot's own folder is the person's now, with its maker's name still on it: said, and no failure while they can use it.
+    if ($f.FullName.StartsWith((Join-Path $Home1 "scratch\")) -and (Get-Content -Raw -LiteralPath $f.FullName -ErrorAction SilentlyContinue)) { Write-Output "a bot's file, readable, made by ${s}: $($f.FullName) $sddl" } else { $left += "access entry of ${s}: $($f.FullName)" }
+    break
+  }
 }
 $homeAfter = Get-HomeFiles
 $lost = @($homeBefore | Where-Object { $homeAfter -notcontains $_ })

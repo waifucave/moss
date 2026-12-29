@@ -1,13 +1,14 @@
 // The Windows sandbox's end (`moss-core sandbox uninstall`): the person's half (nothing set up asks nothing, one prompt else, what is said when it
 // isn't taken away), the elevated half (the protected copy brought up to date, its `remove`, then the copy and the logs), and the records that say
 // what is MOSS's. Plain rows over folders of this test's own, on any system.
+import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ELEVATION_DECLINED } from "../../src/fence/win-first-run";
 import {
-  launcherKeyRemoveArgs, otherOwners, parseLauncherRecord, parseShutFolders, removeEmptyFolders, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, UNINSTALL_EXIT, uninstallSandbox,
+  launcherKeyRemoveArgs, launcherStore, otherOwners, parseLauncherRecord, parseShutFolders, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, UNINSTALL_EXIT, uninstallSandbox,
   type ElevatedUninstallDeps, type PersonUninstallDeps,
 } from "../../src/fence/win-uninstall";
 
@@ -134,8 +135,8 @@ describe("whose it is", () => {
     expect(otherOwners([`${SID.toLowerCase()}.json`], SID)).toEqual([]);
   });
   test("the launcher's own key and folder are MOSS's only where setup's record says so", () => {
-    expect(parseLauncherRecord('{"key":true,"folder":false}')).toEqual({ key: true, folder: false });
-    for (const t of [null, "", "{}", "[]", '{"key":"yes"}']) expect(parseLauncherRecord(t)).toEqual({ key: false, folder: false });
+    expect(parseLauncherRecord(`{"key":true,"folder":false,"stores":["${SID}"]}`)).toEqual({ key: true, folder: false, stores: [SID] });
+    for (const t of [null, "", "{}", "[]", '{"key":"yes","stores":"all"}']) expect(parseLauncherRecord(t)).toEqual({ key: false, folder: false, stores: [] });
   });
   test("the key's removal looks for anything kept in it first", () => {
     const script = Buffer.from(launcherKeyRemoveArgs().at(-1)!, "base64").toString("utf16le");
@@ -149,6 +150,33 @@ describe("whose it is", () => {
     expect(shutFoldersArgs(folders)).toContain("C:\\ProgramData\\0C:\\Users\\Public\\0C:\\Windows\\Temp");
     expect(parseShutFolders("ERROR: The system was unable to find the specified registry key or value.")).toEqual([]);
     expect(parseShutFolders("    AmbientDenies    REG_MULTI_SZ    \r\n")).toEqual([]);
+  });
+  test("the launcher's notes go when nothing is noted in them; with a note, or a file that isn't the launcher's, they stay", async () => {
+    const store = (name: string, note: boolean): string => {
+      const d = launcherStore(join(root, name));
+      mkdirSync(d, { recursive: true });
+      const db = new Database(join(d, "state.db"));
+      db.exec("PRAGMA journal_mode = WAL; CREATE TABLE brokers (pid INTEGER); CREATE TABLE holders (path TEXT)");
+      if (note) db.exec("INSERT INTO holders VALUES ('C:\\work')");
+      db.close();
+      writeFileSync(join(d, ".acl-init.lock"), "");
+      return d;
+    };
+    const empty = store("empty", false), used = store("used", true), more = store("more", false);
+    writeFileSync(join(more, "other.txt"), "x");
+    expect(await removeLauncherStore(empty)).toBeUndefined();
+    expect(existsSync(empty)).toBe(false);
+    expect(await removeLauncherStore(used)).toBe("something is noted in it");
+    expect(readdirSync(used)).toContain("state.db");
+    expect(await removeLauncherStore(more)).toBe("there are other files in it");
+    expect(readdirSync(more)).toEqual(["other.txt"]);
+    expect(await removeLauncherStore(join(root, "never"))).toBeUndefined();
+  });
+  test("entries of accounts that are gone come off by their SIDs alone; anything else is refused", () => {
+    const script = Buffer.from(removeEntriesArgs(["C:\\Users\\O'Hara\\Startup"], [SID, OTHER]).at(-1)!, "base64").toString("utf16le");
+    expect(script).toContain("'C:\\Users\\O''Hara\\Startup'");
+    expect(script).toContain(`@('${SID}','${OTHER}')`);
+    expect(() => removeEntriesArgs(["C:\\x"], ["Users"])).toThrow("not a SID");
   });
   test("a folder with something in it is never removed", () => {
     const d = join(root, "folders");
