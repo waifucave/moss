@@ -524,6 +524,7 @@ export class PairingService {
     clearTimeout(deadline);
     offData?.();
     if (conn.alpn === ALPN_PHONE_APP) {
+      await this.#parentWritten(first?.[0], conn);
       const intro = await phoneIntroduction(this.#o.registry, conn.peerKey, first);
       if (!intro || [...this.#pending.values()].some((p) => p.companion?.parent === intro.parent)) {
         this.#say("a phone's other app asked to join and was turned away: it doesn't come from an app paired here, or one is joining already");
@@ -743,6 +744,15 @@ export class PairingService {
       if (p.ownConfirm) await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down"));
       return;
     }
+  }
+
+  /** A phone has its side of a pairing a moment before this computer has written its own down, and the phone's other app may ask in that
+   *  moment. So it waits here until that is done, and is checked as ever then. Nothing is taken from it but which phone it names. */
+  async #parentWritten(parent: unknown, conn: { closed: Promise<unknown> }): Promise<void> {
+    const writing = () => [...this.#pending.values()].some((p) => p.role === "host" && p.companion === undefined && p.status === "confirmed" && p.peer?.record.id === parent);
+    let gone = false;
+    void conn.closed.then(() => { gone = true; });
+    for (let i = 0; i < 200 && !gone && writing(); i++) await new Promise<void>((r) => setTimeout(r, 50));
   }
 
   /** Both confirmed: add the device, keep the pair's credential and join the group. */
