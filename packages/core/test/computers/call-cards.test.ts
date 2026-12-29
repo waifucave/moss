@@ -205,6 +205,8 @@ describe("the call cards", () => {
     const lines = (was: string, now: string) => { const f = render({ computer: "Studio", method: "tree.patch", params: { changes: [{ path: at("a.txt"), was, now }] } })!.fields; return [(f.command as { code: string }).code, (f.detail as { rows: { label: string }[] } | undefined)?.rows.map((r) => r.label)]; };
     expect(lines("予定を確認\n", "予定を変更する。\n")).toEqual(["@@ -1,1 +1,1 @@\n-予定を確認\n+予定を変更する。", undefined]);
     expect(lines("a\n", "a\u202E\n")).toEqual(["@@ -1,1 +1,1 @@\n-a\n+a\\u{202E}", ["Written as codes"]]);
+    const deep = " ".repeat(12), wide = " ".repeat(40);
+    expect(lines(`${deep}a\n`, `${deep}b\n${wide}c\n`)).toEqual([`@@ -1,1 +1,2 @@\n-${deep}a\n+${deep}b\n+ ⟦40 spaces⟧ c`, undefined]);
     expect(lines("a\n", "a\r\n")).toEqual(["@@ -1,1 +1,1 @@\n-a\n+a", ["Line ends"]]);
   });
 

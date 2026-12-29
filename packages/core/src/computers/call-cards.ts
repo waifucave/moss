@@ -127,8 +127,9 @@ function unsafeIn(chars: readonly string[]): boolean[] {
 }
 
 /** A text as its card shows it: the characters it is, those that can't be shown safely as `\u{…}`, with how many such codes it holds, and how many line
- *  ends are CRLF. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. */
-function readable(text: string): { shown: string; codes: number; crlf: number } {
+ *  ends are CRLF. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. `changed`: the lines of a change,
+ *  whose indentation comes after their + or -. */
+function readable(text: string, changed = false): { shown: string; codes: number; crlf: number } {
   const chars = [...text], unsafe = unsafeIn(chars);
   let out = "", codes = 0, crlf = 0;
   for (let i = 0; i < chars.length; i++) {
@@ -144,7 +145,7 @@ function readable(text: string): { shown: string; codes: number; crlf: number } 
     else out += c;
   }
   out = out.replace(new RegExp(`[ \\t\\u3000]{${WHITESPACE_RUN},}`, "g"), (run, at: number, all: string) =>
-    (at === 0 || all[at - 1] === "\n") && run.length + 3 * (run.split("\t").length - 1) + (run.split("\u3000").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
+    (at === 0 || all[at - 1] === "\n" || (changed && /[+-]/.test(all[at - 1]!) && all[at - 2] === "\n")) && run.length + 3 * (run.split("\t").length - 1) + (run.split("\u3000").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
   // (A line of braille blanks looks as blank as one of spaces: in a run of such lines the marker says so, and its codes are gone from the count.)
   out = out.replace(new RegExp(`\\n(?:(?:[ \\t\\u3000]|\\\\u\\{2800\\})*\\n){${BLANK_LINES},}`, "g"), (run) => {
     codes -= run.split("\\u{2800}").length - 1;
@@ -207,7 +208,7 @@ function changesShown(changes: readonly TreePatchChange[]): { command: SealedVal
   const code = changes.map((c, i) => {
     const before = c.from?.was ?? c.was ?? "", after = c.now ?? "";
     const head = changes.length === 1 ? "" : `${i + 1}.\n`;
-    const lines = c.now === null || left <= 0 || before.length + after.length > COMPARED_MAX ? undefined : before === after ? { shown: "(its text stays as it is)\n", codes: 0, crlf: 0 } : readable(computeLineDiff(before, after, 1).patch);
+    const lines = c.now === null || left <= 0 || before.length + after.length > COMPARED_MAX ? undefined : before === after ? { shown: "(its text stays as it is)\n", codes: 0, crlf: 0 } : readable(computeLineDiff(before, after, 1).patch, true);
     if (lines !== undefined && lines.shown.length <= left) {
       left -= lines.shown.length;
       codes += lines.codes;
