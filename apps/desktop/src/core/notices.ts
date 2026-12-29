@@ -83,6 +83,15 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   let rows: NoticeRow[] = [];
   let waiting: WaitingRow[] = [];
   const reviews = new Map<string, "waiting" | "failed">();
+  /** What the open list was already said to have shown, so a "seen" that fails isn't asked over and over. */
+  const shown = new Set<string>();
+  /** The list is open: what is in it is seen, also what arrives while it is. */
+  const look = (): void => {
+    const fresh = open ? rows.filter((r) => !r.seen && !shown.has(`${r.id} ${r.at}`)) : [];
+    if (fresh.length === 0) return;
+    for (const r of fresh) shown.add(`${r.id} ${r.at}`);
+    void call("notices.seen", {}).then(refresh, refresh);
+  };
   // Keep the actual pointer target attached while the seen event refreshes the list.
   // Removing it between pointerdown and pointerup loses the person's close click.
   const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
@@ -150,7 +159,8 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   pill.addEventListener("click", () => {
     open = !open;
     draw();
-    if (open && rows.some(r => !r.seen)) void call("notices.seen", {}).then(refresh, refresh);
+    shown.clear();
+    look();
   });
   host.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !open) return;
@@ -171,6 +181,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
     rows = noticeRows(answer);
     waiting = waitingRows(answer);
     draw();
+    look();
     return ok;
   }
   async function retry(): Promise<void> {
