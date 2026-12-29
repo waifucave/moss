@@ -37,6 +37,19 @@ describe("the words of a text file", () => {
     expect(shownText(SJIS.subarray(0, 11), true)).toBe("品名,数量\n");
   });
 
+  test("a little damage, a tiny western file and EUC-JP each stay what they are", () => {
+    // UTF-8 with few letters beyond ASCII and one stray byte stays UTF-8.
+    for (const words of ["café naïve — end ", "build — ok — done ", "café "]) {
+      expect(shownText(new Uint8Array([...new TextEncoder().encode(words), 0xff]))).toBe(`${words}\ufffd`);
+    }
+    // Western text whose accents could pair into signs, and curly quotes, stay western.
+    for (const s of ["prénom;étés", "été;à côté", "Zoë;Éva;réservé"]) expect(shownText(latin(s))).toBe(s);
+    expect(shownText(new Uint8Array([0x93, 0x68, 0x69, 0x94, 0x73, 0x3b, 0x93, 0x6f, 0x6b, 0x94]))).toBe("\u201chi\u201ds;\u201cok\u201d");
+    // "品名,数量\nりんご" in EUC-JP.
+    const eucJp = new Uint8Array([0xc9, 0xca, 0xcc, 0xbe, 0x2c, 0xbf, 0xf4, 0xce, 0xcc, 0x0a, 0xa4, 0xea, 0xa4, 0xf3, 0xa4, 0xb4]);
+    expect(shownText(eucJp)).toBe("品名,数量\nりんご");
+  });
+
   test("come so from the library, shown beside and as the small preview", async () => {
     mkdirSync(outdirPath(home, "s1"), { recursive: true });
     writeFileSync(join(outdirPath(home, "s1"), "stock.csv"), SJIS);
