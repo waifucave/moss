@@ -341,8 +341,8 @@ jobs:
         working-directory: packages/core
         # private-file-flush: the secret writes' flushes and renames off the JS thread, and the stop's drain of them, on Windows'
         # own rename and flush; pairing: a device removed while its pairing is being written down.
-        # late-stage: the bundled plugins' private copy on a disk that is late (seen on Windows alone).
-        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts src/registry/tests/late-stage.test.ts
+        # late-stage, bundled-stage, placed, other-spelling: the bundled plugins' private copy, on a disk that is late and in a home by a short name.
+        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts src/registry/tests/late-stage.test.ts src/registry/tests/bundled-stage.test.ts src/registry/tests/other-spelling.test.ts src/registry/tests/placed.test.ts
 
       - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.164)
         working-directory: packages/core

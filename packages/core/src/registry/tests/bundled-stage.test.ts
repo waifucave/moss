@@ -14,6 +14,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { startPluginHost } from "../../plugin-host/daemon-host";
 import { uiPluginViews } from "../../plugin-host/ui";
+import { realPathSync } from "../../real-path";
 import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir, stageWriteWidth } from "../bundled-stage";
 import { openPluginRegistry } from "../open";
 
@@ -107,7 +108,7 @@ describe("stageBundledPluginsAsync", () => {
     expect(b.refused).toEqual(a.refused);
     expect(snapshot(join(home, "async"))).toEqual(snapshot(join(home, "sync")));
     // The digests are keyed by the real path of each one's own out folder: the same relative files and hashes.
-    const rels = (r: typeof a, out: string) => [...r.digests].map(([path, sha]) => [path.slice(realpathSync(out).length + 1).split(sep).join("/"), sha]).sort();
+    const rels = (r: typeof a, out: string) => [...r.digests].map(([path, sha]) => [path.slice(realPathSync(out).length + 1).split(sep).join("/"), sha]).sort();
     expect(rels(b, join(home, "async"))).toEqual(rels(a, join(home, "sync")));
     expect(b.digests.size).toBe(Object.keys(manifest.files).length);
     if (process.platform !== "win32") expect(statSync(join(home, "async", "good", "helper", "run.sh")).mode & 0o777).toBe(0o700);
