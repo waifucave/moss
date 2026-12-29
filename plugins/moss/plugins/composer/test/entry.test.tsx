@@ -1375,6 +1375,29 @@ describe("the composer entry", () => {
       expect(did[1]).toEqual(["organize", { id: "code-1", edit: { title: "a".repeat(199) } }]);
     });
 
+    test("every command given words it doesn't take, in Japanese, sends nothing and loses none of them", async () => {
+      const ok = () => ({ ok: true });
+      const { sends } = await mount({ ...CODING, model: "openai/gpt-6", effort: "high", backend: "moss-code" }, {
+        commands: [], onOpenMemory: () => undefined, onOpenPlugins: () => undefined, models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", efforts: ["low", "high"] }],
+        calls: calls({ compacts: true, style: { now: "Default", list: [{ name: "Default" }, { name: "Short" }] }, folders: [] }, { "session.compact": ok, "session.startOver": ok, "session.export": ok, "session.organize": ok, "session.addFolder": ok,
+          "session.points": () => ({ git: true, points: [{ id: "p1", at: 1, text: "before" }] }) }),
+      });
+      const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+      const tried: string[] = [], lost: string[] = [];
+      for (const name of ["model", "permissions", "environment", "plugins", "effort", "plan", "context", "mcp", "compact", "output-style", "rewind", "add-dir", "memory", "clear", "copy", "export", "help"]) {
+        for (const line of [`/${name} これは違う`, `/${name}`]) {
+          await type("");
+          await type(line);
+          if (screen.queryAllByRole("option").length === 0 && line === `/${name}`) continue;
+          tried.push(line);
+          if (screen.queryByRole("combobox") !== null) await enter();
+          if (line !== `/${name}` && !box().value.includes("これは違う")) lost.push(name);
+        }
+      }
+      expect(tried.length).toBeGreaterThan(20);
+      expect([lost, sends]).toEqual([[], []]);
+    });
+
     test("rename and export act on the session", async () => {
       const did: unknown[] = [];
       const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
