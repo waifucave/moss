@@ -153,10 +153,13 @@ function frameFor(item: { mount: string; url: string; ref: string; name?: string
   // permission down: so the `moss` layer's frames carry it too (the delegation only; they isolate no plugin).
   // A frame may open the microphone when a plugin of its own layer holds `microphone` (the runtime's `microphone` flag; main's
   // permission handler answers by the same layer).
+  // The app's own parts write the clipboard (a code block's Copy, /copy, "Copy path"): a frame of another origin can't unless it is
+  // handed it, and without it those buttons said Copied over nothing. A plugin's own layer is not handed it; reading stays refused to all.
   const allow = [
     item.isolated === true || item.layer === "moss" ? "cross-origin-isolated" : "",
     item.microphone === true ? "microphone" : "",
     item.autoplay === true ? "autoplay" : "",
+    item.layer === "moss" ? "clipboard-write" : "",
   ];
   frame.setAttribute("allow", allow.filter((a) => a !== "").join("; "));
   frame.referrerPolicy = "no-referrer";
