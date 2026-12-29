@@ -633,6 +633,9 @@ export class MemorySync {
     else if (unread.length > 0) this.#log(`${bot}'s memory couldn't be listed whole now (${unread.map((f) => f === "" ? "its folder" : f).join(", ")}); what is there stays as it is`);
     const seen = new Set<string>();
     const changed: string[] = [];
+    // Files seen on this disk again since the folder went (`#folderGone`): kept with the state, so one that goes from now on, also while the engine is
+    // off, is a removal.
+    let again = false;
     // Two names that fold alike (`Notes.md` and `notes.md` on a case-sensitive disk) are one file to every other
     // computer (#232's review, S2): the one this computer already tracks keeps the path, and the other becomes a
     // conflict copy beside it, so neither silently undoes the other's edits.
@@ -667,6 +670,7 @@ export class MemorySync {
       if (!read) continue;
       const hash = sha256Hex(read.data);
       if (t && t.cur.hash === hash) {
+        again ||= t.mtimeMs === undefined;
         t.mtimeMs = read.mtimeMs;
         continue;
       }
@@ -684,7 +688,7 @@ export class MemorySync {
         changed.push(key);
       }
     }
-    if (changed.length > 0) this.#save(bot);
+    if (changed.length > 0 || again) this.#save(bot);
     return changed;
   }
 

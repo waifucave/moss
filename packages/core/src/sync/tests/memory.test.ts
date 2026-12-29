@@ -3,7 +3,7 @@
 // copies; a revoked device gets nothing new after the content key's rotation; a forged writer, over-cap pushes and
 // paths that leave the bot's memory are refused; nothing is written through a link.
 import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -249,6 +249,23 @@ describe("a bot's memory across environments", () => {
     await waitFor(() => studio.read("people/ada.md") === "likes coffee");
     studio.remove("people/ada.md");
     await waitFor(() => laptop.read("people/ada.md") === undefined);
+  });
+
+  test("a memory folder that was gone and is back as it was: a file the person deletes while the engine is off goes everywhere", async () => {
+    const { studio, laptop, there, folder } = await both();
+    renameSync(folder, `${folder}-aside`);
+    studio.sync.changed(BOT);
+    await Bun.sleep(50);
+    renameSync(`${folder}-aside`, folder);
+    studio.sync.changed(BOT);
+    await Bun.sleep(50);
+    expect(there()).toBe(true);
+    studio.sync.close();
+    rmSync(join(folder, "people/ada.md"));
+    await studio.restart();
+    studio.sync.changed(BOT);
+    await waitFor(() => laptop.read("people/ada.md") === undefined);
+    expect(laptop.read("MEMORY.md")).toBe("index");
   });
 
   test("a bot deleted on one environment never gets its memory back from the other: live pushes, catch-up and a restart all refused; the other keeps its copy", async () => {
