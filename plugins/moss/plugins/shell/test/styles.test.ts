@@ -251,6 +251,8 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tab__title", "padding-block")).toBe("0.6em");
     expect(decl(".cl-tab__title", "margin-block")).toBe("-0.6em");
     expect(decl(".cl-tab__shard", "flex")).toBe("none");
+    expect([decl(".cl-tab__agent", "flex"), decl(".cl-tab__agent", "width"), decl(".cl-tab__agent", "height")]).toEqual(["none", "16px", "16px"]);
+    expect(decl(".cl-tab__agent > *", "grid-area")).toBe("1 / 1");
     expect(decl(".cl-tab__close", "flex")).toBe("none");
     // The close mark keeps its room when it is not shown, so the title does not move on hover.
     expect(decl(".cl-tab__close", "visibility")).toBe("hidden");

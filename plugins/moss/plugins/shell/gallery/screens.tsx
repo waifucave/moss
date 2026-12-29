@@ -34,6 +34,8 @@ import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/g
 import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import { CanvasBar, CanvasStart } from "../../canvas/client/entry";
 import "../../canvas/client/styles.css";
+import codexMark from "../../agent-codex/codex.svg" with { type: "text" };
+import claudeMark from "../../agent-claude-code/claude-code.svg" with { type: "text" };
 import markOnDark from "../../../../../assets/brand/moss-code/mark/shards-mark-on-dark.svg" with { type: "text" };
 import markOnLight from "../../../../../assets/brand/moss-code/mark/shards-mark-on-light.svg" with { type: "text" };
 import "../../canvas/client/new-session.css";
@@ -435,6 +437,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "look-session-icons": [".cl-sidebar", ".cl-tabs__scroll [data-agent-mark=mask]", ".cl-tab__agent [data-status=done]"],
   "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
   "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
@@ -873,6 +876,28 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (
     { id: `look-${id}`, title, notes: "1512 × 950. At the foot of the sidebar: the update's row, the line, the person's name with the plan's word, and the ring of what is used of it.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, answers: { "app.update": () => update } } } })),
   { id: "look-account-least", title: "A long name and a plan in the narrowest sidebar", notes: "1512 × 950. The name fades out; the plan's word and the ring stay whole.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, accountName: LONG_PERSON, settings: { sidebarWidth: 200 } } } },
+  { id: "look-session-icons", title: "Session icons", notes: "The app tile, the shared shard, two agent marks and a letter. Session rows have only their state.", config: {
+    start: { route: CODE_TAB, tabs: ["session-panels", "session-hub", "session-docs", "session-check", "session-read"] },
+    world: {
+      transcripts: { "session-panels": { items: CODE_ITEMS } },
+      sessionExtras: {
+        "session-panels": { backend: "moss-code" },
+        "session-hub": { backend: "codex" },
+        "session-docs": { backend: "claude-code", status: "prompting" },
+      },
+      extraSessions: [
+        { id: "session-check", kind: "coding", backend: "orchid", title: "Check labels", computer: "Studio", status: "failed", startedAt: NOW - 90000, updatedAt: NOW - 5000 },
+        { id: "session-read", kind: "coding", backend: "codex", title: "Read notes", computer: "Studio", status: "idle", startedAt: NOW - 80000, updatedAt: NOW - 6000 },
+      ],
+      sessionStates: { "session-read": "done" },
+      answers: { "agent.backends": () => ({ backends: [
+        { id: "moss-code", name: "MOSS Code", computers: [] },
+        { id: "codex", name: "Codex", icon: mark(codexMark), computers: [] },
+        { id: "claude-code", name: "Claude Code", icon: mark(claudeMark), computers: [] },
+        { id: "orchid", name: "Orchid", computers: [] },
+      ] }) },
+    },
+  } },
   { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: LOOK_TABS },
   { id: "look-tab-cross", title: "The pointer on another session's tab", notes: "1512 × 950. The tab under the pointer shows its cross too, at the place the open one has it; no tab and no name moves.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-tab[data-tab="session-docs"] .cl-tab__close' }) },
   { id: "look-tab-cross-panel", title: "The pointer on another tab of the panel", notes: "1512 × 950. The same in the panel's row.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-panel-tabs .cl-tab:not([data-active]) .cl-tab__close' }) },
