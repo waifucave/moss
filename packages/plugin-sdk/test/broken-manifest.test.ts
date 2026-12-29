@@ -2,7 +2,7 @@
 // folder holds, and the Plugins page shows what it says.
 import { describe, expect, test } from "bun:test";
 import { pluginParts } from "../src/manifest/parts";
-import { validateManifest } from "../src/manifest/validate";
+import { agentDefinitionsOf, fillsLine, plainLine, validateManifest } from "../src/manifest/validate";
 
 const base = { manifest: 1, id: "sample-notes", name: "Sample notes", description: "Invented for this test.", version: "1.0.0", engines: { moss: "^1.0.0" } };
 const host = { entry: "host/index.ts", process: "own" };
@@ -55,5 +55,24 @@ describe("the parts of a broken manifest are listed, not thrown", () => {
   test("a locale whose `lang` is an object", () => {
     const parts = pluginParts({ id: "sample-bot", contributes: { bot: { name: "Sample" }, locales: [{ lang: odd, file: "locales/xx.json" }, { lang: "ja", file: "locales/ja.json" }] } });
     expect(parts.inside.map((p) => p.key)).toEqual([`locales:{"toString":1,"valueOf":2}`, "locales:ja"]);
+  });
+});
+
+describe("words cut for a card are cut between characters", () => {
+  const EMOJI = "😀"; // two UTF-16 units
+
+  test("a point's title with an emoji at the 80th unit", () => {
+    expect(plainLine(`${"t".repeat(79)}${EMOJI} more`, 80)).toBe("t".repeat(79));
+    expect(fillsLine({ by: "Sample", title: `${"t".repeat(79)}${EMOJI} more`, ok: "It lists your notes." }).isWellFormed()).toBe(true);
+  });
+
+  test("an agent's name with an emoji at the 80th unit", () => {
+    const [agent] = agentDefinitionsOf({ contributes: { agents: [{ id: "helper", name: `${"n".repeat(79)}${EMOJI} more` }] } } as never);
+    expect(agent!.name).toBe("n".repeat(79));
+  });
+
+  test("a refused value quoted in a finding", () => {
+    const text = refused({ ...base, host: { ...host, outside: { programs: [`${"x".repeat(79)}${EMOJI} y`] } } }).join("\n");
+    expect(text).toContain(`"${"x".repeat(79)}…" isn't a program`);
   });
 });

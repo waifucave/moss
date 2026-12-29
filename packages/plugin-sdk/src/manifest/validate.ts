@@ -9,7 +9,7 @@
 // the plugin runs. A child that fails is invalid alone (`validateTree`).
 import type { z } from "zod";
 import {
-  BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, isAnyPluginId, isPluginId, type ValidationIssue,
+  BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, cutText, isAnyPluginId, isPluginId, type ValidationIssue,
 } from "@waifucave/moss-protocol";
 import { capabilityOkText, isCapability, parseCapability, parseSettingHost } from "../catalogs/capabilities";
 import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint } from "../catalogs/retired";
@@ -159,7 +159,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  *  `String(v)`: a JSON object may hold a `toString` key of its own, and `String` then throws. */
 const shown = (v: unknown): string => {
   const text = typeof v === "string" ? v : JSON.stringify(v) ?? typeof v;
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+  return text.length > 80 ? `${cutText(text, 80)}…` : text;
 };
 
 interface FlatIssue { path: Seg[]; message: string }
@@ -1627,7 +1627,7 @@ const FILLS_NAME_MAX = 80;
 /** Text as one plain line: control, line-break, zero-width, direction-mark and direction-override characters to one
  *  space, runs of space to one, trimmed and cut to `max`. A declarer's words are shown as text, never as markup. */
 export function plainLine(s: string, max: number): string {
-  return s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return cutText(s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim(), max);
 }
 
 /** One filler's line for a point with `fills`, attributed to its declarer so it can't pass as MOSS's words: a
@@ -2295,7 +2295,7 @@ export function readOnlyOkLines(r: { server: string; tools: readonly string[] },
  *  file its instructions are in. */
 export function agentDefinitionsOf(m: Manifest | undefined): { id: string; name: string; file?: string }[] {
   const list = (m?.contributes as { agents?: (string | { id: string; name?: unknown; instructions?: string })[] } | undefined)?.agents ?? [];
-  const plain = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
+  const plain = (t: string) => cutText(t.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim(), 80).trim();
   return list.map((e) => {
     if (typeof e === "string") {
       const id = e.split("/").pop()!.replace(/\.md$/i, "");
