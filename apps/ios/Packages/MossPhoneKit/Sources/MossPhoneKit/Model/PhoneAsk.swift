@@ -8,15 +8,15 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
         switch self {
         case .noWords: "There was nothing to send."
         case .notPaired: "This phone isn't paired yet. Open MOSS to pair it."
-        case .unreachable(let name): "Can't reach \(name). Is it on?"
-        case .forgotten(let name): "\(name) isn't paired with this phone any more. Open MOSS to pair it again."
+        case .unreachable(let name): phoneText("Can't reach {0}. Is it on?", name)
+        case .forgotten(let name): phoneText("{0} isn't paired with this phone any more. Open MOSS to pair it again.", name)
         case .hostGone: "That bot's environment isn't paired with this phone any more."
         case .botGone: "That bot isn't there any more."
         case .noBots: "There are no bots yet. Open MOSS to make one."
         case .notSent: "Your message wasn't sent. Try it in MOSS."
         }
     }
-    public var localizedStringResource: LocalizedStringResource { "\(words)" }
+    public var localizedStringResource: LocalizedStringResource { "\(phoneText(words))" }
 }
 
 /// Asks a bot from outside the app. The message goes the message box's own way (`ConversationModel.send`), over the app's own link. A
@@ -36,10 +36,10 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
         public func words(_ bot: String) -> String {
             switch self {
             case .answered(let text): text
-            case .working: "\(bot) is on it."
-            case .asks: "\(bot) needs you. Open MOSS."
-            case .silent: "\(bot) finished without an answer."
-            case .notDelivered: "\(bot) didn't get your message. Try it in MOSS."
+            case .working: phoneText("{0} is on it.", bot)
+            case .asks: phoneText("{0} needs you. Open MOSS.", bot)
+            case .silent: phoneText("{0} finished without an answer.", bot)
+            case .notDelivered: phoneText("{0} didn't get your message. Try it in MOSS.", bot)
             }
         }
     }

@@ -88,6 +88,18 @@ final class TypedPlacesTests: XCTestCase {
         XCTAssertEqual(model.host.notes["plugin:moss/github"], "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
     }
 
+    // MARK: Lines said outside Settings
+
+    func testPairingDictationSiriAndAFilesSizeAreSaidInJapanese() {
+        japanese()
+        XCTAssertEqual(PairingError.openInOtherApp(.code).message, "これはMOSS Codeのコードです。この端末でMOSS Codeを開いてペアリングしてください。")
+        XCTAssertEqual(PairingError.expired.message, "コードの期限が切れました。環境で新しいコードを表示してください。")
+        XCTAssertEqual(DictationRefusal.language("Deutsch").title, "Deutschの音声入力は使えません")
+        XCTAssertEqual(DoorRefusal.unreachable("Studio").words, "Studioに接続できません。電源は入っていますか。")
+        XCTAssertEqual(PhoneAsk.Outcome.asks.words("Juniper"), "Juniperがあなたを待っています。MOSSを開いてください。")
+        XCTAssertTrue(KeptFiles.words(61_000_000, of: 96_000_000).contains(" / "))
+    }
+
     // MARK: Routines
 
     /// At the largest letters the name wraps, and Return starts a new line in it.
