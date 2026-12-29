@@ -81,6 +81,9 @@ export function parseShutFolders(out: string): string[] {
   const m = new RegExp(`^\\s*${SHUT_FOLDERS_VALUE}\\s+REG_MULTI_SZ\\s+(.*?)\\s*$`, "im").exec(out);
   return m === null ? [] : m[1]!.split("\\0").filter((x) => x !== "");
 }
+/** Whether the list is given back once the accounts' loop has ended: when it stopped part way (the accounts that are left still have their entries, and the
+ *  next run takes them off by this list), and while another person's accounts are shut out of the same folders. */
+export const shutFoldersNeeded = (o: { shut: readonly string[]; stopped: boolean; others: number }): boolean => o.shut.length > 0 && (o.stopped || o.others > 0);
 export const shutFoldersArgs = (folders: readonly string[]): readonly string[] => ["reg", "add", LAUNCHER_KEY, "/v", SHUT_FOLDERS_VALUE, "/t", "REG_MULTI_SZ", "/d", folders.join("\\0"), "/f"];
 
 /** The key deleted when nothing is kept in it any more: no value but an empty list, no key but the launcher's own three, empty. Exit 0 gone, 5 in use. */

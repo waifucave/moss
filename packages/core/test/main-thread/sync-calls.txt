@@ -793,7 +793,7 @@ fence/git-bash.ts | existsSync | 1 | kept sync: a shell's program file, never a 
 fence/git-bash.ts | programAnswer | 1 | kept sync: only where Windows' own registry call gives nothing; reg.exe on the registry, 5 s at most, kept for 30 s
 fence/git-bash.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/git-config.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
-fence/git-config.ts | programAnswer | 1 | kept sync: git has read the texts ahead, beside the main thread (`readAheadWithGit`); asked here only when a file changed between that and the check, 10 s at most, then MOSS's own reader
+fence/git-config.ts | programAnswer | 1 | kept sync: git has read the texts ahead, beside the main thread (`readAheadWithGit`); asked here only when a file changed between that and the check, or by the spawner's own `recheck`, which nothing in the engine calls; 10 s at most, then MOSS's own reader
 fence/git-config.ts | rmSync | 1 | NOT YET JUDGED (LS)
 fence/git-config.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 fence/holder-folders.ts | lstatSync | 1 | NOT YET JUDGED (LS)

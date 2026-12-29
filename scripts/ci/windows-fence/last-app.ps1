@@ -36,7 +36,11 @@ function Get-Machine {
   $com = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction
   $m["COM launch restriction"] = @(if ($null -eq $com) { "none" } else { [Convert]::ToBase64String($com) })
   # (Without the "this list was worked out by inheritance" flag, which Windows sets at any later write and which grants nothing.)
-  $m["access list"] = @($Watched | ForEach-Object { "$_ $((Get-Acl -LiteralPath $_).Sddl -replace 'D:(P?)(AR)?(AI)?\(', 'D:$1(')" })
+  $m["access list"] = @(foreach ($w in $Watched) {
+    $sddl = (Get-Acl -LiteralPath $w).Sddl
+    $flags = [regex]'D:(P?)(?:AR)?(?:AI)?(?=[(])'
+    "$w " + $flags.Replace($sddl, 'D:$1', 1)
+  })
   return $m
 }
 function Compare-Machine($Before, $After) {
@@ -110,8 +114,8 @@ Invoke-Uninstaller "code"
 
 # Not the sandbox's: the apps' own data in the person's AppData and the engine's folder of links to their other computers (tree/root.ts).
 $kept = @("$ProgramDataDir\MOSS", "$env:LOCALAPPDATA\MOSS", "$env:LOCALAPPDATA\@waifucavemoss-desktop-updater", "$env:LOCALAPPDATA\@waifucavemoss-moss-updater")
-$left = @()
-foreach ($d in Compare-Machine $before (Get-Machine)) { if ($kept | Where-Object { $d -eq "folder, not there before: $_" }) { Write-Output "kept, not the sandbox's: $d" } else { $left += $d } }
+function Get-Left { foreach ($d in Compare-Machine $before (Get-Machine)) { if ($kept | Where-Object { $d -eq "folder, not there before: $_" }) { Write-Host "kept, not the sandbox's: $d" } else { $d } } }
+$left = @(Get-Left)
 foreach ($m in $pool) {
   $st = & $srtKept status --sublayer-guid $m.sublayer | ConvertFrom-Json
   if ($st.wfp.filters -gt 0) { $left += "network filter, not there before: $($st.wfp.filters) under $($m.sublayer)" }
@@ -140,3 +144,13 @@ Write-Output "left in Windows after the last app was removed: $($left.Count)"
 $left | ForEach-Object { Write-Output "  LEFT: $_" }
 if ($left.Count -gt 0 -or $lost.Count -gt 0) { throw "the last uninstall left $($left.Count) thing(s) of the sandbox's setup and lost $($lost.Count) file(s) of the person's" }
 Write-Output "nothing of the sandbox's setup is left, and the person's home is whole"
+
+# What the uninstaller tells a person to do when the sandbox stayed (they answered No, or it failed): with no app installed any more, the engine's copy
+# in the home takes it away by the same command. The sandbox is set up once more, by that copy, and removed by it.
+$p = Start-Process -FilePath $homeEngine -ArgumentList "sandbox first-run --owner $Sid" -Verb RunAs -WindowStyle Hidden -PassThru -Wait
+if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Marker)) { throw "the home's engine didn't set the sandbox up again (exit $($p.ExitCode))" }
+$code = Invoke-Limited "the command the uninstaller names, with both apps gone" $homeEngine @("sandbox", "uninstall") 900
+$left = @(Get-Left)
+$left | ForEach-Object { Write-Output "  LEFT: $_" }
+if ($code -ne 0 -or $left.Count -gt 0) { throw "the command the uninstaller names exited $code and left $($left.Count) thing(s)" }
+Write-Output "the command the uninstaller names leaves nothing either"

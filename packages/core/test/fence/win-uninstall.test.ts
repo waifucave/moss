@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ELEVATION_DECLINED } from "../../src/fence/win-first-run";
 import {
-  launcherKeyRemoveArgs, launcherStore, otherOwners, parseLauncherRecord, parseShutFolders, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, UNINSTALL_EXIT, uninstallSandbox,
+  launcherKeyRemoveArgs, launcherStore, otherOwners, parseLauncherRecord, parseShutFolders, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, shutFoldersNeeded, UNINSTALL_EXIT, uninstallSandbox,
   type ElevatedUninstallDeps, type PersonUninstallDeps,
 } from "../../src/fence/win-uninstall";
 
@@ -150,6 +150,13 @@ describe("whose it is", () => {
     expect(shutFoldersArgs(folders)).toContain("C:\\ProgramData\\0C:\\Users\\Public\\0C:\\Windows\\Temp");
     expect(parseShutFolders("ERROR: The system was unable to find the specified registry key or value.")).toEqual([]);
     expect(parseShutFolders("    AmbientDenies    REG_MULTI_SZ    \r\n")).toEqual([]);
+  });
+  test("a removal that stopped part way keeps the list for its next run, and another person's accounts keep it too; else it isn't given back", () => {
+    const shut = ["C:\\ProgramData"];
+    expect(shutFoldersNeeded({ shut, stopped: true, others: 0 })).toBe(true);
+    expect(shutFoldersNeeded({ shut, stopped: false, others: 1 })).toBe(true);
+    expect(shutFoldersNeeded({ shut, stopped: false, others: 0 })).toBe(false);
+    expect(shutFoldersNeeded({ shut: [], stopped: true, others: 1 })).toBe(false);
   });
   test("the launcher's notes go when nothing is noted in them; with a note, or a file that isn't the launcher's, they stay", async () => {
     const store = (name: string, note: boolean): string => {
