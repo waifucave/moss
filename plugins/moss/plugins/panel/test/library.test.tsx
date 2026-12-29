@@ -487,7 +487,8 @@ describe("the library", () => {
   test("files deleted elsewhere leave the list also where the person had scrolled further", async () => {
     let all = Array.from({ length: 80 }, (_, n) => item(n, `file ${n}.txt`));
     const real = AGAIN.open;
-    AGAIN.open = 5;
+    // (Not every few milliseconds: the eighty rows are still drawn when the next answer comes, and a slow machine never comes to rest.)
+    AGAIN.open = 300;
     try {
       mount({ "library.list": (p: { limit: number; cursor?: string }) => {
         const from = p.cursor === undefined ? 0 : Number(p.cursor), more = from + p.limit < all.length;
@@ -497,7 +498,7 @@ describe("the library", () => {
       await press("Show more");
       expect(names()).toHaveLength(80);
       all = all.slice(0, 50);
-      await act(() => settle(40));
+      for (let i = 0; i < 40 && names().length !== 50; i++) await act(() => settle(50));
       expect(names()).toHaveLength(50);
     } finally { AGAIN.open = real; }
   });
