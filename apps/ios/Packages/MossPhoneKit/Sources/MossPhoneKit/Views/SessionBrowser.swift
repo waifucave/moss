@@ -29,7 +29,7 @@ struct SessionBrowser: View {
         List {
             Section(phoneText("On {0}", row.computer)) {
                 TextField("https://", text: $address).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .submitLabel(.go).onSubmit { go(address) }
+                    .submitLabel(.go).onSubmit { go(address) }.accessibilityIdentifier("browser-address")
                 Button("Open in session") { go(address) }.disabled(Self.webAddress(address) == nil || busy)
                 if busy { ProgressView() }
             }

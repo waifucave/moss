@@ -141,7 +141,7 @@ final class CodeRestUITests: XCTestCase {
     /// A sample page the session opened, watched.
     private func watchPage(_ more: [String]) {
         open("Browser", more)
-        let address = app.textFields.firstMatch
+        let address = app.textFields["browser-address"].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         address.tap(); address.typeText("https://example.com/reports/q3")
         app.buttons["Open in session"].firstMatch.tap()
