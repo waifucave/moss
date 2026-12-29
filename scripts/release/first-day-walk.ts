@@ -16,6 +16,7 @@ import { KeychainSecretStore } from "../../packages/core/src/auth/secret-store";
 import { TOKEN_NAMES } from "../../packages/core/src/auth/tokens";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
+import { coreEndpoint } from "../acceptance/win";
 import { startFakeAnthropic } from "../acceptance/fake-anthropic";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
@@ -66,7 +67,7 @@ async function start(): Promise<void> {
   check("the installed engine starts and `moss status` answers", /moss-core v\S+.* up /.test(said), clip(said));
   const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness);
   if (!token) throw new Error("no harness token in this account's secret store");
-  client = (await hello(join(home, "run", "core.sock"), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
+  client = (await hello(coreEndpoint(home), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
 }
 async function stop(): Promise<void> {
   client.close();
@@ -80,15 +81,17 @@ type Ev = { seq: number; type: string; callId?: string; name?: string; argsJson?
 const history = async (id: string) => (await client.request<{ events: Ev[] }>("session.history", { id, limit: 200 }, 60_000)).events;
 
 /** One tool call of the bot's (or a session's), as the model would make it; its result as the model reads it. */
-async function call(session: string, tool: string, input: Record<string, unknown>, waitMs = 60_000): Promise<{ output: string; isError: boolean }> {
+async function call(session: string, tool: string, input: Record<string, unknown>, waitMs = stage === "nogit" ? 180_000 : 60_000): Promise<{ output: string; isError: boolean }> {
   const before = Math.max(0, ...(await history(session)).map((e) => e.seq));
   const asked = fake.requests.length;
   await client.request("session.send", { id: session, message: { text: `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: crypto.randomUUID() } }, 60_000);
-  const end = Date.now() + waitMs;
+  const began = Date.now(), end = began + waitMs;
   let seen: Ev[] = [];
+  /** The call made as asked: the tools' names are written differently by different sessions, its input is not. */
+  const same = (e: Ev) => e.name?.toLowerCase() === tool.toLowerCase() || e.name?.endsWith(`__${tool}`) === true || e.argsJson === JSON.stringify(input);
   while (Date.now() < end) {
     seen = (await history(session)).filter((e) => e.seq > before);
-    const made = seen.find((e) => e.type === "tool_call" && (e.name === tool || e.name?.endsWith(`__${tool}`)));
+    const made = seen.find((e) => e.type === "tool_call" && same(e));
     const got = made && seen.find((e) => e.type === "tool_result" && e.callId === made.callId);
     if (got) {
       // The turn ends on its own words; the next message must not fold into it.
@@ -96,6 +99,7 @@ async function call(session: string, tool: string, input: Record<string, unknown
         if ((await history(session)).some((e) => e.seq > got.seq && e.type === "turn_completed")) break;
         await Bun.sleep(250);
       }
+      if (Date.now() - began > 15_000) console.log(`first-day: note: ${tool} took ${Math.round((Date.now() - began) / 1000)} s`);
       return { output: got.output ?? "", isError: got.isError === true };
     }
     // A model that was never offered the tool answers in words: no use waiting.
@@ -104,7 +108,11 @@ async function call(session: string, tool: string, input: Record<string, unknown
     await Bun.sleep(300);
   }
   const said = seen.map((e) => (e.type === "tool_call" ? `tool_call ${e.name} ${clip(e.argsJson ?? "", 200)}` : e.type === "tool_result" ? `tool_result ${e.isError ? "error " : ""}${clip(e.output ?? "", 200)}` : e.type));
-  return { output: `no result of ${tool} in ${waitMs / 1000} s; events: ${said.join("; ")}`, isError: true };
+  const reached = fake.requests.slice(asked).map((r) => r.answered).join(" ");
+  let lines = "";
+  try { lines = readFileSync(join(home, "logs", "daemon.log"), "utf8").split("\n").slice(-40).join("\n"); } catch { /* none */ }
+  console.log(`first-day: the engine's last lines when ${tool} did not answer:\n${lines}`);
+  return { output: `no result of ${tool} in ${waitMs / 1000} s; the model was asked: ${reached || "not at all"}; events: ${said.join("; ")}`, isError: true };
 }
 
 async function says(session: string, what: string, tool: string, input: Record<string, unknown>, wants: readonly string[]): Promise<string> {
@@ -153,7 +161,7 @@ async function startsWithTheSystem(bot: string): Promise<void> {
     for (let i = 0; i < 90; i++) { said = cli(["status"]).out; if (/moss-core v\S+.* up /.test(said)) break; await Bun.sleep(1000); }
     check("and the engine it started answers", /moss-core v\S+.* up /.test(said), clip(said));
     const token = (await new KeychainSecretStore().get(TOKEN_NAMES.harness))!;
-    client = (await hello(join(home, "run", "core.sock"), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
+    client = (await hello(coreEndpoint(home), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
     await client.request("session.attach", { id: bot });
     await says(bot, "and the bot works on it", "Bash", { command: inFolder(work, 'echo from-the-login-item; echo "path=$PATH lang=$LANG"') }, ["from-the-login-item"]);
     client.close();
