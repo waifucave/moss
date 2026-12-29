@@ -25,6 +25,23 @@ data class Attached(val picture: Boolean, val path: String, val name: String = "
     }
 }
 
+/** Which text this was, without holding it twice. */
+internal fun markOf(text: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+/**
+ * A message sent and not yet answered for: the id it went under, so that sending it again after the app was ended is never a
+ * second one, and what it answered. Its words stay in the draft; only their [mark] is here.
+ */
+data class Sending(val id: String, val mark: String, val waits: Boolean, val reply: String? = null, val piece: String? = null, val pieceWords: String? = null) {
+    internal fun words() = listOf(id, mark, waits.toString(), reply.orEmpty(), piece.orEmpty(), pieceWords.orEmpty()).joinToString("\u0001")
+
+    companion object {
+        internal fun of(words: String): Sending? = words.split("\u0001", limit = 6).takeIf { it.size == 6 }
+            ?.let { (id, mark, waits, reply, piece, text) -> Sending(id, mark, waits.toBoolean(), reply.ifEmpty { null }, piece.ifEmpty { null }, text.ifEmpty { null }) }
+    }
+}
+
 /**
  * Unsent conversation drafts kept in memory per `(hostID, sessionID)` so switching hosts keeps each host's drafts
  * separate without writing message text to disk. Android may end the app's process while it is put away: the drafts and quotes
@@ -55,6 +72,13 @@ class HostDraftStore {
         if (value == null) forms.remove(id) else forms[id] = value
     }
 
+    private val sending = HashMap<String, Sending>()
+    fun sending(hostID: String, sessionID: String): Sending? = sending[key(hostID, sessionID)]
+    fun setSending(value: Sending?, hostID: String, sessionID: String) {
+        val id = key(hostID, sessionID)
+        if (value == null) sending.remove(id) else sending[id] = value
+    }
+
     private val attached = HashMap<String, List<Attached>>()
     fun attached(hostID: String, sessionID: String): List<Attached> = attached[key(hostID, sessionID)].orEmpty()
     fun setAttached(value: List<Attached>, hostID: String, sessionID: String) {
@@ -78,7 +102,7 @@ class HostDraftStore {
     /** What is held for a session that is gone: its words, its quote, the answer begun there. */
     fun forget(hostID: String, sessionID: String) { val gone = key(hostID, sessionID); drop { it == gone } }
 
-    private fun held(): Set<String> = drafts.keys + quotes.keys + answers.keys + attached.keys
+    private fun held(): Set<String> = drafts.keys + quotes.keys + answers.keys + attached.keys + sending.keys
 
     private fun drop(gone: (String) -> Boolean) {
         drafts.keys.removeAll(gone)
@@ -86,6 +110,7 @@ class HostDraftStore {
         answers.keys.removeAll(gone)
         attached.keys.filter(gone).forEach { attached.remove(it)?.forEach(Attached::deleteFiles) }
         forms.keys.removeAll(gone)
+        sending.keys.removeAll(gone)
     }
 
     /** Words of environments this phone is no longer paired with go; nothing does where the phone can't list them. */
@@ -132,7 +157,8 @@ class HostDraftStore {
         var room = SAVED_LETTERS
         val files = attached.flatMap { (key, all) -> all.map { Triple(if (it.picture) PICTURE else FILE, key, it.words()) } }
         val typed = forms.map { Triple(FORM, it.key, it.value) }
-        return (files + drafts.map { Triple(DRAFT, it.key, it.value) } + quotes.map { Triple(QUOTE, it.key, it.value) } + typed).flatMap { (kind, key, words) ->
+        val onItsWay = sending.map { Triple(SENDING, it.key, it.value.words()) }
+        return (onItsWay + files + drafts.map { Triple(DRAFT, it.key, it.value) } + quotes.map { Triple(QUOTE, it.key, it.value) } + typed).flatMap { (kind, key, words) ->
             if (words.length > room) emptyList() else { room -= words.length; listOf(kind, key, words) }
         }
     }
@@ -145,6 +171,7 @@ class HostDraftStore {
         private const val PICTURE = "picture"
         private const val FILE = "file"
         private const val FORM = "form"
+        private const val SENDING = "sending"
 
         internal fun of(saved: List<String>) = HostDraftStore().apply {
             saved.chunked(3).filter { it.size == 3 }.forEach { (kind, key, words) ->
@@ -152,6 +179,7 @@ class HostDraftStore {
                     QUOTE -> quotes[key] = words
                     DRAFT -> drafts[key] = words
                     FORM -> forms[key] = words
+                    SENDING -> Sending.of(words)?.let { sending[key] = it }
                     else -> Attached.of(kind == PICTURE, words)?.let { attached[key] = attached[key].orEmpty() + it }
                 }
             }

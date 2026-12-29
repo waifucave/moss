@@ -127,9 +127,12 @@ class ConversationModel(
                                 val reply: String?, val on: HeldBubble?)
     private data class Failed(val message: Outgoing, val id: String, val waits: Boolean)
     private var failed by mutableStateOf<Failed?>(null)
-    val failedSend: Pair<String, String>? get() = failed?.takeIf {
-        anew == null && question == null && it.message == outgoing()
-    }?.let { it.message.text to it.id }
+    private fun markOfMessage(it: Outgoing) = markOf(listOf(it.session, it.text, it.images.joinToString("\u0002"), it.files.joinToString("\u0002")).joinToString("\u0001"))
+    /** The try that [now] is another try of, if it is one: it goes under that try's id, and answers what that answered. */
+    private fun failedFor(now: Outgoing): Failed? = failed?.takeIf { it.message == now }
+        ?: carried?.takeIf { it.mark == markOfMessage(now) && (answering == null || now.reply == it.reply) }
+            ?.let { Failed(now.copy(reply = it.reply, on = it.piece?.let { piece -> HeldBubble(piece, it.pieceWords) }), it.id, it.waits) }
+    val failedSend: Pair<String, String>? get() = (if (anew == null && question == null) failedFor(outgoing()) else null)?.let { it.message.text to it.id }
     private var failedTurn by mutableStateOf<Long?>(null)
     private var retriedThrough = -1L
     var retryingTurn by mutableStateOf(false)
@@ -221,6 +224,8 @@ class ConversationModel(
         draftStore?.setQuote(quote, hostID, draftSessionID)
     }
 
+    /** What was on its way when the app was ended: its id and what it answered. Its words are the ones in the box. */
+    private var carried by mutableStateOf(draftStore?.sending(hostID, draftSessionID))
     private var _draft by mutableStateOf(draftStore?.draft(hostID, draftSessionID) ?: "")
     var draft: String
         get() = _draft
@@ -735,6 +740,7 @@ class ConversationModel(
         runningActions = emptySet()
         asks(null)
         failed = null
+        carried = null
         errorText = notice
     }
 
@@ -802,8 +808,13 @@ class ConversationModel(
         val sent = draft
         val sentQuote = quote
         val to = answering
-        val message = outgoing()
-        val id = failed?.takeIf { it.message == message }?.id ?: makeID()
+        val written = outgoing()
+        val before = failedFor(written)
+        val message = before?.message ?: written
+        val id = before?.id ?: makeID()
+        // Held before it goes: the app may be ended before the environment answers, and it must not arrive twice.
+        carried = null
+        draftStore?.setSending(Sending(id, markOfMessage(message), waits, message.reply, message.on?.piece, message.on?.words), hostID, draftSessionID)
         val previousFailure = failedTurn
         val sentImages = staged
         val sentFiles = stagedFiles
@@ -826,6 +837,7 @@ class ConversationModel(
             dropCopies()
             errorText = null
             failed = null
+            draftStore?.setSending(null, hostID, draftSessionID)
             nextHint()
             true
         } catch (e: Exception) {
@@ -1464,7 +1476,7 @@ class ConversationModel(
 
     /** Only the very same message. A new question or a newly offered command must never take a retry. */
     suspend fun retry() {
-        if (canSend && failedSend != null) deliver(failed?.waits == true && isRunning && box != null)
+        if (canSend && failedSend != null) deliver(failedFor(outgoing())?.waits == true && isRunning && box != null)
     }
 
     suspend fun stop() {
