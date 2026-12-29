@@ -20,8 +20,8 @@ const signingJwks = JSON.stringify({
 
 const ANON_KEY = "test-anon-key";
 const SERVICE_ROLE_KEY = "test-service-role-key";
-/** What the deletion told the fake services (hooks, push, the handshake), and whether they answer. */
-const erases: { host: string; path: string; method: string; claims: Record<string, unknown> }[] = [];
+/** What a deletion or a revoke told the fake services (hooks, push, the handshake), and whether they answer. */
+const erases: { host: string; path: string; method: string; claims: Record<string, unknown>; token?: string }[] = [];
 let servicesDown = false;
 let adminDown = false;
 const sessions = new Map<string, { id: string; anonymous: boolean }>();
@@ -74,7 +74,7 @@ async function fakeSupabase(request: Request): Promise<Response> {
   return json({ msg: "not found" }, 404);
 }
 
-/** The other services' account wipe, recorded with the token's claims (read, not verified: the services' own tests
+/** The other services' account wipe and a removed device's, recorded with the token's claims (read, not verified: the services' own tests
  *  check the erase token; this checks what was sent). */
 async function fakeService(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -91,7 +91,7 @@ async function fakeService(request: Request): Promise<Response> {
   } catch {
     // recorded as sent
   }
-  erases.push({ host: url.host, path: url.pathname, method: request.method, claims });
+  erases.push({ host: url.host, path: url.pathname, method: request.method, claims, token });
   return new Response(null, { status: 204 });
 }
 
