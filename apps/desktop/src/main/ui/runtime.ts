@@ -2001,7 +2001,7 @@ export class UiRuntime {
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
     const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
-    if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
+    if (access !== undefined && element === "field:summary") return accessFieldPage({ language: this.language, cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
       const summary = this.summaryOf(card);
       return summary?.step === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "step", summary, tokens });
@@ -2015,13 +2015,13 @@ export class UiRuntime {
     }
     if (element === "field:what") {
       // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
-      const pair = pairFieldPage({ cardId: card.id, token, fields: card.fields, tokens });
+      const pair = pairFieldPage({ language: this.language, cardId: card.id, token, fields: card.fields, tokens });
       if (pair !== undefined) return pair;
     }
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
-      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
+      return fieldPage({ language: this.language, cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
         ...(card.kind !== "tool" && card.kind !== "agent-permission" ? { titled: true } : {}) });
     }
     if (element.startsWith("button:")) {

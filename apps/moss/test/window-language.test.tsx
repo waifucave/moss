@@ -108,3 +108,17 @@ test("MOSS chooses a language through the environment's settings and redraws its
     expect(S.title).toBe("Settings");
   } finally { await act(async () => { view.unmount(); }); container.remove(); }
 });
+
+test("the bell says a waiting card's question in the window's language", async () => {
+  const { Bell } = await import("../src/window/Bell");
+  const cards = [{ id: "card_1", kind: "change", title: "Change a setting?", place: "strip" }, { id: "card_2", kind: "change", title: "Use Notes?", place: "strip" }] as never;
+  try {
+    showLanguage("ja");
+    const view = render(<Bell cards={cards} bots={[]} />);
+    await act(async () => { fireEvent.click(view.container.querySelector("button")!); });
+    const said = [...view.container.querySelectorAll(".notification__title")].map((e) => e.textContent);
+    // A question with a name inside it stays as the engine said it.
+    expect(said).toEqual(["設定を変更しますか？", "Use Notes?"]);
+    view.unmount();
+  } finally { showLanguage("en-US"); }
+});
