@@ -961,7 +961,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       olderCopies.closed(conn.connId);
       ends.delete(conn.connId);
       // Whatever the daemon still waited on from it gets no answer now.
-      for (const [id, w] of [...asked]) if (w.connId === conn.connId) settleAsked(id, (x) => x.reject(new MossRpcError(ERR.RETRY, "the connection closed before it answered")));
+      for (const [id, w] of [...asked]) if (w.connId === conn.connId) settleAsked(id, (x) => x.reject(new MossRpcError(ERR.RETRY, "the connection closed before it answered", { lostInFlight: true })));
       for (const stop of conn.follows.values()) { try { stop(); } catch { /* the session is gone */ } }
       conn.follows.clear();
       const b = bridged.get(conn.connId);
@@ -998,7 +998,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       return new Promise<unknown>((resolve, reject) => {
         if (!conns.has(conn.connId)) { reject(new MossRpcError(ERR.RETRY, "that connection has closed")); return; }
         const id = conn.send(method, params);
-        const timer = setTimeout(() => settleAsked(id, (w) => w.reject(new MossRpcError(ERR.RETRY, `${conn.clientName} didn't answer ${method} within ${Math.round(timeoutMs / 1000)} s`))), timeoutMs);
+        const timer = setTimeout(() => settleAsked(id, (w) => w.reject(new MossRpcError(ERR.RETRY, `${conn.clientName} didn't answer ${method} within ${Math.round(timeoutMs / 1000)} s`, { lostInFlight: true }))), timeoutMs);
         (timer as { unref?: () => void }).unref?.();
         asked.set(id, { connId: conn.connId, resolve, reject, timer });
       });

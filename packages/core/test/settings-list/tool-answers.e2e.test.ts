@@ -22,6 +22,7 @@ async function windowOf(path: string, token: string) {
   const pending = new Map<number, (m: Wire) => void>();
   const events: { type?: string; ids?: string[] }[] = [];
   const menu = { on: true };
+  const window = { silent: false };
   let next = 1;
   const socket = await Bun.connect({ unix: path, socket: {
     data(_s, chunk) {
@@ -30,6 +31,8 @@ async function windowOf(path: string, token: string) {
         if (m.method === undefined && typeof m.id === "number") { pending.get(m.id)?.(m); pending.delete(m.id); }
         else if (m.method === "app.windowSettings") {
           const set = (m.params as { set?: { id: string; value: unknown } }).set;
+          // A window that is busy: it takes the change and answers nothing.
+          if (set !== undefined && window.silent) continue;
           if (set?.id === "window.menuBar") menu.on = set.value as boolean;
           writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: { settings: [{ id: "window.menuBar", title: "Show bot in menu bar", kind: "toggle", value: menu.on }] } }));
         } else if (typeof m.id === "number") writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: { ok: true } }));
@@ -48,7 +51,7 @@ async function windowOf(path: string, token: string) {
   };
   await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "MOSS", surface: "moss", features: ["app.windowSettings"] });
   await request("events.subscribe", { areas: MOSS_EVENT_AREAS });
-  return { request, events, menu, close: () => socket.end() };
+  return { request, events, menu, window, close: () => socket.end() };
 }
 
 async function until<T>(what: string, fn: () => T | undefined | false | Promise<T | undefined | false>, ms = 45_000): Promise<T> {
@@ -114,6 +117,12 @@ describeWithEmbeddedRuntime("what a bot is told back", () => {
     expect(await say("SettingsAction", { action: "plugin.list", params: {} })).toContain(waits);
     expect(await say("Glossary", { load: "tracker" })).toContain(waits);
     expect(await say("Glossary", { query: "tracker issues" })).toContain("tracker (plugin): Tracker waits for the person");
+  }, 120_000);
+  test("a window setting nobody answered for isn't said to be refused: it may be set", async () => {
+    app.window.silent = true;
+    try {
+      expect(await say("SettingsSet", { id: "window.menuBar", value: !app.menu.on })).toBe("ERR It may have been done: MOSS didn't answer app.windowSettings within 10 s");
+    } finally { app.window.silent = false; }
   }, 120_000);
   test("a refusal says why, and what the action takes", async () => {
     expect(await say("SettingsAction", { action: "plugin.setEnabled", params: { id: "nothing-here", enabled: true } })).toBe("ERR Not done: nothing-here isn't installed");

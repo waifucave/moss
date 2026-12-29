@@ -4663,7 +4663,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const windowSettings: NonNullable<SettingsTools["window"]> = async (set) => {
     const app = placeWindow(mossServer?.connections() ?? [], "moss");
     if (!app) return undefined;
-    const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
+    // (A read with no answer is a window that isn't there; a change with none may still be made, and is said as that.)
+    const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch((err: unknown) => { if (set) throw err; return undefined; }));
     return r.success ? r.data.settings : undefined;
   };
   /** What a coding session's agent reaches of the settings, and its cards for them. */
