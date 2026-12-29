@@ -88,6 +88,20 @@ final class TypedPlacesTests: XCTestCase {
         XCTAssertEqual(model.host.notes["plugin:moss/github"], "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
     }
 
+    /// The environment's sentences are read from where it says them: one that is reworded there fails here.
+    func testTheEnginesOwnSentencesAreTheOnesThePhoneKnows() throws {
+        func source(_ path: String) throws -> String { try String(contentsOf: repoRoot().appendingPathComponent("packages/core/src/" + path), encoding: .utf8) }
+        let methods = try source("plugin-host/registry-methods.ts")
+        let said = try XCTUnwrap(methods.split(separator: "`").first { $0.hasPrefix("Fill in ${") && $0.contains(" first: ") })
+        let lacking = String(said).replacing(#/\$\{held\.name\}/#, with: "GitHub").replacing(#/\$\{[^}]*\}/#, with: "Token")
+        let badPlace = "Type a folder or file, like ~/Private"
+        let reads = try source("settings-list/reads.ts")
+        XCTAssertTrue(reads.contains("\"" + badPlace + "\""))
+        japanese()
+        XCTAssertEqual(engineWords(lacking), "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
+        XCTAssertEqual(engineWords(badPlace), "~/Privateのようにフォルダやファイルを入力してください。")
+    }
+
     /// The card's line stands on the row too, where the setting was changed; both go with its answer.
     func testAnAnsweredCardTakesItsLineFromTheSettingsRow() async throws {
         let (_, model) = await settings()
