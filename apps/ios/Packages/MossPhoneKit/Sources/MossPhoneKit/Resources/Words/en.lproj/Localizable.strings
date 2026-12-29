@@ -2030,6 +2030,7 @@
 "Opening the tab" = "Opening the tab";
 "Opening your bots" = "Opening your bots";
 "Opening…" = "Opening…";
+"Opens its screen, where you can take over" = "Opens its screen, where you can take over";
 "Opens the MOSS Code app" = "Opens the MOSS Code app";
 "Opens the effort" = "Opens the effort";
 "Opens the model, effort and speed" = "Opens the model, effort and speed";
@@ -3471,6 +3472,9 @@
 "You are using this tab on your environment." = "You are using this tab on your environment.";
 "You can watch this screen, but not control it from here right now." = "You can watch this screen, but not control it from here right now.";
 "You declined this command." = "You declined this command.";
+"You have control of {0}" = "You have control of {0}";
+"You have control of %@" = "You have control of %1$@";
+"You have control of %lld" = "You have control of %1$lld";
 "You have reached {0}'s limit for now. Wait a moment, then try again." = "You have reached {0}'s limit for now. Wait a moment, then try again.";
 "You have reached %@'s limit for now. Wait a moment, then try again." = "You have reached %1$@'s limit for now. Wait a moment, then try again.";
 "You have reached %lld's limit for now. Wait a moment, then try again." = "You have reached %1$lld's limit for now. Wait a moment, then try again.";
@@ -3804,6 +3808,11 @@
 "{0} h" = "{0} h";
 "%@ h" = "%1$@ h";
 "%lld h" = "%1$lld h";
+"{0} has control of {1}" = "{0} has control of {1}";
+"%@ has control of %@" = "%1$@ has control of %2$@";
+"%@ has control of %lld" = "%1$@ has control of %2$lld";
+"%lld has control of %@" = "%1$lld has control of %2$@";
+"%lld has control of %lld" = "%1$lld has control of %2$lld";
 "{0} hasn't done anything by itself yet." = "{0} hasn't done anything by itself yet.";
 "%@ hasn't done anything by itself yet." = "%1$@ hasn't done anything by itself yet.";
 "%lld hasn't done anything by itself yet." = "%1$lld hasn't done anything by itself yet.";
@@ -3855,6 +3864,14 @@
 "{0} is used up for now. Try again later, or choose another model." = "{0} is used up for now. Try again later, or choose another model.";
 "%@ is used up for now. Try again later, or choose another model." = "%1$@ is used up for now. Try again later, or choose another model.";
 "%lld is used up for now. Try again later, or choose another model." = "%1$lld is used up for now. Try again later, or choose another model.";
+"{0} is using a browser" = "{0} is using a browser";
+"%@ is using a browser" = "%1$@ is using a browser";
+"%lld is using a browser" = "%1$lld is using a browser";
+"{0} is using {1}" = "{0} is using {1}";
+"%@ is using %@" = "%1$@ is using %2$@";
+"%@ is using %lld" = "%1$@ is using %2$lld";
+"%lld is using %@" = "%1$lld is using %2$@";
+"%lld is using %lld" = "%1$lld is using %2$lld";
 "{0} is waiting" = "{0} is waiting";
 "%@ is waiting" = "%1$@ is waiting";
 "%lld is waiting" = "%1$lld is waiting";

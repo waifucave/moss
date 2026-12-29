@@ -232,7 +232,7 @@ public final class ConversationModel {
     public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
-    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let client: EngineClient
     /// The connectors' pages open in this conversation (`ConnectorPageView`).
     @ObservationIgnored private(set) lazy var pages = ConnectorPages(client: client, session: sessionID)
     @ObservationIgnored private(set) var sessionID: String
@@ -251,10 +251,13 @@ public final class ConversationModel {
 
     /// What the library says of the files in this conversation.
     @ObservationIgnored public let keptFiles: KeptFiles
+    /// The computer it uses now (`ComputerCard`).
+    @ObservationIgnored let computer: BotScreenModel
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
         keptFiles = KeptFiles(client: client)
+        computer = BotScreenModel(source: source, client: client)
         self.hostID = hostID; self.draftStore = draftStore; works = draftStore ?? HostDraftStore()
         switch source {
         case .bot(let b): sessionID = b.mainSession

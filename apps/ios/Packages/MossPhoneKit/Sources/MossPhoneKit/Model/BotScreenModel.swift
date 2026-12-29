@@ -2,26 +2,35 @@ import Foundation
 import Observation
 import UIKit
 
-/// What a bot does on a screen, for its page: the newest picture it took itself, about one a second at most, and where it can be taken over. Nothing is streamed
+/// What a bot or a coding session does on a screen, for its page and for the card in its conversation (`ComputerCard`): the newest picture it took itself, about one a second at most, and where it can be taken over. Nothing is streamed
 /// for it.
 @MainActor @Observable
 final class BotScreenModel {
     /// What it does now; nil: it uses no app and no screen.
-    private(set) var now: BotScreenNow?
+    private(set) var now: BotScreenNow? { didSet { if uses != (now != nil) { uses = now != nil } } }
     /// The newest picture, kept while no newer one came.
-    private(set) var image: UIImage?
+    private(set) var image: UIImage? { didSet { let new = image.map { $0.size.width / max(1, $0.size.height) }; if new != shape { shape = new } } }
+    /// Whether it uses anything, and its picture's width by its height: what a conversation goes by, which isn't drawn anew for each picture.
+    private(set) var uses = false
+    private(set) var shape: CGFloat?
     /// The environment can't be reached now.
     private(set) var away = false
     /// It was asked at least once.
     private(set) var read = false
     /// The environment whose screen it is, by its name, where that isn't the one the phone is connected to.
     private(set) var on: String?
+    /// The name of the one the phone is connected to.
+    private var here: String?
+    /// The environment it works on, by its name.
+    var place: String? { on ?? here }
 
     /// There is a screen to take over there. One that is refused counts as well: the page it opens says why.
     private(set) var canTakeOver = false
     @ObservationIgnored private var learned = false
 
+    /// Whose it is: the bot, or a coding session in its place, under its agent's name.
     @ObservationIgnored let bot: Bot
+    @ObservationIgnored let session: Bool
     @ObservationIgnored private let client: any EngineClient
     @ObservationIgnored private var number: UInt64?
     // Taking over and giving back can change the holder without changing the picture's number.
@@ -30,7 +39,13 @@ final class BotScreenModel {
     @ObservationIgnored private var displayed = 0
     @ObservationIgnored private var looking = 0
 
-    init(bot: Bot, client: any EngineClient) { self.bot = bot; self.client = client }
+    init(bot: Bot, session: Bool = false, client: any EngineClient) { self.bot = bot; self.session = session; self.client = client }
+    convenience init(source: ConversationModel.Source, client: any EngineClient) {
+        switch source {
+        case .bot(let b): self.init(bot: b, client: client)
+        case .session(let s): self.init(bot: Bot(id: s.id, name: AgentLook.of(s.backend).name, mainSession: s.id, computer: s.computer), session: true, client: client)
+        }
+    }
 
     /// Follows it for as long as the page is looked at: at once when the environment says that something changed, and by asking, as another environment's word
     /// doesn't come here.
@@ -64,6 +79,7 @@ final class BotScreenModel {
         let hosts = await client.hosts()
         guard !Task.isCancelled, request >= displayed else { return }
         let here = hosts.first(where: \.isActive)?.name
+        if self.here != here { self.here = here }
         /// By its name, or nil for the one the phone is connected to.
         func place(_ name: String) -> String? { name.isEmpty || here == nil || name.lowercased() == here!.lowercased() ? nil : name }
         // The one the phone is connected to, where the bot runs, and the person's other environments: a bot may be attached to any of them.
@@ -103,7 +119,8 @@ final class BotScreenModel {
     private struct Answer { let place: String?, told: Told }
     private func ask(_ place: String?, _ request: Int) async -> Told {
         do {
-            let found = try await client.botScreen(bot: bot.id, after: place == on ? number : nil, on: place)
+            let after = place == on ? number : nil
+            let found = session ? try await client.sessionScreen(session: bot.id, after: after, on: place) : try await client.botScreen(bot: bot.id, after: after, on: place)
             return found.map(Told.here) ?? .nothing
         } catch is ScreenNotOffered { return .nothing } catch is ScreenRefused { return .nothing } catch {
             if let place, !Task.isCancelled, request >= displayed { missed[place] = .now }
@@ -147,6 +164,22 @@ final class BotScreenModel {
 
     /// The screen it works on, as the person takes it over.
     func takeOver() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client, on: on, bot: bot.id) }
+
+    /// The turn is over: nothing is shown any more, whatever was still asked.
+    func ends() {
+        requested += 1
+        displayed = requested
+        guard now != nil else { return }
+        now = nil; image = nil; number = nil; on = nil; canTakeOver = false; learned = false
+    }
+
+    /// Who uses what, or who has it, for the card's bar.
+    func line(_ name: String) -> String {
+        guard let now else { return "" }
+        let place = self.place ?? phoneText("your environment")
+        if now.taken { return now.holder.map { phoneText("{0} has control of {1}", $0, place) } ?? phoneText("You have control of {0}", place) }
+        return now.browser ? phoneText("{0} is using a browser", name) : phoneText("{0} is using {1}", name, place)
+    }
 
     /// What it does, in one line; where the bot said none, what it uses.
     var title: String { now?.doing ?? now?.app.map { phoneText("Using {0}", $0) } ?? phoneText("Using this environment") }

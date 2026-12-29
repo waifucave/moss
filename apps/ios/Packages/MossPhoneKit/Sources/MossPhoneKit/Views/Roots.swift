@@ -91,6 +91,7 @@ public struct AppLaunch {
             case "approvals": l.scenario = .approvals
             case "longSaid": l.scenario = .longSaid
             case "warnings": l.scenario = .warnings
+            case "computer": l.scenario = .computer
             case "delivery": l.scenario = .delivery
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
@@ -527,7 +528,8 @@ public struct MossRoot: View {
                             routines: { botTab = .routines }, settings: { settingsBot = bot }, look: { lookBot = bot }, open: { railOpen = true },
                             bell: { showCards = true },
                             notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }, search: { showSearch = true }, appSettings: { showSettings = true },
-                            showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true }))
+                            showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true },
+                            showScreen: { sideEntry = .screen; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: phoneText("Opening your bots"), retry: { await bots.load() })
                 } else {

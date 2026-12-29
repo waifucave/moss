@@ -2030,6 +2030,7 @@
 "Opening the tab" = "タブを開いています";
 "Opening your bots" = "ボットを開いています";
 "Opening…" = "開いています…";
+"Opens its screen, where you can take over" = "画面を開きます。そこで操作を引き継げます";
 "Opens the MOSS Code app" = "MOSS Codeアプリを開きます";
 "Opens the effort" = "思考の深さを開きます";
 "Opens the model, effort and speed" = "モデル、思考の深さ、速度を開きます";
@@ -3471,6 +3472,9 @@
 "You are using this tab on your environment." = "このタブは環境側で操作中です。";
 "You can watch this screen, but not control it from here right now." = "現在、この画面は表示できますが、ここから操作はできません。";
 "You declined this command." = "コマンドを拒否しました。";
+"You have control of {0}" = "{0}を操作中です";
+"You have control of %@" = "%1$@を操作中です";
+"You have control of %lld" = "%1$lldを操作中です";
 "You have reached {0}'s limit for now. Wait a moment, then try again." = "{0}の利用上限に達しました。少し待ってからもう一度お試しください。";
 "You have reached %@'s limit for now. Wait a moment, then try again." = "%1$@の利用上限に達しました。少し待ってからもう一度お試しください。";
 "You have reached %lld's limit for now. Wait a moment, then try again." = "%1$lldの利用上限に達しました。少し待ってからもう一度お試しください。";
@@ -3804,6 +3808,11 @@
 "{0} h" = "{0}時間";
 "%@ h" = "%1$@時間";
 "%lld h" = "%1$lld時間";
+"{0} has control of {1}" = "{0}が{1}を操作中です";
+"%@ has control of %@" = "%1$@が%2$@を操作中です";
+"%@ has control of %lld" = "%1$@が%2$lldを操作中です";
+"%lld has control of %@" = "%1$lldが%2$@を操作中です";
+"%lld has control of %lld" = "%1$lldが%2$lldを操作中です";
 "{0} hasn't done anything by itself yet." = "{0}はまだ自分で作業を始めていません。";
 "%@ hasn't done anything by itself yet." = "%1$@はまだ自分で作業を始めていません。";
 "%lld hasn't done anything by itself yet." = "%1$lldはまだ自分で作業を始めていません。";
@@ -3855,6 +3864,14 @@
 "{0} is used up for now. Try again later, or choose another model." = "{0}の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "%@ is used up for now. Try again later, or choose another model." = "%1$@の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "%lld is used up for now. Try again later, or choose another model." = "%1$lldの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"{0} is using a browser" = "{0}がブラウザを使用中";
+"%@ is using a browser" = "%1$@がブラウザを使用中";
+"%lld is using a browser" = "%1$lldがブラウザを使用中";
+"{0} is using {1}" = "{0}が{1}を使用中";
+"%@ is using %@" = "%1$@が%2$@を使用中";
+"%@ is using %lld" = "%1$@が%2$lldを使用中";
+"%lld is using %@" = "%1$lldが%2$@を使用中";
+"%lld is using %lld" = "%1$lldが%2$lldを使用中";
 "{0} is waiting" = "{0}は待機中です";
 "%@ is waiting" = "%1$@は待機中です";
 "%lld is waiting" = "%1$lldは待機中です";

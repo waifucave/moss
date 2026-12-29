@@ -42,6 +42,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// What a bot is looking at now; no engine serves a phone this yet.
     /// What a bot does on an environment's screen (`on`: another one than the phone is connected to), its picture only where it isn't the one numbered `after`; nil: it uses nothing there.
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
+    /// The same of a coding session; an environment that doesn't know it answers nothing.
+    func sessionScreen(session: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
     /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
     func giveBackScreen(bot: String, on: String?) async throws
     func botMoods() async -> [String: String]
@@ -358,6 +360,7 @@ public extension EngineClient {
     func memory(bot: String) async throws -> [BotMemoryFile] { [] }
     func memoryText(bot: String, path: String) async throws -> String { "" }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { nil }
+    func sessionScreen(session: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { nil }
     func giveBackScreen(bot: String, on: String?) async throws {}
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)

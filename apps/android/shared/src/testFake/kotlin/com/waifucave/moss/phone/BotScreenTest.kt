@@ -40,6 +40,22 @@ class BotScreenTest {
         assertNull(m.picture)
     }
 
+    /** The card's bar: who uses which computer, or who has it. */
+    @Test fun theCardNamesTheComputerAndWhoHasIt() = runTest {
+        val c = FakeEngineClient(Scenario.screenShare)
+        val bot = c.bots()[0]
+        val m = BotScreenModel(bot, c)
+        val here = c.hosts().first { it.isActive }.name
+        suspend fun line(now: BotScreenNow): String { c.setBotScreen(bot.id, now); m.look(); return m.line("Ember") }
+        assertEquals("", m.line("Ember"))
+        assertEquals("Ember is using $here", line(BotScreenNow(whole = true)))
+        assertEquals("Ember is using a browser", line(BotScreenNow(browser = true)))
+        assertEquals("You have control of $here", line(BotScreenNow(taken = true)))
+        assertEquals("Your iPad has control of $here", line(BotScreenNow(taken = true, holder = "Your iPad")))
+        m.ends()
+        assertTrue(!m.uses && m.line("Ember").isEmpty())
+    }
+
     /** The bot's own environment is off, and it takes five seconds to say so. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun anEnvironmentThatIsOffHoldsUpNobodysAnswer() = runTest {

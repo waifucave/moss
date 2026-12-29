@@ -1,0 +1,70 @@
+import XCTest
+
+/// The card of a computer in use, in both apps: it is the last thing in the chat, it says who uses what, and a press opens the page where the person takes over.
+@MainActor
+final class ComputerCardUITests: XCTestCase {
+    private var code: Bool { Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode") }
+    private lazy var app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var who: String { code ? "MOSS Code" : "Ember" }
+    private var card: XCUIElement { app.buttons["computer-card"].firstMatch }
+
+    private func open(_ more: [String] = []) {
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
+        app.launchArguments = ["-screen", code ? "session" : "conversation", "-scenario", "computer", "-open", code ? "c2" : "ember", "-stillMotion", "-moss.phone.language", "en"] + more
+        app.launch()
+        XCTAssertTrue(card.waitForExistence(timeout: 60), app.debugDescription)
+    }
+    private func says(_ words: String) {
+        let there = expectation(for: NSPredicate(format: "label BEGINSWITH %@", words), evaluatedWith: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 20), .completed, card.label)
+    }
+
+    func testTheCardIsLastInTheChatAndOpensThePageWithTakeOver() {
+        open()
+        says("\(who) is using Studio")
+        let thinking = app.descendants(matching: .any)[code ? "session-turn-dots" : "bot-turn-dots"].firstMatch
+        XCTAssertTrue(thinking.waitForExistence(timeout: 20))
+        XCTAssertGreaterThanOrEqual(card.frame.minY, thinking.frame.maxY - 1, "under the thinking bubble")
+        if !pad { XCTAssertGreaterThan(card.frame.width, app.frame.width - 60, "as wide as the chat") } else { XCTAssertLessThanOrEqual(card.frame.width, 421) }
+        card.tap()
+        XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["\(who)’s screen"].firstMatch.exists, "the page says whose it is")
+        // Over the whole page it has a cross; beside a bot's chat on the iPad it is the sidebar's own.
+        guard code || !pad else { return }
+        app.buttons["bot-screen-done"].firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+    }
+
+    func testTheCardsOtherStatesSaySo() {
+        for (state, words) in [("waiting", "\(who) is using Studio"), ("browser", "\(who) is using a browser"), ("held", "You have control of Studio"), ("other", "Your iPad has control of Studio")] {
+            open(["-use", state])
+            says(words)
+        }
+    }
+
+    /// For the picture job alone (Scripts/pictures.sh, `computer-card`).
+    func testPictures() throws {
+        guard ProcessInfo.processInfo.environment["MOSS_CARD_PICTURES"] == "1" else { return }
+        continueAfterFailure = true
+        let device = ProcessInfo.processInfo.environment["MOSS_CARD_DEVICE"] ?? "iphone", name = code ? "code" : "moss"
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        for look in ["light", "dark"] {
+            let dark = look == "dark" ? ["-dark"] : []
+            func shot(_ what: String) throws {
+                Thread.sleep(forTimeInterval: 2.5)
+                try XCUIScreen.main.screenshot().pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-computer-card-\(name)-\(device)-\(what)-\(look).png"), options: .atomic)
+            }
+            for (what, more) in [("using", []), ("waiting", ["-use", "waiting"]), ("browser", ["-use", "browser"]), ("held", ["-use", "held"]), ("other", ["-use", "other"]), ("largest", largest), ("largest-other", largest + ["-use", "other"]),
+                                 ("japanese", ["-moss.phone.language", "ja"])] {
+                open(more + dark)
+                try shot(what)
+            }
+            open(dark)
+            card.tap()
+            XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 30))
+            try shot("page")
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+}

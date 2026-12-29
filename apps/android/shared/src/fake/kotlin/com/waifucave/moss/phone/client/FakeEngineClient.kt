@@ -125,6 +125,8 @@ class FakeEngineClient(
         browserTab,
         /** Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape. */
         screenShare,
+        /** Paired; Ember and the coding session c2 use the computer. */
+        computer,
         /** Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined. */
         approvals,
         /** Paired; every warning a bot's chat can hold, one of each kind, at the foot of Alpha's conversation. */
@@ -345,6 +347,16 @@ class FakeEngineClient(
                     ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
             }
             Scenario.quiet -> cardList = mutableListOf()
+            Scenario.computer -> {
+                cardList = mutableListOf()
+                sessionList.replaceAll { if (it.id == "c2") it.copy(needsYou = null) else it }
+                statusLines["s_ember"] = "Ember is using the computer"
+                statusLines["c2"] = "Using the computer"
+                conversations["s_ember"] = mutableListOf(ChatMessage("u1", MessageRole.user, "Book me the 9:40 to the coast on Friday, two seats together, and put it in my notes.", SampleData.ago(60)),
+                    ChatMessage("u2", MessageRole.bot, "On it. I'll use the browser for the seats.", SampleData.ago(40)))
+                conversations["c2"] = mutableListOf(ChatMessage("c2#1", MessageRole.user, "Open the booking page and check that two seats can be picked.", SampleData.ago(60)),
+                    ChatMessage("c2#2", MessageRole.agent, "I'll open it in the browser and go through it like a visitor would.", SampleData.ago(40)))
+            }
             Scenario.work -> {
                 cardList = mutableListOf()
                 sessionList.replaceAll { if (it.id == "c3") it.copy(title = "Check the folder picker", backend = "moss-code") else it }
@@ -1780,23 +1792,34 @@ class FakeEngineClient(
         if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
         botScreenAsks.add(after)
         if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
-        val now = botScreens[bot] ?: return null
-        return if (now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken)
+        return unseen(botScreens[bot] ?: atWork.takeIf { scenario == Scenario.computer && bot == "ember" && on == null }, after)
+    }
+    private fun unseen(now: BotScreenNow?, after: Long?): BotScreenNow? =
+        if (now == null || now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken, now.holder, now.browser)
+    /** What the sample computer shows a bot or a session at work. */
+    private val atWork by lazy { BotScreenNow(whole = true, app = "Browser", doing = "Looking for a train on Coast Railway", number = 1, picture = FakeDesktop.jpeg(), pointer = Pt(0.42, 0.55)) }
+    /** The same of the coding sessions; an older environment says nothing of them. */
+    private val sessionScreens = mutableMapOf<String, BotScreenNow>()
+    fun setSessionScreen(session: String, now: BotScreenNow?) { if (now == null) sessionScreens.remove(session) else sessionScreens[session] = now }
+    override suspend fun sessionScreen(session: String, after: Long?, on: String?): BotScreenNow? {
+        reaches(on)
+        return unseen(sessionScreens[session] ?: atWork.takeIf { scenario == Scenario.computer && session == "c2" && on == null }, after)
     }
     override suspend fun giveBackScreen(bot: String, on: String?) { givenBack.add(bot) }
 
+    private val sharesScreen get() = scenario == Scenario.screenShare || scenario == Scenario.computer || botScreens.isNotEmpty() || sessionScreens.isNotEmpty()
     override suspend fun computerDisplays(on: String?): ComputerDisplays {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        return if (scenario == Scenario.screenShare || botScreens.isNotEmpty()) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
+        return if (sharesScreen) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
-        if ((scenario != Scenario.screenShare && botScreens.isEmpty()) || screens.displays.none { it.id == display }) throw Failure("no such display")
+        if (!sharesScreen || screens.displays.none { it.id == display }) throw Failure("no such display")
         screens.asked.add(display)
         screens.refusal?.let { throw ScreenRefused(it) }
         return screens.start()

@@ -176,11 +176,13 @@ interface ScreenWatching {
 }
 
 /**
- * What a bot does on an environment's screen now (`screen.bot`). [whole]: the whole screen, or the part of it the bot looked at; else one app's window. [doing]
+ * What a bot or a coding session does on an environment's screen now (`screen.bot`). [whole]: the whole screen, or the part of it the bot looked at; else one app's window. [doing]
  * is in its own words. [number] is the newest picture's, [picture] that JPEG where it is a new one, [pointer] the bot's own pointer in it, as parts of its width
- * and height. [taken]: one of the person's devices has the screen, and the bot waits.
+ * and height. [taken]: one of the person's devices has the screen, and the bot waits; [holder]: another one than this phone, by its name. [browser]: it has a
+ * browser of its own there, no desktop.
  */
-class BotScreenNow(val whole: Boolean = false, val app: String? = null, val doing: String? = null, val number: Long? = null, val picture: ByteArray? = null, val pointer: Pt? = null, val taken: Boolean = false)
+class BotScreenNow(val whole: Boolean = false, val app: String? = null, val doing: String? = null, val number: Long? = null, val picture: ByteArray? = null, val pointer: Pt? = null, val taken: Boolean = false,
+    val holder: String? = null, val browser: Boolean = false)
 
 // Touches
 

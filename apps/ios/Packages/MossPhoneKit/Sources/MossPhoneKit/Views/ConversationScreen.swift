@@ -63,6 +63,8 @@ public struct ConversationScreen: View {
     @State private var atTarget = false
     /// The permission card under a finger stays in the message box.
     @State private var hold = CardHold()
+    /// The bot's or the session's screen is open over the conversation.
+    @State private var showsScreen = false
     private var followsEnd: Bool {
         atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil))
     }
@@ -81,6 +83,8 @@ public struct ConversationScreen: View {
         guard busy, topBot != nil else { return busy }
         return model.stepLine != nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
+    /// It uses a computer now, with something of it to show.
+    private var usesComputer: Bool { busy && model.computer.uses }
     /// Where each bubble of a bot's conversation in sight stands, from the end up (`MakesRoom`): a row's own last bubble, and what
     /// stands over the row.
     private func bubblePlaces() -> [String: (end: BubblePlace, top: BubblePlace)] {
@@ -94,6 +98,7 @@ public struct ConversationScreen: View {
             place.after = 1
             below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
         }
+        if usesComputer { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
             place.below = below
@@ -274,6 +279,16 @@ public struct ConversationScreen: View {
                         .transition(.identity)
                         .padding(.top, ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
                         .id("status")
+                    }
+                    // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
+                    if usesComputer {
+                        ComputerCard(name: speaker, computer: model.computer) {
+                            if topBot != nil, docked, let show = botControls?.showScreen { show() } else { showsScreen = true }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
+                        .padding(.top, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
+                        .transition(.opacity)
+                        .id("computer")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")
@@ -480,6 +495,9 @@ public struct ConversationScreen: View {
             .onChange(of: chatQuestion?.callId) { _, asked in
                 if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
             }
+            .modifier(FollowsComputer(computer: model.computer, busy: busy, looked: scene == .active && !showsScreen) {
+                if followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+            })
             .onChange(of: busy) { _, _ in
                 if followsEnd {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
@@ -597,6 +615,7 @@ public struct ConversationScreen: View {
         .modifier(ShowsWork(model: model))
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
+        .modifier(ShowsComputer(shown: $showsScreen, source: topBot.map { .bot($0) } ?? model.source, client: model.client))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
         .modifier(MadeFilePreview(file: $openFile, enabled: model.kind == .codingSession))

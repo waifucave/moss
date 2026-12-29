@@ -56,6 +56,9 @@ class ConversationModel(
         data class OfSession(val session: SessionRow) : Source()
     }
 
+    /** The computer it uses now (`ComputerCard`). */
+    internal val computer = BotScreenModel(source, client)
+
     /** What the library says of the files in this conversation. */
     val keptFiles = KeptFiles(client)
 

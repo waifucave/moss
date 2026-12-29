@@ -54,6 +54,8 @@ struct BotMemoryPage: View {
 struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
+    /// The coding session whose it is, in the bot's place.
+    let session: SessionRow?
     var strip = false
     /// It has the window: the picture runs from edge to edge, and what it shows is told in the strip's head.
     var full = false
@@ -67,8 +69,13 @@ struct BotScreenPage: View {
     private struct Taken: Identifiable { let id = UUID(); let displays: ScreenDisplaysModel }
 
     init(bot: Bot, client: any EngineClient, strip: Bool = false, full: Bool = false, onLooks: ((Looks?) -> Void)? = nil) {
-        self.bot = bot; self.client = client; self.strip = strip; self.full = full; self.onLooks = onLooks
-        _screen = State(initialValue: BotScreenModel(bot: bot, client: client))
+        self.init(.bot(bot), client: client, strip: strip, full: full, onLooks: onLooks)
+    }
+    init(_ source: ConversationModel.Source, client: any EngineClient, strip: Bool = false, full: Bool = false, onLooks: ((Looks?) -> Void)? = nil) {
+        let screen = BotScreenModel(source: source, client: client)
+        bot = screen.bot; self.client = client; self.strip = strip; self.full = full; self.onLooks = onLooks
+        if case .session(let row) = source { session = row } else { session = nil }
+        _screen = State(initialValue: screen)
     }
 
     var body: some View {
@@ -96,7 +103,7 @@ struct BotScreenPage: View {
         .task(id: bot.id) {
             // Looked at again while the page is open: the bot may begin or end with a tab.
             while !Task.isCancelled {
-                let found = await ConversationModel.browserTab(of: .bot(bot), client: client)
+                let found = await ConversationModel.browserTab(of: session.map { .session($0) } ?? .bot(bot), client: client)
                 guard !Task.isCancelled else { return }
                 if found?.tab.id != watched?.tab.id { watched = found.map { TabWatchModel(tab: $0.tab, client: client, on: $0.on) } }
                 askedTab = true
@@ -172,7 +179,7 @@ struct BotScreenPage: View {
 }
 
 /// What the bot does: one line, and two at the largest letters. What doesn't fit fades at its end; there is no "…".
-private struct BotScreenLine: View {
+struct BotScreenLine: View {
     let words: String
     @Environment(\.dynamicTypeSize) private var letters
     @State private var room: CGFloat = 0
@@ -200,7 +207,7 @@ private struct BotScreenLine: View {
 }
 
 /// A bot's pointer over its picture: in its colour, with its name, at a place given as parts of the picture. It grows with the picture, and stays readable on a phone.
-private struct BotPointer: View {
+struct BotPointer: View {
     let name: String, tint: Color, at: CGPoint
     var body: some View {
         GeometryReader { room in

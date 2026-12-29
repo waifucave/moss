@@ -234,6 +234,8 @@ interface EngineClient {
 
     /** What a bot does on an environment's screen ([on] as above), its picture only where it isn't the one numbered [after]; `null`: it uses nothing there. */
     suspend fun botScreen(bot: String, after: Long? = null, on: String? = null): BotScreenNow? = null
+    /** The same of a coding session; an environment that doesn't know it answers nothing. */
+    suspend fun sessionScreen(session: String, after: Long? = null, on: String? = null): BotScreenNow? = null
     /** The bot has the screen again that this phone took over ([ScreenWatching.takeFrom]), and goes on. */
     suspend fun giveBackScreen(bot: String, on: String? = null) {}
 

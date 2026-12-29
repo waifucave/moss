@@ -270,8 +270,7 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
  * something will be here.
  */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, nav: @Composable () -> Unit) {
-    val screen = remember(bot.id, client) { BotScreenModel(bot, client) }
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, nav: @Composable () -> Unit) {
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
@@ -332,7 +331,7 @@ internal fun TakeOver(onTake: () -> Unit) {
 
 /** A bot's pointer over its picture: in its colour, with its name, at a place given as parts of the picture. It grows with the picture, and stays readable on a phone. */
 @Composable
-private fun BotPointer(bot: Bot, at: Pt) {
+internal fun BotPointer(bot: Bot, at: Pt) {
     val tint = CardPalette.botAccent(bot.name, bot.face)?.let { CardPalette.bubble(it, false) } ?: Color.Black
     val d = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
