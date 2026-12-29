@@ -229,6 +229,7 @@ import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
+import { planSender } from "./plugin-host/offers";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
@@ -5851,8 +5852,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }),
         call: (e, method, args, timeoutMs) => usageHost.host.invoke({ pluginId: e.pluginId, handler: e.handler, method, args, caller: { kind: "core" }, timeoutMs }),
       },
-      // A fired plan alarm goes out through the general notify door, as the Usage plugin's own notice.
-      notify: (n) => { notifyService?.send(`${BUNDLED_ROOT_PLUGIN}/usage`, n); },
+      notify: (n) => {
+        const sender = planSender(opened.registry.points());
+        if (sender !== undefined) notifyService?.send(sender, n);
+      },
     });
     // The settings sync waits for both the links and this host: whichever comes up second starts it.
     maybeStartSettingsSync();
