@@ -37,10 +37,11 @@ function desktop(): void {
 }
 
 /** What the computer says while it is watched: a line that lasts, or one for a moment. */
-interface Said { notice: string; noticeStays?: true }
-const LOCKED: Said = { notice: "this computer is locked or showing a Windows security prompt; the view comes back when it closes", noticeStays: true };
+interface Said { notice?: string; lasting?: string }
+const LOCKED: Said = { lasting: "this computer is locked or showing a Windows security prompt; the view comes back when it closes" };
 const BACK: Said = { notice: "the view is back" };
-const NO_ENCODER: Said = { notice: "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video", noticeStays: true };
+const REFUSED: Said = { ...LOCKED, notice: "that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" };
+const NO_ENCODER: Said = { lasting: "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" };
 
 /** `said`: what is said while it is watched, the last of it in the picture; the watched picture and the buttons stay where they are, and what lasts covers
  *  none of the picture. `relayed`: with the relay's line too. */
@@ -63,12 +64,12 @@ function story(id: string, title: string, width: number, theme: string, said?: S
         const live = { phase: "live", relayed, stills: false, sound: "on" } as const;
         hooks!.onNumbers!(NUMBERS);
         const at: string[] = [];
-        for (const line of [{}, { session: "locked" }, LOCKED, BACK, NO_ENCODER, {}, said] as const) {
+        for (const line of [{}, { session: "locked" }, LOCKED, REFUSED, BACK, NO_ENCODER, {}, said] as const) {
           hooks!.onState!({ ...live, ...line });
           await frame();
           at.push([".cl-screen__view", "[data-screen-stop]"].map((e) => { const r = element(e).getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; }).join(" "));
           const over = document.querySelector(".cl-screen__view [data-screen-notice]") !== null;
-          if (over !== ("notice" in line && !("noticeStays" in line))) throw new Error(`${JSON.stringify(line)} ${over ? "covers" : "doesn't stand over"} the picture`);
+          if (over !== ("notice" in line)) throw new Error(`${JSON.stringify(line)} ${over ? "covers" : "doesn't stand over"} the picture`);
         }
         const foot = element("[data-screen-bar]").getBoundingClientRect().bottom, end = element("[data-screen-panel]").getBoundingClientRect().bottom;
         if (foot > end) throw new Error(`What stands under the picture ends at ${foot}, the panel at ${end}`);
@@ -95,6 +96,6 @@ export const SCREEN_STORIES: ScreenStory[] = [
   story("screen-view/watching-wide", "The same in a wide panel: what runs beside the buttons", 860, "base-dark"),
   story("screen-view/notices-narrow", "A brief line over the picture's lower edge, in a narrow panel; the relay's line above it", 420, "base-light", BACK, true),
   story("screen-view/notices-wide", "The same in a wide panel", 860, "base-dark", BACK, true),
-  ...([["locked", "That it is locked, for as long as it is: beside the buttons, nothing over the picture", LOCKED], ["back", "Once it is no longer: said for a moment, in that line's place", BACK], ["stills", "A computer without a video encoder: its line stays beside the buttons and the taskbar there is free", NO_ENCODER]] as const)
+  ...([["locked", "That it is locked, for as long as it is: beside the buttons, nothing over the picture", LOCKED], ["refused", "A key it didn't take, said for a moment while the line that it is locked still stands", REFUSED], ["back", "Once it is no longer: said for a moment, in that line's place", BACK], ["stills", "A computer without a video encoder: its line stays beside the buttons and the taskbar there is free", NO_ENCODER]] as const)
     .flatMap(([id, title, said]) => ([["narrow", 420], ["wide", 860]] as const).flatMap(([size, width]) => (["light", "dark"] as const).map((theme) => story(`screen-view/${id}-${size}-${theme}`, title, width, `base-${theme}`, said)))),
 ];

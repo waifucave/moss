@@ -188,8 +188,8 @@ interface Control {
   noticed: boolean;
   /** The helper's own notices written to this stream, by text, and when: the same text is not written again within `NOTICE_REPEAT_MS`. */
   said: Map<string, number>;
-  /** The line that stands at the viewer until another takes its place. */
-  stands?: string;
+  /** The lines that still hold, oldest first: the last one stands at the viewer. */
+  stands: string[];
 }
 
 interface Viewer {
@@ -687,7 +687,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), pressedAt: Number.NEGATIVE_INFINITY, clips: false, sound: false, clip: new ClipReader(),
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), stands: [], pressedAt: Number.NEGATIVE_INFINITY, clips: false, sound: false, clip: new ClipReader(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -1074,6 +1074,8 @@ export class ScreenHost {
         if (text === undefined) { this.noticeDropped(); return; }
         const cap = this.capture;
         if (cap === undefined) return;
+        const over = helperNotice(ev.over);
+        if (over !== undefined) { this.noticeOver(cap, over, text); return; }
         for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text, ev.brief === true);
         return;
       }
@@ -1617,7 +1619,7 @@ export class ScreenHost {
   private keepGrantsFresh(cap: Capture): void {
     const now = this.now();
     if (this.helper === undefined || this.inputAwaitingGrants !== undefined) return;
-    if (this.grants?.accessibility === false && [...cap.viewers].some((v) => v.control?.stands === ACCESSIBILITY_OFF)) {
+    if (this.grants?.accessibility === false && [...cap.viewers].some((v) => v.control?.stands.includes(ACCESSIBILITY_OFF))) {
       if (now - this.grantsReadAt < GRANTS_REREAD_MS) return;
     } else if (this.grants?.accessibility !== true || now - this.inputAt > INPUT_RECENT_MS || now - this.grantsReadAt < GRANTS_REREAD_MS / 4) return;
     void this.rereadGrants(this.helper, cap);
@@ -1755,22 +1757,33 @@ export class ScreenHost {
     this.opts.log?.("helper notice dropped: too long, empty or not text");
   }
 
-  /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). A brief one takes the
-   *  place of the one that stands there, which may then be said again; so one that is over never stays. */
+  /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). One that isn't brief
+   *  stands there until `noticeOver`; a brief one is shown beside it. */
   private noticeTo(c: Control, text: string, brief = false): void {
-    const now = this.now();
-    const last = c.said.get(text), over = brief ? c.stands : undefined;
-    if (over !== undefined) c.said.delete(over);
-    else if (last !== undefined && now - last < NOTICE_REPEAT_MS) return;
-    c.stands = brief ? undefined : text;
-    c.said.set(text, now);
-    if (c.said.size > 16) c.said.delete(c.said.keys().next().value as string);
-    this.writeLine(c, JSON.stringify({ ev: "notice", text, ...(brief ? { brief } : {}) } satisfies ScreenControlNotice));
+    const last = c.said.get(text);
+    if (last !== undefined && this.now() - last < NOTICE_REPEAT_MS && (brief || c.stands.includes(text))) return;
+    if (!brief) c.stands = [...c.stands.filter((t) => t !== text).slice(-7), text];
+    this.sayNotice(c, { text, ...(brief ? { brief } : {}) });
   }
 
-  /** What `text` said is no longer so: every viewer where it stands hears `now` for a moment instead. */
+  private sayNotice(c: Control, line: Omit<ScreenControlNotice, "ev">): void {
+    c.said.set(line.text, this.now());
+    if (c.said.size > 16) c.said.delete(c.said.keys().next().value as string);
+    this.writeLine(c, JSON.stringify({ ev: "notice", ...line } satisfies ScreenControlNotice));
+  }
+
+  /** What `text` said is no longer so: every viewer that was told hears `now` for a moment, and then what else still holds. */
   private noticeOver(cap: Capture, text: string, now: string): void {
-    for (const v of cap.viewers) if (v.control?.stands === text) this.noticeTo(v.control, now, true);
+    for (const { control: c } of cap.viewers) {
+      if (c === undefined || !c.stands.includes(text)) continue;
+      const stood = c.stands.at(-1) === text;
+      c.stands = c.stands.filter((t) => t !== text);
+      c.said.delete(text);
+      if (!stood) continue;
+      this.sayNotice(c, { text: now, brief: true, over: true });
+      const still = c.stands.at(-1);
+      if (still !== undefined) this.sayNotice(c, { text: still });
+    }
   }
 
   private writeLine(c: Control, line: string): void {

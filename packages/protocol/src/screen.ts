@@ -204,7 +204,7 @@ export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 /** One plain line for the person at the viewer, written to the control stream once, when input arrives that the computer can't act on (control needs
  *  Accessibility for MOSS Screen, which that computer hasn't allowed; viewing works without it). Not a `ScreenControlEvent`: no viewer is made to
  *  know it. A viewer that doesn't read it skips the line (the phones' core and the engine's relay both skip a line they don't know). */
-export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256), /** About what he just did (a copy that couldn't be taken), or that what the line before said is over: shown for a moment. */ brief: z.literal(true).optional() });
+export const ScreenControlNotice = z.object({ ev: z.literal("notice"), text: utf16(256), /** About what he just did (a copy that couldn't be taken), or that something is over: shown for a moment. A line without it stands until one with `over`, or another that stands, comes. */ brief: z.literal(true).optional(), /** The line that stands is no longer so. */ over: z.literal(true).optional() });
 export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
 
 /** Why a viewer gets fewer pictures than the computer would send: `relay` (its link is relayed), `shared` (another viewer's relay made the one

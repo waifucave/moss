@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 /// Said when Windows shows its secure desktop (the lock screen, a UAC prompt) or changes the display mode.
 pub const LOCKED_LINE: &str = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
-/// Said when the screen can be read again after `LOCKED_LINE`, in its place.
+/// Said when the screen can be read again: `LOCKED_LINE` is over.
 pub const BACK_LINE: &str = "the view is back";
 /// Said when there is no H.264 encoder and the screen goes as still pictures.
 pub const NO_H264_LINE: &str = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
@@ -83,9 +83,15 @@ impl Out {
         self.event(&ErrorMessage::event(text));
     }
 
-    /// One that is shown for a moment.
+    /// One that is shown for a moment; what stands is said again after it.
     fn brief_notice(&mut self, text: &str) {
         self.event(&Notice::brief(text));
+        self.event(&ErrorMessage::event(text));
+    }
+
+    /// `what` stands no longer; `text` says so for a moment.
+    fn notice_over(&mut self, what: &str, text: &str) {
+        self.event(&Notice::over(what, text));
         self.event(&ErrorMessage::event(text));
     }
 
@@ -152,8 +158,8 @@ struct Helper {
     out: Out,
     injector: Injector<WinInput>,
     stream: Option<Stream>,
+    /// When a refused input was last said.
     refused_at: Option<Instant>,
-    /// The administrator-window line has been sent in this watch.
     clipboard: Clipboard,
     clipboard_looked: Instant,
 }
@@ -429,7 +435,7 @@ impl Stream {
                 self.follow_size(out, clock);
             }
             Step::Idle => {}
-            Step::Restored => out.brief_notice(BACK_LINE),
+            Step::Restored => out.notice_over(LOCKED_LINE, BACK_LINE),
             Step::Lost => out.notice(LOCKED_LINE),
             Step::Failed(why) => return Err(why),
         }
@@ -774,6 +780,6 @@ mod tests {
         assert_eq!(j["ev"], "notice");
         assert_eq!(j["text"], LOCKED_LINE);
         assert!(j.get("brief").is_none(), "it stays until it is over");
-        assert_eq!(serde_json::to_value(Notice::brief(BACK_LINE)).unwrap(), serde_json::json!({"ev": "notice", "text": BACK_LINE, "brief": true}));
+        assert_eq!(serde_json::to_value(Notice::over(LOCKED_LINE, BACK_LINE)).unwrap(), serde_json::json!({"ev": "notice", "text": BACK_LINE, "brief": true, "over": LOCKED_LINE}));
     }
 }

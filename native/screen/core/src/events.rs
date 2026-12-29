@@ -269,18 +269,26 @@ impl ErrorMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     pub text: String,
-    /// Said for a moment: about what the person just did, or that a condition said before is over (it takes that line's place).
+    /// Said for a moment: about what the person just did, or that a condition said before is over. A line without it stands until then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub brief: bool,
+    /// The line said before that is no longer so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
 }
 
 impl Notice {
     pub fn event(text: impl Into<String>) -> Event {
-        Event::Notice(Notice { text: text.into(), brief: false })
+        Event::Notice(Notice { text: text.into(), brief: false, over: None })
     }
 
     pub fn brief(text: impl Into<String>) -> Event {
-        Event::Notice(Notice { text: text.into(), brief: true })
+        Event::Notice(Notice { text: text.into(), brief: true, over: None })
+    }
+
+    /// `text` for a moment, and the line `what` stands no longer.
+    pub fn over(what: impl Into<String>, text: impl Into<String>) -> Event {
+        Event::Notice(Notice { text: text.into(), brief: true, over: Some(what.into()) })
     }
 }
 
@@ -325,7 +333,8 @@ mod tests {
         assert_eq!(as_json(&Notice::event("hello")), json!({"ev": "notice", "text": "hello"}));
         let back: Event = serde_json::from_value(json!({"ev": "notice", "text": "x"})).unwrap();
         assert_eq!(back, Notice::event("x"));
-        assert_eq!(as_json(&Notice::brief("over")), json!({"ev": "notice", "text": "over", "brief": true}));
+        assert_eq!(as_json(&Notice::brief("just now")), json!({"ev": "notice", "text": "just now", "brief": true}));
+        assert_eq!(as_json(&Notice::over("locked", "back")), json!({"ev": "notice", "text": "back", "brief": true, "over": "locked"}));
     }
 
     #[test]

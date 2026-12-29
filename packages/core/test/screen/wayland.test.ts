@@ -139,7 +139,7 @@ describe("a watch while the desktop's dialog is up", () => {
     expect(r.h.sessions().length).toBe(1);
     // It waits no longer: the line doesn't stay.
     await until(() => c.lines().filter((l) => l.ev === "notice").length === 2);
-    expect(c.lines().filter((l) => l.ev === "notice")[1]).toEqual({ ev: "notice", text: WAITING_OVER, brief: true });
+    expect(c.lines().filter((l) => l.ev === "notice")[1]).toEqual({ ev: "notice", text: WAITING_OVER, brief: true, over: true });
     expect(r.logged.some((l) => l.includes("tok-"))).toBe(false);
   });
 

@@ -162,7 +162,7 @@ describe("Accessibility is off", () => {
     c.send({ kind: "move", x: 7, y: 7 });
     expect(m.g.helper.ops("input")).toHaveLength(3);
     expect(m.g.helper.ops("permissions")).toHaveLength(2);
-    expect(c.lines().filter((l) => l.ev === "notice")).toEqual([{ ev: "notice", text: ACCESSIBILITY_OFF }, { ev: "notice", text: ACCESSIBILITY_ON, brief: true }]);
+    expect(c.lines().filter((l) => l.ev === "notice")).toEqual([{ ev: "notice", text: ACCESSIBILITY_OFF }, { ev: "notice", text: ACCESSIBILITY_ON, brief: true, over: true }]);
   });
 
   test("who only watches after reading that control isn't allowed is told once it is, with no input", async () => {
@@ -174,7 +174,7 @@ describe("Accessibility is off", () => {
     m.clock.t += 2_000;
     m.g.helper.event({ ev: "stats", kbps: 1, maxKbps: 1, sent: 1, bytes: 1 });
     await until(() => c.lines().filter((l) => l.ev === "notice").length === 2);
-    expect(c.lines().filter((l) => l.ev === "notice")[1]).toEqual({ ev: "notice", text: ACCESSIBILITY_ON, brief: true });
+    expect(c.lines().filter((l) => l.ev === "notice")[1]).toEqual({ ev: "notice", text: ACCESSIBILITY_ON, brief: true, over: true });
     expect(m.g.helper.ops("input")).toEqual([]);
   });
 

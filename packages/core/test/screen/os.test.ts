@@ -193,7 +193,7 @@ describe("a notice the helper sends while the watch goes on", () => {
       await h.watch({ device: d, display: 1 });
       controls.push(transport.openFromViewer("screen.control", { stream: `sc_${i + 1}` }, d));
     }
-    const say = (text: unknown, brief = false) => f.event({ ev: "notice", text, ...(brief ? { brief } : {}) });
+    const say = (text: unknown, more: { brief?: true; over?: string } = {}) => f.event({ ev: "notice", text, ...more });
     const lines = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice"));
     const notices = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice").map((l) => l.text));
     return { say, lines, notices, advance: (ms: number) => { t += ms; } };
@@ -221,19 +221,27 @@ describe("a notice the helper sends while the watch goes on", () => {
     expect(r.notices()[0]).toEqual(["locked", "an administrator window can't be controlled", "locked", "a b"]);
   });
 
-  test("a line that is over is taken back by a brief one each time, and said again when it holds again, however soon", async () => {
+  test("a line that is over is taken back each time, and said again when it holds again, however soon; one nobody was told of is not", async () => {
     const r = await rig(1);
-    for (let i = 0; i < 2; i++) { r.say("locked"); r.say("the view is back", true); }
+    r.say("the view is back", { brief: true, over: "locked" });
+    for (let i = 0; i < 2; i++) { r.say("locked"); r.say("the view is back", { brief: true, over: "locked" }); }
     await until(() => r.lines()[0]!.length >= 4);
-    const locked = { ev: "notice", text: "locked" }, back = { ev: "notice", text: "the view is back", brief: true };
+    const locked = { ev: "notice", text: "locked" }, back = { ev: "notice", text: "the view is back", brief: true, over: true };
     expect(r.lines()[0]).toEqual([locked, back, locked, back]);
-    // With nothing left to take back, the same words again soon are one line.
-    r.say("the view is back", true);
-    r.say("a window that takes no presses", true);
-    r.say("a window that takes no presses", true);
+  });
+
+  test("a line about what the person just did takes nothing back, and what else holds is said again after a line that is over", async () => {
+    const r = await rig(1);
+    r.say("no video encoder");
+    r.say("locked");
+    r.say("that window takes no presses", { brief: true });
+    r.say("no video encoder");
+    r.say("the view is back", { brief: true, over: "locked" });
     await until(() => r.lines()[0]!.length >= 5);
-    await new Promise((res) => setTimeout(res, 20));
-    expect(r.notices()[0]!.slice(4)).toEqual(["a window that takes no presses"]);
+    expect(r.lines()[0]).toEqual([
+      { ev: "notice", text: "no video encoder" }, { ev: "notice", text: "locked" }, { ev: "notice", text: "that window takes no presses", brief: true },
+      { ev: "notice", text: "the view is back", brief: true, over: true }, { ev: "notice", text: "no video encoder" },
+    ]);
   });
 
   test("with no viewer nothing is written, and an empty, non-text or too long notice is dropped with one log line", async () => {

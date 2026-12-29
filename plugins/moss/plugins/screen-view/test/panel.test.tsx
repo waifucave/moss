@@ -217,25 +217,23 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([1n]);
   });
 
-  test("a line that lasts stands beside the buttons and covers none of the picture; a brief one takes its place, over the picture's lower edge", async () => {
+  test("a line that lasts stands beside the buttons and covers none of the picture, also while a brief one lies over its lower edge, until it is over", async () => {
     const r = rig();
     const view = await watching(r);
-    const said = async (line: Record<string, unknown>) => { await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", ...line })))); }); await sleep(); };
-    const note = () => view.container.querySelector("[data-screen-notice]");
+    const say = async (line: Record<string, unknown>) => { await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", ...line })))); }); await sleep(); };
+    const over = () => view.container.querySelector("[data-screen-view] .cl-screen__notices [data-screen-notice]");
+    const beside = () => view.container.querySelector("[data-screen-bar] .cl-screen__numbers [data-screen-notice]");
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await sleep(30);
-    expect(note()).toBeNull();
+    expect([over(), beside()]).toEqual([null, null]);
     const stop = view.container.querySelector("[data-screen-stop]");
     const locked = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
-    await said({ text: locked });
-    expect(note()?.textContent).toBe(`Studio — ${locked}`);
-    expect(note()?.getAttribute("role")).toBe("status");
-    expect(note()?.closest("[data-screen-bar] .cl-screen__numbers")).not.toBeNull();
-    expect(view.container.querySelector("[data-screen-view] [data-screen-notice]")).toBeNull();
-    await said({ text: "the view is back", brief: true });
-    expect(view.container.querySelectorAll("[data-screen-notice]")).toHaveLength(1);
-    expect(note()?.textContent).toBe("Studio — the view is back");
-    expect(note()?.closest("[data-screen-view] .cl-screen__notices")).not.toBeNull();
+    await say({ text: locked });
+    expect([over(), beside()?.textContent, beside()?.getAttribute("role")]).toEqual([null, `Studio — ${locked}`, "status"]);
+    await say({ text: "that window takes no presses", brief: true });
+    expect([over()?.textContent, beside()?.textContent]).toEqual(["Studio — that window takes no presses", `Studio — ${locked}`]);
+    await say({ text: "the view is back", brief: true, over: true });
+    expect([over()?.textContent, beside()]).toEqual(["Studio — the view is back", null]);
     expect(view.container.querySelector("[data-screen-stop]")).toBe(stop);
   });
 
