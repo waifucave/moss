@@ -1,4 +1,4 @@
-import { cardRow, cardWord } from "../../../../packages/app-release/src/card-language";
+import { cardAsk, cardField, cardRow, cardSentence, cardWord } from "../../../../packages/app-release/src/card-language";
 // MOSS's own copy of MOSS Code's sealed-pages.ts (apps/desktop/src/main/sealed-pages.ts), unchanged but for its own name in WINDOW_OVER_TEXTS.this: the sealed pages MOSS's window places
 // are the same core pages (spec §5.5); the spine's lane map gives MOSS its own copy so the two apps' lanes never meet.
 /** What a sealed frame's own page says. Each card's field and each button is a frame of its own from the app's sealed
@@ -226,15 +226,12 @@ function valueHtml(escaped: string): string {
   return `<bdi>${esc(escaped)}</bdi>`;
 }
 
-/** The fields whose text is the engine's own sentence where it is a known one. What a command, a path or a task says is drawn as it is. */
-const asks = (field: string): boolean => field === "title" || field === "what";
-
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
-export function fieldPage(input: { language?: string; cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const drawn = readableValue(input.value), field = input.field, language = input.language;
+export function fieldPage(input: { language?: string; /** The card's kind: whose words its question is in. */ kind?: string; cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>> }): string {
+  const drawn = readableValue(input.value), field = input.field, language = input.language, kind = input.kind;
   const body = drawn.type === "picture" ? pictureHtml(drawn) : ((value: SealedValue) => {
     const input = { value };
-    if (input.value.type === "text") return `<p class="text">${esc(sealedEscape(asks(field) ? cardWord(input.value.text, language) : input.value.text))}</p>`;
+    if (input.value.type === "text") return `<p class="text">${esc(sealedEscape(cardField(field, input.value.text, kind, language)))}</p>`;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r, _, all) => `<dt>${esc(sealedEscape(cardRow(r, all, language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, language).value, r.name === true))}</dd>`).join("")}</dl>`;
@@ -258,14 +255,16 @@ const SIZE_SCRIPT = `(() => {
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
 export function summaryFieldPage(input: { language?: string; cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `<p class="ask">${askHtml(input.summary)}</p>` : previewHtml(input.summary, input.language);
+  const body = input.field === "always" ? alwaysHtml(input.always, input.language) : input.summary === undefined ? "" : input.field === "summary" ? `<p class="ask">${askHtml(input.summary, input.language)}</p>` : previewHtml(input.summary, input.language);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
 /** "Alpha wants to edit ~/Downloads/story.md": the file is the path the core resolved, drawn whole (never only a name),
  *  and when the model asked for it under another name that is said beside it. Every word escaped. */
-export function askHtml(s: CardSummary): string {
+export function askHtml(s: CardSummary, language?: string): string {
   const e = (t: string) => esc(sealedEscape(t));
+  const translated = cardAsk(s, language, e);
+  if (translated !== undefined) return translated;
   if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note also">${e(s.note)}</span>` : ""}`;
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
@@ -274,8 +273,8 @@ export function askHtml(s: CardSummary): string {
 }
 
 /** What "Always allow" would save, as the card's own line. */
-export function alwaysHtml(always: string | undefined): string {
-  return always === undefined ? "" : `<p class="always">${esc(sealedEscape(always))}</p>`;
+export function alwaysHtml(always: string | undefined, language?: string): string {
+  return always === undefined ? "" : `<p class="always">${esc(sealedEscape(cardSentence(always, language)))}</p>`;
 }
 
 /** A preview's block: a small diff with real line breaks, a command, the start of a file or a few rows. Where it leaves
@@ -450,6 +449,8 @@ export function buttonPage(input: { language?: string; cardId: string; token: st
  *  (S3's fix: a beat after shown, a trusted press in the button, and about the same visible-and-uncovered run). */
 export function ownCardPage(input: {
   language?: string;
+  /** The card's kind: whose words its question is in. */
+  kind?: string;
   cardId: string; token: string; origin: string; issuedAt: number; expiresAt: number | null;
   fields: Readonly<Record<string, unknown>>;
   tokens?: Readonly<Record<string, TokenValue>>;
@@ -499,7 +500,7 @@ export function ownCardPage(input: {
     const value: SealedValue = drawn;
     const sealedNow = (text: string): string => sealedEscape(text);
     const body = value.type === "text"
-      ? `<p class="text">${esc(sealedNow(asks(name) ? cardWord(value.text, input.language) : value.text))}</p>`
+      ? `<p class="text">${esc(sealedNow(cardField(name, value.text, input.kind, input.language)))}</p>`
       : value.type === "code"
         ? `<pre class="code"><code>${esc(sealedNow(value.code))}</code></pre>`
         : value.type === "list"
@@ -537,17 +538,18 @@ export function ownCardPage(input: {
   const titleField = input.fields.title === undefined ? undefined : at("title");
   const title = titleField?.type === "text" ? titleField.text : undefined;
   const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
-  const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
+  const sub = (input.summary?.ask !== undefined ? [] : [title === undefined ? undefined : cardWord(title, input.language), input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   // In the message box and behind the bell: the short question, then the one sentence in the messages' own size.
   const say = input.say;
   const question = cardQuestion({ ...(say !== undefined ? { say } : {}), fields: input.fields });
-  const sentence = say?.line !== undefined ? esc(sealedEscape(cardWord(say.line, input.language))) : input.summary !== undefined ? askHtml(input.summary)
-    : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(cardWord(say.ask, input.language))) : said !== undefined ? esc(sealedEscape(cardWord(said, input.language))) : undefined;
+  const questionWords = say?.title !== undefined ? cardSentence(question, input.language) : cardField("title", question, input.kind, input.language);
+  const sentence = say?.line !== undefined ? esc(sealedEscape(cardSentence(say.line, input.language, say.words !== undefined))) : input.summary !== undefined ? askHtml(input.summary, input.language)
+    : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(cardSentence(say.ask, input.language))) : said !== undefined ? esc(sealedEscape(cardSentence(said, input.language))) : undefined;
   const head = input.stands !== undefined
-    ? `${input.stands === "box" ? `<h1 class="ask">${esc(sealedEscape(cardWord(question, input.language)))}</h1>` : ""}${sentence !== undefined && sentence !== esc(sealedEscape(cardWord(question, input.language))) ? `<p class="line-said">${sentence}</p>` : ""}`
+    ? `${input.stands === "box" ? `<h1 class="ask">${esc(sealedEscape(questionWords))}</h1>` : ""}${sentence !== undefined && sentence !== esc(sealedEscape(questionWords)) ? `<p class="line-said">${sentence}</p>` : ""}`
     : input.summary !== undefined
-    ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
-    : `<p class="ask">${title !== undefined ? esc(sealedEscape(cardWord(title, input.language))) : esc(sealedEscape(cardWord(input.say?.ask ?? "A request", input.language)))}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(cardWord(said, input.language)))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
+    ? `<p class="ask">${askHtml(input.summary, input.language)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
+    : `<p class="ask">${title !== undefined ? esc(sealedEscape(cardField("title", title, input.kind, input.language))) : esc(sealedEscape(cardSentence(input.say?.ask ?? "A request", input.language)))}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(cardSentence(said, input.language)))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
   // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
   // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the
   // same control, and a main item that was cut for the first look is there whole. Its title and place are already in the
@@ -572,7 +574,7 @@ export function ownCardPage(input: {
   const all = input.stands !== undefined
     ? rest.length === 0 && always === undefined && say?.words === undefined ? "" : `<details class="all"${cutNow ? " open" : ""}><summary>${esc(cardWord(DETAILS_TEXT, input.language))}</summary><div class="all-of-it">
 ${rest.map((name) => bit(name, at(name))).join("\n")}
-${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}</p>` : ""}${alwaysHtml(always)}</div></details>`
+${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}</p>` : ""}${alwaysHtml(always, input.language)}</div></details>`
     : input.summary !== undefined
     ? `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${bits}\n</details>`
     : !worthOpening ? "" : `<details class="all"><summary>${esc(cardWord("Show everything this approves", input.language))}</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n</details>`;
@@ -760,7 +762,7 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
     const { shown, more } = splitOptions(offered), behind = accessBehindHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardWord(t, input.language) });
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}${entry === "" ? "" : UNLOCK_ENTRY_CSS}</style>${look}
 <main class="own own-access">
-<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardWord(t, input.language), ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
+<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardSentence(t, input.language), ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
 ${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(cardWord(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>${entry === "" ? "" : "</form>"}
 </main>`, where, true, script);
@@ -770,7 +772,7 @@ ${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-
 ${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids, input.language)}
 ${review}
-${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p>${footnote}</div>` : `<div class="own-foot">${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
+${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p>${footnote}</div>` : `<div class="own-foot">${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always, input.language) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
 <p class="state" data-state="waiting" role="status"></p>${footnote}</div>`}
 </main>`, where, true, script);
 }

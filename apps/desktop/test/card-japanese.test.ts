@@ -1,7 +1,7 @@
 // A card's fixed words are the engine's, in English; both apps draw them through one table (`cardWord`,
 // packages/app-release/src/card-language.ts). This reads every card the engine makes and asks the table for each: a new
-// question, answer or heading without its Japanese is reported here with its place. A title or a sentence with a name inside is
-// not a fixed word and isn't read.
+// question, answer or heading without its Japanese is reported here with its place. A sentence with a name inside goes through
+// `cardSentence`; apps/desktop/test/said-words.test.ts holds its table to the engine's own sentences.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,16 +9,17 @@ import ts from "typescript";
 import { CARD_FIELD_LABELS, pairWordsHtml, unlockEntryHtml } from "@waifucave/moss-protocol";
 import * as moss from "../../moss/src/main/sealed-pages";
 import * as code from "../src/main/sealed-pages";
-import { cardWord } from "../../../packages/app-release/src/card-language";
-import { ACTION_ASKS, TOOLS_ASK } from "../../../packages/core/src/settings-list/change-words";
+import { BOT_SWITCHES, SWITCHES, cardSentence, cardWord } from "../../../packages/app-release/src/card-language";
+import { ACTION_ASKS, LABELS, TOOLS_ASK } from "../../../packages/core/src/settings-list/change-words";
 import { changeSaid, confirmChange } from "../../../packages/core/src/settings-list/bot-tools";
 import { LEVEL_TITLES } from "../../../packages/core/src/settings-list/entries";
+import { cardSay } from "../../../packages/core/src/approvals/card-words";
 import { verbs } from "../../../packages/core/src/approvals/verbs";
 import { WANTED_BY } from "../../../packages/core/src/approvals/wanted-by";
 
 const root = join(import.meta.dir, "../../..");
 /** Names that are the same in every language. */
-const NAMES = new Set(["MOSS", "OK"]);
+const NAMES = new Set(["MOSS", "OK", "ID", "Id"]);
 /** The headings of a saved rule's rows, which no card draws: `alwaysLine` says the rule as one sentence. */
 const RULE_ROWS = new Set(["kind", "target", "bot", "computers"]);
 
@@ -82,6 +83,8 @@ test("every fixed word of the engine's cards has its Japanese", () => {
     for (const w of [ask, said.words.title!, said.yes]) found.push([w, `the card "${ask}"`]);
   }
   found.push([changeSaid("Change this setting?", { Setting: "Appearance", To: "Dark" }).words.title!, "a setting's change"]);
+  // The headings of what the change was given, by the names of its values.
+  for (const heading of [...Object.values(LABELS), "New name"]) found.push([heading, "the rows of a change (settings-list/change-words.ts)"]);
   const missing = new Map<string, string>();
   for (const [word, at] of found) if (!NAMES.has(word) && !RULE_ROWS.has(word) && cardWord(word, "ja") === word && !missing.has(word)) missing.set(word, at);
   expect([...missing].map(([word, at]) => `${word}  (${at})`).sort()).toEqual([]);
@@ -104,7 +107,7 @@ for (const [app, pages] of [["MOSS", moss], ["MOSS Code", code]] as const) {
   });
 
   test(`${app}: a field a part draws by itself: the question in Japanese, a command as it is`, () => {
-    expect(pages.fieldPage({ ...page, field: "title", value: fields.title })).toContain("承認レベルを引き上げますか？");
+    expect(pages.fieldPage({ ...page, kind: "change", field: "title", value: fields.title })).toContain("承認レベルを引き上げますか？");
     expect(pages.fieldPage({ ...page, field: "command", value: { type: "code", code: "Delete" } })).toContain("Delete");
     expect(pages.fieldPage({ ...page, field: "reason", value: { type: "text", text: "Delete" } })).toContain("Delete");
   });
@@ -120,11 +123,52 @@ for (const [app, pages] of [["MOSS", moss], ["MOSS Code", code]] as const) {
       expect(drawn).toContain("変更後");
       expect(drawn).not.toMatch(new RegExp(`(^|\\s)${level}(\\s|$)`));
     }
-    for (const title of Object.values(LEVEL_TITLES)) expect(await drawnOf({ Setting: "Level", Now: title, To: title })).not.toContain(title);
-    expect(await drawnOf({ Connector: "Notion", Tools: "Read only (2)", Now: "Ask", To: "Always allow" })).toContain("常に許可");
+    // What is switched on or off, by the engine's own settings.
+    for (const setting of ["Memory", "Fern: local network"]) {
+      const drawn = await drawnOf({ Environment: "Studio", Setting: setting, Now: "Off", To: "On" });
+      expect(drawn).toMatch(/現在\s+オフ/);
+      expect(drawn).toMatch(/変更後\s+オン/);
+    }
+    expect(await drawnOf({ "Tools of": "notes", When: "When needed" })).toMatch(/使える時期\s+必要なとき/);
     const mail = await drawnOf({ To: "Ask", Subject: "Hello" });
     expect(mail).toContain("宛先");
     expect(mail).toContain("Ask");
+  });
+
+  test(`${app}: a card shows the value that will be saved: a name, a font or a plugin's value that is also one of the engine's words stays as it is`, () => {
+    const drawn = (rows: Record<string, string>): string[] => {
+      const html = pages.fieldPage({ ...page, kind: "change", field: "detail", value: { type: "rows", rows: Object.entries(rows).map(([label, value]) => ({ label, value, name: true as const })) } });
+      return [...html.matchAll(/<bdi>([^<]*)<\/bdi>/g)].map((m) => m[1]!);
+    };
+    for (const name of ["Ask", "On", "Off", "None", "Always", "Always allow", "automatic", "allow", "true", "Fully automatic"]) {
+      // A bot's new name and a font, by the settings tool: free text.
+      for (const Setting of ["Fern: name", "Font of code", "New branches start with"]) expect(drawn({ Environment: "Studio", Setting, Now: name, To: name })).toEqual(["Studio", Setting, name, name]);
+      expect(drawn({ Bot: "Fern", "New name": name })).toEqual(["Fern", name]);
+      // A plugin's setting.
+      expect(drawn({ Plugin: "Weather", Setting: "mode", "New value": name })).toEqual(["Weather", "mode", name]);
+      expect(drawn({ To: name, Subject: name })).toEqual([name, name]);
+    }
+    // The level's words are the level's alone, and a switch has only its two.
+    expect(drawn({ Setting: "Weather", ID: "opensky:app.weather", To: "automatic" })).toEqual(["Weather", "opensky:app.weather", "automatic"]);
+    expect(drawn({ Setting: "Memory", Now: "Off", To: "automatic" })).toEqual(["Memory", "オフ", "automatic"]);
+  });
+
+  test(`${app}: a plugin's question, a server's and a tool's name stay in their own words; the engine's own question is Japanese`, () => {
+    const what = (kind: string, text: string): string => pages.fieldPage({ ...page, kind, field: "what", value: { type: "text", text } });
+    for (const kind of ["confirm", "elicitation", "tool", "agent-permission"]) for (const words of ["Agent", "Delete its cloud environments?", "Use dark colours?"]) expect(what(kind, words)).toContain(`>${words}<`);
+    expect(pages.fieldPage({ ...page, kind: "confirm", field: "title", value: { type: "text", text: "Use dark colours?" } })).toContain("Use dark colours?");
+    expect(what("change", "A connector asks you to go on in your browser.")).toContain("コネクタが、ブラウザで続けるよう求めています。");
+  });
+
+  test(`${app}: a tool call's question is Japanese, with who asks, the file and the place as they are`, () => {
+    const ask = (s: Record<string, unknown>, language = "ja"): string => pages.askHtml({ who: "Fern", shortened: false, ...s } as never, language).replace(/<[^>]+>/g, "").trim();
+    expect(ask({ verb: "edit", target: "~/story.md" })).toBe("Fernが確認を求めています：~/story.mdを編集する");
+    expect(ask({ verb: "write", target: "~/story.md", count: 3 })).toContain("3件のファイル、最初のファイル：~/story.md");
+    expect(ask({ verb: "run a command" })).toBe("Fernが確認を求めています：コマンドを実行する");
+    expect(ask({ verb: "run a command on Studio.", who: "This coding session" })).toBe("このコーディングセッションが確認を求めています：Studioでコマンドを実行する");
+    expect(ask({ verb: "use forecast from weather" })).toBe("Fernが確認を求めています：weatherのforecastを使う");
+    expect(ask({ verb: "x", ask: "Fern wants to click and type on notes.example" })).toBe("Fernが確認を求めています：notes.exampleでクリックと入力を行う");
+    expect(ask({ verb: "edit", target: "~/story.md" }, "en")).toMatch(/Fern (wants )?to edit ~\/story\.md/);
   });
 
   test(`${app}: an answer that didn't go through, a cut preview and the boxes to tick are said in Japanese`, () => {
@@ -148,4 +192,61 @@ test("the pairing words and the password's field are asked for in Japanese, with
   expect(pairWordsHtml({ words: ["one", "two", "three", "four"], device: { name: "Studio", kind: "Mac" }, escape: same, esc: same }).replace(/<[^>]+>/g, "")).toContain("Do these four words match the ones on Studio?");
   expect(unlockEntryHtml("Studio", { escape: same, esc: same, word })).toContain("Studioのパスワード");
   expect(unlockEntryHtml("Studio", { escape: same, esc: same })).toContain("Password for Studio");
+});
+
+test("the sentence of a card with names in it is Japanese for every kind of act, with who asks, what for and where; only the names stay", () => {
+  const rest = (t: string): string => t.replace(/Fern|Studio|MOSS Code|MOSS|Fish Audio|notes\.example|add|Appearance|Dark|OpenCode/g, "").replace(/[^A-Za-z]/g, "");
+  const said = (say: { title?: string; line?: string; ask?: string; always?: string }): string[] => [say.title, say.line, say.ask, say.always].filter((t) => t !== undefined).map((t) => cardSentence(t!, "ja"));
+  const effects = ["read", "search", "think", "fetch", "edit", "move", "delete", "execute", "screen", "purchase", "other"] as const;
+  const options = [{ id: "always", kind: "approve", label: "Always allow", remember: "always" }] as never;
+  const drawn: string[] = [];
+  for (const effect of effects) for (const paths of [["/a"], ["/a", "/b"]]) for (const computers of [[], ["Studio"]]) for (const who of [{ bot: "fern", name: "Fern" }, { session: "s1" }, { session: "s1", words: { asker: "agent" as const } }]) {
+    drawn.push(...said(cardSay({ card: { kind: "tool", fields: { title: { type: "text", text: "Run a command" }, command: { type: "code", code: "ls" } } as never, options }, effect, computers, paths, rule: { kind: "command", target: "ls" }, ...who })));
+  }
+  for (const does of ["delete Fern for good. It can't be undone", "add Fern to your devices. Compare the four words first", "change Appearance to Dark", "connect Fish Audio, so all your bots and sessions can use its tools"]) {
+    drawn.push(...said(cardSay({ card: { kind: "change", fields: {} as never, options: [] }, effect: "other", computers: [], bot: "fern", name: "Fern", words: { title: "Use Fish Audio?", does } })));
+  }
+  for (const rule of [{ kind: "file", target: "/Fern" }, { kind: "plugin-tool", target: "mcp__Fern__add" }, { kind: "plugin-tool", target: "mcp__browser__Browser(notes.example)" }, { kind: "tool", target: "Fern" }, { kind: "request", target: "x" }]) for (const computers of [[], ["Studio"]]) {
+    drawn.push(...said(cardSay({ card: { kind: "tool", fields: { title: { type: "text", text: "Run a command" }, command: { type: "code", code: "ls" } } as never, options }, effect: "execute", computers, rule, bot: "fern", name: "Fern" })));
+  }
+  expect([...new Set(drawn.filter((t) => rest(t) !== ""))]).toEqual([]);
+  expect(cardSentence("Fern wants to delete Studio for good. It can't be undone.", "ja")).toBe("Fernが確認を求めています：Studioを完全に削除する。元に戻せません。");
+  expect(cardSentence("Fern wants to turn this plugin on.", "ja")).toBe("Fernが確認を求めています：このプラグインをオンにしますか？");
+});
+
+test("what stands for a name or a value in a sentence is never changed, and a sentence that can be read in two ways stays in English", () => {
+  for (const name of ["Ask", "On", "Use the screen?", "Run a command", "Delete"]) expect(cardSentence(`Fern wants to change Fern: name to ${name}.`, "ja")).toBe(`Fernが確認を求めています：「Fern: name」を「${name}」に変更する。`);
+  expect(cardSentence("Fern wants to change Key to open to F2.", "ja")).toBe("Fernが確認を求めています：change Key to open to F2。");
+  // What the asker wrote of its own call.
+  expect(cardSentence("Fern wants to use the big brush.", "ja", true)).toBe("Fernが確認を求めています：use the big brush。");
+  expect(cardSentence("use the big brush", "ja")).toBe("use the big brush");
+});
+
+test("the settings a card knows as on or off are the engine's own switches, no more and no fewer", () => {
+  const path = "packages/core/src/settings-list/entries.ts", file = ts.createSourceFile(path, readFileSync(join(root, path), "utf8"), ts.ScriptTarget.Latest, true), titles: string[] = [], kinds = new Map<string, Set<string>>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(n)) {
+      const of = (name: string): string | undefined => n.properties.flatMap((p) => (ts.isPropertyAssignment(p) && p.name.getText(file) === name ? [p.initializer.getText(file)] : []))[0];
+      const kind = of("kind"), title = of("title");
+      if (kind !== undefined && title !== undefined && /^["`]/.test(title)) {
+        const words = title.slice(1, -1).replace(/^\$\{name\}/, "Fern");
+        kinds.set(words, (kinds.get(words) ?? new Set()).add(kind));
+        if (kind === '"toggle"') titles.push(words);
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(file);
+  // A browser's switch has the browser's name in it and stays in English on a card.
+  const known = titles.filter((t) => !t.startsWith("Connect ${"));
+  expect(known.filter((t) => !SWITCHES.has(t) && !BOT_SWITCHES.test(t))).toEqual([]);
+  expect([...SWITCHES].filter((t) => !known.includes(t))).toEqual([]);
+  expect([...kinds].filter(([t, of]) => (SWITCHES.has(t) || BOT_SWITCHES.test(t)) && ['"text"', '"choice"', '"number"', '"secret"'].some((k) => of.has(k)))).toEqual([]);
+});
+
+test("every question of the settings tool reads in Japanese after who asks", () => {
+  const asks = Object.values(ACTION_ASKS).flatMap((a) => (typeof a === "string" && a.endsWith("?") ? [a] : []));
+  expect(asks.length).toBeGreaterThan(20);
+  const line = (title: string): string => cardSentence(`Fern wants to ${changeSaid(title).words.does}.`, "ja");
+  expect(asks.filter((a) => /[a-z]{3}/.test(line(a).replace(/Fern|moss|MOSS/g, ""))).map((a) => `${a} ${line(a)}`)).toEqual([]);
 });

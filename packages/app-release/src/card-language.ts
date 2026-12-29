@@ -1,27 +1,91 @@
 // Both apps draw these controls in the main process. Card options still
-// travel with the engine's English text. Match whole labels only, after
-// choosing their display form. No plugin tables, received translations,
-// replacements inside a sentence, or changes to the card being answered.
+// travel with the engine's English text. Match whole labels and sentences only, after
+// choosing their display form. No plugin tables, received translations or changes to the card being answered.
+import { endedAs, sentencesOf } from "../../plugin-sdk/src/ui/said-words";
+import { formatString } from "../../plugin-sdk/src/ui/strings";
 import en from "./locales/en.json" with { type: "json" };
 import ja from "./locales/ja.json" with { type: "json" };
 
 const japanese = new Map<string, string>();
-/** What a setting is or would be, where that is one of the engine's own few words: apart from the labels, since "Ask" or "On" can be a name elsewhere. */
+/** What a setting is or would be, where that can only be the engine's own word. Apart from the labels: "Ask" or "On" can be a name anywhere else. */
 const values = new Map<string, string>();
+/** What an app adds after a tool call's question, in its own words. */
+const notes = new Map<string, string>();
 for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
-  (key.startsWith("moss.card.v.") ? values : japanese).set(en.strings[key], ja.strings[key]);
+  if (key.startsWith("moss.card.s.")) continue;
+  (key.startsWith("moss.card.v.") ? values : key.startsWith("moss.card.n.") ? notes : japanese).set(en.strings[key], ja.strings[key]);
 }
-/** The rows such a value stands in, by the engine's own headings, and the headings that say a card is about a setting: "To" on any other card is
- *  who something goes to. */
-const CHANGES: ReadonlySet<string> = new Set(["Now", "To", "New value"]), SETTINGS: ReadonlySet<string> = new Set(["Now", "Setting", "Tools"]);
+const isJapanese = (language?: string): boolean => language !== undefined && /^ja(?:-|$)/i.test(language);
 
+/** A fixed word of a card: a heading, a button, a question. Whole and as it is written, or it stays. */
 export function cardWord(english: string, language?: string): string {
-  return language && /^ja(?:-|$)/i.test(language) ? japanese.get(english) ?? english : english;
+  return isJapanese(language) ? japanese.get(english) ?? english : english;
 }
 
-/** One row of a card among its rows: its heading, and its value where that is what a setting is or would be. Any other value is a name or somebody's
- *  own words and stays. */
-export function cardRow(row: { label: string; value: string }, rows: readonly { label: string }[], language?: string): { label: string; value: string } {
-  const change = CHANGES.has(row.label) && language !== undefined && /^ja(?:-|$)/i.test(language) && rows.some((r) => SETTINGS.has(r.label));
-  return { label: change ? values.get(row.label) ?? cardWord(row.label, language) : cardWord(row.label, language), value: change ? values.get(row.value) ?? row.value : row.value };
+const find = sentencesOf(en.strings, "moss.card.s.");
+/** The parts of a sentence that are the engine's own sentences again: who asks, what for, and why. Every other part is a name or a value: it is
+ *  drawn as it came, since a card shows what will be saved. */
+const AGAIN: ReadonlySet<string> = new Set(["who", "does", "why"]);
+const said = (text: string, theirs: boolean, inside: boolean): string => {
+  const fixed = japanese.get(text);
+  if (fixed !== undefined) return fixed;
+  const found = find(text);
+  // What a change's own question asks stands small and without its mark after "wants to" ("turn this plugin on").
+  const question = inside && (found === undefined || Object.keys(found.names).length > 0) ? japanese.get(`${text.slice(0, 1).toUpperCase()}${text.slice(1).replace(/\.$/, "")}?`) : undefined;
+  if (question !== undefined) return question;
+  // A name with the sentence's own words in it can't be told from them: such a sentence stays as the engine wrote it. So does a line that is only
+  // what somebody wants to do: that is known where a sentence says who wants it.
+  if (found === undefined || !found.sure || (!inside && /^[a-z]/.test(en.strings[found.key]))) return text;
+  return endedAs(text, formatString(ja.strings[found.key], "ja", Object.fromEntries(Object.entries(found.names).map(([n, v]) => [n, AGAIN.has(n) && !(theirs && n === "does") ? said(v, theirs, true) : v]))));
+};
+
+/** A sentence the engine wrote for a card, with the names in it as they are ("Fern wants to delete Morning for good."). `theirs`: what it wants to
+ *  do is in the asker's own words (`CardSay.words`), which stay. */
+export function cardSentence(english: string, language?: string, theirs = false): string {
+  return isJapanese(language) ? said(english, theirs, false) : english;
+}
+
+/** The question of a tool call's card, as HTML: who, what, on which file, where, and the app's own note. The two apps word it apart in English
+ *  (`askHtml` in each `sealed-pages.ts`); in any other language it is this one. `undefined` in an English window. */
+export function cardAsk(s: { who: string; verb: string; ask?: string; on?: string; target?: string; count?: number; asked?: string; note?: string; also?: string }, language: string | undefined, e: (text: string) => string): string | undefined {
+  if (!isJapanese(language)) return undefined;
+  const line = (t: string): string => cardSentence(t, language), after = (t: string | undefined, look: string): string => (t === undefined ? "" : ` <span class="${look}">${e(notes.get(t) ?? line(t))}</span>`);
+  if (s.ask !== undefined) return `${e(line(s.ask))}${after(s.note, "note also")}${after(s.also, "note also")}`;
+  // The file stands in the sentence as one mark no name holds, and is set apart when the rest is HTML.
+  const MARK = "\u0001", bare = s.verb.replace(/\.$/, ""), file = /^(?:edit|write|read)$/.test(bare), at = s.on === undefined ? "" : ` on ${s.on}`;
+  const asked = line(`${s.who.replaceAll(MARK, "")} wants to ${!file ? bare : s.target === undefined ? `${bare} a file` : `${bare} ${MARK}`}${at}`);
+  const target = s.target === undefined ? "" : `${s.count !== undefined && s.count > 1 ? e(line(`{n} files, the first:`)).replace("{n}", String(s.count)) : ""}<b class="target">${e(s.target)}</b>${s.asked === undefined ? "" : ` <span class="note">${e(line(`(asked as ${s.asked})`))}</span>`}`;
+  const [head = "", ...tail] = asked.split(MARK);
+  return `${tail.length > 0 ? `${e(head)}${target}${e(tail.join(""))}` : `${e(head)}${target === "" ? "" : ` ${target}`}`}${after(s.note, "note")}${after(s.also, "note also")}`;
+}
+
+/** The kinds of card whose question (`what`) is the engine's own sentence. A plugin's, a server's and a tool's hold somebody else's words or a tool's name. */
+const ENGINE_ASKS: ReadonlySet<string> = new Set(["change", "plugin-ok", "person-browser"]);
+/** A card's title or its `what`, in the window's language where the engine wrote it. */
+export function cardField(field: string, text: string, kind: string | undefined, language?: string): string {
+  if (field === "title") return kind === "confirm" || kind === "elicitation" ? cardWord(text, language) : cardSentence(text, language);
+  return field === "what" && kind !== undefined && ENGINE_ASKS.has(kind) ? cardSentence(text, language) : text;
+}
+
+/** The settings that are on or off, by the engine's own titles (settings-list/entries.ts; the scan in apps/desktop/test holds the two together). */
+export const SWITCHES: ReadonlySet<string> = new Set([
+  "Local model", "Memory", "Session status labels", "Talk with your agents", "Small window while an agent uses your screen", "Show a pointer in attached apps", "See apps while this Mac is locked",
+]);
+/** The same for a bot's own ("Fern: local network"). */
+export const BOT_SWITCHES = /: (?:visual answers|starts things by itself|local network)$/;
+const ON_OFF: ReadonlySet<string> = new Set(["On", "Off", "None"]), LEVEL = "computer.level", LEVELS: ReadonlySet<string> = new Set(["read-only", "ask", "ask-risky", "accept-edits", "automatic"]);
+
+/** One row of a card among its rows. The heading is the engine's word. The value is what will be saved, and is drawn as it came: only On, Off and
+ *  None of a switch, the approval level, and when a tool can be used are the engine's own words, and only those are said in Japanese. */
+export function cardRow(row: { label: string; value: string }, rows: readonly { label: string; value: string }[], language?: string): { label: string; value: string } {
+  if (!isJapanese(language)) return { label: row.label, value: row.value };
+  const of = (label: string): string | undefined => rows.find((r) => r.label === label)?.value;
+  const changed = row.label === "Now" || row.label === "To", setting = of("Setting"), times = row.label === "When" && of("Tools of") !== undefined;
+  const known = times ? true
+    : !changed ? false
+    : of("ID") === LEVEL ? LEVELS.has(row.value)
+    : setting !== undefined && (SWITCHES.has(setting) || BOT_SWITCHES.test(setting)) && ON_OFF.has(row.value);
+  // "To" beside a setting is what it becomes; on any other card it is who something goes to.
+  const label = times || (row.label === "To" && ["Now", "Setting", "Tools"].some((l) => of(l) !== undefined)) ? values.get(row.label) : undefined;
+  return { label: label ?? cardWord(row.label, language), value: known ? values.get(row.value) ?? row.value : row.value };
 }
