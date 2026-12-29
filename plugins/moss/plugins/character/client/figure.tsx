@@ -146,7 +146,7 @@ export interface OnScreen {
   /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
   bot?: string;
   figure?: string;
-  heard(now: { id: string | undefined; name: string | undefined; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; play(cue: FigureCue): void }): void;
+  heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; play(cue: FigureCue): void }): void;
 }
 
 export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
@@ -229,15 +229,15 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   heard.current = screen?.heard;
   const { box, names: said } = link.report ?? {};
   useEffect(() => {
-    heard.current?.({ id: shown?.id, name: shown?.name, box, shape: link.shape, names: said, play: (c) => { playRef.current(c); } });
-  }, [shown?.id, shown?.name, box, link.shape, said]);
+    heard.current?.({ id: shown?.id, name: shown?.name, whole: shown?.whole === true, box, shape: link.shape, names: said, play: (c) => { playRef.current(c); } });
+  }, [shown?.id, shown?.name, shown?.whole, box, link.shape, said]);
 
   if (!ready) return null;
   // A bot whose character is gone (its plugin removed) shows none, never another's.
   if (screen?.figure !== undefined && screen.figure !== "" && shown?.id !== screen.figure) return null;
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
   return (
-    <div ref={setEl} className="cl-figure" data-place={place} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
+    <div ref={setEl} className="cl-figure" data-place={place} data-stands={place === "screen" && shown?.whole !== true ? "" : undefined} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
       {shown === undefined
         ? <p className="cl-figure__empty" role="status">{S.noFigure}</p>
         : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never" } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}

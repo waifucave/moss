@@ -311,6 +311,10 @@
                 "license": {
                   "type": "string",
                   "maxLength": 200
+                },
+                "stands": {
+                  "type": "string",
+                  "enum": ["bottom", "anywhere"]
                 }
               }
             },

@@ -323,7 +323,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
       setThemed(v === "full" || v === "bust" || v === "waist" ? v : undefined);
       const num = (n: string): number => Number.parseFloat(getComputedStyle(el).getPropertyValue(n));
       const show = num("--moss-avatar-crop"), headroom = num("--moss-avatar-headroom");
-      setCrop(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03 } : undefined);
+      setCrop(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03, ...(getComputedStyle(el).getPropertyValue("--moss-avatar-anchor").trim() === "bottom" ? { foot: true as const } : {}) } : undefined);
     };
     read();
     if (typeof ResizeObserver === "undefined") return;

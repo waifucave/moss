@@ -21,7 +21,7 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const settingListeners = new Set<(key: string) => void>();
   const own = new Map(Object.entries(o.bots ?? {}).map(([k, v]) => [k, { ...v }]));
   const general = new Map(Object.entries(o.settings ?? {}));
-  const packs: PointEntry[] = ["fox", "owl"].map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm" } }));
+  const packs: PointEntry[] = ["fox", "owl"].map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm", ...(id === "owl" ? { stands: "anywhere" } : {}) } }));
   const formats: PointEntry[] = [{ pluginId: "moss/vrm", entryId: "vrm", value: { id: "vrm", format: "vrm", name: "vrm", capabilities: ["expressions", "outfits"] } }];
   const api = fakeApi({ pluginId: "moss/character", points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
   const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "", botOnScreen: true, botStays: false, overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
@@ -118,6 +118,12 @@ describe("its window", () => {
     expect(m.last("move")).toBeUndefined();
     fireEvent.pointerDown(hold, { button: 0, isPrimary: true });
     expect(m.last("move")).toBe(true);
+  });
+  test("stands on the screen's lower edge; one whose pack says its drawing is whole may stand anywhere", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
+    expect([m.last("stands"), document.querySelector(".cl-figure[data-stands]") !== null]).toEqual([true, true]);
+    await m.set("botFigure", OWL, "juniper");
+    expect([m.last("stands"), document.querySelector(".cl-figure[data-stands]")]).toEqual([false, null]);
   });
   test("full screens and pictures of the screen: off until the person turns them on", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });

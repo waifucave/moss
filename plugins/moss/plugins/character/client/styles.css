@@ -10,6 +10,8 @@
 }
 /* On the screen it is fitted by what is drawn, and holds nothing else: what is laid over it takes the drag and the menu. */
 .cl-figure[data-place="screen"] { background: transparent; --moss-avatar-crop: 1; --moss-avatar-headroom: 0.05; }
+/* One that stands on the screen's lower edge: its own lower edge a hair under that, so no breath lifts it off. */
+.cl-figure[data-place="screen"][data-stands] { --moss-avatar-crop: 0.98; --moss-avatar-anchor: bottom; }
 /* At the top of its bot's chat: head and shoulders, in the room of a face. */
 .cl-figure[data-place="head"] { background: transparent; --moss-avatar-framing: bust; }
 /* (A renderer keeps its figure from getting too low in a page; here the room is a face's.) */

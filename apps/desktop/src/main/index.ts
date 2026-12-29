@@ -115,7 +115,7 @@ import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-rel
 import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
 import { IconSessions } from "./icon-sessions";
 // lane HS: end
-import { appFills, checkMask, displayFor, displayKey, inMask, maskRects, notePlace, placeOn, zoomOf, type Mask } from "./surface-places";
+import { appFills, checkMask, displayFor, displayKey, inMask, maskRects, notePlace, placeOn, slideTo, standLine, zoomOf, type Mask } from "./surface-places";
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
@@ -3927,6 +3927,8 @@ interface Surface {
   /** `window.moves`: the person moves it (surface-places.ts). It stands where they left it on each display, at the
    *  size they gave it there, and stays off another app's full screen and out of pictures of the screen unless its part asks. */
   moves: boolean;
+  /** It stands on the display's lower edge, and the person slides it along that. */
+  stands: boolean;
   withApps: boolean;
   /** What its part asked for before `zoom`. */
   size: { width: number; height: number };
@@ -4505,7 +4507,7 @@ function syncSurfaces(): void {
     if (w.moves) win.setContentProtection(true);
     const placement = w.window.placement?.[os];
     const s: Surface = {
-      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, moves: w.moves, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
+      win, id: w.id, ref: w.ref, pluginId: w.pluginId, floats, cards: w.cards, stepsAside: w.stepsAside, tap: w.tap, moves: w.moves, stands: false, withApps: w.withApps, size: { width: 480, height: 320 }, overFullScreen: false, filled: false, regions: [], ...(placement !== undefined ? { placement } : {}),
       // macOS and Windows forward the cursor's moves to a window that ignores the mouse (`forward`).
       clicks: new ClickThrough((ignore) => {
         if (!win.isDestroyed()) win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
@@ -4561,7 +4563,7 @@ function place(s: Surface, [width, height]: number[]): void {
   if (s.moves) {
     s.size = { width: width!, height: height! };
     const { display, kept } = movedOn(s);
-    s.win.setBounds(placeOn(display, kept?.at[displayKey(display)], s.size, s.placement));
+    s.win.setBounds(placeOn(display, kept?.at[displayKey(display)], s.size, s.placement, s.stands ? standLine(display, process.platform) : undefined));
     return;
   }
   const display = surfaceDisplay();
@@ -4603,11 +4605,12 @@ function steerSurface(windowId: number, request: Record<string, unknown>): void 
 
 /** A surface the person moves: its size, its shape, the person's drag, and what it asks of full screens and pictures. */
 function steerMovable(s: Surface, request: Record<string, unknown>): void {
+  if (typeof request.stands === "boolean" && request.stands !== s.stands) { s.stands = request.stands; place(s, [s.size.width, s.size.height]); }
   if (request.width !== undefined || request.height !== undefined) place(s, Object.values(surfaceSize(request, s.size, { trusted: s.floats, workArea: movedOn(s).display.workArea })));
   if (request.zoom !== undefined) {
     const { display, kept } = movedOn(s);
     const was = kept?.at[displayKey(display)] ?? notePlace(undefined, display, s.win.getBounds(), 1).at[displayKey(display)]!;
-    s.win.setBounds(placeOn(display, { ...was, zoom: zoomOf(request.zoom) }, s.size, s.placement));
+    s.win.setBounds(placeOn(display, { ...was, zoom: zoomOf(request.zoom) }, s.size, s.placement, s.stands ? standLine(display, process.platform) : undefined));
     keepPlace(s, zoomOf(request.zoom));
     tellSurfaces();
   }
@@ -4975,9 +4978,11 @@ function dragMove(windowId: number, cursor: { x: number; y: number }): void {
   const b = win.getBounds();
   const slack = 60;
   if (!Number.isFinite(cursor.x) || !Number.isFinite(cursor.y)) return;
-  if (cursor.x < b.x - slack || cursor.x > b.x + b.width + slack || cursor.y < b.y - slack || cursor.y > b.y + b.height + slack) return dragEnd(windowId);
+  // (One that stands on the display's edge only slides along it: the cursor may be anywhere over it.)
+  const stands = [...surfaces.values()].some((x) => x.stands && x.win === win);
+  if (!stands && (cursor.x < b.x - slack || cursor.x > b.x + b.width + slack || cursor.y < b.y - slack || cursor.y > b.y + b.height + slack)) return dragEnd(windowId);
   const to = windowDrags.move(windowId, cursor, sealed.anyPending());
-  placeWindow(win, to);
+  placeWindow(win, to !== undefined && stands ? slideTo(to, b, screen.getDisplayNearestPoint({ x: Math.round(cursor.x), y: Math.round(cursor.y) }), process.platform) : to);
 }
 function dragEnd(windowId: number): void {
   const from = windowDrags.end(windowId);

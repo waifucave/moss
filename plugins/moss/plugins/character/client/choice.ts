@@ -30,6 +30,9 @@ export interface FigureChoice {
   /** The plugin it comes from (a pack), or "own". */
   from: string;
   license?: string;
+  /** Its drawing is whole, down to the feet: on the screen it may be put anywhere. Any other stands on the screen's lower edge, where
+   *  a drawing that ends at the waist or the legs ends as it should. */
+  whole?: true;
 }
 
 /** One of the person's own models, as the `ownModels` setting lists them. */
@@ -73,7 +76,7 @@ export function choicesOf(packs: readonly PointEntry[], own: readonly OwnModel[]
     out.push({
       id: `pack:${e.pluginId}#${e.entryId}`, name: text(v.name) ?? e.entryId, src: v.file, format: v.format, from: e.pluginId,
       ...(typeof v.portrait === "string" && v.portrait !== "" ? { portrait: v.portrait } : {}),
-      ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}),
+      ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}), ...(v.stands === "anywhere" ? { whole: true as const } : {}),
     });
   }
   for (const m of own) out.push({ id: `own:${m.format}:${m.file}`, name: m.name, src: ownUrl(m.file), format: m.format, from: "own", ...(m.credit !== undefined ? { license: m.credit } : {}) });

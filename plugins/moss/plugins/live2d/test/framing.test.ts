@@ -65,6 +65,15 @@ describe("the framing fixtures", () => {
   });
 });
 
+test("standing: the lowest part shown lies on the box's lower edge, in a wide box and a narrow one", () => {
+  const drawn = { minX: -1, maxX: 1, minY: -2, maxY: 2 }, canvas = { left: -2, right: 2, bottom: -2, top: 2 }, crop = { show: 1, headroom: 0.05, foot: true as const };
+  for (const px of [{ width: 800, height: 400 }, { width: 100, height: 400 }]) {
+    const f = frameFor(drawn, canvas, crop, px, 50)!;
+    expect(f.y - px.height / (f.zoom * 50) / 2).toBeCloseTo(-2, 6);
+  }
+  expect(readCrop(style({ "--moss-avatar-crop": "0.98", "--moss-avatar-headroom": "0.05", "--moss-avatar-anchor": "bottom" }))).toEqual({ show: 0.98, headroom: 0.05, foot: true });
+});
+
 describe("head and shoulders", () => {
   /** Two eyes of one moving point each, and hair that no eye moves. */
   const model = (ids: string[]): EyesRuntime & { sets: number } => {

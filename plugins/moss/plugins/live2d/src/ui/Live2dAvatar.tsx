@@ -93,7 +93,7 @@ const mochiView: ViewFactory = (canvas, options) => {
     if (drawn && drawn.model !== m) { drawn = undefined; framed = ""; }
     const el = canvas;
     const px = { width: el.clientWidth, height: el.clientHeight };
-    const key = crop ? `${crop.bust === true ? "bust/" : ""}${crop.show}/${crop.headroom}/${px.width}x${px.height}` : "";
+    const key = crop ? `${crop.bust === true ? "bust/" : ""}${crop.foot === true ? "foot/" : ""}${crop.show}/${crop.headroom}/${px.width}x${px.height}` : "";
     if (key === framed) return false;
     if (!crop) { v.resetView(); framed = key; return true; }
     // The view's own scale follows the canvas's size; ask it to have caught up before the frame is worked out from it.

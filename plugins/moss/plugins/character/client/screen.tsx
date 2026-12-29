@@ -6,6 +6,7 @@
 // * Whose figure: a bot the person gave a character (the bot's own settings, on its look page in MOSS: `botFigure`, and `botOnScreen`).
 //   One at a time: of several, the bot that was last at work or in talk, or the one that always stays (`botStays`). With none, the
 //   person's figure of the plugin's Settings, when that is on (`onScreen`).
+// * It stands on the screen's lower edge and slides along it; one whose drawing is whole (its pack says `stands: "anywhere"`) goes anywhere.
 // * It does what its bot does, by the activity feed, which the bot's face in MOSS is drawn from too.
 // * The window is there only while something may stand on it (`screenUsed`, kept by the host half).
 import { useMenu, usePluginApi, useSurface, useSurfaceEnvironment, type MenuItem } from "@waifucave/moss-plugin-sdk/ui";
@@ -99,10 +100,11 @@ export function FigureOnScreen() {
   useEffect(() => { surface({ overFullScreen, inPictures }); }, [surface, overFullScreen, inPictures]);
   // Shown once its shape is known: until then it would take clicks where nothing stands.
   const size = windowSize(now?.box);
+  const whole = now?.whole === true;
   useEffect(() => {
     if (!known) return;
-    surface({ visible: on, ...size });
-  }, [surface, known, on, size.width, size.height]);
+    surface({ visible: on, stands: !whole, ...size });
+  }, [surface, known, on, whole, size.width, size.height]);
   const mask = now?.shape ?? (now?.box === undefined ? undefined : shapeOfBox(now.box));
   useEffect(() => { surface({ mask: mask ?? NOWHERE }); }, [surface, mask]);
   // Turned on again while it was put away: that is the person calling it back.

@@ -7,7 +7,7 @@
 export interface Box { minX: number; minY: number; maxX: number; maxY: number }
 
 /** The part of the figure the box shows, from the top: `show` of its height (0.56: to the waist), with `headroom` of its height above the head. */
-export interface Crop { show: number; headroom: number; /** Head and shoulders, by where the eyes are; `show` where the model has none. */ bust?: true }
+export interface Crop { show: number; headroom: number; /** Head and shoulders, by where the eyes are; `show` where the model has none. */ bust?: true; /** Its lowest part shown lies on the box's lower edge, however wide the box is (`--moss-avatar-anchor: bottom`). */ foot?: true }
 
 /** What the runtime says about what it draws: which drawables are there, which are shown, and each one's box. */
 export interface DrawnRuntime {
@@ -36,7 +36,7 @@ export function readCrop(style: { getPropertyValue(name: string): string }): Cro
   // `--moss-avatar-framing: bust` alone: head and shoulders, as the 3D figure's.
   if (!(Number.isFinite(show) && show >= 0.2 && show <= 1)) return style.getPropertyValue("--moss-avatar-framing").trim() === "bust" ? { show: 0.5, headroom: 0.02, bust: true } : undefined;
   const headroom = num("--moss-avatar-headroom");
-  return { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03 };
+  return { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03, ...(style.getPropertyValue("--moss-avatar-anchor").trim() === "bottom" ? { foot: true as const } : {}) };
 }
 
 /** The view that shows `crop` of the drawn figure `drawn` in a canvas of `px` CSS pixels, as Mochi2D's `setView` takes it (relative to the fitted view whose scale is `atFit` pixels per model unit). */
@@ -48,7 +48,7 @@ export function frameFor(drawn: Box, canvas: { left: number; right: number; bott
   // The scale that shows that much of the height; never so large that the figure's width leaves the box.
   const scale = Math.min(px.height / (top - bottom), (px.width * 0.98) / w);
   // The top stays where it was asked for; a width-limited figure shows more below it, not less above.
-  const centreY = top - px.height / scale / 2;
+  const centreY = crop.foot === true ? bottom + px.height / scale / 2 : top - px.height / scale / 2;
   const centreX = (drawn.minX + drawn.maxX) / 2;
   return { zoom: scale / atFit, x: centreX - (canvas.left + canvas.right) / 2, y: centreY - (canvas.top + canvas.bottom) / 2 };
 }

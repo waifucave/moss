@@ -106,6 +106,9 @@ plugin may fill:
 }
 ```
 
+On the screen a figure stands on the lower edge, where a drawing that ends at the waist or the legs ends as it should. One
+that is whole, down to the feet, says `"stands": "anywhere"` and may be put anywhere.
+
 The model's files beside `file` come along, by the kinds the point declares. MOSS draws `vrm` and `live2d`; a renderer
 plugin adds a format (an entry in `moss.character.formats`, and a `ui` entry in the avatar plugin's spot
 `moss.character.renderer` keyed by it; see `examples/example-pngtuber`). The person picks MOSS Code's figure in the avatar

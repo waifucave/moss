@@ -61,7 +61,7 @@ export const DEFAULT_LIGHTS: StageLights = { key: "#FFFFFF", fill: "#FFF1F8", ri
 /** `bust`: head and shoulders; `waist`: down to the thighs (a figure that stands in front of grass or a desk); `full`: the whole figure. */
 export type Framing = "bust" | "waist" | "full";
 /** A layout's own crop of the figure: `show` of the figure's height from the top of her head down, with `headroom` of air above it (both fractions of her height). */
-export interface Crop { show: number; headroom: number }
+export interface Crop { show: number; headroom: number; /** Its lowest part shown lies on the box's lower edge, however wide the box is. */ foot?: true }
 
 /** Light intensities at an exposure of 1. */
 export const LIGHT = { key: 1.8, fill: 0.45, rim: 1.0, ambient: 0.4 } as const;
@@ -232,10 +232,10 @@ export class AvatarScene {
     // On a tall, narrow stage the width decides the distance and more of the figure shows: keep the top of the
     // head where it is and let the extra show below.
     const visible = 2 * distance * Math.tan(half);
-    const target = { x: 0, y: top - visible / 2, z: 0 };
+    const target = { x: 0, y: cropped?.foot === true ? bottom + visible / 2 : top - visible / 2, z: 0 };
     this.camera.fov = fov;
     this.camera.aspect = aspect;
-    this.camera.position.set(0, target.y + height * 0.04, distance);
+    this.camera.position.set(0, target.y + (cropped?.foot === true ? 0 : height * 0.04), distance);
     this.camera.lookAt(target.x, target.y, target.z);
     this.camera.updateProjectionMatrix();
     return target;
