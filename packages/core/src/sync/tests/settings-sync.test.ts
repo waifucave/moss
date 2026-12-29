@@ -87,22 +87,26 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     const notices: { kind: string; text: string; where?: { computer?: string } }[] = [];
     const gate = new BotGate({ home, main: { watch: () => () => {}, runsHere: () => true } as unknown as MainComputer }), moved = new Set<() => void>();
     const pauseMoved = (paused: boolean): void => { if (gate.setPaused(paused, now)) for (const f of [...moved]) f(); };
-    const sync: SettingsSync = await startSettingsSync({
+    const secrets = new MemorySecretStore();
+    const start = (): Promise<SettingsSync> => startSettingsSync({
       pause: { ...syncedPause({ home, now: () => now, bots: () => ({ pauseMoved }) }), watch: (fn) => { moved.add(fn); return () => void moved.delete(fn); } },
       notices: { add: (n) => void notices.push({ kind: n.kind, text: n.text, ...(n.where ? { where: n.where } : {}) }) }, conflictBurstMs: 150,
       settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
       onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
-      stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
+      stream: { home, self: d.id, key: d.key, store: secrets, transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
     });
-    stops.push(() => sync.stop());
-    return {
-      d, home, path, registry, backend, host, stores, storeBackend, log, sync, notices, gate,
+    const me = {
+      d, home, path, registry, backend, host, stores, storeBackend, log, sync: await start(), notices, gate,
+      /** The engine stops and starts again. */
+      async restart() { await me.sync.stop(); me.sync = await start(); },
       /** The person presses the pause switch here (`bots.pause`). */
       pause(on: boolean) { tick(); pauseMoved(on); },
       /** The settings watcher's apply, as the daemon wires it. */
       fire() { tick(); for (const f of [...listeners]) f(); },
       edit(f: (s: Settings) => Settings) { saveSettings(path, f(loadSettings(path))); this.fire(); },
     };
+    stops.push(() => me.sync.stop());
+    return me;
   };
   for (const n of names) computers.set(n, await computer(n));
   const phoneDevice = (n: string) => cluster.devices.get(n)!;
@@ -454,6 +458,26 @@ describe("plugin synced stores", () => {
       await waitFor(() => a.stores.get("luna", "score") === 4);
     });
   }
+
+  for (const restarted of [false, true]) test(`a value that came after a damaged file is removed everywhere when the person resets it${restarted ? ", also after a restart" : ""}`, async () => {
+    const w = await world(["Studio", "Laptop"], [], { files: true }), a = w.at("Studio"), b = w.at("Laptop");
+    b.host.set("luna", "order", "tea");
+    a.host.set("luna", "greeting", "hello");
+    await a.sync.stream.scan(); await b.sync.stream.scan();
+    await Bun.sleep(5);
+    writeFileSync(join(a.home, "settings", "plugins", "luna.json"), "");
+    for (let i = 0; i < 2; i++) await a.sync.stream.scan();
+    // Set there before the file here was damaged, and it comes only now.
+    await w.link("Studio", "Laptop");
+    await waitFor(() => a.host.get("luna", "order") === "tea" && b.host.get("luna", "greeting") === "hello");
+    if (restarted) await a.restart();
+    w.tick();
+    a.host.set("luna", "order", null);
+    await a.sync.stream.scan();
+    await waitFor(() => b.host.get("luna", "order") !== "tea");
+    // What the damage took from here is still there.
+    expect(b.host.get("luna", "greeting")).toBe("hello");
+  });
 
   test("a file of waiting values that is damaged is no removal of them", async () => {
     const w = await world(["Studio", "Laptop"], [], { files: true }), a = w.at("Studio"), b = w.at("Laptop");

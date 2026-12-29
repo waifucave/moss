@@ -1,6 +1,6 @@
 // A plugin's folders in the MOSS home, by its id (`<root>/<top>[/<child>]`): its data folder and its log.
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ContractError } from "../contracts/common";
 import { syncDir, syncFile } from "../sessions/durable-io";
@@ -54,17 +54,26 @@ export function readJsonOrKeepAside(f: string, what: string): Record<string, unk
   const aside = `${f}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   try {
     renameSync(f, aside);
+    listed.delete(dirname(f));
   } catch (err) {
     throw new ContractError("failed", `${what} at ${f} can't be read, and couldn't be moved aside (${(err as Error).message})`);
   }
   throw new ContractError("failed", `${what} at ${f} couldn't be read; it's kept at ${aside}, and starts empty`);
 }
 
+const listed = new Map<string, { at: number; aside: string[] }>();
+
 /** When `readJsonOrKeepAside` last moved this file aside as damaged, by the copy's name; undefined when it never did. What the file held before then
  *  went without anybody removing it. */
 export function lastKeptAside(f: string): number | undefined {
+  const dir = dirname(f);
   let names: string[];
-  try { names = readdirSync(dirname(f)); } catch { return undefined; }
+  try {
+    // (Asked of every value that syncs: the folder is listed again only once it changed.)
+    const at = statSync(dir).mtimeMs, had = listed.get(dir);
+    names = had !== undefined && had.at === at ? had.aside : readdirSync(dir).filter((n) => n.includes(".corrupt-"));
+    listed.set(dir, { at, aside: names });
+  } catch { return undefined; }
   const start = `${basename(f)}.corrupt-`;
   const times = names.filter((n) => n.startsWith(start)).map((n) => Date.parse(n.slice(start.length).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"))).filter((t) => Number.isFinite(t));
   return times.length === 0 ? undefined : Math.max(...times);
