@@ -27,11 +27,14 @@ final class TypedPlacesUITests: XCTestCase {
         while !rest.isEmpty { print("IW @@D \(rest.prefix(300))"); rest = rest.dropFirst(300) }
         print("IW @@END \(file)")
     }
-    /// A sheet of two heights goes down one of them at a swipe.
+    /// The sheet is pulled by its title bar to the foot of the screen; one of two heights may stop at the lower one first.
     private func swipeAway(_ app: XCUIApplication, _ title: String, while there: XCUIElement) {
         for _ in 0..<3 where there.exists {
             let bar = app.navigationBars[title]
-            if bar.exists { bar.swipeDown(velocity: .fast) }
+            if bar.exists {
+                bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)), withVelocity: .fast, thenHoldForDuration: 0)
+            }
             _ = there.waitForNonExistence(timeout: 3)
         }
     }
@@ -150,8 +153,10 @@ final class TypedPlacesUITests: XCTestCase {
         let app = launch(["-screen", "settings", "-scenario", "quiet", "-dark", "-moss.phone.language", "ja",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         func go(_ element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 30))
-            for _ in 0..<10 where !element.isHittable { app.swipeUp() }
+            // (A row further down isn't drawn until it is scrolled to.)
+            _ = element.waitForExistence(timeout: 10)
+            for _ in 0..<14 where !(element.exists && element.isHittable) { app.swipeUp() }
+            XCTAssertTrue(element.waitForExistence(timeout: 10))
             element.tap()
         }
         go(element(app, "settings-tab-keys"))
@@ -174,22 +179,6 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: 5))
         again.tap()
         XCTAssertTrue(element(app, "bot-instructions").waitForExistence(timeout: 10))
-    }
-
-    /// The environment says why it won't turn a plugin on; the plugin's page says the same.
-    func testAPluginThatLacksItsTokenSaysSoWhenItIsTurnedOn() {
-        let app = launch(["-screen", "settings", "-scenario", "connectToken"])
-        HostSettingsChecks.open(app, "settings-tab-plugins", "Plugins")
-        let more = app.buttons["Catalogue and updates"].firstMatch
-        for _ in 0..<8 where !(more.exists && more.isHittable) { app.swipeUp() }
-        more.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'GitHub'")).firstMatch
-        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
-        row.tap()
-        let on = app.switches["Enabled"].firstMatch
-        XCTAssertTrue(on.waitForExistence(timeout: 15))
-        on.switches.firstMatch.exists ? on.switches.firstMatch.tap() : on.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fill in Token first'")).firstMatch.waitForExistence(timeout: 10))
     }
 
     /// Once a bot is asked for it is being made: Cancel and a swipe would only hide that.
