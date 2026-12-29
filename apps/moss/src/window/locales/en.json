@@ -261,7 +261,7 @@
     "moss.bots.scanThisWithTheOtherDeviceS": "Scan this with the other device's camera",
     "moss.bots.pairingExpired": "Pairing expired.",
     "moss.bots.pairNewKey": "This environment was removed from your devices. MOSS restarts here once to give it a new key. Then pair it again.",
-    "moss.bots.pairRemovedThere": "The other environment says that this one was removed, and this one still has other devices. Leave your devices here first, then pair it again.",
+    "moss.bots.pairRemovedThere": "The other environment says that this one was removed, but this one still has devices or is signed in. Leave your devices and sign out here first, then pair it again.",
     "moss.bots.pairOtherRemoved": "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.",
     "moss.bots.pairADevice": "Pair a device",
     "moss.bots.showACode": "Show a code",

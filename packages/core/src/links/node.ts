@@ -18,7 +18,8 @@ import type { AccountClient } from "../identity/account";
 import { BoxKey } from "../identity/box-key";
 import { DeviceKey } from "../identity/device-key";
 import { endAfterCut, retryRevokes, syncAccountDevices, syncRemoved, type RevokeOptions } from "../devices/account-devices";
-import { newKeyDue, noteNewKeyDue } from "../devices/new-key";
+import { RemovedIds } from "../devices/removed-ids";
+import { newKeyDue, noteCopiesOwed, noteNewKeyDue } from "../devices/new-key";
 import { startMainComputer, type MainComputerHandle, type MainComputerOptions, type UpdateRestartGate } from "../lease/main";
 import { AccountLeaseScope, GroupLeaseScope, type LeaseScope } from "../lease/scope";
 import { SharedClock, type TimeSource } from "../clock/shared-clock";
@@ -221,7 +222,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   // Who the account says was removed is out here before the link process lets anybody in. Without an answer in time (no internet, a slow one) the links start as they
   // are, and the answer counts when it comes.
   let one: OneGroup | undefined;
-  let removedByAccount: ReadonlySet<string> = new Set();
+  const removedIds = new RemovedIds(o.home);
+  const heard = (ids: ReadonlySet<string>): void => { if (removedIds.heard(ids)) void one?.accountSaid().catch(() => undefined); };
   let removedFirst: string[] | undefined = [], cutFirst: string[] | undefined = [];
   // What is left of their pairs with this device ends, once the parts that end it are there.
   const endCut = (ids: readonly string[]): void => {
@@ -230,7 +232,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   };
   if (o.account && signedIn) {
     const from = performance.now();
-    const asked = syncRemoved({ registry, account: o.account, heard: (ids) => { removedByAccount = ids; }, group: { signRemoved: (ids) => { if (one) one.signRemoved(ids); else removedFirst?.push(...ids); }, tellAll: () => one?.tellAll() }, ended: endCut })
+    const asked = syncRemoved({ registry, account: o.account, heard, group: { signRemoved: (ids) => { if (one) one.signRemoved(ids); else removedFirst?.push(...ids); }, tellAll: () => one?.tellAll() }, ended: endCut })
       .then((out) => (out.length > 0 ? `${out.length} device(s) removed on the account are out here` : "nobody new was removed on the account"), () => "the account didn't answer");
     let timer: ReturnType<typeof setTimeout> | undefined;
     const said = await Promise.race([asked, new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), o.accountFirstMs ?? ACCOUNT_FIRST_MS); })]);
@@ -443,7 +445,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // A merge in a confirmed pairing (R18): the old group's computers are asked to follow, each by its card.
     onMerged: (old, via) => groups?.merged(old, via),
     oneGroup: () => one,
-    removedByAccount: (id) => removedByAccount.has(id),
+    removedByAccount: (id) => removedIds.has(id),
     newKey: { due: () => newKeyDue(o.home) !== undefined, told: async (host, outs) => (await one?.toldOut(host, outs)) === true },
   });
 
@@ -600,11 +602,19 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     one = new OneGroup({
       registry, key, store: o.store, transport, clock: o.clock, ...(o.handshake ? { handshake: o.handshake } : {}),
       signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
+      removedOnAccount: (id) => removedIds.has(id),
+      onKeyRefused: () => {
+        noteNewKeyDue(o.home, key.id);
+        o.onNewKeyDue?.();
+      },
       whereNow: () => ({ ...(local.relay ? { relay: local.relay } : {}), direct: local.direct }),
       onOut: (ids) => void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined),
       onAlone: async (how, had) => {
-        // Written down first: whatever comes between, its next start has a new key.
-        if (how === "removed") noteNewKeyDue(o.home, key.id);
+        // Written down first: whatever comes between, the copies it has of the others' keys go, and its next start has a new key.
+        if (how === "removed") {
+          noteCopiesOwed(o.home, had[0]);
+          noteNewKeyDue(o.home, key.id);
+        }
         alone.emit({ peer: had[0], how });
         await endAfterCut({ ...revokeOptions(), removeGroupMember: async () => undefined }, registry.pairs().map((p) => p.peer).filter((id) => registry.get(id)?.revokedAt !== undefined), o.clock.now()).catch(() => undefined);
         await groups?.leave().catch(() => undefined);
@@ -648,7 +658,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     registry, ...(directory ? { pairs: directory } : {}), ...(accountDirectory ? { account: accountDirectory } : {}),
     signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
     ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({
-      registry, account: o.account!, device: key, boxKey, heard: (ids) => { removedByAccount = ids; },
+      registry, account: o.account!, device: key, boxKey, heard,
       ...(one ? { group: one, selfRemoved: () => one!.removedByAccount() } : {}),
       ended: endCut,
     })) } : {}),
@@ -743,10 +753,12 @@ export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" 
     revokedByPeer: (peer) => parted.has(peer) || (links.transport.link(peer).revokedByPeer && links.removedBy?.(peer) !== false),
     onRevokedByPeer: (fn) => {
       const offs = [links.transport.onRevokedByPeer(fn), links.onAlone?.((peer, how) => {
-        if (peer === undefined) return;
+        // (The account said it, and names nobody: the copies go all the same.)
+        const by = peer ?? (how === "removed" ? "" : undefined);
+        if (by === undefined) return;
         left = how === "left";
-        parted.add(peer);
-        fn(peer);
+        parted.add(by);
+        fn(by);
       })];
       return () => { for (const off of offs) off?.(); };
     },

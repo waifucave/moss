@@ -58,7 +58,7 @@ describe("a new key for a computer that was removed", () => {
     expect(registry.get(lost.id)?.revokedAt).toBeDefined();
     expect(registry.get(kept.id)).toBeUndefined();
     expect(h.read("lease/main.json")).toEqual({ device: key.id, at: 5, via: "user", lastRunner: key.id, later: 1 });
-    expect(h.read("sync/sign-in-roles.json").roles).toEqual({ "named:a": { refresher: key.id, mac: "m" }, "named:b": { refresher: kept.id, mac: "n" } });
+    expect(h.read("sync/sign-in-roles.json").roles).toEqual({ "named:a": { refresher: old, mac: "m" }, "named:b": { refresher: kept.id, mac: "n" } });
     expect(Object.keys(h.read("devices/program-keys.json").keys)).toEqual([kept.id]);
     expect([await h.store.get(ACCOUNT_SESSION_REF), formerIds(h.dir), newKeyDue(h.dir)]).toEqual([null, [old], undefined]);
     // The next start keeps it.

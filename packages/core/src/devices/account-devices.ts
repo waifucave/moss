@@ -36,7 +36,7 @@ export interface AccountDevicesOptions {
   account: AccountClient;
   device: DeviceKey;
   boxKey: BoxKey;
-  /** The ids the account says were removed, as the last answer had them. */
+  /** The ids the account says were removed, as each answer has them. */
   heard?(removed: ReadonlySet<string>): void;
   /** The person's devices as one group: what the account says was removed is told to the others as a removal made here is. */
   group?: RevokeOptions["group"];
@@ -56,7 +56,7 @@ async function takeRemoved(o: Pick<AccountDevicesOptions, "registry" | "heard" |
   for (const d of o.registry.list()) {
     if (d.id === self || !ids.has(d.id) || out.includes(d.id)) continue;
     const family = o.registry.phoneFamily(d.id);
-    // (The ones the account alone brought in are the account's to say.)
+    // (One the account alone brought in is told to the others where the group has it too: links/one-group.ts, `removedOnAccount`.)
     if (d.addedBy !== "account") o.group?.signRemoved(family);
     done.push(o.registry.revoke(d.id, "removed on the account"));
     out.push(...family);

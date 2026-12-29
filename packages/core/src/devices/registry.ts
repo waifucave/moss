@@ -360,6 +360,13 @@ export const SEAL_AGAIN_MS = 60_000;
 
 const lastSeenPath = (registry: string): string => join(dirname(registry), "last-seen.json");
 
+/** The devices this one (`me`) is no longer with because it was the one that went. An older MOSS didn't note them (`leftBehind`): there they are the ones it parted
+ *  from, and once it is paired again the ones it cut with no removal of them to show, where it holds an out about itself. */
+export function leftBehindOf(s: BelongState, me: string): string[] {
+  if (s.leftBehind !== undefined || s.parted !== undefined) return s.leftBehind ?? s.parted!.from;
+  return [...s.mine, ...s.outs].some((o) => o.device === me) ? s.cut.filter((id) => !s.outs.some((o) => o.device === id)) : [];
+}
+
 export class FileDeviceRegistry implements DeviceRegistry {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
@@ -464,7 +471,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const own = st.devices.find((d) => d.id === old);
     if (own === undefined) throw new ContractError("conflict", "the device registry has no row of its own device");
     const { answerKey: _a, answerKeys: _k, ...self } = own;
-    const behind = new Set(st.belong?.leftBehind ?? st.belong?.parted?.from ?? []);
+    const behind = new Set(st.belong === undefined ? [] : leftBehindOf({ ...NO_GROUP, ...st.belong }, old));
     await writeJsonFile(path, {
       v: 1, self: key.id,
       devices: [{ ...self, id: key.id, publicKey: key.publicKeyBase64 }, ...st.devices.filter((d) => d.id !== old && d.revokedAt !== undefined && !behind.has(d.id))],

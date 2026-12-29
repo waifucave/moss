@@ -45,10 +45,14 @@ computers. "Live check" means only a person with two machines can show it.
   that says so in both apps and in `moss device pair`. One that left by itself keeps its key.
 - A removal is heard over the links, and by a signed-in environment from the account too (`syncAccountDevices`: every device removed with the account, a phone
   as well): at its start before the links let anybody in, where the account answers within half a second (`ACCOUNT_FIRST_MS`), and at each sync. An environment
-  that isn't signed in, or has no internet, hears it over its links alone. The accounts service is not deployed yet.
+  that isn't signed in, or has no internet, hears it over its links alone; a signed-in one signs for it there what the account said (`links/one-group.ts`). The
+  removed ids are kept on the drive (`devices/removed-ids.ts`, 2,304 at most), so one of them is let in again by nobody's word. The accounts service with these
+  calls goes out before the apps; an engine keeps a removal the older service doesn't know as owed, and sends it again.
+- The copies a removed computer had of the others' keys and sign-ins are noted as owed with the removal (`devices/copies-owed.json`), listed before a list offers
+  anything, and removed; the restart for the new key waits for that, half a minute at most.
 - Needs nothing new from a service: with the handshake deployed the bots' lease follows, without it the group stands on the links alone.
 - Proven: `devices/tests/belong.test.ts`, `links/tests/one-group.test.ts` (with and without a handshake), `devices/tests/main-methods.test.ts`,
-  `devices/tests/new-key.test.ts`, `links/tests/removed-on-account.test.ts`, a whole engine that is removed and starts again in `test/daemon-two-engines-pairing.test.ts`.
+  `devices/tests/new-key.test.ts`, `links/tests/removed-on-account.test.ts` (the keys too), a whole engine that is removed and starts again in `test/daemon-two-engines-pairing.test.ts`.
 
 ## Relays (§8.3)
 - Exists now: the choice (`device.relay.get` / `device.relay.set`, `settings.links.relay`, the sidecar restarts on the new relay),
