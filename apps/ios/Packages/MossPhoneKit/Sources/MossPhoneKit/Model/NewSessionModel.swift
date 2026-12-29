@@ -47,12 +47,15 @@ public final class NewSessionModel {
         guard next != environment, !starting, pendingID == nil else { return }
         environment = next
         errorText = nil; typedFolder = ""; pickedFolder = nil
+        // The one before's folders are not this one's, also while it is being read.
+        folders = []
         await load()
     }
     /// A new session in this one's folder, on its environment, or a new chat there.
     func beside(_ row: SessionRow, linked: String?) async {
         begin(chat: row.chat)
         environment = row.computer == linked ? nil : row.computer
+        folders = []
         if !row.chat { typedFolder = ""; pickedFolder = row.root }
         await load()
     }
