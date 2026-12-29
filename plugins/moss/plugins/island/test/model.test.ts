@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import ja from "../locales/ja.json" with { type: "json" };
+import { setTranslator } from "../src/strings";
 import { guestTabs, isOwnPlugin, isReservedPluginName, isReservedTab } from "../src/model/tabs";
 import { nameSkeleton, readsAs, shownName } from "../src/model/names";
 import {
@@ -451,6 +453,19 @@ describe("question cards", () => {
     expect(questionPosition(0, 1)).toBeNull();
     expect(waitingLine(card)).toBe("Question · Alpha");
     expect(waitingLine({ id: "x", kind: "approval" })).toBe("Approval");
+  });
+
+  test("in the person's language: who asks, which question, and what waits", () => {
+    const words = ja.strings as Record<string, unknown>;
+    setTranslator((key, p = {}) => (typeof words[key] === "string" ? (words[key] as string).replace(/\{(\w+)\}/g, (_, n: string) => String(p[n])) : key));
+    try {
+      expect(questionHeader(card)).toBe("Alphaからの質問");
+      expect(questionHeader({ ...card, source: undefined })).toBe("あなたへの質問");
+      expect(questionPosition(1, 2)).toBe("2/2");
+      expect(waitingLine(card)).toBe("質問 · Alpha");
+      expect(waitingLine({ id: "x", kind: "approval" })).toBe("承認");
+      expect(waitingLine({ id: "x", kind: "link" })).toBe("リンク");
+    } finally { setTranslator(null); }
   });
 
   test("a single choice takes one option and drops typed words; a multiple one toggles", () => {
