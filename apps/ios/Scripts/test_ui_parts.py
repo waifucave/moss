@@ -106,6 +106,9 @@ class UIParts(unittest.TestCase):
     def test_xcodebuilds_list_is_read_and_an_empty_or_failed_one_is_an_error(self):
         listed = {"errors": [], "values": [{"testPlan": "MOSS", "enabledTests": [{"identifier": "U/A/testOne()"}, {"identifier": "U/A/testTwo"}], "disabledTests": []}]}
         self.assertEqual(ui.enumerated(listed), ["U/A/testOne", "U/A/testTwo"])
+        # The rows for the smallest iPhone run on that phone, in a job of their own.
+        listed["values"][0]["enabledTests"].append({"identifier": "U/SmallestPhoneUITests/testThePlus()"})
+        self.assertEqual(ui.enumerated(listed), ["U/A/testOne", "U/A/testTwo"])
         for bad in ({"errors": ["no bundle"], "values": []}, {"errors": [], "values": []}):
             with self.assertRaises(SystemExit):
                 ui.enumerated(bad)

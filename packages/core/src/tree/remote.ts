@@ -47,6 +47,9 @@ export function askedParam(asked: AskedOf | undefined, as: Caller): { asked?: st
   return words === undefined || words === "" ? {} : { asked: words.slice(0, ASKED_MAX).toWellFormed() };
 }
 
+/** The tree's calls that only read. */
+const READS: ReadonlySet<string> = new Set(["tree.stat", "tree.list", "tree.read", "tree.readlink", "tree.glob", "tree.grep", "tree.walk", "tree.watch", "tree.unwatch", "tree.judge"]);
+
 /** A link failure as the tree's: a peer that can't be reached is a computer that is offline. A call too large for one
  *  link message (`links/frames.ts` `frame`) is said as that, with the limit: the computer is still there. */
 export function offlineAs(computer: string, err: unknown): unknown {
@@ -54,8 +57,8 @@ export function offlineAs(computer: string, err: unknown): unknown {
     if (err.detail.notSent === true) return new ContractError("computer_offline", `The connection to ${computer} closed before the command was sent.`, { computer, notSent: true });
     if (err.detail.lostInFlight === true) return new ContractError("computer_offline", `The command may have run on ${computer}. Check before running it again.`, { computer, lostInFlight: true });
   }
-  // A call already sent when the link went silent may have run.
-  if (err instanceof ContractError && err.code === "offline" && (err.detail as { lostInFlight?: unknown } | undefined)?.lostInFlight === true) {
+  // A call already sent when the link was lost may have run; one that only reads changed nothing either way.
+  if (err instanceof ContractError && err.code === "offline" && err.detail?.["lostInFlight"] === true && !READS.has(String(err.detail["method"]))) {
     return new ContractError("computer_offline", `the link to ${computer} was lost while the command ran; it may have run there; check before running it again`, { computer, lostInFlight: true });
   }
   if (err instanceof ContractError && (err.code === "offline" || err.code === "closed" || err.code === "computer_offline")) {

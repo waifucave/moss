@@ -7,8 +7,7 @@ import { L } from "../../../../plugins/moss/plugins/panel/client/library/strings
 import { MarkdownText } from "../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { Preview } from "./editor/Preview";
 import type { ViewProps } from "../../../../vendor/craft/view";
-import { editors, viewers } from "../shared/editors";
-import { OpenEditor } from "./editor/Deck";
+import { Catalogue, OpenEditor } from "./editor/Deck";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
 import type { BotRow, FileLook } from "../shared/view";
@@ -60,6 +59,7 @@ const CORE: NonNullable<LibraryHost["core"]> = {
 
 export function Library({ bots, file, onBot }: { bots: readonly BotRow[]; /** The file to show at once, by its id in the list. */ file?: string; /** To a bot's conversation. */ onBot: (id: string) => void }) {
   const openEditor = useContext(OpenEditor);
+  const { editors, viewers } = useContext(Catalogue);
   const names = JSON.stringify(bots.map((b) => ({ id: b.id, name: b.name })));
   const host = useMemo((): LibraryHost => ({
     core: CORE, viewers: openEditor ? [...VIEWERS, ...viewers] : VIEWERS, editors: openEditor ? editors : [], openEditor, asData: true, whose: WHOSE, bots: JSON.parse(names) as { id: string; name: string }[],
@@ -70,6 +70,6 @@ export function Library({ bots, file, onBot }: { bots: readonly BotRow[]; /** Th
     onBot,
     // (A session's own file is handed on as any other of the library: by its id, whichever bot stands with it.)
     drag: (item) => dragOf({ bot: item.bot?.id ?? (JSON.parse(names) as { id: string }[])[0]?.id ?? "", name: item.name, kind: item.kind === "picture" ? "image" : "file", library: item.id }),
-  }), [names, onBot, openEditor]);
+  }), [names, onBot, openEditor, editors, viewers]);
   return <div className="library-page"><LibraryFiles host={host} {...(file === undefined ? {} : { params: { item: file } })} /></div>;
 }

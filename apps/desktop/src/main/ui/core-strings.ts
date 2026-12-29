@@ -28,7 +28,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.root.empty": "Nothing fills this window. A shell plugin may have been turned off or removed.",
   "moss.core.root.starting": "Starting MOSS…",
   "moss.core.root.away": "MOSS stopped and is starting again. What you see here may be out of date.",
-  "moss.core.root.down": "MOSS's background service hasn't started. MOSS Code keeps trying; if this stays, quit MOSS Code and open it again, or restart the computer.",
+  "moss.core.root.down": "MOSS's background service hasn't started. MOSS Code keeps trying; if this stays, quit MOSS Code and open it again, or restart the computer. If it still doesn't start, install the newest release from moss.waifucave.com; your data stays.",
   // One release for everything (spec §3.1): what the app says while it is behind or ahead of the engine
   "moss.core.release.checking": "MOSS Code is on an older release than MOSS's background service. Looking for its update (release {needs})…",
   "moss.core.release.downloading": "Updating MOSS Code to release {needs}…",
@@ -44,7 +44,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.release.waiting-for": "A newer MOSS Code (release {incoming}) is waiting for work to finish: {turns} running, {agents} agents. It switches in when they are done.",
   "moss.core.release.switching": "Switching to release {incoming}…",
   "moss.core.release.switch-now": "Switch now",
-  "moss.core.release.engine-down": "MOSS Code switched to release {incoming}, and the new background service hasn't answered yet. MOSS Code keeps trying to start it.",
+  "moss.core.release.engine-down": "MOSS Code switched to release {incoming}, and its background service hasn't started yet. MOSS Code keeps trying. If this stays, install the newest release from moss.waifucave.com. How to go back to the last one: moss.waifucave.com/docs/install",
   "moss.core.release.retry": "Try again",
   // The engine's notices (the small pill in the window's corner and its list)
   "moss.core.notices.row": "Notices",
@@ -127,6 +127,9 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.terms-accept": "I accept {provider}'s terms",
   "moss.core.welcome.failed": "That didn't work: {error}",
   "moss.core.welcome.waiting": "Finish signing in in your browser.",
+  "moss.core.welcome.not-finished": "The sign-in wasn't finished. Try again.",
+  "moss.core.welcome.added": "Added",
+  "moss.core.welcome.try-again": "That didn't work. Try again.",
   "moss.core.welcome.skip": "Skip for now",
   "moss.core.welcome.start-without": "Start without one",
   "moss.core.welcome.without-one": "Or start without one: {model} on this environment answers, also with no connection. It is small: good for questions, notes and files.",

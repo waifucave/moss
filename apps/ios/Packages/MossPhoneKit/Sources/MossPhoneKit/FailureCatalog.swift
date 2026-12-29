@@ -6,6 +6,7 @@ enum FailureCatalog {
         "server": ["{0} is busy or not working right now. Try again in a moment."],
         "auth": ["{0} didn't accept your key or sign-in. Check it in Settings, then try again.", "MOSS has no working key or sign-in for {0}. Add one in Settings, then try again."],
         "billing": ["Your account with {0} has no credit left or has reached its spending limit. Add credit there, or choose another model."],
+        "no_default_model": ["There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide.", "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider."],
         "model_not_found": ["{0} couldn't find this model. Choose an available model."],
         "access_denied": ["{0} denied access. Check which models your account can use."],
         "context_overflow": ["This chat is too long for the model. Shorten it to make room."],
@@ -31,5 +32,5 @@ enum FailureCatalog {
         "history_still_invalid": ["This chat is still too long. Send just the details you need in a new chat.", "MOSS still can't send this chat in a format the provider accepts. Nothing was lost. Share the details you need in a new chat."],
         "retry_still_failed": ["MOSS still can't reach the provider. Check the connection before sending another message.", "The provider still isn't ready. Wait a few minutes before sending another message.", "The agent stopped again. Reopen this chat and check what finished before continuing."],
     ]
-    static let common = ["The agent couldn't start; your next message tries once more.", "This conversation couldn't be opened again; your next message tries once more.", "MOSS couldn't send this to the model as it is set. Choose another model or effort."]
+    static let common = ["The agent couldn't start; your next message tries once more.", "This conversation couldn't be opened again; your next message tries once more.", "MOSS couldn't send this to the model as it is set. Choose another model or effort.", "There isn't enough free memory for the local model right now. Close something, then try again.", "The local model couldn't start on this environment. Try again, or choose another model.", "The local model stopped while it was answering. Try again, or choose another model.", "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.", "That was too much for the local model at once. Send less, or choose another model."]
 }

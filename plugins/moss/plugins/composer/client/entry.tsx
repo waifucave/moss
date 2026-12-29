@@ -891,7 +891,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     setSlashResult(undefined);
     core?.call("session.compact", { id: props.session }).catch((err: unknown) => said("compact", refusalText(err), true)).finally(() => { setPressed(undefined); setLooked((n) => n + 1); });
   };
-  const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
+  const branches: ComposerBranches | undefined = core && kind === "coding" && (session?.branch !== undefined || session?.repository !== undefined) ? {
     read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
     onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
     onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),

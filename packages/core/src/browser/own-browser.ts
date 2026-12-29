@@ -122,7 +122,8 @@ const sh = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`;
 export function launcherText(p: HostProgram, platform: NodeJS.Platform): string {
   if (platform === "win32") {
     const q = (v: string) => `"${v.replaceAll("%", "%%")}"`;
-    return ["@echo off", "setlocal", "set BUN_OPTIONS=", "set NODE_OPTIONS=", `set ${q(`OPENSKY_BROWSER_SOCKET=${p.socket}`)}`, `cd /d ${q(win32.dirname(p.script))}`,
+    // The command prompt reads a script in the PC's old code page: without 65001 (UTF-8) a home called "Zoë" is another folder's name.
+    return ["@echo off", "setlocal", '"%SystemRoot%\\System32\\chcp.com" 65001 >nul', "set BUN_OPTIONS=", "set NODE_OPTIONS=", `set ${q(`OPENSKY_BROWSER_SOCKET=${p.socket}`)}`, `cd /d ${q(win32.dirname(p.script))}`,
       `${q(p.bun)} --no-install --no-env-file ${q(p.script)} %*`, ""].join("\r\n");
   }
   return `#!/bin/sh\ncd ${sh(posix.dirname(p.script))} || exit 1\nexec /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin OPENSKY_BROWSER_SOCKET=${sh(p.socket)} ${sh(p.bun)} --no-install --no-env-file ${sh(p.script)} "$@"\n`;

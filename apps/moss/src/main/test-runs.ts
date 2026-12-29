@@ -4,10 +4,12 @@ import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-p
 import { edgeStudy, watchPaint } from "./edge-cost";
 import { dismissContrast } from "../../scripts/dismiss-contrast";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
+import { releaseBanner } from "./release";
+import { windowText } from "../shared/window-words";
 import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
 import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
@@ -923,6 +925,14 @@ export const SCENES: readonly Scene[] = [
     await new Promise((r) => setTimeout(r, 1200));
   })()` })),
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
+  { name: "ma2-plugins-labels", go: { page: "plugins", strip: false }, run: `(async () => {
+    for (let i = 0; i < 80; i++) {
+      const row = document.querySelector('[data-plugin="fish-audio"] [data-labels]');
+      if (row) { row.scrollIntoView({ block: "center" }); return; }
+      await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error("Missing voice label");
+  })()` },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
@@ -1133,6 +1143,19 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       dismiss.scrollIntoView({ block: "nearest" });
     })()`,
     ...(state === "hover" ? { hover: ".notification[data-tint=red] .notification__dismiss" } : {}),
+  }));
+  // A page a bot sent, in its tab: as a page, then its source (scripts/render.ts sends it).
+  if (only === "file-source") return [false, true].map((source): Scene => ({
+    name: `file-source-${source ? "source" : "page"}`, go: { bot: "maple", panel: false, strip: false },
+    run: `(async () => {
+      const need = async (selector) => { for (let i = 0; i < 100; i++) { const el = document.querySelector(selector); if (el) return el; await new Promise((r) => setTimeout(r, 100)); } throw new Error("Missing " + selector); };
+      (await need(".messages .reply-files__chip[data-n]")).click();
+      await need(".file-page iframe");
+      const button = await need(".file-page__does button[aria-pressed=false]");
+      if (${source}) { button.click(); if (!(await need(".file-page pre")).textContent.includes("<h1>Weekend</h1>")) throw new Error("The source isn't the page's"); }
+      document.activeElement?.blur();
+      await new Promise((r) => setTimeout(r, 1200));
+    })()`,
   }));
   if (only === "file-views" || only === "file-views-before") {
     const selectors = only === "file-views" ? ["iframe", "video", "audio", "img", "canvas"] : ["pre", ".cl-library__nothing", ".cl-library__nothing", "img", "img"];
@@ -1705,13 +1728,48 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       await sleep(300);
       return true;
     };
+    // What an update that doesn't work says: MOSS's banner here, MOSS Code's words and both start pages from scripts/update-pages.ts.
+    if (only?.startsWith("update-words")) {
+      const save = async (from: BrowserWindow, name: string): Promise<void> => {
+        await sleep(1_200);
+        const file = `${only}-${name}-usual.png`;
+        writeFileSync(join(o.dir, file), (await from.webContents.capturePage()).toPNG());
+        written.push(file);
+      };
+      const release = "1.4.0", ways = ["download", "packages", "place", "room"] as const;
+      const says = [...ways.map((way) => ({ name: way as string, ...releaseBanner({ kind: "cannot", needs: release, way }) })), { name: "engine", ...releaseBanner({ kind: "engine-down", incoming: release }) }, { name: "not-started", kind: "unavailable" as const, reason: windowText("moss.bots.connection.notStarted") }];
+      scriptFailed ||= !(await opened());
+      const pages = join(o.dir, "pages");
+      // (The class from the window at hand: tests without Electron read this file.)
+      const Window = win.constructor as typeof BrowserWindow;
+      const other = new Window({ show: false, width: 1280, height: 820, useContentSize: true, webPreferences: { offscreen: true, sandbox: true } });
+      for (const theme of ["light", "dark"] as const) {
+        renderTheme.held = theme;
+        nativeTheme.themeSource = theme;
+        for (const s of says) {
+          engine.setConnection(s.kind, s.reason);
+          const there = await until(async () => await win.webContents.executeJavaScript(`[...document.querySelectorAll(".banner")].some((e) => e.textContent === ${JSON.stringify(s.reason)})`).catch(() => false) as boolean, 10_000);
+          if (!there) { scriptFailed = true; console.error("update-words: MOSS's window doesn't show", s.name); }
+          await save(win, `moss-${s.name}-${theme}`);
+        }
+        engine.setConnection("connected");
+        for (const page of readdirSync(pages).filter((f) => f.endsWith(".html")).sort()) {
+          await other.loadFile(join(pages, page));
+          await save(other, `${page.slice(0, -5)}-${theme}`);
+        }
+      }
+      other.destroy();
+      writeFileSync(join(o.dir, "render-run.json"), JSON.stringify({ ok: !scriptFailed, written, log: o.logLines.slice(-120) }, null, 2));
+      app.exit(0);
+      return;
+    }
     // Layout does not depend on the colours: the measure looks at the light theme only.
     for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || (readme && only !== "readme-chat") ? ["light" as const] : ["light", "dark"] as const) {
       // The render's theme holds: a page that reads the person's look (the window at each load, Settings at each open) no longer
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-views") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only?.startsWith("desktop-bar") ? [{ name: "wide", width: 1512, height: 949 } as const, SIZES[1]] : only === "warnings-dismiss" || only?.startsWith("triggers") || only === "paste-picture" || only === "photo-row" || only?.startsWith("file-") || only === "page-watch-before" || only === "page-watch-after" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : website ? SIZES.slice(0, 2) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

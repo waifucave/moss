@@ -436,9 +436,10 @@ describe("a plugin process loads only its own tree", () => {
     expect(env.BUN_OPTIONS).toBe(pluginBunFlags(w.files).join(" "));
     expect(env.BUN_OPTIONS).not.toMatch(/\s--preload=y/);
     expect([readFileSync(w.files.bunfig, "utf8"), readFileSync(w.files.guard, "utf8")]).toEqual([PLUGIN_BUNFIG, PLUGIN_GUARD_SOURCE]);
-    // A run folder with a space is refused (BUN_OPTIONS takes no quotes), never moved to the shared temp folder, where
-    // another plugin's process could rewrite the guard (#345's review).
-    expect(() => ensurePluginRunFiles(join(w.base, "run dir"), { mossHome: w.base })).toThrow("has a space in its path");
+    // A run folder with a space (a person called Jo Smith) is the home's own like any other, never one in the shared temp folder, where another
+    // plugin's process could rewrite the guard (#345's review). What runs in one: test/home-names.test.ts.
+    const spaced = ensurePluginRunFiles(join(w.base, "run dir"), { mossHome: w.base });
+    expect(dirname(spaced.guard).startsWith(join(realpathSync(w.base), "run dir", "plugin-run"))).toBe(true);
   });
 });
 

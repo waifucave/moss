@@ -13,7 +13,8 @@
 // A program MOSS builds itself and ships inside the plugin (Sheets' gridcraft-cli, `editors/gridcraft-cli`) is used as it is:
 // no card, no download. Another program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
 // engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing.
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -24,6 +25,21 @@ import { fittedCells, fittedLines, fittedText } from "../shared/fit";
 import { Desks, type CopyBase } from "../shared/desks";
 import { changedText, hashOf } from "../shared/last-saved";
 import { changedSince, readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
+
+/** On Windows one write of a large file's whole contents waits for the disk, for seconds when it is busy; pieces of 8 MB don't. */
+const WRITE_PIECE = 8 * 1024 * 1024;
+async function writeInPieces(path: string, bytes: Uint8Array): Promise<void> {
+  const file = await open(path, "w");
+  try {
+    for (let at = 0; at < bytes.byteLength;) {
+      const { bytesWritten } = await file.write(bytes, at, Math.min(WRITE_PIECE, bytes.byteLength - at), at);
+      if (bytesWritten === 0) throw new Error(`${path}: nothing more was written after ${at} of ${bytes.byteLength} bytes`);
+      at += bytesWritten;
+    }
+  } finally {
+    await file.close();
+  }
+}
 
 /** What one run of the program came to. */
 export interface RunResult { code: number; stdout: string; stderr: string; /** Killed at the time limit. */ timedOut?: boolean; /** Killed for printing more than the cap (`OUTPUT_CAP`). */ overCap?: boolean }
@@ -202,7 +218,7 @@ export class Headless extends Desks<Copy> {
   }
 
   /** One run of the program in `dir`; refuses with the program's own words when it fails. */
-  async #exec(prog: string, args: string[], dir: string): Promise<string> {
+  async #exec(prog: string, args: string[], dir: string, makes?: string): Promise<string> {
     let r: RunResult;
     try {
       r = await this.#run(prog, args, dir);
@@ -212,6 +228,8 @@ export class Headless extends Desks<Copy> {
     if (r.timedOut === true) return refuse(`the command-line program timed out after ${Math.round((this.d.timeoutMs ?? 120_000) / 1000)} s and was stopped; nothing was changed.`);
     if (r.overCap === true) return refuse(`the command-line program printed more than ${Math.round(OUTPUT_CAP / 1024 / 1024)} MB and was stopped; nothing was changed.`);
     if (r.code !== 0) return refuse(`the command-line program failed (exit ${r.code}): ${(r.stderr.trim() || r.stdout.trim() || "no message").slice(0, 1500)}`);
+    // A run can end well and leave no file (a full disk, a file it can't write).
+    if (makes !== undefined && !existsSync(join(dir, makes))) return refuse(`the command-line program ended without leaving a file, so nothing was changed${r.stderr.trim() === "" ? "" : `: ${r.stderr.trim().slice(0, 1500)}`}. The disk may be full.`);
     return r.stdout.trim();
   }
 
@@ -252,11 +270,11 @@ export class Headless extends Desks<Copy> {
     const file = `doc.${importOnly ? app.native : e}`;
     try {
       if (importOnly) {
-        writeFileSync(join(dir, `in.${e}`), data);
-        await this.#exec(prog, ["convert", `in.${e}`, file], dir);
+        await writeInPieces(join(dir, `in.${e}`), data);
+        await this.#exec(prog, ["convert", `in.${e}`, file], dir, file);
         rmSync(join(dir, `in.${e}`), { force: true });
       } else {
-        writeFileSync(join(dir, file), data);
+        await writeInPieces(join(dir, file), data);
       }
     } catch (err) {
       rmSync(dir, { recursive: true, force: true });
@@ -277,7 +295,7 @@ export class Headless extends Desks<Copy> {
     const cmd = p === undefined ? command : `${command}=${p}`;
     let said: string;
     try {
-      said = await this.#exec(prog, ["run", cli.in, c.file, ...(app.id === "wordcraft" && author ? ["--author", author] : []), "--cmd", cmd, cli.out, out], c.dir);
+      said = await this.#exec(prog, ["run", cli.in, c.file, ...(app.id === "wordcraft" && author ? ["--author", author] : []), "--cmd", cmd, cli.out, out], c.dir, out);
       renameSync(join(c.dir, out), join(c.dir, c.file));
     } catch (e) {
       // A run that failed, timed out or printed too much leaves the copy as it was.
@@ -347,7 +365,7 @@ export class Headless extends Desks<Copy> {
     if ("refused" in f) refuse(f.refused);
     const prog = await this.program(app);
     const outName = `copy-${++this.#seq}.${(f as { format: string }).format}`;
-    await this.#exec(prog, ["convert", c.file, outName], c.dir);
+    await this.#exec(prog, ["convert", c.file, outName], c.dir, outName);
     const data = new Uint8Array(readFileSync(join(c.dir, outName)));
     rmSync(join(c.dir, outName), { force: true });
     if (!looksLike((f as { format: string }).format, data)) refuse(`the program's file isn't a .${(f as { format: string }).format} file, so nothing was written`);

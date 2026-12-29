@@ -1,4 +1,4 @@
-import { windowText } from "./window-text";
+import { said as inWords, windowText } from "./window-text";
 // Another of the person's computers' screens, watched and driven: the ONE view of MOSS Code's Screen panel (`ScreenPanel`, a plugin's part) and of
 // MOSS's Screen tab (`apps/moss`, `EnvironmentScreen`). The app gives it its way to the engine (`ScreenSources`); everything a person sees is here.
 // A press on a computer opens its live view (the engine counts the press); one with several displays lists them under it, each opened the same way. The picture is the
@@ -33,7 +33,6 @@ export interface ScreenViewProps {
   /** The view is drawn but out of sight (another tab in front): it lets go of what is held and stops decoding. */
   hidden?: boolean;
   hooks?: Partial<SessionHooks>;
-  overlayNotices?: boolean;
 }
 
 const LIST_EVERY_MS = 10_000;
@@ -45,7 +44,7 @@ const MUTED = "moss/screen-view.muted";
 const wantsSound = (): boolean => { try { return localStorage.getItem(MUTED) === null; } catch { return true; } };
 const keepSound = (on: boolean): void => { try { if (on) localStorage.removeItem(MUTED); else localStorage.setItem(MUTED, "1"); } catch { /* not kept */ } };
 
-export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, overlayNotices = false, hooks }: ScreenViewProps) {
+export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, hooks }: ScreenViewProps) {
   const [computers, setComputers] = useState<Environment[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
   /** The displays of the computer pressed, when it has several. */
@@ -179,12 +178,12 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
   }, [shown]);
 
   const viewer = controlling ? shown?.view.viewer : undefined;
-  const noteClass = overlayNotices ? undefined : "cl-screen__note";
-  const notices = shown && state ? <>
-    {state.relayed ? <p className={noteClass} role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
-    {state.session !== undefined && state.phase === "live" ? <p className={noteClass} role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
-    {state.notice !== undefined ? <p className={noteClass} role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
-  </> : null;
+  // What is said for a moment lies over the picture's lower edge, as on the phones: the picture and the buttons stay where they are. What lasts covers
+  // none of it, for what must be seen to act may be right there (a taskbar, a lock screen's password field): the relay's line, known from the start,
+  // stands above the picture, and that the screen is locked and the computer's own lasting line stand in the numbers' place beside the buttons.
+  const line = (text: string | undefined, kind: "brief" | "lasts") => shown && text !== undefined && state?.phase !== "ended" ? <p role="status" data-screen-notice={kind}>{shown.computer} — {inWords(text)}</p> : null;
+  const lasting = line(state?.lasting, "lasts");
+  const notices = shown && state ? <div className="cl-screen__notices">{line(state.notice, "brief")}</div> : null;
   const title = <span className="cl-screen__title">{shown !== undefined ? windowText("moss.screen-view.named.screenOf", { computer: shown.computer }) : windowText("moss.screen-view.ui.screen")}</span>;
   return (
     <div className="cl-screen-panel" data-screen-panel>
@@ -222,7 +221,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
       ) : null}
       {shown !== undefined && state !== undefined ? (
         <>
-          {!overlayNotices && notices}
+          {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{inWords(RELAY_NOTICE)}</p> : null}
           <div
             ref={box} className="cl-screen__view" role="group" aria-label={(controlling ? windowText("moss.screen-view.named.control", { computer: shown.computer }) : windowText("moss.screen-view.named.watch", { computer: shown.computer }))} data-screen-view data-phase={state.phase}
             style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}`, "--cl-screen-ratio": shown.display.width / shown.display.height } as CSSProperties}
@@ -241,7 +240,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             onContextMenu={(e) => e.preventDefault()}
           >
             <canvas ref={canvas} className="cl-screen__canvas" />
-            {overlayNotices && <div className="cl-screen__notices">{notices}</div>}
+            {notices}
             {cursor?.shape !== undefined ? (
               <img
                 alt="" draggable={false} src={`data:image/png;base64,${cursor.shape.png}`} className="cl-screen__cursor" data-screen-cursor
@@ -270,15 +269,19 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             />
           </div>
           <div className="cl-screen__bar" data-screen-bar>
-            {state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : windowText("moss.screen-view.named.watching", { computer: shown.computer })}</span> : (
-              <span className="cl-screen__numbers" data-screen-numbers data-fps={numbers.fps.toFixed(1)} data-delay={numbers.delayMs} data-limit={numbers.limit}>
-                <span>{numbersLine(numbers)}</span>
-                {limitLine(numbers) !== undefined && !state.relayed ? <span className="cl-screen__limit">{limitLine(numbers)}</span> : null}
-              </span>
-            )}
+            <div className="cl-screen__numbers">
+              {state.session !== undefined && state.phase === "live" ? <span role="status" data-screen-session={state.session}>{inWords(sessionLine(state.session, controlling))}</span> : null}
+              {lasting ?? (state.session !== undefined && state.phase === "live" ? null
+                : state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : windowText("moss.screen-view.named.watching", { computer: shown.computer })}</span> : (
+                <span className="cl-screen__measured" data-screen-numbers data-fps={numbers.fps.toFixed(1)} data-delay={numbers.delayMs} data-limit={numbers.limit}>
+                  <span>{numbersLine(numbers).split(" · ").map(inWords).join(" · ")}</span>
+                  {limitLine(numbers) !== undefined && !state.relayed ? <span className="cl-screen__limit">{inWords(limitLine(numbers)!)}</span> : null}
+                </span>
+              ))}
+            </div>
             <span className="cl-screen__controls">
               {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>{windowText("moss.screen-view.ui.takeOver")}</button> : null}
-              {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{IN_CONTROL}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>{windowText("moss.screen-view.ui.onlyWatch")}</button></> : null}
+              {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{inWords(IN_CONTROL)}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>{windowText("moss.screen-view.ui.onlyWatch")}</button></> : null}
               {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { const on = state.sound === "off"; keepSound(on); shown?.view.viewer.setSound(on); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? windowText("moss.screen-view.ui.mute") : windowText("moss.screen-view.ui.sound")}</button> : null}
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? windowText("moss.screen-view.ui.back") : windowText("moss.screen-view.ui.stopWatching")}</button>
             </span>

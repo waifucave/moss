@@ -64,8 +64,9 @@ import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, c
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../sandbox/in-process";
 import { NOT_FOR_A_HELPER, SESSIONS, beginsSession } from "../bridge/sessions";
+import { isMossBridgeTool } from "../bridge/own-tools";
 import { GLOSSARY } from "../bridge/tools";
-import { failureWords } from "../../projector/failure-words";
+import { chatTooLong, failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
 import { HelperLimit } from "./helper-limit";
@@ -394,12 +395,12 @@ export class MossCodeBackend implements AgentBackend {
     this.#selections = deps.selections ?? new UserSelections();
   }
 
-  #sandboxReady(): boolean { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
+  async #sandboxReady(): Promise<boolean> { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
 
   async detect(): Promise<AgentDetection> {
     // Part of the daemon, at the SDK's version; its sandbox is the embedded runtime's, which every in-process session
     // runs in, and which only macOS has for now.
-    if (this.#deps.openHere?.() !== true && !this.#sandboxReady()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
+    if (this.#deps.openHere?.() !== true && !(await this.#sandboxReady())) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
     return { installed: true, version: SDK_VERSION, identityOk: true, versionOk: true, sandboxed: true };
   }
 
@@ -482,7 +483,7 @@ export class MossCodeBackend implements AgentBackend {
       // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
       const idle = state !== "prompting" && state !== "cancelling" && state !== "stopped";
       // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
-      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: this.#sandboxReady() }) : undefined;
+      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: opensAt(level) || await this.#sandboxReady() }) : undefined;
       if (missing !== undefined) return { stopReason: "error", text: missing, said: missing };
       let away = false;
       if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
@@ -527,7 +528,11 @@ export class MossCodeBackend implements AgentBackend {
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
-          if (why !== undefined) return { ...end, text: why, said: why };
+          if (why !== undefined) {
+            // This sentence belongs to none of the codes.
+            const { failureCode: _code, failureDetail: _detail, ...rest } = end;
+            return { ...rest, text: why, said: why };
+          }
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
         if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: isDataSharingRefusal(end.text) ? DATA_SHARING_TEXT : DATA_RETENTION_TEXT, said: failureWords("data_retention", end.text) };
@@ -549,7 +554,7 @@ export class MossCodeBackend implements AgentBackend {
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
       const end = await current.prompt(asked);
-      full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS;
+      full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS || (end.stopReason === "error" && chatTooLong(end.error ?? end.text));
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
       return end;
@@ -618,7 +623,8 @@ export class MossCodeBackend implements AgentBackend {
     const to = this.#moved(asked.model, asked.effort);
     const { effort: _was, ...others } = asked;
     const spec: AcpStartSpec = to === undefined ? asked : { ...others, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
-    const missing = sandboxMissing(MOSS_CODE_ID, { open: spec.chat === undefined && opensAt(spec.level), ready: this.#sandboxReady(), always: spec.chat !== undefined });
+    const open = spec.chat === undefined && opensAt(spec.level);
+    const missing = sandboxMissing(MOSS_CODE_ID, { open, ready: open || await this.#sandboxReady(), always: spec.chat !== undefined });
     if (missing !== undefined) throw new ContractError("not_installed", missing);
     const bridge = spec.inProcessBridge;
     if (!bridge) throw new ContractError("refused", "MOSS's coding agent needs its in-process bridge");
@@ -1162,7 +1168,7 @@ export class MossCodeBackend implements AgentBackend {
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
       const count = deps.countTool;
       const calls = count && !spec.served ? new ToolCalls((name, field) => count(spec.shellSession, name, field), spec.bridgeSchemas,
-        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed)) : undefined;
+        (name, failed) => count.result?.(spec.shellSession, spec.bridgeFull?.[name] ? "other" : name, failed), isMossBridgeTool) : undefined;
       return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent, calls);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };

@@ -105,8 +105,8 @@ export interface CatchUpDeps {
   mayInstall?(): Promise<boolean>;
   /** Whether this version may be installed now; false after installs of it that came to nothing (`InstallAttempts`). Absent: always. */
   mayTry?(version: string): boolean;
-  /** An install of this version starts now (`InstallAttempts.began`). */
-  began?(version: string): void;
+  /** An install of this version starts now (`InstallAttempts.began`). False: it couldn't be noted, and then nothing is installed. */
+  began?(version: string): boolean;
   /** The install did not start (`install()` said false, or the app still runs after INSTALL_QUIT_MS): whatever was released for it (a yes to losing unsaved work) is held again. */
   installFailed?(): void;
   notice(n: ReleaseNotice | undefined): void;
@@ -165,8 +165,15 @@ export class ReleaseCatchUp {
           await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
           continue;
         }
+        if (this.d.began?.(r.version) === false) {
+          // Not even one line fits on the disk: the app that starts next wouldn't know of this try, and would try again at once.
+          this.d.log("release: the try can't be noted; nothing is installed until it can");
+          this.d.installFailed?.();
+          this.d.notice({ kind: "cannot", needs, way: "room" });
+          await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
+          continue;
+        }
         this.d.notice({ kind: "updating", phase: "installing", needs });
-        this.d.began?.(r.version);
         // The app quits and the new one starts; this notice stays until then. Still here long after: the install failed without a word.
         const started = this.d.install();
         if (started) await new Promise<void>((resolve) => this.d.after(INSTALL_QUIT_MS, resolve));
@@ -316,7 +323,7 @@ export interface ReleaseDeps {
   /** Resolves once `updater` is there (it loads while the engine is dialled, and a hello can be refused before): awaited by each check. */
   updaterReady?(): Promise<unknown> | undefined;
   mayTry?(version: string): boolean;
-  began?(version: string): void;
+  began?(version: string): boolean;
   /** Whether the install that quits the app may go on (asks the person when a panel holds unsaved work); absent: yes. */
   mayInstall?(): Promise<boolean>;
   /** The install (or the engine's switch) did not start: what a yes released is held again. */

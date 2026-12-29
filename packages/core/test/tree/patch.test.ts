@@ -12,6 +12,7 @@ import { hostOs } from "../../src/tree/names";
 import { applyTreePatch, LostPatches } from "../../src/tree/patch";
 import type { PatchJournalOptions } from "../../src/tree/patch-journal";
 import { patchFits } from "../../src/tree/patch-words";
+import { darwinTest } from "../helpers/darwin-only";
 import { answersFor, makePhone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
 
@@ -116,7 +117,6 @@ describe("a patch on another environment", () => {
     const w = await two({ "a.txt": "a", "dir/x.txt": "x" });
     expect(await w.patch([change("a.txt", "a", "A"), change("a.txt", "a", "B")])).toContain(`${P("a.txt")} is named twice`);
     expect(await w.patch([change("a.txt", "a", "A"), change("dir", null, "B")])).toContain(`${P("dir")} is a folder`);
-    if (process.platform === "darwin") expect(await w.patch([change("a.txt", "a", "A"), change("A.TXT", "a", "B")])).toContain("is named twice");
     if (posix) {
       symlinkSync(w.at("dir/x.txt"), w.at("link"));
       expect(await w.patch([change("a.txt", "a", "A"), change("link", "x", "B")])).toContain(`${P("link")} is a link`);
@@ -124,6 +124,12 @@ describe("a patch on another environment", () => {
       expect(await w.patch([change("a.txt", "a", "A"), change("second", "x", "B")])).toContain(`${P("second")} has other names (hard links)`);
     }
     expect(w.stands()).toMatchObject({ "a.txt": "a", "dir/x.txt": "x" });
+  });
+
+  darwinTest("two spellings of one file on a Mac's disk are refused as one named twice", async () => {
+    const w = await two({ "a.txt": "a" });
+    expect(await w.patch([change("a.txt", "a", "A"), change("A.TXT", "a", "B")])).toContain("is named twice");
+    expect(w.stands()).toEqual({ "a.txt": "a" });
   });
 
   test("a write that fails after others were made puts everything back, folders too; what somebody else changed in between stays theirs and is named", async () => {

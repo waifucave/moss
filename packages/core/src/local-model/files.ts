@@ -39,6 +39,9 @@ export const ROOM_BYTES = 3 * 1024 ** 3;
 export const noRoomText = (free: number): string => `It needs 3 GB of free space, and there is ${bytesText(free)}.`;
 export const WRONG_FILE_TEXT = "What arrived isn't the right file, so it was thrown away.";
 export const UNREACHABLE_TEXT = "GitHub can't be reached now. MOSS tries again by itself.";
+/** What the disk itself refuses: the person can put that right, and GitHub has no part in it. (Of a very long path its end: the line is one of the settings
+ *  list's, 200 characters at most.) */
+export const cantSaveText = (dir: string): string => `It can't be saved in ${dir.length <= 110 ? dir : dir.slice(-110).replace(/^[^/\\\\]*/, "").toWellFormed()}. See whether that disk works and MOSS may write there.`;
 
 const FIRST_MS = 3 * 60_000;
 const AGAIN_MS = 5 * 60_000;
@@ -74,6 +77,10 @@ export interface ModelFilesOptions {
 class NoRoom extends Error { constructor(readonly text: string) { super(text); } }
 /** Not now: the person's own doing goes first, or the moment turned bad. */
 class NotNow extends Error { constructor(readonly text?: string) { super(text ?? "beside a turn"); } }
+
+/** The disk refused: `code` is the system's own word. */
+class OnDisk extends Error { readonly code: unknown; constructor(err: unknown) { super(err instanceof Error ? err.message : String(err)); this.code = (err as { code?: unknown } | null)?.code; } }
+const onDisk = async <T>(work: Promise<T>): Promise<T> => { try { return await work; } catch (err) { throw new OnDisk(err); } };
 
 const sizeOf = (path: string): Promise<number | undefined> => stat(path).then((s) => (s.isFile() ? s.size : undefined), () => undefined);
 const json = async (path: string): Promise<{ format?: unknown; model?: LocalModelFacts; at?: Record<string, number> } | undefined> => { try { return JSON.parse(await readFile(path, "utf8")); } catch { return undefined; } };
@@ -236,6 +243,8 @@ export class ModelFiles {
       this.#timer = undefined;
       if (this.#closed || this.#here || !this.#o.wanted() || this.#o.choice() !== undefined) return;
       if (this.#run !== undefined) { this.#next(this.#o.waits?.lookMs ?? LOOK_MS); return; }
+      // Asked before anything is read: what came so far may be a gigabyte, and a turn may take an hour.
+      if (this.#o.busy()) { this.#beside = this.#why === undefined; this.#next(this.#o.waits?.lookMs ?? LOOK_MS); this.#say(); return; }
       const stop = new AbortController();
       this.#begun = true;
       this.#run = { stop, done: this.#fetch(stop).catch((err: unknown) => this.#o.log?.(`the model's download: ${err instanceof Error ? err.message : String(err)}`)).finally(() => { this.#run = undefined; this.#coming = false; this.#say(); }) };
@@ -259,16 +268,16 @@ export class ModelFiles {
     this.#coming = this.#beside;
     this.#beside = false;
     try {
-      await mkdir(this.#dir, { recursive: true, mode: 0o700 });
+      await onDisk(mkdir(this.#dir, { recursive: true, mode: 0o700 }));
       this.#bytes = from;
       await this.#room();
       const at: Record<string, number> = {};
       for (const f of modelFilesOf(this.#model)) {
         const path = join(this.#dir, f.name);
         if ((await sizeOf(path)) !== f.bytes) await this.#one(f, path, stop);
-        at[f.name] = Math.floor((await stat(path)).mtimeMs);
+        at[f.name] = Math.floor((await onDisk(stat(path))).mtimeMs);
       }
-      await writeStamp(this.#dir, this.#model, at);
+      await onDisk(writeStamp(this.#dir, this.#model, at));
       this.#here = true;
       this.#why = undefined;
       this.#broke = 0;
@@ -284,7 +293,7 @@ export class ModelFiles {
       else if (err instanceof NotNow) { this.#why = { at: "waiting", text: err.text! }; this.#next(w?.againMs ?? AGAIN_MS); }
       else {
         if (this.#bytes > from) this.#broke = 0;
-        this.#why = { at: "waiting", text: UNREACHABLE_TEXT };
+        this.#why = err instanceof OnDisk ? { at: "stopped", text: cantSaveText(this.#dir) } : { at: "waiting", text: UNREACHABLE_TEXT };
         this.#next(w?.brokeMs ?? BROKE_MS[Math.min(this.#broke++, BROKE_MS.length - 1)]!);
       }
       this.#o.log?.(`the model's download waits at ${bytesText(this.#bytes)}: ${err instanceof Error ? err.message : String(err)}`);
@@ -304,7 +313,14 @@ export class ModelFiles {
         const m = await inside(folder, this.#model);
         if (m === undefined) continue;
         // A copy the disk shares with the app's where it can (macOS): no room, no time.
-        await copyFile(join(m.dir, f.name), part, constants.COPYFILE_FICLONE);
+        try {
+          await copyFile(join(m.dir, f.name), part, constants.COPYFILE_FICLONE);
+        } catch (err) {
+          if ((err as { code?: unknown }).code === "ENOSPC") throw new OnDisk(err);
+          // It can't be read there: it is fetched like any other.
+          this.#o.log?.(`${f.name} can't be taken over from an app of this computer: ${err instanceof Error ? err.message : String(err)}`);
+          break;
+        }
         this.#o.log?.(`${f.name} is taken over from an app of this computer`);
         break;
       }
@@ -322,28 +338,32 @@ export class ModelFiles {
         if (!old) throw err;
       }
     }
-    await rename(part, path);
+    await onDisk(rename(part, path));
     this.#bytes = before + f.bytes;
   }
 
   async #whole(f: LocalModelFacts["weights"], part: string, before: number, stop: AbortController): Promise<void> {
     let have = (await sizeOf(part)) ?? 0;
     if (have > f.bytes) throw new WrongFile(`${have} bytes are here, more than the file has`);
-    let hash = have > 0 ? await hashed(part) : createHash("sha256");
+    if (have < f.bytes) await this.#goodMoment();
+    let hash = have > 0 ? await onDisk(hashed(part)) : createHash("sha256");
     if (have < f.bytes) {
-      await this.#goodMoment();
       this.#coming = true;
       this.#why = undefined;
-      const file = await open(part, have > 0 ? "r+" : "w", 0o600);
+      const file = await onDisk(open(part, have > 0 ? "r+" : "w", 0o600));
       let looked = Date.now(), asked = Date.now(), asking = false;
       const lookMs = this.#o.waits?.lookMs ?? LOOK_MS;
       try {
         this.#say();
         await fetchFrom({
           url: f.url, bytes: f.bytes, from: have, platform: this.#o.fetch ?? pinnedFetch(), signal: stop.signal, ...(this.#o.limits === undefined ? {} : { limits: this.#o.limits }),
-          anew: async () => { await file.truncate(0); have = 0; hash = createHash("sha256"); },
+          anew: async () => { await onDisk(file.truncate(0)); have = 0; hash = createHash("sha256"); },
           take: async (chunk) => {
-            for (let off = 0; off < chunk.byteLength;) off += (await file.write(chunk, off, chunk.byteLength - off, have + off)).bytesWritten;
+            for (let off = 0; off < chunk.byteLength;) {
+              const { bytesWritten } = await onDisk(file.write(chunk, off, chunk.byteLength - off, have + off));
+              if (bytesWritten === 0) throw new OnDisk("nothing more was written");
+              off += bytesWritten;
+            }
             hash.update(chunk);
             have += chunk.byteLength;
             this.#bytes = before + have;
@@ -358,7 +378,7 @@ export class ModelFiles {
             void this.#o.conditions().then((why) => { asking = false; if (why !== undefined && !this.#asked) stop.abort(new NotNow(why)); }, () => { asking = false; });
           },
         });
-        await file.sync();
+        await onDisk(file.sync());
       } finally {
         await file.close();
       }

@@ -440,7 +440,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
         fake.saveWaits = answer
         compose.onNodeWithTag("edit-save").performClick()
-        compose.runOnIdle { fake.raise(saveCard("save", "home/Laptop/work/notes.md")) }
+        compose.runOnIdle { fake.raise(saveCard("save", "home/Studio/moss/notes.md")) }
         there("edit-answer")
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-file-waits-${if (dark) "dark" else "light"}.png")

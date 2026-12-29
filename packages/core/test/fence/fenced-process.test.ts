@@ -6,7 +6,8 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { fenceContextFor, policyAllows } from "../../src/contracts/fence";
 import { MossFence } from "../../src/fence/fence";
 import { probeSandboxMode } from "../../src/fence/linux-supervisor";
-import { CONFIG_READ_CAP, WATCH_REPO_BUDGET, fencedSpawner, includeTargets, reposUnder, mkdirNoLinks, ownRepoHooks, repoConfigFiles, revertPlantedGitKeys, writeLocked } from "../../src/fence/fenced-process";
+import { CONFIG_READ_CAP, WATCH_REPO_BUDGET, fencedSpawner, includeTargets, reposUnder, mkdirNoLinks, ownRepoHooks, repoConfigFiles, revertPlantedGitKeys, revertPlantedGitKeysLater, writeLocked } from "../../src/fence/fenced-process";
+import { readAheadWithGit, revertWatchedGitChanges, watchedGitChanges } from "../../src/fence/git-config";
 import { bwrapArgs, bwrapPlan, heldFolderNote } from "../../src/fence/linux-bwrap";
 import { unixSocketFilter } from "../../src/fence/seccomp";
 import { macFenceProfile } from "../../src/fence/macos-profile";
@@ -236,12 +237,13 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
     expect(ok(await run(`echo x > '${join(home, "project", "fine.txt")}'`))).toBe(true);
   });
 
-  test("watch: a session whose commands run elsewhere gets the same second line at its turn's end", () => {
+  test("watch: a session whose commands run elsewhere gets the same second line at its turn's end", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-fp-watch-")));
     const home = join(root, "home"), moss = join(home, ".moss"), temp = join(root, "tmp"), project = join(home, "project");
     for (const d of [moss, project, temp]) mkdirSync(d, { recursive: true });
     expect(Bun.spawnSync(["git", "init", "-q", project]).exitCode).toBe(0);
     const spawner = fencedSpawner({ fence: new MossFence({ os: process.platform === "darwin" ? "macos" : "linux", home, mossHome: moss, temp }) });
+    await spawner.look?.();
     if (!spawner.available) return; // no fenced process on this computer: no spawner to watch with
     const config = join(project, ".git", "config");
     const before = readFileSync(config, "utf8");
@@ -258,7 +260,7 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
     expect(readFileSync(config, "utf8")).not.toContain("hooksPath");
   });
 
-  test("watch: every repo in the session's writable folders, and one made mid-session, rechecked after each call", () => {
+  test("watch: every repo in the session's writable folders, and one made mid-session, rechecked after each call", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-fp-watch2-")));
     try {
       const home = join(root, "home"), moss = join(home, ".moss"), temp = join(root, "tmp");
@@ -266,6 +268,7 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
       for (const d of [own, other, memory, temp]) mkdirSync(d, { recursive: true });
       for (const r of [join(own, "a"), join(other, "deep", "er", "b"), memory]) expect(Bun.spawnSync(["git", "init", "-q", r]).exitCode).toBe(0);
       const spawner = fencedSpawner({ fence: new MossFence({ os: process.platform === "darwin" ? "macos" : "linux", home, mossHome: moss, temp }) });
+      await spawner.look?.();
       if (!spawner.available) return;
       spawner.watch!("s-w2", own, [join(moss, "scratch"), join(moss, "bots")]);
       const plant = (config: string) => writeFileSync(config, `${readFileSync(config, "utf8")}[core]\n\tfsmonitor = /tmp/x\n`);
@@ -348,7 +351,7 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  test("a watched config that is a FIFO, a link to one or to /dev/zero, or too big never stalls the recheck (#366's review)", () => {
+  test("a watched config that is a FIFO, a link to one or to /dev/zero, or too big never stalls the recheck (#366's review)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-fp-fifo-")));
     try {
       const home = join(root, "home"), moss = join(home, ".moss"), temp = join(root, "tmp");
@@ -356,6 +359,7 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
       for (const d of [scratch, temp]) mkdirSync(d, { recursive: true });
       for (const r of ["fifo", "tofifo", "zero", "big", "bigl"]) expect(Bun.spawnSync(["git", "init", "-q", join(scratch, r)]).exitCode).toBe(0);
       const spawner = fencedSpawner({ fence: new MossFence({ os: process.platform === "darwin" ? "macos" : "linux", home, mossHome: moss, temp }) });
+      await spawner.look?.();
       if (!spawner.available) return;
       spawner.watch!("s-fifo", scratch, [join(moss, "scratch")]);
       const cfg = (r: string) => join(scratch, r, ".git", "config");
@@ -378,7 +382,7 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 20_000);
 
-  test("the repo walk's stop is said once a turn", () => {
+  test("the repo walk's stop is said once a turn", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-fp-budget-")));
     try {
       const home = join(root, "home"), moss = join(home, ".moss"), temp = join(root, "tmp");
@@ -386,6 +390,7 @@ darwinDescribe("a fenced item outside every writable root, on the real sandbox (
       for (let i = 0; i < WATCH_REPO_BUDGET / 1000 + 1; i++) for (let k = 0; k < 1000; k++) mkdirSync(join(scratch, `d${i}`, `e${k}`), { recursive: true });
       mkdirSync(temp, { recursive: true });
       const spawner = fencedSpawner({ fence: new MossFence({ os: process.platform === "darwin" ? "macos" : "linux", home, mossHome: moss, temp }) });
+      await spawner.look?.();
       if (!spawner.available) return;
       spawner.watch!("s-budget", scratch, [join(moss, "scratch")]);
       // Said once a turn: the first recheck of each turn that runs out says so; the rest of that turn don't.
@@ -808,6 +813,32 @@ describe("the session's own repo", () => {
       expect(note).toMatch(/not reverted/);
       expect(existsSync(cfg)).toBe(false);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("a run's end does the same with git's reading made ahead: the key reverted, the earlier bytes back, an appeared file removed", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-revert-")));
+    try {
+      const [plain, odd, appeared, same] = ["plain", "odd", "appeared", "same"].map((n) => join(root, n)) as [string, string, string, string];
+      const luna = "[user]\n\tname = Luna\n", vim = `${luna}[core]\n\teditor = vim\n`;
+      writeFileSync(plain, `${luna}[core]\n\thooksPath = /tmp/evil\n`);
+      writeFileSync(odd, `${vim}\thooksPath\n`);
+      writeFileSync(appeared, "[core]\n\thooksPath\n");
+      writeFileSync(same, luna);
+      const note = await revertPlantedGitKeysLater(new Map([[plain, luna], [odd, vim], [appeared, null], [same, luna]]));
+      expect(note).toContain(`${plain}: reverted risky git keys (core.hookspath)`);
+      expect(note).toContain(`${odd}: could not revert`);
+      expect([readFileSync(plain, "utf8"), readFileSync(odd, "utf8"), existsSync(appeared), readFileSync(same, "utf8")]).toEqual([luna, vim, false, luna]);
+      expect(await revertPlantedGitKeysLater(new Map([[same, luna]]))).toBeNull();
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("git is asked once about each text a check compares and about what it would write; the check itself asks nothing", async () => {
+    const before = "[user]\n\tname = Luna\n", after = `${before}[core]\n\thooksPath = /tmp/evil\n`;
+    const read = await readAheadWithGit([[before, after]]);
+    const fixed = revertWatchedGitChanges(after, watchedGitChanges(before, after, read));
+    expect(read(after)?.get("core.hookspath")).toEqual(["/tmp/evil"]);
+    // Kept answers: the very same reading each time.
+    for (const text of [before, after, fixed]) { expect(read(text)).not.toBeNull(); expect(read(text)).toBe(read(text)); }
   });
 
   test("writeLocked never leaves a config.lock behind, and keeps the user's mode", () => {
@@ -1352,6 +1383,7 @@ const agent = (bot: string): Caller => ({ kind: "session", sessionId: "a1", sess
     symlinkSync(at("real", "deep"), at("a", "b", "c", "gitconfig"));
     symlinkSync(at("a", "b", "c", "gitconfig"), at(".gitconfig"));
     const { spawner, run } = runIn(home);
+    await spawner.look?.();
     if (!spawner.available) return;
     for (const f of [at("a"), at("a", "b"), at("a", "b", "c")]) {
       expect([f, out(await run(`mv '${f}' '${f}.away' && echo moved`))]).toEqual([f, ""]);
@@ -1365,6 +1397,7 @@ const agent = (bot: string): Caller => ({ kind: "session", sessionId: "a1", sess
   test("a fresh home: a first `mkdir -p ~/.config/gh` works, and ~/.config can't be renamed", async () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "lane-c-bwrap-fresh-")));
     const { spawner, run } = runIn(home);
+    await spawner.look?.();
     if (!spawner.available) return;
     expect(out(await run('mkdir -p "$HOME/.config/gh" && echo made'))).toBe("made\n");
     expect(existsSync(join(home, ".config", "gh"))).toBe(true);

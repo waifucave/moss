@@ -24,6 +24,9 @@ describe("a tool's arguments", () => {
   test("an object written as JSON text, and a null for what is left out, are what was meant", () => {
     expect(given("OfficeExecute", schemaOf("OfficeExecute"), { app: "sheets", command: "cell.set", params: '{"cell":"A1","input":"日本語 🎌"}', path: null })).toEqual({ args: { app: "sheets", command: "cell.set", params: { cell: "A1", input: "日本語 🎌" } } });
     expect(given("OfficeStatus", schemaOf("OfficeStatus"), undefined)).toEqual({ args: {} });
+    // An empty choice is one left out; one that a call needs is not.
+    expect(given("OfficeInspect", schemaOf("OfficeInspect"), { app: "sheets", what: "" })).toEqual({ args: { app: "sheets" } });
+    expect(given("T", { type: "object", properties: { side: { type: "string", enum: ["left", "right"] } }, required: ["side"] }, { side: "" })).toEqual({ wrong: "Nothing was done. T: `side` must be one of left, right, not \"\"." });
   });
 
   test("lists, ranges, choices of kinds and a null with a meaning of its own", () => {
@@ -33,11 +36,13 @@ describe("a tool's arguments", () => {
     } };
     const of = (a: unknown) => { const r = given("T", schema, a); return "wrong" in r ? r.wrong : r.args; };
     expect(of({ values: [1, 2], side: 64, layer: "Sky", sort: null, measure: null })).toEqual({ values: [1, 2], side: 64, layer: "Sky", sort: null, measure: null });
-    expect(of({ values: [1, "2"] })).toBe("Nothing was done. T: `values[1]` must be a number, not \"2\".");
+    expect(of({ values: [1, "two"] })).toBe("Nothing was done. T: `values[1]` must be a number, not \"two\".");
     expect(of({ values: [] })).toBe("Nothing was done. T: `values` has 0 items; it takes 1 to 2.");
     expect(of({ side: 20 })).toBe("Nothing was done. T: `side` must be 64 or more, not 20.");
     expect(of({ pose: { ParamAngleX: 10 } })).toEqual({ pose: { ParamAngleX: 10 } });
-    expect(of({ pose: { ParamAngleX: "10" } })).toBe("Nothing was done. T: `pose.ParamAngleX` must be a number, not \"10\".");
+    expect(of({ pose: { ParamAngleX: "left" } })).toBe("Nothing was done. T: `pose.ParamAngleX` must be a number, not \"left\".");
+    // A number written as text is that number; where a text is taken too, it stays the text.
+    expect(of({ values: ["-2.5"], side: "128", layer: "3", pose: { ParamAngleX: "10" } })).toEqual({ values: [-2.5], side: 128, layer: "3", pose: { ParamAngleX: 10 } });
     expect(of({ side: 64.5 })).toBe("Nothing was done. T: `side` must be a whole number, not 64.5.");
     expect(of({ layer: true })).toBe("Nothing was done. T: `layer` must be a whole number or text, not true.");
     expect(of({ sort: { by: "Name" } })).toBe("Nothing was done. T: there is no `sort.by` (it takes column).");

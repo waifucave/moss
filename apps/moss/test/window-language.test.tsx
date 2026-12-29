@@ -9,9 +9,13 @@ const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { showLanguage, windowText } = await import("../src/window/window-text");
 const { S } = await import("../../../plugins/moss/plugins/settings/client/strings");
 const { listedWords } = await import("../../../plugins/moss/plugins/settings/client/listed-words");
+const { localFilesChoices } = await import("../../../packages/core/src/settings-list/entries");
+const { cantSaveText, noRoomText, UNREACHABLE_TEXT, WRONG_FILE_TEXT } = await import("../../../packages/core/src/local-model/files");
+const { BATTERY_TEXT, METERED_TEXT } = await import("../../../packages/core/src/local-model/moment");
 const { turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
+const kit = await import("../../../packages/plugin-sdk/src/ui/locales/en.json");
 afterAll(async () => { showLanguage("en-US"); await GlobalRegistrator.unregister(); });
 
 test("a failure follows the chosen language, retaining the provider and unknown codes verbatim", () => {
@@ -25,6 +29,8 @@ test("a failure follows the chosen language, retaining the provider and unknown 
     expect(turnFailureText("network", "Studio didn't answer. Check that it is running, then try again.")).toContain("起動しているか");
     expect(turnFailureText("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.")).toStartWith("このチャットはまだ長すぎます。");
     expect(turnFailureText("retry_still_failed", "The agent stopped again. Reopen this chat and check what finished before continuing.")).toStartWith("エージェントが再び停止しました。");
+    expect(turnFailureText("no_default_model", kit.strings["moss.kit.failure.no_default_model"])).toStartWith("返信に使うモデルがまだありません。");
+    expect(turnFailureText("no_default_model", kit.strings["moss.kit.failure.no_recommended_default"])).toStartWith("既定のモデルは自動では選ばれていません。");
     expect(turnFailureText("refusal", "This happened again. The model declined to answer this. Ask in another way, or choose another model.")).toStartWith("同じ問題が再び発生しました。モデルが");
     for (const code of [undefined, "unknown_future_code", "constructor", "__proto__"]) expect(turnFailureText(code, busy)).toBe(busy);
   } finally { showLanguage("en-US"); }
@@ -46,6 +52,23 @@ test("Office and connector labels follow the selected language without translati
   } finally { showLanguage("en-US"); }
   expect(listedWords(author)).toEqual(author);
   expect(windowText("moss.bots.connector.ask")).toBe("Ask for it again");
+});
+
+test("every line of the local model's download is said in the chosen language, whatever stands in the way of it", () => {
+  const total = 1_252_647_520, bytes = total * 0.42;
+  const lines = [
+    { at: "here", total }, { at: "coming", bytes, total }, { at: "waiting", bytes: 0, total }, { at: "waiting", bytes, total }, { at: "paused", bytes, total }, { at: "removed", total },
+    ...[METERED_TEXT, BATTERY_TEXT, UNREACHABLE_TEXT].map((why) => ({ at: "waiting", bytes, total, why })),
+    ...[noRoomText(1.2 * 1024 ** 3), WRONG_FILE_TEXT, cantSaveText("/home/sam/.moss/run")].map((why) => ({ at: "stopped", bytes, total, why })),
+  ] as Parameters<typeof localFilesChoices>[0][];
+  const row = (s: typeof lines[number], off: boolean) => ({ id: "model.localFiles", kind: "choice", change: "yes", section: "models", title: "Local model download", ...localFilesChoices(s, off) });
+  try {
+    showLanguage("ja");
+    for (const s of lines) for (const off of [false, true]) for (const c of listedWords(row(s, off)).choices!) expect(c.title).toMatch(/[ぁ-んァ-ヶ一-龠]/);
+    expect(listedWords(row(lines[1]!, false)).choices![0]!.title).toBe("ダウンロード中（1.2 GBの42%）");
+    expect(listedWords(row(lines[1]!, true)).choices![0]!.title).toBe("オフ（1.2 GBの42%をダウンロード済み）");
+  } finally { showLanguage("en-US"); }
+  expect(listedWords(row(lines[1]!, false))).toEqual(row(lines[1]!, false));
 });
 
 test("the shared Library and routine editor change language without rewriting a schedule", () => {

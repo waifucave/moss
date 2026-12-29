@@ -93,6 +93,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [sort, setSort] = useKept<LibrarySort>(`${keptAt}.sort`, "newest");
   const [look, setLook] = useKept<LibraryLook>(`${keptAt}.look`, "grid");
   const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
+  const [editingId, setEditingId] = useState<string>();
   const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
   const [shown, setShown] = useState<{ id: string; is: LibraryShown } | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -117,7 +118,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [saving, setSaving] = useState<number | undefined>(undefined);
   const [save, setSave] = useState<number | undefined>(undefined);
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
-  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
+  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setEditingId(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
   const words = query.trim();
   const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : from === "sessions" || from === "own" ? { from } : { by: from.slice(3) }), ...(bot === null ? {} : { bot }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, bot, sort]);
   const of = JSON.stringify(ask);
@@ -134,7 +135,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       (core.call("library.list", { ...ask, limit: PAGE }) as Promise<Page>).then((p) => {
         if (!live) return;
         setPage((was) => {
-          if (was === undefined || was.of !== of || was.items.length <= PAGE) return { of, ...p };
+          if (was === undefined || was.of !== of || was.items.length <= PAGE || !p.more) return { of, ...p };
           // What follows, under them, the last one both know.
           const first = new Set(p.items.map((i) => i.id)), known = new Map(was.items.map((i, n) => [i.id, n])), end = p.items.findLast((i) => known.has(i.id));
           return { ...was, asking: p.asking, items: [...p.items, ...was.items.slice(end === undefined ? PAGE : known.get(end.id)! + 1).filter((i) => !first.has(i.id))] };
@@ -154,7 +155,10 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   useEffect(() => {
     if (core === undefined || made !== undefined) return;
     let live = true;
-    const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string }>).then((s) => { if (live) setSpace({ bytes: s.bytes, on: s.on }); }, () => undefined); };
+    const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string; away?: true }>).then((s) => {
+      // (While that environment is off the answer counts only what lies here: what it said last stands.)
+      if (live && s.away !== true) setSpace({ bytes: s.bytes, on: s.on });
+    }, () => undefined); };
     read();
     const timer = setInterval(read, 3 * AGAIN.open);
     return () => { live = false; clearInterval(timer); };
@@ -169,7 +173,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       if (was === undefined || was.of !== of) return was;
       const have = new Set(was.items.map((i) => i.id));
       return { of, items: [...was.items, ...p.items.filter((i) => !have.has(i.id))], more: p.more, asking: p.asking, ...(p.cursor === undefined ? {} : { cursor: p.cursor }) };
-    }), () => { reading.current = undefined; });
+    }), () => undefined).finally(() => { if (reading.current === cursor) reading.current = undefined; });
   };
 
   const preview = useCallback((item: LibraryItem): Promise<LibraryPreview> => {
@@ -209,11 +213,15 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
 
   const extension = selected === undefined ? "" : extOf(selected.name);
   const opens = (e: { fields: Record<string, unknown> }) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension);
-  const editor = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  // Ordinary media and data imports have a plain preview. Opening one
+  // must not start a project or convert the file until Edit is pressed.
+  const plain = /^(png|jpg|jpeg|webp|gif|bmp|tif|tiff|tga|mp4|m4v|mov|mkv|webm|avi|wav|mp3|m4a|aac|flac|ogg|aif|aiff|csv|json|db|sqlite|sqlite3|fcproj|ecproj)$/.test(extension);
+  const available = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  const editor = plain && editingId !== selected?.id ? undefined : available;
   const at = selected === undefined || selected.off === true || editor !== undefined ? undefined : `${selected.id} ${selected.at}`;
   /** A viewer that reads the file's text (Markdown's), and one that takes its bytes. */
   const reads = viewers.find((e) => opens(e) && e.fields.text === true);
-  const viewer = viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
+  const viewer = plain ? undefined : viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
   useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); setDeleting(undefined); }, [at, selected?.id]);
   /** A viewer's next piece (`file.view`): only of the file picked now. */
   const newest = useRef(at);
@@ -318,6 +326,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         setSelected(undefined); setProblem(undefined);
         setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(fieldText(e?.fields.title) ?? "file"), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
       })}
+      {...(available && !edited && selected && !selected.off ? { onEdit: () => setEditingId(selected.id) } : {})}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
       {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: leaving, onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
       {...(space === undefined ? {} : { space })}

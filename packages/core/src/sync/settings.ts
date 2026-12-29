@@ -7,6 +7,7 @@
 // reload and the plugins' own change events fire as for any change; there is no second reader of settings.json.
 import { settingTemplated, SYNCED_STORE_LIMIT_BYTES } from "@waifucave/moss-plugin-sdk";
 import { ContractError, type Unsubscribe } from "../contracts/common";
+import { finishCutSaves } from "../sessions/atomic-file";
 import { AnyPluginId, BotId } from "@waifucave/moss-protocol";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -107,6 +108,7 @@ export function settingsSource(d: SettingsSourceDeps): SettingsSource {
         log(`settings sync: ${from} sent ${JSON.stringify(id.slice(0, 64))}, which doesn't sync; ignored`);
         return;
       }
+      finishCutSaves(dirname(d.settingsPath)); // before it is read
       const cur = current(true);
       const next = structuredClone(cur);
       setPath(next, id, value === undefined ? undefined : structuredClone(value));

@@ -27,7 +27,7 @@ import { rm, type FileHandle } from "node:fs/promises";
 import { inCompiledBinary, RELAY_ARG, SHIM_ARG } from "./linux-fence-args";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { usernsRefusal } from "./linux-userns-hint";
-import { BWRAP_PATHS, BwrapCheck, sessionBusAddress } from "./linux-host-checks";
+import { BWRAP_PATHS, BwrapCheck, hostBwrap, sessionBusAddress, type BwrapState } from "./linux-host-checks";
 import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
 import { SessionSockets, closeQuiet, sendAll, sessionSockets, socketPair } from "./socket-table";
@@ -35,7 +35,7 @@ import { BoundedPipeWriter, closeFd, linuxPipe, PipeReader, setNonBlocking } fro
 import { PROCESS_HOLDER_FILE } from "../build-kind";
 import { agentConfigDirs, agentConfigFiles, gitTemplateDir, globalHooksPathDirs, loginStartDirs, loginStartPaths, loginStartSafeFiles, loginStartUnsafeFiles, selfUpdateFiles } from "./layout";
 import { probeSandboxMode, supervisorArch } from "./linux-supervisor";
-import { parseGitConfigWatched, revertWatchedGitChanges, watchedGitChanges } from "./git-config";
+import { type GitReading, parseGitConfigWatched, readAheadWithGit, revertWatchedGitChanges, watchedGitChanges } from "./git-config";
 import { macFenceProfile } from "./macos-profile";
 import { makeHolderFolders } from "./holder-folders";
 import { callerPlaces } from "./per-caller";
@@ -119,7 +119,11 @@ class SessionConfigs {
     const was = this.#places.get(sessionId);
     this.#places.set(sessionId, { home, cwd, writable: [...new Set([...(was?.writable ?? []), ...writable])] });
   }
-  recheck(sessionId: string, opts: { end?: boolean; turn?: string } = {}): string | null {
+  /** Git's reading of what `recheck` compares, made ahead beside the event loop. */
+  readAhead(sessionId: string): ReturnType<typeof readAheadWithGit> {
+    return readAheadWithGit(comparedNow(this.#by.get(sessionId) ?? new Map()));
+  }
+  recheck(sessionId: string, opts: { end?: boolean; turn?: string } = {}, read?: (text: string) => GitReading): string | null {
     const m = this.#by.get(sessionId);
     if (m === undefined) return null;
     // A watched session's places looked over again: a repo made since (a `git init` or a clone in a scratch folder)
@@ -140,7 +144,7 @@ class SessionConfigs {
       const now = readThroughLink(p);
       if (now === null) { t.delete(p); continue; }
       const before = t.get(p) ?? null;
-      const changed = isTooBig(now) && now !== before ? [{ dotted: "a file too big to check" }] : watchedGitChanges(before, now);
+      const changed = isTooBig(now) && now !== before ? [{ dotted: "a file too big to check" }] : watchedGitChanges(before, now, read);
       if (changed.length === 0) { t.set(p, now); continue; }
       const keys = changed.map((c) => c.dotted).join(", ");
       const mine = at !== undefined && at.writable.some((w) => under(p, w) && !under(w, p)); // strictly inside
@@ -150,7 +154,7 @@ class SessionConfigs {
       } else links.push(`${p}: kept a link at a git config that now sets risky git keys (${keys})`);
     }
     this.#through.set(sessionId, t);
-    const reverted = revertPlantedGitKeys(m);
+    const reverted = revertPlantedGitKeys(m, read);
     const linked = links.length === 0 ? null : `moss: a git config was a link to risky git keys; ${links.join("; ")}\n`;
     // The walk's stop is said once a turn (`turn`; without one, once a session): a repo past it isn't watched.
     const turn = opts.turn ?? "";
@@ -188,9 +192,9 @@ const sessionOf = (r: FencedRun): string | undefined => (r.who.caller.kind === "
 
 /** At a run's start: the session's watched configs looked at again against what its last run left, before this run
  *  takes its own snapshot. */
-function recheckBefore(configs: SessionConfigs, r: FencedRun): string | null {
+async function recheckBefore(configs: SessionConfigs, r: FencedRun): Promise<string | null> {
   const id = sessionOf(r);
-  return id === undefined ? null : configs.recheck(id);
+  return id === undefined ? null : configs.recheck(id, {}, await configs.readAhead(id));
 }
 
 /** The folders a command's own Unix sockets may live in (the supervisor's `bind` and `connect` rule): the runner's own scratch and outputs folders, and the
@@ -226,7 +230,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         const profile = macFenceProfile({ policy: missingAbove.length === 0 ? policy : { ...policy, denyWrite: [...policy.denyWrite, ...missingAbove] }, mossHome: o.fence.mossHome, home: o.fence.home, perUserTemp: (o.perUserTemp ?? darwinUserTemp)(), caller: callerPlaces(o.fence.mossHome, os, ctx) });
         // A key set since the session's last run ended is reverted first, so it never becomes this run's baseline
         // (#321's check 2).
-        const between = recheckBefore(configs, r);
+        const between = await recheckBefore(configs, r);
         const configBefore = snapshotFiles(watchedConfigFiles(o.fence.home, r.cwd));
         // Everything the command starts ends with the run (#321's review): under the holder, or by its recorded tree,
         // a `set -m` job and a double fork included. Only then are the git keys looked at, so nothing is left to set
@@ -241,7 +245,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         for (const p of watchedConfigFiles(o.fence.home, r.cwd)) if (!configBefore.has(p)) configBefore.set(p, null);
         // A command that ran into a folder MOSS refused to make (`~/go` above `~/go/bin`): said in the person's words, with the command that makes it.
         const missingNotes = missingAbove.filter((m) => result.stderr.includes(m)).map((m) => `moss: ${missingFolderSentence(m, missingFolderKind(o.fence.home, m))}\n`);
-        const notes = [between, revertPlantedGitKeys(configBefore), ...missingNotes].filter((n): n is string => n !== null);
+        const notes = [between, await revertPlantedGitKeysLater(configBefore), ...missingNotes].filter((n): n is string => n !== null);
         configs.settled(sessionOf(r), configBefore.keys());
         return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
       },
@@ -250,20 +254,22 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
   if (os === "linux") {
     // Asked at each use: a bubblewrap installed, or an AppArmor advice followed, since the last look is found without restarting MOSS
     // (a success is kept, a failed check stands for 30 s: `BwrapCheck`).
-    const check = new BwrapCheck({ ...(o.bwrap === undefined ? {} : { path: o.bwrap }), ...(o.bwrapPaths === undefined ? {} : { paths: o.bwrapPaths }), ...(o.now === undefined ? {} : { now: o.now }) });
+    const check = o.bwrap === undefined && o.bwrapPaths === undefined && o.now === undefined ? hostBwrap : new BwrapCheck({ ...(o.bwrap === undefined ? {} : { path: o.bwrap }), ...(o.bwrapPaths === undefined ? {} : { paths: o.bwrapPaths }), ...(o.now === undefined ? {} : { now: o.now }) });
     let bwrap = o.bwrap ?? BWRAP_PATHS[0]!; // the one the last successful check found
-    const probe = (): string | null => {
-      const s = check.state();
+    // Never on the event loop, which a bubblewrap that hangs would hold for its whole limit: a run waits for the answer and starts nothing before
+    // it; `available` is the last answer, and no until there is one (`look` asks).
+    const refusal = (s: BwrapState): string | null => {
       if (s.ok) { bwrap = s.path; return null; }
       if (s.missing) return `bubblewrap isn't installed (looked in ${(o.bwrap === undefined ? (o.bwrapPaths ?? BWRAP_PATHS) : [o.bwrap]).join(", ")}): install the bubblewrap package, and the next command runs without restarting MOSS`;
       return usernsRefusal({ said: s.said, mossHome: o.fence.mossHome });
     };
     return {
-      get available() { return probe() === null; },
+      get available() { return check.state().ok; },
+      look: async () => { await check.look(); },
       recheck: (sessionId, opts) => configs.recheck(sessionId, opts),
       watch: (sessionId, cwd, writable = []) => configs.watch(sessionId, o.fence.home, cwd, writable),
       run: async (r) => {
-        const why = probe();
+        const why = refusal(await check.look());
         if (why !== null) return { kind: "refused", reason: `a fenced process can't be started here: ${why}` };
         // The home the view is built from is a plain folder: nothing else gets a tmpfs view.
         try {
@@ -354,7 +360,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // The identity (device and inode) of every such name that is there now: a name that is still there afterwards under ANOTHER identity was replaced (a folder above it moved aside and
           // another put in its place), which "it did not exist before" can never see.
           const beltIds = identitiesOf(beltBefore);
-          const between = recheckBefore(configs, r); // as on macOS: never a key set between two runs as a baseline
+          const between = await recheckBefore(configs, r); // as on macOS: never a key set between two runs as a baseline
           const configBefore = snapshotFiles(watchedConfigFiles(o.fence.home, r.cwd));
           // Fail closed: no supervisor, no run. The shim exits 127 with a `(closed)` marker when it can't start
           // one; a command that prints the marker and exits 127 only refuses itself.
@@ -458,7 +464,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
             heldFolderNote(result.stderr, plan.held),
             socketNote,
             quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway, beltIds, o.onHeldChange),
-            revertPlantedGitKeys(configBefore),
+            await revertPlantedGitKeysLater(configBefore),
           ].filter((n): n is string => n !== null);
           configs.settled(sessionOf(r), configBefore.keys());
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
@@ -775,7 +781,7 @@ function chainIsClean(path: string): boolean {
  *  file removed — and the report says "not reverted". The write uses git's lockfile protocol (`config.lock`,
  *  created exclusively, re-read, written, renamed over) with a retry; on final failure the same fallback
  *  applies. A file that changed since it was read is never clobbered. Returns the report line, or null. */
-export function revertPlantedGitKeys(before: Map<string, string | null>): string | null {
+export function revertPlantedGitKeys(before: Map<string, string | null>, read?: (text: string) => GitReading): string | null {
   const notes: string[] = [];
   for (const [p, prev] of before) {
     const cur = readIfFile(p);
@@ -787,7 +793,7 @@ export function revertPlantedGitKeys(before: Map<string, string | null>): string
       notes.push(`${p}: a git config too big to check (over ${CONFIG_READ_CAP} bytes): ${prev === null ? "removed" : "restored as it was"}`);
       continue;
     }
-    const changed = watchedGitChanges(prev, cur);
+    const changed = watchedGitChanges(prev, cur, read);
     if (changed.length === 0) continue; // an unwatched change (or unreadable now): leave it
     if (!chainIsClean(p)) {
       notes.push(`${p}: kept risky git keys (${changed.map((c) => c.dotted).join(", ")}): planted link above`);
@@ -797,7 +803,7 @@ export function revertPlantedGitKeys(before: Map<string, string | null>): string
       const fixed = revertWatchedGitChanges(cur ?? "", changed);
       // Re-verify through git's own parser: the built-in line parser can miss layouts git itself accepts
       // (case tricks, continuations, subsection spellings). Anything surviving means the revert lied.
-      const remaining = watchedGitChanges(prev, fixed);
+      const remaining = watchedGitChanges(prev, fixed, read);
       if (remaining.length > 0) {
         restorePreRun(p, prev);
         notes.push(`${p}: could not revert risky git keys (${remaining.map((c) => c.dotted).join(", ")}): not reverted`);
@@ -824,6 +830,19 @@ export function revertPlantedGitKeys(before: Map<string, string | null>): string
     }
   }
   return notes.length === 0 ? null : `moss: the run set risky git keys; ${notes.join("; ")}\n`;
+}
+
+/** Each watched file as it was and as it is now, without those too big to check. */
+function* comparedNow(before: ReadonlyMap<string, string | null>): Generator<[string | null, string | null]> {
+  for (const [p, prev] of before) {
+    const cur = readIfFile(p);
+    if (cur !== prev && !isTooBig(cur)) yield [prev, cur];
+  }
+}
+
+/** `revertPlantedGitKeys` for a run's end: git reads the changed files beside the event loop first, then the check and the put-back go in one piece. */
+export async function revertPlantedGitKeysLater(before: Map<string, string | null>): Promise<string | null> {
+  return revertPlantedGitKeys(before, await readAheadWithGit(comparedNow(before)));
 }
 
 /** Writes `content` over `p` with git's lockfile protocol: `p.lock` is created exclusively (git's own

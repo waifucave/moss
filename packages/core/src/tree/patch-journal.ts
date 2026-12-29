@@ -84,25 +84,41 @@ async function syncFolder(dir: string): Promise<void> {
   try { await fh?.sync(); } catch { /* a disk that can't */ } finally { await fh?.close(); }
 }
 
+/** `step`, again after each of `delays` while another program holds the file (a scanner reads a new one on Windows). */
+async function whileHeld<T>(step: () => Promise<T>, delays: readonly number[]): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await step(); } catch (e) {
+      if (!isTransientRenameError(e) || i >= delays.length) throw e;
+      await Bun.sleep(delays[i]!);
+    }
+  }
+}
+
+/** The waits for opening a file that is held. (Elsewhere than on Windows the same errors are a permission that no wait changes.) */
+const HELD_WAITS = process.platform === "win32" ? renameRetryDelays() : [];
+
 export interface PatchLeft { /** Couldn't be written back. */ failed: string[]; /** Changed by somebody else since. */ theirs: string[] }
 
-/** One patch's record, open while the patch runs. */
+/** One patch's record. It is opened for each word it takes and closed again: one can lie here for as long as the engine runs. */
 class OpenRecord {
-  constructor(readonly file: string, readonly record: PatchRecord, readonly marks: Mark[], private readonly fh: fsp.FileHandle, private readonly o: PatchJournalOptions) {}
+  constructor(readonly file: string, readonly record: PatchRecord, readonly marks: Mark[], private readonly o: PatchJournalOptions) {}
 
-  async #say(at: number, text: string): Promise<void> {
-    const b = Buffer.from(text, "latin1");
-    if ((await this.fh.write(b, 0, b.length, at)).bytesWritten !== b.length) throw new Error("a patch's record couldn't be written");
+  /** `text` written over what stands at `at`; `flush`: on the disk before this returns, with every word before it. */
+  async #say(at: number, text: string, flush: boolean): Promise<void> {
+    const b = Buffer.from(text, "latin1"), fh = await whileHeld(() => fsp.open(this.file, "r+"), HELD_WAITS);
+    try {
+      if ((await fh.write(b, 0, b.length, at)).bytesWritten !== b.length) throw new Error("a patch's record couldn't be written");
+      if (flush) await fh.datasync();
+    } finally { await fh.close(); }
   }
-  async #mark(i: number, s: Mark["s"], stamp = NO_STAMP): Promise<void> {
-    await this.#say(HEAD.length + 1 + i * SLOT, `${s}${stamp}`);
+  async #mark(i: number, s: Mark["s"], stamp = NO_STAMP, flush = false): Promise<void> {
+    await this.#say(HEAD.length + 1 + i * SLOT, `${s}${stamp}`, flush);
     this.marks[i] = { s, stamp };
   }
 
   /** File `i` is changed now: said on the disk before it is. */
   async begins(i: number): Promise<void> {
-    await this.#mark(i, "w");
-    await this.fh.datasync();
+    await this.#mark(i, "w", NO_STAMP, true);
   }
   /** It turned out to be somebody else's: the patch left nothing there. */
   async leaves(i: number): Promise<void> { await this.#mark(i, "-"); }
@@ -122,45 +138,31 @@ class OpenRecord {
         if (have === undefined || !(await asLeft(f, mark, have))) {
           if (!(f.was === null ? have === null : have?.equals(bytes(f.was)) === true)) left.theirs.push(f.real);
         } else {
-          await this.#mark(i, "b");
-          await this.fh.datasync();
+          await this.#mark(i, "b", NO_STAMP, true);
           await this.o.beforePutBack?.(f.real);
-          await writeBack(f, have);
+          await whileHeld(() => writeBack(f, have), HELD_WAITS);
         }
-        await this.#mark(i, "-");
+        await this.#mark(i, "-", NO_STAMP, true);
       } catch {
         left.failed.push(f.real);
         // As it lies there now, and no other way, it is tried again.
-        await this.#mark(i, "f", await stampOf(f.real).catch(() => NO_STAMP)).catch(() => {});
+        await this.#mark(i, "f", await stampOf(f.real).catch(() => NO_STAMP), true).catch(() => {});
       }
     }
     for (const d of [...folders].reverse()) await fsp.rmdir(d).catch(() => {});
-    await this.fh.datasync().catch(() => {});
     return left;
   }
 
   /** The record is over: it says so itself, on the disk, and then it goes. False: neither could be done. */
   async end(): Promise<boolean> {
-    const said = await this.#say(HEAD.length, "d").then(() => this.fh.datasync()).then(() => true, () => false);
-    await this.close();
+    const said = await this.#say(HEAD.length, "d", true).then(() => true, () => false);
     return (await removeRecord(this.file, this.o)) || said;
   }
-  async close(): Promise<void> { await this.fh.close().catch(() => {}); }
 }
 
-/** Removes a record that is over, waiting for a program that holds it (a scanner reads a new file on Windows). */
+/** Removes a record that is over. False: another program held it for the whole wait, or MOSS may not. */
 async function removeRecord(file: string, o: PatchJournalOptions): Promise<boolean> {
-  const delays = o.waits ?? renameRetryDelays();
-  for (let i = 0; ; i++) {
-    try {
-      await (o.unlink ?? fsp.unlink)(file);
-      break;
-    } catch (e) {
-      if (gone(e)) break;
-      if (!isTransientRenameError(e) || i >= delays.length) return false;
-      await Bun.sleep(delays[i]!);
-    }
-  }
+  try { await whileHeld(() => (o.unlink ?? fsp.unlink)(file), o.waits ?? renameRetryDelays()); } catch (e) { if (!gone(e)) return false; }
   await syncFolder(dirname(file));
   return true;
 }
@@ -191,12 +193,9 @@ export class PatchJournal {
     const fh = await fsp.open(`${file}.new`, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL, 0o600);
     try { await fh.writeFile(`${HEAD}o${marks.map((m) => `${m.s}${m.stamp}`).join("")}\n${JSON.stringify(record)}`); await fh.sync(); } catch (e) { await fh.close(); await fsp.unlink(`${file}.new`).catch(() => {}); throw e; }
     await fh.close();
-    const delays = renameRetryDelays();
-    for (let i = 0; ; i++) {
-      try { await fsp.rename(`${file}.new`, file); break; } catch (e) { if (!isTransientRenameError(e) || i >= delays.length) throw e; await Bun.sleep(delays[i]!); }
-    }
+    await whileHeld(() => fsp.rename(`${file}.new`, file), renameRetryDelays());
     await syncFolder(this.dir);
-    const open = new OpenRecord(file, record, marks, await fsp.open(file, "r+"), this.o);
+    const open = new OpenRecord(file, record, marks, this.o);
     return {
       begins: (i) => open.begins(i), leaves: (i) => open.leaves(i), wrote: (i) => open.wrote(i),
       done: async () => {
@@ -217,10 +216,8 @@ export class PatchJournal {
   }
 
   async #over(r: OpenRecord): Promise<void> {
-    if (await r.end()) return;
-    // Neither its last word nor its removal reached the disk: its files are taken out of it in memory, and both are tried again.
-    const fh = await fsp.open(r.file, "r+").catch(() => undefined);
-    if (fh !== undefined) this.#owed.push(new OpenRecord(r.file, r.record, r.marks, fh, this.o));
+    // Neither its last word nor its removal reached the disk: both are tried again.
+    if (!(await r.end())) this.#owed.push(r);
   }
 
   /** What an engine that stopped left: a patch it was in the middle of is put back, one that was over is only cleared away. */
@@ -237,7 +234,7 @@ export class PatchJournal {
         if (head[HEAD.length] === "d") { await removeRecord(file, this.o); continue; }
         const record = JSON.parse(text.slice(cut + 1)) as PatchRecord;
         const marks = record.files.map((_, i): Mark => { const at = HEAD.length + 1 + i * SLOT; return { s: head[at] as Mark["s"], stamp: head.slice(at + 1, at + SLOT) }; });
-        const r = new OpenRecord(file, record, marks, await fsp.open(file, "r+"), this.o);
+        const r = new OpenRecord(file, record, marks, this.o);
         // All of it had been written, and only the last word was missing: it went through.
         if (marks.every((m) => m.s === "W")) { await this.#over(r); continue; }
         const left = await this.#settle(r);

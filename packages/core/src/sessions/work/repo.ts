@@ -1,10 +1,10 @@
 // A coding session's repository as its folder says it, and what its changes are compared with. Read only (`readGit`): the
 // names a client may pick (a base, a target, a branch) are always looked up in this list, so a word a client sends never
 // reaches git as a revision or an option.
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import type { SessionBranch } from "@waifucave/moss-protocol";
-import { readGit } from "./git";
+import { personGit, readGit } from "./git";
 
 /** git's empty tree: the base of a repository with no commits yet. */
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -38,6 +38,8 @@ export interface Repo {
   /** The branch it is on; none on a detached commit. */
   branch?: string;
   refs: readonly Ref[];
+  /** git couldn't list them (a broken one, say): `refs` holds none, which says nothing of what is there. */
+  unread?: true;
   remotes: readonly { name: string; url: string }[];
   /** The branch the others leave from (`main`), the remote's copy where there is one. */
   trunk?: Ref;
@@ -71,6 +73,14 @@ export function repoOf(dir: string): Promise<Repo | undefined> {
     return now;
   }
   return r.next ??= r.now.catch(() => undefined).then(() => { readings.delete(dir); return repoOf(dir); });
+}
+
+/** Why `repoOf` found no repository in a folder, where that is another reason than there being none: then undefined. */
+export async function whyNoRepo(dir: string): Promise<string | undefined> {
+  if (!await stat(dir).then((s) => s.isDirectory(), () => false)) return "This folder isn't there any more.";
+  const said = await personGit(dir, ["rev-parse", "--git-dir"], 15_000);
+  if (said.missing === true) return "git isn't installed on this environment. Install it there first.";
+  return /dubious ownership|unsafe repository/i.test(said.err) ? "git doesn't read this folder: it belongs to another user of this environment." : undefined;
 }
 
 async function readRepo(dir: string): Promise<Repo | undefined> {
@@ -112,7 +122,7 @@ async function readRepo(dir: string): Promise<Repo | undefined> {
   const trunk = refs.find((r) => r.ref === trunkRef)
     ?? ["origin/main", "origin/master", "main", "master"].map((n) => refs.find((r) => r.name === n)).find((r) => r !== undefined);
   // git names a linked worktree's repository by its whole path, and a folder's own `.git` as seen from the folder.
-  return { top: where[0], gitDir: where[1], ...(where[2] && isAbsolute(where[2]) && resolve(where[2]) !== resolve(where[1]) ? { worktree: true } : {}), ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), refs, remotes, ...(trunk === undefined ? {} : { trunk }) };
+  return { top: where[0], gitDir: where[1], ...(where[2] && isAbsolute(where[2]) && resolve(where[2]) !== resolve(where[1]) ? { worktree: true } : {}), ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), refs, remotes, ...(listed === undefined ? { unread: true as const } : {}), ...(trunk === undefined ? {} : { trunk }) };
 }
 
 export interface Comparison {
