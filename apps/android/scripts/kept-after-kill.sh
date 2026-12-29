@@ -14,11 +14,12 @@ fail() {
   adb logcat -d -b crash | tail -40 || true
   exit 1
 }
-# Where the middle of the node with these words is (its text or description), if it is on the screen.
+# Where the middle of the node with these words is, if it is on the screen: its text or description is them, or begins with them
+# and goes on after a full stop (a row of a list says its title, where it is and how it stands).
 place() {
   screen | python3 -I -c 'import re, sys
 for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
-    if re.search("(?:text|content-desc)=\"%s\"" % re.escape(sys.argv[1]), node):
+    if re.search("(?:text|content-desc)=\"%s(?:\\. [^\"]*)?\"" % re.escape(sys.argv[1]), node):
         a, b, c, d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", node).groups())
         print((a + c) // 2, (b + d) // 2)
         break' "$1"
