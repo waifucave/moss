@@ -187,3 +187,13 @@ test("a setting that doesn't take a saved secret says why, and never the value",
   failure = new Error("test-value-1");
   expect((await set()).text).not.toContain("test-value-1");
 });
+
+test("a secret a web header can't carry is told so, and nothing is sent", async () => {
+  const m = mishaps();
+  for (const value of ["ひみつの鍵", "two\nlines"]) {
+    await m.enter("calendar", value);
+    const said = await m.call({ action: "web", name: "calendar", url: "https://example.com/" });
+    expect([said.isError, said.text]).toEqual([true, expect.stringContaining("a web header can't carry")]);
+    expect(said.text).not.toContain(value);
+  }
+});

@@ -155,7 +155,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           result = "Exit " + r.code + "\n" + masked(r.stdout + "\n" + r.stderr, value);
         } else {
           const headers = new Headers();
-          headers.set(p.header ?? "Authorization", (p.prefix ?? (p.header ? "" : "Bearer ")) + value);
+          // (The header's own refusal could name the value.)
+          try { headers.set(p.header ?? "Authorization", (p.prefix ?? (p.header ? "" : "Bearer ")) + value); } catch { return no(`Not sent: ${n} holds a character a web header can't carry, like a line break or a letter outside the Latin ones. Ask for it again with request.`); }
           if (p.body !== undefined) headers.set("Content-Type", "application/json");
           const r = await (use.fetch ?? pinnedFetch())(p.url!, { method: p.method ?? "GET", headers, redirect: "manual",
             signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), ...(p.body !== undefined ? { body: p.body } : {}) });
