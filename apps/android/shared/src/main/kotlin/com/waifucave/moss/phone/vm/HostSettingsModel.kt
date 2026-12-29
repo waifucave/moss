@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.phoneText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -129,7 +130,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
             return true
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: "$what wasn't changed. Try again."))
+            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: phoneText("{0} wasn't changed. Try again.", phoneText(what))))
             return false
         } finally { if (mine == turn) busy = busy - row }
     }

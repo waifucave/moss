@@ -123,7 +123,7 @@ fun PairingScreen(
                 is PairingModel.Step.Confirming -> Words(step.proposal)
                 PairingModel.Step.AskingLink -> Done(MossIcon.Scan.vector, phoneText("Pair this phone with an environment?"), phoneText("Go on only if this code is on your own environment's screen."))
                 is PairingModel.Step.Paired -> Unit
-                is PairingModel.Step.Failed -> Done(MossIcon.Alert.vector, null, step.error.message)
+                is PairingModel.Step.Failed -> Done(MossIcon.Alert.vector, null, phoneText(step.error.message))
             }
         }
     }

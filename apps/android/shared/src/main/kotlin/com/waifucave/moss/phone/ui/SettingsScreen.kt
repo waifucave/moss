@@ -703,7 +703,7 @@ private fun KeyField(model: SettingsModel, entry: SettingsEntry) {
             if (replacing) press(phoneText("Cancel"), quiet = true) { replacing = false; unfit = false }
         }
     }
-    if (unfit) Text(UNFIT_KEY, style = MossType.footnote, color = c.secondary)
+    if (unfit) Text(phoneText(UNFIT_KEY), style = MossType.footnote, color = c.secondary)
 }
 
 @Composable
@@ -958,7 +958,7 @@ internal fun SettingEntryRow(
             Text(hereLine, style = MossType.footnote, color = c.secondary)
         }
         if (errorText != null) {
-            FadingText(errorText, MossType.footnote, c.secondary, maxLines = 2)
+            FadingText(phoneText(errorText), MossType.footnote, c.secondary, maxLines = 2)
         }
     }
 }

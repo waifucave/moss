@@ -51,7 +51,7 @@ internal fun CommandList(rows: List<SlashCommand>, pick: (SlashCommand) -> Unit)
                         row.takes?.let { NameText(it, MossType.line, c.secondary, Modifier.weight(1f, fill = false)) }
                     }
                     if (row.off != null) Text(row.off, style = MossType.footnote, color = c.secondary)
-                    else if (row.about.isNotEmpty()) NameText(row.about, MossType.footnote, c.secondary)
+                    else if (row.about.isNotEmpty()) NameText(phoneText(row.about), MossType.footnote, c.secondary)
                 }
             }
         }

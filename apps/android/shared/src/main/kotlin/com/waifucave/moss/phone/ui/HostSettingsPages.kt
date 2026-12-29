@@ -51,7 +51,7 @@ private const val OFFERED_HELP = "Off hides a tool and refuses calls to it. On d
 /** A quiet line under a row: what became of its last change. */
 @Composable
 private fun HostNote(text: String?, modifier: Modifier = Modifier) {
-    if (text != null) Text(text, style = MossType.footnote, color = MossTheme.colors.secondary, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    if (text != null) Text(phoneText(text), style = MossType.footnote, color = MossTheme.colors.secondary, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** A group's heading with its question mark. */
@@ -65,7 +65,7 @@ private fun HelpHeader(title: String, help: String) {
             Icon(MossIcon.Help.vector, phoneText("About {0}", title), tint = c.secondary, modifier = Modifier.size(16.dp))
         }
     }
-    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(help) },
+    if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(title) }, text = { Text(phoneText(help)) },
         confirmButton = { TextButton(onClick = { open = false }) { Text("OK", color = c.text) } }, containerColor = c.card)
 }
 
@@ -128,7 +128,7 @@ private fun <T> MenuRow(label: String, current: String, options: List<Pair<T, St
             Icon(MossIcon.Help.vector, phoneText("About {0}", label), tint = c.secondary, modifier = Modifier.size(16.dp))
         }
     }
-    if (asking && help != null) AlertDialog(onDismissRequest = { asking = false }, title = { Text(label) }, text = { Text(help) },
+    if (asking && help != null) AlertDialog(onDismissRequest = { asking = false }, title = { Text(label) }, text = { Text(phoneText(help)) },
         confirmButton = { TextButton(onClick = { asking = false }) { Text("OK", color = c.text) } }, containerColor = c.card)
 }
 
@@ -431,7 +431,7 @@ private fun ToolChoices(model: SettingsModel, server: String, tool: String?, per
     val host = model.host
     MenuRow(phoneText("What it may do"), permission?.let { phoneText(it.title) } ?: phoneText("Mixed"), ToolPermission.entries.map { it to phoneText(it.title) }, permission, "settings-tool-permission") { scope.launch { host.setTool(server, tool, it) } }
     if (offers) MenuRow(phoneText("Offered"), availability?.let { phoneText(it.title) } ?: phoneText("Mixed"), ToolAvailability.entries.map { it to if (it == declared) phoneText("{0} (default)", phoneText(it.title)) else phoneText(it.title) }, availability, "settings-tool-offered",
-        if (availability == ToolAvailability.OnDemand) phoneText("{0} A conversation already running may keep it loaded until it starts over.", OFFERED_HELP) else OFFERED_HELP) { scope.launch { host.setTool(server, tool, it) } }
+        if (availability == ToolAvailability.OnDemand) phoneText("{0} A conversation already running may keep it loaded until it starts over.", phoneText(OFFERED_HELP)) else OFFERED_HELP) { scope.launch { host.setTool(server, tool, it) } }
     HostNote(host.toolNote(server, tool))
 }
 
@@ -443,7 +443,7 @@ private fun PluginToolsPage(server: String, model: SettingsModel, open: (HostPag
     SettingsSectionHeader(phoneText("All tools"))
     SettingsGroup { ToolChoices(model, server, null, group.permission, group.offers, group.availability, null) }
     group.parts.forEach { part ->
-        SettingsSectionHeader(part.title ?: phoneText("Each tool"))
+        SettingsSectionHeader(part.title?.let { phoneText(it) } ?: phoneText("Each tool"))
         SettingsGroup {
             HostNote(group.unmarkedLine, Modifier.padding(top = 10.dp))
             if (part.title != null) GroupChoice(model, server, part)
@@ -488,7 +488,7 @@ private fun ToolsOfPlugin(model: SettingsModel, plugin: String) {
     val several = groups.size + waiting.size > 1
     groups.forEach { g ->
         g.parts.forEach { part ->
-            HelpHeader(listOfNotNull(g.name.takeIf { several }, part.title ?: phoneText("Tools")).joinToString(": "), TOOLS_HELP)
+            HelpHeader(listOfNotNull(g.name.takeIf { several }, part.title?.let { phoneText(it) } ?: phoneText("Tools")).joinToString(": "), TOOLS_HELP)
             SettingsGroup {
                 HostNote(g.unmarkedLine, Modifier.padding(top = 10.dp))
                 if (part.title != null) GroupChoice(model, g.server, part)
