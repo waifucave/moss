@@ -284,6 +284,8 @@ export interface AgentSession {
   configOptions?(): readonly { id: string; category?: string; currentValue?: string; values: readonly string[] }[];
   /** The model a new session came up on before MOSS set any: the agent's own default. Absent: not known (a session taken up again). */
   ownModel?(): string | undefined;
+  /** Whether an effort can be set on the model in use. Absent: it doesn't say. */
+  takesEffort?(): boolean;
   /** The agent's own names for those options and their values, where it gives them. */
   optionLabels?(): ReadonlyMap<string, { name?: string; values: ReadonlyMap<string, string> }>;
   /** The person's pick of one of those options (not the model, the effort or the approval level's mode, which have their

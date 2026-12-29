@@ -5,7 +5,7 @@
 // reloads, MCP channels and the plugin-API router.
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
-import { isContractError } from "../common";
+import { ContractError, isContractError } from "../common";
 import { FakeClock, advanceAndSettle, flush } from "../fakes/clock";
 import { type FakePluginHost } from "../fakes/plugin-host";
 import {
@@ -116,6 +116,15 @@ export function runPluginHostConformance(make: PluginHostFactory): void {
       expect((err as Error).message).toBe("deck is empty");
     });
 
+    test("a coded error a handler lets through keeps its code and words, marked as none of the engine's", async () => {
+      const { host } = setup();
+      host.define("p", { coded: () => { throw new ContractError("refused", "GET https://api.example.test/?key=sample-key-123 failed"); } });
+      const err = await rejection(host.invoke({ pluginId: "p", handler: "coded", args: 0, caller: USER }));
+      expect(isContractError(err, "refused")).toBe(true);
+      expect((err as ContractError).message).toBe("GET https://api.example.test/?key=sample-key-123 failed");
+      expect((err as ContractError).detail?.["said"]).toBe("");
+    });
+
     test("a call times out after 10 seconds by default, at most 10 minutes, unless it keeps its own limit", async () => {
       const { clock, host } = setup();
       let signal: AbortSignal | undefined;
@@ -182,7 +191,8 @@ export function runPluginHostConformance(make: PluginHostFactory): void {
       expect(host.status("p")).toMatchObject({ state: "stopped", reason: "crashed 3 times in 10 minutes: segfault again" });
       const err = await rejection(host.invoke({ pluginId: "p", handler: "ok", args: 0, caller: USER }));
       expect(isContractError(err, "plugin_stopped")).toBe(true);
-      expect((err as Error).message).toBe("plugin stopped: crashed 3 times in 10 minutes: segfault again");
+      // The error says that it stopped and where the reason is read, never the reason: that is what the plugin threw (`stopSaid`).
+      expect((err as Error).message).toBe("plugin stopped: crashed 3 times in 10 minutes; why is on its page in Settings, Plugins");
 
       await host.restart("p");
       expect(host.status("p")).toMatchObject({ state: "running", crashes: 0 });

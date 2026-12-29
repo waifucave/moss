@@ -80,7 +80,7 @@ async function until<T>(what: string, ms: number, f: () => T | undefined | Promi
   }
 }
 
-async function world(servers: Record<string, unknown>) {
+async function world(servers: Record<string, unknown>, o: { key?: false } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-b-http-mcp-")));
   temps.push(home);
   const broker = new FakeApprovalBroker({ clock: new FakeClock() });
@@ -98,7 +98,7 @@ async function world(servers: Record<string, unknown>) {
   await opened.registry.approve("remote-tools", opened.registry.get("remote-tools")!.treeHash!);
   await until("running after its OK", 10_000, () => (opened.registry.get("remote-tools")?.state === "running" ? true : undefined));
   // The user's key, as the key dialog stores it.
-  await ph.settings.setByUser("remote-tools", "token", "key-123");
+  if (o.key !== false) await ph.settings.setByUser("remote-tools", "token", "key-123");
   const settingsFile = filePluginSettings(home);
   const lines: string[] = [];
   const http = new HttpMcpOpener({
@@ -151,6 +151,22 @@ describe("a plugin's http MCP server", () => {
       // Closing the door ends the session at the server.
       w.mcp.close();
       await until("the session ended at the server", 10_000, () => (r.seen.some((s) => s.httpMethod === "DELETE" && s.session === "sess-2") ? true : undefined));
+    } finally {
+      await w.ph.close();
+      r.server.stop(true);
+    }
+  }, 60_000);
+
+  test("one whose key isn't set yet waits for the person, and lists once it is in", async () => {
+    const r = remoteServer();
+    const w = await world({ remote: { type: "http", url: `${r.url}/mcp`, headers: { Authorization: "Bearer ${secret:token}" } } }, { key: false });
+    try {
+      expect(await until("the key's wait", 20_000, () => w.mcp.waitsFor("remote-tools"))).toEqual({ why: "value", name: "token" });
+      expect(w.lines.filter((l) => l.includes("trying again"))).toEqual([]);
+      await w.ph.settings.setByUser("remote-tools", "token", "key-123");
+      await w.mcp.relist("remote-tools", ["remote"]);
+      await until("its tool listed", 20_000, () => (w.mcp.servers("bot").some((s) => s.tools.some((t) => t.name === "echo")) ? true : undefined));
+      expect(w.mcp.waitsFor("remote-tools")).toBeUndefined();
     } finally {
       await w.ph.close();
       r.server.stop(true);

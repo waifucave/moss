@@ -55,9 +55,11 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
     // Without a member it is for all of them.
     expect(JSON.parse(await call("ProjectMessage", { message: "Everyone." }))).toMatchObject([{ member }]);
     await received(4);
-    await call("ProjectStop", { member });
+    expect(await call("ProjectStop", { member })).toBe("Stopped.");
     expect(w.host.get(member)?.status).toBe("stopped");
     await received(5);
+    expect(await call("ProjectStop", { member })).toBe("It had already ended, so there was nothing to stop.");
+    await expect(call("ProjectList", { member: "agent_nope" })).rejects.toThrow("Choose a member of this project.");
     await call("ProjectMessage", { member, message: "Continue." });
     await received(6);
     expect(w.host.get(member)?.status).toBe("idle");

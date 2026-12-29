@@ -1379,8 +1379,9 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
+      // A call still waiting had gone out, however the connection ended (silence, the peer, the network): it may have run there.
       p.reject(p.method === "tool.run" && this.#link.computer && isContractError(err, "offline")
-        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method }));
+        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method, ...(isContractError(err, "offline") ? { lostInFlight: true } : {}) }));
     }
     this.#pending.clear();
     for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));
@@ -1485,7 +1486,7 @@ class Session {
         if (method === "tool.run" && this.#link.computer) {
           const uncertain = toolUnanswered(this.#link.peer);
           p.reject(new ContractError("timeout", `The reply timed out. ${uncertain.message}`, uncertain.detail));
-        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`));
+        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`, { peer: this.#link.peer, method, lostInFlight: true }));
       }, opts.timeoutMs);
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);
