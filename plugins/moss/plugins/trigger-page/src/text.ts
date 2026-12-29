@@ -61,8 +61,7 @@ export function partOf(lines: readonly string[], words: string): string | undefi
     if (i > from && (h > 0 ? n > 0 && n <= h : n > 0 || i - from >= PART_LINES)) break;
     out.push(lines[i]!);
   }
-  const text = out.join("\n");
-  return excerpt(text, PART_MAX);
+  return out.join("\n");
 }
 
 /** A page change reaches a model as plain text. Keep the count in the same budget. */

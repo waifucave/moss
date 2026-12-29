@@ -2,7 +2,7 @@
 import { readFields, summaryOf, type BrowserWatch, type PageFields } from "./fields";
 import type { NetApi } from "@waifucave/moss-plugin-sdk";
 import { inBrowser, lookAt, REST_MS, type Failure, type Look, type PageFetch, type Seen } from "./look";
-import { excerpt, partOf, placesOf, telling, type Noise } from "./text";
+import { PART_MAX, excerpt, partOf, placesOf, telling, type Noise } from "./text";
 
 /** The most pages watched on one environment. */
 export const PAGES_MAX = 30;
@@ -24,6 +24,8 @@ export interface Kept {
   url: string; part?: string;
   /** What it read last: the part, or (a whole page) its lines. `null`: the part's words weren't on the page. */
   text: string | null | string[];
+  /** Display metadata only. Changes beyond the saved prefix never wake a routine. */
+  partOmitted?: number;
   etag?: string; modified?: string;
   at: number; noise?: Noise; second?: true;
   browser?: true; bot?: string;
@@ -75,7 +77,7 @@ export class PageWatch {
     if (look === "same" || "why" in look) throw new Error(`The page can't be watched: ${look === "same" ? "it gave no text" : look.why}. A routine that runs every few hours can open it with your own tools instead.`);
     const text = f.part === undefined ? undefined : partOf(look.lines, f.part);
     if (f.part !== undefined && text === undefined) throw new Error(`The words “${f.part}” aren't on the page as MOSS reads it (without menus and footers). Copy words that are, or leave \`part\` out. A routine that runs every few hours can open the page with your own tools instead.`);
-    const says = text === undefined ? `The whole page is watched, ${look.lines.length} lines of text; name a \`part\` if only one matters.` : `The part reads now: ${oneLine(text).slice(0, 1_000)}`;
+    const says = text === undefined ? `The whole page is watched, ${look.lines.length} lines of text; name a \`part\` if only one matters.` : `The part reads now: ${excerpt(oneLine(text), 1_000)}`;
     const now = this.#o.now();
     for (const [key, until] of this.#checked) if (until <= now) this.#checked.delete(key);
     if (!look.browser) { this.#checked.delete(watchKey(f)); return { summary: summaryOf(f), says }; }
@@ -207,7 +209,10 @@ export class PageWatch {
   }
 
   #compare(f: PageFields, had: Kept | undefined, seen: Seen, now: number): { kept: Kept; says?: string } {
-    const kept: Kept = { url: f.url, ...(f.part === undefined ? {} : { part: f.part }), text: f.part === undefined ? seen.lines : partOf(seen.lines, f.part) ?? null, at: now, ...(seen.etag === undefined ? {} : { etag: seen.etag }), ...(seen.modified === undefined ? {} : { modified: seen.modified }) };
+    const part = f.part === undefined ? undefined : partOf(seen.lines, f.part);
+    const prefix = part?.slice(0, PART_MAX).replace(/[\uD800-\uDBFF]$/, "");
+    const kept: Kept = { url: f.url, ...(f.part === undefined ? {} : { part: f.part }), text: f.part === undefined ? seen.lines : prefix ?? null, at: now, ...(seen.etag === undefined ? {} : { etag: seen.etag }), ...(seen.modified === undefined ? {} : { modified: seen.modified }) };
+    if (part !== undefined && prefix !== undefined && part.length >= PART_MAX) kept.partOmitted = part.length - prefix.length;
     if (seen.browser) kept.browser = true;
     if (f.watch) kept.bot = f.watch.bot;
     // The first time there is nothing to compare with; nor is there where every look so far failed.
@@ -215,8 +220,13 @@ export class PageWatch {
     if (f.part !== undefined) {
       const [before, after] = [had.text as string | null, kept.text as string | null];
       if (before === after) return { kept };
-      const say = (t: string | null) => (t === null ? `the words “${f.part}” weren't on the page` : cut(oneLine(t)));
-      return { kept, says: `Before: ${say(before)}\nNow: ${after === null ? `the words “${f.part}” are no longer on the page` : say(after)}` };
+      // Older versions spent the last unit on a mark. Compare only what they saved.
+      const legacy = had.partOmitted === undefined && before?.length === PART_MAX && before.endsWith("…");
+      if (legacy && part !== undefined && part.length > PART_MAX && part.startsWith(before.slice(0, -1))) return { kept };
+      const say = (text: string, omitted?: number) => cut(oneLine(text) + (omitted ? ` [${omitted} characters omitted]` : ""));
+      const was = before === null ? `the words “${f.part}” weren't on the page`
+        : legacy ? say(before.slice(0, -1)) + " [older excerpt]" : say(before, had.partOmitted);
+      return { kept, says: `Before: ${was}\nNow: ${after === null ? `the words “${f.part}” are no longer on the page` : say(after, kept.partOmitted)}` };
     }
     const places = placesOf(had.text as string[], seen.lines);
     // What differs a minute after the first look changes by itself.
