@@ -15,7 +15,8 @@
 // `browsers.tab` is a bind; reads are observes; acts are acts. One grant covers the browser as an app and its tabs.
 // The dangerous-domain floor and the secure-field floor apply to both backends.
 import { randomBytes } from "node:crypto";
-import { constants, copyFileSync, lstatSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, lstatSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
+import { writeFileInPieces } from "../../file-pieces";
 import { dirname, join } from "node:path";
 import { nextScreenshotQuality, screenshotBudgetFor, SCREENSHOT_BYTE_CAP, SCREENSHOT_QUALITY } from "../budget";
 import { AutomationFailure } from "../errors";
@@ -2106,7 +2107,7 @@ export class BrowserEngine {
     if (url !== undefined && /^data:/i.test(url)) {
       const { bytes, mime } = decodeDataUrl(url, DOWNLOAD_MAX_BYTES);
       const stagedPath = join(staging, "file");
-      writeFileSync(stagedPath, bytes, { mode: 0o600, flag: "wx" });
+      await writeFileInPieces(stagedPath, bytes, { mode: 0o600, flag: "wx" });
       captured = { stagedPath, bytes: bytes.length, mime, name: linkName ?? `download${extFor(mime)}` };
     } else if (url !== undefined && /^blob:/i.test(url)) {
       if (ref === undefined) throw new AutomationFailure("NotAllowed", "a blob: address only works inside its page — pass the link's ref instead");

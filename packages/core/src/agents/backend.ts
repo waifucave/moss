@@ -35,8 +35,8 @@ import type { PluginParts } from "./placement";
 import type { StdioMcpServer } from "@waifucave/clover-agent-sdk/acp";
 import { AgentJob } from "../platform/win-job";
 import { programHash } from "./sandbox/oks";
-import { startablePath } from "./program-path";
-import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
+import { programPlan, startablePath } from "./program-path";
+import { buildAgentEnv, launchContained, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
 import { levelStartKey, type LevelModes } from "./level-modes";
 import { runBounded, type ModelListDecl } from "./model-list";
@@ -642,9 +642,9 @@ export function resolveProgram(program: string, pathVar: string | undefined): st
 /** Runs `cmd` and gives its stdout (64 KiB at most): an agent's version probe. Exported for the spawn-note test. */
 export function runCapture(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    let plan: ReturnType<typeof spawnPlan>;
+    let plan: ReturnType<typeof programPlan>;
     try {
-      plan = spawnPlan(cmd, args);
+      plan = programPlan(cmd, args, env);
     } catch (e) {
       reject(e);
       return;
