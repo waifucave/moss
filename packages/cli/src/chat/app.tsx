@@ -7,6 +7,7 @@ import { backspace, del, end, home, insert, isMouseArtifact, left, right, wordLe
 import { renderMarkdown } from "../tui/markdown";
 import { stripVTControlCharacters } from "node:util";
 import { answerOf, ctrlC, emptyChat, heard, lastRows, plain, type CardShown, type Chat, type Event, type Line } from "./model";
+import { t } from "../words";
 
 export interface Bot { id: string; name: string; session: string }
 
@@ -23,8 +24,8 @@ export interface Door {
   onLost(lost: () => void): void;
 }
 
-export const HELP = "/bots  another bot     /skip  skip a question     /quit  leave     Ctrl+C  stop, twice to leave";
-const STOPPING = "Stopping. Ctrl+C again leaves.";
+export const HELP = t("cli.chat.help");
+const STOPPING = t("cli.chat.stopping");
 const why = (err: unknown): string => plain(err instanceof Error ? err.message : String(err));
 
 export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; style: boolean; leave: (code: number) => void; now?: () => number }) {
@@ -53,14 +54,14 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
 
   const readCards = useCallback((of: Bot, turn: number) => { void door.cards(of).then((c) => { if (opening.current === turn) setCards(c); }, () => {}); }, [door]);
   const send = useCallback((of: Bot, text: string) => {
-    void door.send(of, text).catch((err: unknown) => { note(`Not sent: ${why(err)}`); setInput((i) => (i.text === "" ? { text, cursor: text.length } : i)); });
+    void door.send(of, text).catch((err: unknown) => { note(t("cli.chat.notSent", { reason: why(err) })); setInput((i) => (i.text === "" ? { text, cursor: text.length } : i)); });
   }, [door, note]);
   const open = useCallback((next: Bot) => {
     const turn = ++opening.current;
     setBot(next); setChoosing(false); setReady(false); setCards([]); setAnswers(undefined); setSaid(undefined);
     shown.current = 0;
     setChat(emptyChat());
-    note(`Your chat with ${plain(next.name)}. ${HELP.split("     ").slice(0, 1).join("")}, /help for more.`);
+    note(t("cli.chat.with", { name: plain(next.name), command: HELP.split("     ").slice(0, 1).join("") }));
     const early: Event[] = [];
     let is: boolean = false;
     door.open(next, (e) => { if (opening.current !== turn) return; if (is) setChat((c) => heard(c, e)); else early.push(e); }).then((c) => {
@@ -70,13 +71,13 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
       setReady(true);
       readCards(next, turn);
       for (const text of waiting.current.splice(0)) send(next, text);
-    }, (err: unknown) => { if (opening.current === turn) note(`This chat can't be opened: ${why(err)}`); });
+    }, (err: unknown) => { if (opening.current === turn) note(t("cli.chat.cantOpen", { reason: why(err) })); });
   }, [door, note, readCards, send]);
 
   useEffect(() => { if (!chat.running) setSaid((s) => (s === STOPPING ? undefined : s)); }, [chat.running]);
   useEffect(() => { if (!choosing) open(door.bots[0]!); }, []);
   useEffect(() => { door.onCards(() => readCards(bot, opening.current)); }, [door, bot, readCards]);
-  useEffect(() => { door.onLost(() => { note("The connection to MOSS ended. Run moss again to go on."); setTimeout(() => leave(1), 50); }); }, [door, leave, note]);
+  useEffect(() => { door.onLost(() => { note(t("cli.chat.lost")); setTimeout(() => leave(1), 50); }); }, [door, leave, note]);
 
   const asked = chat.questions[0];
   const given = asked !== undefined && answers?.callId === asked.callId ? answers.given : {};
@@ -90,11 +91,11 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
     if (text === "/quit" || text === "/exit") return leave(0);
     if (text === "/help") return note(HELP);
     if (text === "/bots") { setAt(Math.max(0, door.bots.findIndex((b) => b.id === bot.id))); setChoosing(true); return; }
-    const failed = (err: unknown) => note(`Not answered: ${why(err)}`);
-    if (text === "/skip") { if (asked === undefined) return setSaid("No question is waiting."); void door.answer(bot, asked.callId, undefined).catch(failed); return; }
+    const failed = (err: unknown) => note(t("cli.chat.notAnswered", { reason: why(err) }));
+    if (text === "/skip") { if (asked === undefined) return setSaid(t("cli.chat.noQuestion")); void door.answer(bot, asked.callId, undefined).catch(failed); return; }
     if (asked === undefined || question === undefined) { if (ready) send(bot, text); else waiting.current.push(text); return; }
     const answer = answerOf(question, text);
-    if (answer === undefined) return setSaid(`Choose 1 to ${question.options.length}, or write your own answer.`);
+    if (answer === undefined) return setSaid(t("cli.chat.choose", { count: question.options.length }));
     const all = { ...given, [question.question]: answer };
     if (asked.questions.every((q) => all[q.question] !== undefined)) { void door.answer(bot, asked.callId, all).then(() => setAnswers(undefined), (err: unknown) => { setAnswers(undefined); failed(err); }); }
     setAnswers({ callId: asked.callId, given: all });
@@ -105,9 +106,9 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
       const what = ctrlC(chat.running, pressed.current, now());
       pressed.current = now();
       if (what === "leave") return leave(0);
-      if (what === "stop") { setSaid(STOPPING); void door.stop(bot).catch((err: unknown) => note(`Not stopped: ${why(err)}`)); return; }
+      if (what === "stop") { setSaid(STOPPING); void door.stop(bot).catch((err: unknown) => note(t("cli.chat.notStopped", { reason: why(err) }))); return; }
       setInput({ text: "", cursor: 0 });
-      return setSaid("Ctrl+C again leaves.");
+      return setSaid(t("cli.chat.again"));
     }
     if (key.ctrl && typed === "d" && input.text === "") return leave(0);
     if (choosing) {
@@ -134,28 +135,28 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
   const words = (text: string) => { const out = renderMarkdown(text); return style ? out : stripVTControlCharacters(out); };
   const draw = (l: Line) => l.kind === "step" ? <Text key={l.id} dimColor={style}>{`  - ${l.text}`}</Text>
     : l.kind === "note" ? <Text key={l.id} dimColor={style}>{l.text}</Text>
-    : <Box key={l.id} flexDirection="column" marginTop={1}><Text bold={style}>{l.kind === "you" ? "You:" : `${plain(bot.name)}:`}</Text><Text>{l.kind === "you" ? l.text : words(l.text)}</Text></Box>;
+    : <Box key={l.id} flexDirection="column" marginTop={1}><Text bold={style}>{l.kind === "you" ? t("cli.chat.you") : t("cli.chat.speaker", { name: plain(bot.name) })}</Text><Text>{l.kind === "you" ? l.text : words(l.text)}</Text></Box>;
   const cursor = renderWithCursor(input), long = lastRows(cursor.before, columns - 3, Math.max(3, Math.floor(rows / 3)));
-  const label = question !== undefined && !choosing ? "Your answer" : undefined;
+  const label = question !== undefined && !choosing ? t("cli.chat.yourAnswer") : undefined;
 
   return <Box flexDirection="column">
     <Static items={printed}>{draw}</Static>
     {choosing ? <Box flexDirection="column" marginTop={1}>
-      <Text bold={style}>Who do you want to talk with?</Text>
+      <Text bold={style}>{t("cli.chat.who")}</Text>
       {door.bots.map((b, i) => <Text key={b.id} wrap="truncate-end">{`${i === at ? ">" : " "} ${i + 1}  ${plain(b.name)}`}</Text>)}
-      <Text dimColor={style}>Arrows and Enter, or just type your message.</Text>
+      <Text dimColor={style}>{t("cli.chat.arrows")}</Text>
     </Box> : <>
-      {chat.live !== "" && <Box flexDirection="column" marginTop={1}><Text bold={style}>{`${plain(bot.name)}:`}</Text><Text>{lastRows(plain(chat.live), columns, Math.max(4, rows - 12))}</Text></Box>}
-      {chat.running && chat.live === "" && <Text dimColor={style}>{`${plain(bot.name)} is working...`}</Text>}
+      {chat.live !== "" && <Box flexDirection="column" marginTop={1}><Text bold={style}>{t("cli.chat.speaker", { name: plain(bot.name) })}</Text><Text>{lastRows(plain(chat.live), columns, Math.max(4, rows - 12))}</Text></Box>}
+      {chat.running && chat.live === "" && <Text dimColor={style}>{t("cli.chat.working", { name: plain(bot.name) })}</Text>}
       {cards.map((c) => <Box key={c.id} flexDirection="column" marginTop={1}>
         <Text bold={style}>{c.title}</Text><Text>{c.line}</Text>
         <Box flexDirection="column" marginLeft={4}>{c.acts.map((a, i) => <Text key={i}>{a}</Text>)}</Box>
-        <Text dimColor={style}>Answer in MOSS or on your phone.</Text>
+        <Text dimColor={style}>{t("cli.chat.answerThere")}</Text>
       </Box>)}
       {question !== undefined && <Box flexDirection="column" marginTop={1}>
         <Text bold={style}>{plain(question.question)}</Text>
         {question.options.map((o, i) => <Text key={i}>{`  ${i + 1}  ${plain(o.label)}${o.description === undefined ? "" : `: ${plain(o.description)}`}`}</Text>)}
-        <Text dimColor={style}>{question.options.length === 0 ? plain(question.placeholder ?? "Write your answer, or /skip.") : question.multiSelect ? "Numbers with commas, or your own words, or /skip." : "A number, or your own words, or /skip."}</Text>
+        <Text dimColor={style}>{question.options.length === 0 ? plain(question.placeholder ?? t("cli.chat.write")) : question.multiSelect ? t("cli.chat.numbers") : t("cli.chat.number")}</Text>
       </Box>}
       <Box marginTop={1}><Text>{`${label === undefined ? "" : `${label} `}> ${long}`}{style ? <Text inverse>{cursor.at === "" || cursor.at === "\n" ? " " : cursor.at}</Text> : `_${cursor.at}`}{style && cursor.at === "\n" ? "\n" : ""}{cursor.after}</Text></Box>
     </>}
