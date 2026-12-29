@@ -33,7 +33,7 @@ import type {
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, failureDiagnostic, historyDetail } from "../../projector/errors";
-import { failureWords, providerOfInit, providerOfModel } from "../../projector/failure-words";
+import { failureWords, providerOfInit, providerOfModel, shownCode } from "../../projector/failure-words";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
 import type { Level } from "@waifucave/moss-protocol";
@@ -682,7 +682,7 @@ class InProcessSession implements AgentSession {
       const failed = classifyResult(msg as unknown as ResultFrame);
       this.deps.log?.(failureDiagnostic(failed.code, msg as unknown as ResultFrame));
       const detail = failed.code === "malformed_request" ? historyDetail(msg.result) : undefined;
-      t.resolve({ stopReason, text: failed.code === "malformed_request" ? failed.message : text, failureCode: failed.code, ...(detail ? { failureDetail: detail } : {}), said: failureWords(failed.code, msg.result, this.#provider), usage: u });
+      t.resolve({ stopReason, text: failed.code === "malformed_request" ? failed.message : text, failureCode: shownCode(failed.code, this.#provider), ...(detail ? { failureDetail: detail } : {}), said: failureWords(failed.code, msg.result, this.#provider), usage: u });
     }
   }
 
