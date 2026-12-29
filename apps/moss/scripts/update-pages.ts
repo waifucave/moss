@@ -31,7 +31,7 @@ export async function updatePages(dir: string, language: "en" | "ja"): Promise<v
   for (const [file, product] of [["start-code", "MOSS Code"], ["start-moss", "MOSS"]] as const) {
     const entry = join(dir, `${file}.ts`);
     writeFileSync(entry, `import { startConnection } from ${JSON.stringify(join(kit, "start", "index.ts"))};\nimport { setWindowStrings } from ${JSON.stringify(join(kit, "strings.ts"))};\nsetWindowStrings({ lang: ${JSON.stringify(language)}, strings: {} });\nconst host = document.body.appendChild(document.createElement("div"));\nstartConnection(host, ${JSON.stringify(product)}, { environment: () => "Studio", retry() {}, settings() {} }).fail();\n`);
-    const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "iife", outdir: dir });
+    const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "iife", outdir: dir, ...{ macros: false } });
     if (!built.success) throw new Error(built.logs.map(String).join("\n"));
     writeFileSync(join(dir, `${file}.html`), html.replace("</body>", `<script src="${file}.js"></script></body>`));
   }
