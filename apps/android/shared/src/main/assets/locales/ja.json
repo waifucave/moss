@@ -2812,7 +2812,6 @@
   "Your environment didn't answer, so the project may have started. Check Projects before trying again.": "環境から応答がありません。すでに開始している可能性があるため、再度試す前にプロジェクトを確認してください。",
   "Your environment didn't answer, so the session may have started. Check your sessions before trying again.": "環境から応答がありません。セッションはすでに開始している可能性があるため、再度試す前にセッションを確認してください。",
   "Your environment didn't hear that the tab was given back.": "タブの操作を返したことが環境に届きませんでした。",
-  "Your environment didn't take that answer: {0}": "環境がこの回答を受け付けませんでした：{0}",
   "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment.": "この環境はまだこの端末との画面共有に対応していません。環境のMOSSを更新してください。",
   "Your environment has no screen to share right now.": "現在、環境に共有できる画面がありません。",
   "Your environment sent something this phone couldn't show.": "この端末で表示できないデータが環境から届きました。",

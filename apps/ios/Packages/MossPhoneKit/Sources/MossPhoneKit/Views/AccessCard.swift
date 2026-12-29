@@ -182,7 +182,7 @@ struct AccessCard: View {
             }
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(note.said, moss: note == .failed ? .alert : .timeout).font(.footnote).foregroundStyle(Theme.subtle)
+                    Label(phoneText(note.text), moss: note == .failed ? .alert : .timeout).font(.footnote).foregroundStyle(Theme.subtle)
                     Button { onSettle() } label: { Text(note == .failed ? phoneText("Try again") : phoneText("Dismiss")).frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
                 }
             } else {
