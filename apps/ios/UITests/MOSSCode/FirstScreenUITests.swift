@@ -186,6 +186,25 @@ final class FirstScreenCodeUITests: XCTestCase {
     func testTheListMenuShowsAllItHoldsAtOnce() throws {
         try menuHolds(["New session", "New project", "Search", "Needs you (1)", "Studio", "Workstation", "Laptop", "View", "More", "Settings"])
     }
+    /// After a session was open the way back stands in it too, beside Search in one row: Settings stays in sight.
+    @MainActor
+    func testTheListMenuHoldsTheWayBackToo() {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
+        let session = row(app, "Fix the flaky pairing test")
+        XCTAssertTrue(session.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        session.tap()
+        let list = app.buttons["sidebar-open"].firstMatch
+        XCTAssertTrue(list.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        list.tap()
+        let more = app.buttons["sessions-more"].firstMatch
+        XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        more.tap()
+        for name in ["Back", "Search", "New session", "Settings"] {
+            let entry = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+            XCTAssertTrue(entry.contains { $0.isHittable }, "\(name) is out of sight")
+        }
+        AuditRunner.printScreen("code-list-menu-back", header: nil)
+    }
     @MainActor
     func testTheListMenusViewHoldsTheOrders() throws {
         try menuHolds(["Priority", "By folder", "By time", "By label", "Newest first", "Archived", "Session tabs"], at: ["View"])
