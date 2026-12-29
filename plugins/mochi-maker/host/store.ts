@@ -7,7 +7,8 @@ import { isAutosaveKey, isRelativeInside, KEEP } from "../shared/project-files";
 import type { Files } from "../shared/blobs";
 
 export interface RecentEntry { label: string; token: string; time: number }
-export interface AutosaveMeta { key: string; name: string; dir: string | null; time: number }
+/** `token`: the grant of the folder `dir` names, so that a recovered copy is saved to that folder and no other of its name. */
+export interface AutosaveMeta { key: string; name: string; dir: string | null; token?: string; time: number }
 
 const RECENT_MAX = 12;
 
@@ -60,20 +61,26 @@ export class PluginData {
     if (last !== undefined && time <= last) time = last + 1;
     const dir = join(keyDir, String(time));
     for (const [path] of files) if (!isRelativeInside(path)) throw new Error(`${path} is not a relative path inside the folder.`);
-    for (const [path, bytes] of files) {
-      const target = join(dir, "project", ...path.split("/"));
-      await mkdir(join(target, ".."), { recursive: true });
-      await writeFile(target, bytes);
-    }
     const full: AutosaveMeta = { ...meta, time };
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "meta.json"), JSON.stringify(full));
+    try {
+      for (const [path, bytes] of files) {
+        const target = join(dir, "project", ...path.split("/"));
+        await mkdir(join(target, ".."), { recursive: true });
+        await writeFile(target, bytes);
+      }
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "meta.json"), JSON.stringify(full));
+    } catch (err) {
+      // A copy cut short (a full disk) takes no whole one's place.
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw err;
+    }
     const times = await this.times(meta.key);
     for (const t of times.slice(0, Math.max(0, times.length - KEEP))) await rm(join(keyDir, String(t)), { recursive: true, force: true });
     return full;
   }
 
-  /** The newest copy of each project. */
+  /** The newest whole copy of each project. */
   async latest(): Promise<AutosaveMeta[]> {
     let keys: string[];
     try {
@@ -84,12 +91,13 @@ export class PluginData {
     const out: AutosaveMeta[] = [];
     for (const key of keys) {
       if (!isAutosaveKey(key)) continue;
-      const t = (await this.times(key)).at(-1);
-      if (t === undefined) continue;
-      try {
-        out.push(JSON.parse(await readFile(join(this.keyDir(key), String(t), "meta.json"), "utf8")) as AutosaveMeta);
-      } catch {
-        // A copy cut short: skipped.
+      for (const t of (await this.times(key)).reverse()) {
+        try {
+          out.push(JSON.parse(await readFile(join(this.keyDir(key), String(t), "meta.json"), "utf8")) as AutosaveMeta);
+          break;
+        } catch {
+          // A copy cut short (its meta.json is written last): the one before it.
+        }
       }
     }
     return out.sort((a, b) => b.time - a.time);

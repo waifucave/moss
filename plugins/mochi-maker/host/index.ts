@@ -7,7 +7,7 @@
 //   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { acceptChannels } from "@waifucave/moss-plugin-sdk";
+import { acceptChannels, writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { serveChannel } from "./channel";
 import { editorFolder } from "./editor-folder";
 import { serveMcp, type McpServerTransport } from "./mcp";
@@ -16,7 +16,7 @@ import { PluginData } from "./store";
 import { runTool, TOOLS } from "./tools";
 import { entryFiles } from "../shared/entry-files";
 import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
-import { CHANNEL_NAME, type PanelReply } from "../shared/protocol";
+import { CHANNEL_NAME, NO_BUILD, type PanelReply } from "../shared/protocol";
 
 /** The parts of the plugin API this half uses. */
 export interface MochiHostApi {
@@ -25,7 +25,7 @@ export interface MochiHostApi {
   /** The streams the plugin channel stands on; absent in a test that has no channel. */
   readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
-  readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
+  readonly files?: Pick<FilesApi, "writeBegin" | "writePiece" | "writeEnd">;
 }
 
 /** Where the panel's page serves the editor's files from: the plugin's own folder. */
@@ -97,7 +97,7 @@ export const ui = {
     try {
       page = readFileSync(join(editorFolder(), "index.html"), "utf8");
     } catch {
-      throw new Error("This copy of MOSS has no build of Mochi Maker's editor: it comes with MOSS, and the release stages it.");
+      throw new Error(`${NO_BUILD}: it comes with MOSS, and the release stages it.`);
     }
     return { base: EDITOR_BASE, ...entryFiles(page) };
   },
@@ -110,14 +110,16 @@ export const ui = {
     if (files === undefined) throw new Error("The files capability isn't available.");
     const data = bytes ?? (typeof r.data === "string" ? fromBase64(r.data) : undefined);
     if (data === undefined) throw new Error("writeFile takes the file's bytes.");
-    await files.write(path, data, { createDirs: true });
+    // One call to the engine carries about 17 MB, and a project's pictures may be far larger: it goes in pieces.
+    await writeLarge(files, path, data, { createDirs: true });
   },
   recentList: async () => (await store().recent()),
   recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),
   autosavePut: async (a: unknown) => {
     const r = rec(a);
     const dir = r.dir === null || r.dir === undefined ? null : str(r.dir, 512);
-    return store().saveCopy({ key: str(r.key, 80), name: str(r.name, 256), dir }, filesFromWire(r.files as WireFiles));
+    const token = typeof r.token === "string" && r.token !== "" ? str(r.token, 512) : undefined;
+    return store().saveCopy({ key: str(r.key, 80), name: str(r.name, 256), dir, ...(token !== undefined ? { token } : {}) }, filesFromWire(r.files as WireFiles));
   },
   autosaveLatest: async () => (await store().latest()),
   autosaveRead: async (a: unknown) => {
