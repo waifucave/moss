@@ -8,6 +8,7 @@ import type { RoutineRunView } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import type { SideThreadRun } from "../../bots/service";
 import { RoutineEngine, routineFilePath } from "../engine";
+import { nextRunInZone, parseSpec } from "../zone";
 import { fixedSchedule, onceAt, parseWhen } from "../once";
 
 const homes: string[] = [];
@@ -44,6 +45,22 @@ test("a moment as it is given, kept as the moment itself", () => {
   // The hour the zone skips in spring is the one after it.
   expect(new Date(onceAt(parseWhen("at 2027-03-28 02:30") as never, "Europe/Berlin")).toISOString()).toBe("2027-03-28T01:30:00.000Z");
   for (const [text, why] of [["at 2026-12-26 09:00", "passed"], ["at 2026-02-30 09:00", "isn't a moment"], ["in a while", "in 20m"], ["at noon", "isn't a moment"], ["in 9000d", "five years"]] as const) expect(() => fixedSchedule(text, START, "UTC")).toThrow(why);
+});
+
+test("a written offset doesn't move an impossible day into the next month", () => {
+  expect(fixedSchedule("at 2028-02-29T23:30:00-03:00", START, "UTC")).toBe("at 2028-03-01T02:30:00Z");
+  for (const date of ["2027-02-29T09:00:00Z", "2027-04-31T23:30:00-03:00", "2027-02-29 09:00"]) {
+    expect(() => fixedSchedule(`at ${date}`, START, "UTC")).toThrow("isn't a moment");
+  }
+});
+
+test("cron skips a missing hour, uses the first repeated hour and waits for a real 31st", () => {
+  const next = (spec: string, from: string) => new Date(nextRunInZone(parseSpec(spec), Date.parse(from), "Europe/Berlin")).toISOString();
+  expect(next("30 2 * * *", "2027-03-27T01:30:00Z")).toBe("2027-03-29T00:30:00.000Z");
+  const first = next("30 2 * * *", "2027-10-30T00:30:00Z");
+  expect(first).toBe("2027-10-31T00:30:00.000Z");
+  expect(next("30 2 * * *", first)).toBe("2027-11-01T01:30:00.000Z");
+  expect(next("0 9 31 * *", "2027-01-31T08:00:00Z")).toBe("2027-03-31T07:00:00.000Z");
 });
 
 describe("a routine that runs once", () => {
