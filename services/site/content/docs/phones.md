@@ -105,7 +105,7 @@ On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl
 
 ## A newer version of the phone app
 
-On an iPhone or iPad, TestFlight or the App Store brings it. An Android app that you got from the website says so at the top of its **Settings** when the environment it is connected to runs a later version. Tap **Get the newer version** and install it over the old one. Your pairings stay.
+On an iPhone or iPad, TestFlight or the App Store brings it. An Android app that you got from the website says so at the top of its **Settings** when the environment it is connected to runs a later version. Tap **Look for a newer version**: if there is one on the website, install it over the old one. Your pairings stay.
 
 ## If you lose a phone
 

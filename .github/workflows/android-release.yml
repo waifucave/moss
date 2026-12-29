@@ -137,11 +137,9 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_7
-          # (As android-engine.yml's newest emulator: with the usual two gigabytes it went away when the keyboard came up.)
-          ram-size: 4096M
-          heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          # (With SwiftShader the emulator itself ends as Android 16 draws the keyboard.)
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           script: apps/android/scripts/try-release.sh run "$RUNNER_TEMP/signed" "$RUNNER_TEMP/seen"
       - name: What was seen there
         if: ${{ always() && env.KEY != 'none' }}

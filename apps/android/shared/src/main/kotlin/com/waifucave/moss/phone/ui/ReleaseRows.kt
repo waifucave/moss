@@ -27,8 +27,8 @@ internal fun fromShop(context: Context): Boolean {
 }
 
 /**
- * The environment keeps itself up to date and says its version as the phone connects: a later one there means that this app has a later one too. No server
- * is asked. Settings shows it first; a copy from Google Play shows nothing, since the shop brings the next version.
+ * The environment keeps itself up to date and says its version as the phone connects: a later one there means that there may be one of this app too. No server
+ * is asked, so it only offers to look. Settings shows it first; a copy from Google Play shows nothing, since the shop brings the next version.
  */
 @Composable
 internal fun NewerVersionRow(model: SettingsModel) {
@@ -41,7 +41,7 @@ internal fun NewerVersionRow(model: SettingsModel) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { links.openUri(DOWNLOADS) }.testTag("settings-newer").heightIn(min = 60.dp)
             .padding(start = 18.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(phoneText("Get the newer version"), style = MossType.body, color = c.text)
+                Text(phoneText("Look for a newer version"), style = MossType.body, color = c.text)
                 Text(phoneText("Your environment has {0}, this app {1}.", there, model.version), style = MossType.footnote, color = c.secondary)
             }
             Icon(MossIcon.ChevronRight.vector, null, Modifier.size(20.dp), tint = c.secondary)
