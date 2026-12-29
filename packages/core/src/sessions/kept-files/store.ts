@@ -43,6 +43,9 @@ export interface Taking {
 }
 export const newKeptId = (): string => `file_${randomBytes(16).toString("hex")}`;
 
+/** How a kept content is looked at and read whole, so a test can fail one as a disk does. */
+export const keptDisk = { stat: (path: string) => stat(path, { bigint: true }), sha: (path: string): Promise<string> => shaOf(path) };
+
 export class KeptStore {
   readonly #kept = new Map<string, Kept>();
   readonly #copying = new Map<string, { of: Copying; done: Promise<Kept | undefined> }>();
@@ -142,18 +145,18 @@ export class KeptStore {
 
   /** Whether a content lies there in its size; undefined when the disk can't say now, which is no word that it is damaged. */
   async #sized(k: Kept): Promise<boolean | undefined> {
-    try { return (await stat(this.pathOf(k))).size === k.size; } catch (err) { return lost(err) ? false : undefined; }
+    try { return (await keptDisk.stat(this.pathOf(k))).size === BigInt(k.size); } catch (err) { return lost(err) ? false : undefined; }
   }
 
   /** A record alone doesn't prove we can let the sender discard its copy. Reuse a
    *  previous check only while the same file is still there and unchanged. */
   async #whole(k: Kept): Promise<boolean | undefined> {
     try {
-      const st = await stat(this.pathOf(k), { bigint: true });
+      const st = await keptDisk.stat(this.pathOf(k));
       if (st.size !== BigInt(k.size)) return false;
       const stamp = `${st.ino}:${st.mtimeNs}:${st.ctimeNs}`;
       if (this.#sound.get(k.sha) === stamp) return true;
-      if (await shaOf(this.pathOf(k)) !== k.sha) return false;
+      if (await keptDisk.sha(this.pathOf(k)) !== k.sha) return false;
       this.#sound.set(k.sha, stamp);
       return true;
     } catch (err) {
@@ -369,7 +372,11 @@ export class KeptStore {
   #log(line: string): void { this.o.log?.(`library files: ${line}`); }
 }
 
-const lost = (err: unknown): boolean => ["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "");
+/** Whether an error says that a content isn't there: ENOENT alone. Every other one is taken as passing (EIO: a drive that dropped out or is slow to come
+ *  back, EACCES and EPERM: a program that holds the file, EMFILE, EBUSY, ELOOP), as it says that the disk didn't answer, not what the file holds, and a
+ *  content marked as damaged stays so until it is sent again. One the disk never reads again stays listed: opening it says the disk's error, and it is
+ *  offered to the main environment again and again, so nothing lets go of it. */
+const lost = (err: unknown): boolean => (err as { code?: string }).code === "ENOENT";
 const said = (err: unknown): string => (err instanceof Error ? (err as { code?: string }).code ?? err.message : String(err));
 
 async function shaOf(path: string): Promise<string> {
