@@ -139,7 +139,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const written = parted(typeof body === "string" ? body : "");
       const listed = attachments(i);
       if (listed === undefined || listed.some((f) => !isFileId(f.given)) || written.files.some((f) => !isFileId(f))) {
-        return wrong(Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+        return wrong((globalThis.navigator?.language ?? "en").startsWith("ja")
           ? "送信できませんでした。UploadFiles でファイルをアップロードし、返されたライブラリ ID（file_…）だけを attachmentIds に指定してください。"
           : "Not sent. Upload the file with UploadFiles and put only the returned library id (file_…) in attachmentIds.");
       }

@@ -11,7 +11,7 @@ const MOST = 4 * REPLY_FILE_SEND_TOOL_MAX;
 
 /** What an upload brought, one line a file. */
 export function uploadLines(done: readonly SentFileOutcome[]): string[] {
-  const ja = Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja");
+  const ja = (globalThis.navigator?.language ?? "en").startsWith("ja");
   return done.map((o) => {
     if (o.entry?.file !== undefined) return `${o.entry.file} · ${o.entry.name} · ${libraryKind(o.entry.name)}${o.entry.size === undefined ? "" : ` · ${bytesText(o.entry.size)}`}`;
     if (o.notKept !== undefined && ja) return `${o.given} は${o.notKept === "large" ? "1 GB を超えています" : "ディスクの空き容量が足りません"}。ライブラリ ID がないため添付できません。別の環境に送るには transfer_files を使ってください。`;
@@ -36,7 +36,7 @@ export function uploadTool(upload: (paths: readonly string[]) => Promise<readonl
       const paths = Array.isArray(listed) && listed.every((p) => typeof p === "string") ? [...new Set((listed as string[]).map((p) => p.trim()).filter((p) => p !== ""))] : [];
       if (paths.length === 0 || paths.length > MOST) return { text: `paths is a list of 1 to ${MOST} file paths.`, isError: true };
       const done = await upload(paths);
-      if (done === undefined) return { text: Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+      if (done === undefined) return { text: (globalThis.navigator?.language ?? "en").startsWith("ja")
         ? "この会話ではライブラリに保存されません。添付に必要なライブラリ ID を取得できません。"
         : "This conversation keeps nothing in the library. There is no library id to attach.", isError: true };
       const kept = done.filter((o) => o.entry?.file !== undefined);

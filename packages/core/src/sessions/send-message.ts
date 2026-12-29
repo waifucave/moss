@@ -49,7 +49,7 @@ export const tooLong = (length: number): string => `The message is ${length} cha
 
 // The refusals both tools say, in one wording.
 export const TOO_MANY = `Too many messages: you sent ${SESSION_SEND_LIMIT} in the last minute, the most there may be. If you and another session are answering each other, stop.`;
-export function archivedMessage(locale = Intl.DateTimeFormat().resolvedOptions().locale): string {
+export function archivedMessage(locale = (globalThis.navigator?.language ?? "en")): string {
   return locale.startsWith("ja")
     ? "このセッションはアーカイブ済みです。本人が「アーカイブ済み」で「元に戻す」を選ぶと、またメッセージを送れます。"
     : "This session is archived. The person can restore it by choosing Put back in Archived.";
