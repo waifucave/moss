@@ -37,7 +37,7 @@ final class EnvironmentsWalkUITests: XCTestCase {
     private func answer(_ app: XCUIApplication, _ label: String) {
         let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
         XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 10))
-        guard let button = buttons.allElementsBoundByIndex.last(where: \.isHittable) else { return XCTFail("no \(label) to press") }
+        guard let button = buttons.allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no \(label) to press") }
         button.tap()
     }
     private func words(_ app: XCUIApplication, holding part: String) -> XCUIElement {
