@@ -203,9 +203,13 @@ final class SmallestPhoneUITests: XCTestCase {
         try bring("Terminal", known: ["Terminal", "Browser"])
         press(app.buttons["New terminal"].firstMatch)
         XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10))
-        let keys = item("terminal-keys"), all = app.buttons["F1–F12"].firstMatch
-        XCTAssertTrue(keys.waitForExistence(timeout: 10))
-        for _ in 0..<25 where !(all.exists && all.isHittable && screen.contains(all.frame)) { keys.swipeLeft(velocity: .slow) }
+        let first = app.buttons["Esc"].firstMatch, all = app.buttons["F1–F12"].firstMatch
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        // Along the row of keys itself: a finger drawn over the keyboard writes a word.
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.width - 40, dy: first.frame.midY))
+        for _ in 0..<25 where !(all.exists && all.isHittable && screen.contains(all.frame)) {
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 100 - screen.width, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.1)
+        }
         press(all)
         try reach("function-keys", holds: "F1", ends: ["F1", "F12"])
     }
