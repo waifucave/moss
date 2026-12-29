@@ -188,8 +188,12 @@ export class LocalModelService {
     return {
       ...engine,
       acquire: async (signal, chat) => {
-        // Off sooner after an answer than it is ever let go: it ended by itself.
-        ended = engine.state() === "off" && answered !== undefined && Date.now() - answered < idleMs ? ended + 1 : 0;
+        // Off sooner after an answer than it is ever let go: it ended by itself. Counted once, whichever chat finds it so first.
+        const now = engine.state();
+        if (answered !== undefined && now !== "starting") {
+          ended = now === "off" && Date.now() - answered < idleMs ? ended + 1 : 0;
+          answered = undefined;
+        }
         if (ended >= STARTS_MOST) {
           ended = 0;
           answered = undefined;

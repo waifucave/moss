@@ -642,6 +642,22 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
 
 test("the record of what was said meanwhile keeps its last part only", () => {
   const home = temp();
+  test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
+    const f = fakeLocalModel({ crashes: true });
+    await f.service.apply();
+    const ask = async (): Promise<string> => {
+      const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
+      return res === undefined ? "" : await res.text().catch(() => "");
+    };
+    const stopped = (said: string[]) => said.some((s) => s.includes("The local model stopped while it was answering."));
+    expect(stopped([await ask()])).toBe(false);
+    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
+    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
+    expect(f.starts()).toBe(3);
+    expect(stopped([await ask()])).toBe(true);
+    expect(f.starts()).toBe(3);
+  }, 60_000);
+
   const kept = keptMeanwhile(home, "s/1");
   // (Each is on the disk before the next: no more of them than it takes to go past the most that is kept.)
   for (let i = 0; i < 15; i++) kept.add({ asked: `q${i} ${"a".repeat(200)}`, answered: "b".repeat(300) });
