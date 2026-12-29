@@ -56,7 +56,8 @@ export function packedOf(answer: string): Packed | undefined {
     if (head !== undefined && part !== "note to myself") { part = head; parts[part] ??= []; } else parts[part]!.push(l);
   }
   const paths = (of: string[] | undefined) => (of ?? []).flatMap((l) => {
-    const m = /^\s*(?:[-*+]|\d+[.)])\s+(?:`([^`]+)`|"([^"]+)"|(\S+?))\s*(?:(?::|\s[-\u2013\u2014])\s*(.*))?$/.exec(l);
+    // Consume a drive prefix before looking for the colon that introduces the reason.
+    const m = /^\s*(?:[-*+]|\d+[.)])\s+(?:`([^`]+)`|"([^"]+)"|((?:[A-Za-z]:(?=[\\/]))?\S+?))\s*(?:(?::|\s[-\u2013\u2014])\s*(.*))?$/.exec(l);
     const path = (m?.[1] ?? m?.[2] ?? m?.[3])?.trim();
     if (path === undefined || /^none\.?$/i.test(path) || !wholePath(path)) return [];
     const why = m![4]?.trim().slice(0, 200);
@@ -71,7 +72,7 @@ const KEYS = ["file_path", "path", "notebook_path", "filePath", "AbsolutePath", 
 /** Whole paths written in running words: quoted, in backticks, or up to a space. */
 function pathsIn(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/`((?:~\/|\/|[A-Za-z]:\\)[^`\n]+)`|"((?:~\/|\/|[A-Za-z]:\\)[^"\n]+)"|'((?:~\/|\/|[A-Za-z]:\\)[^'\n]+)'|(?<![\w./:~-])((?:~\/|\/(?!\/)|[A-Za-z]:\\)(?:\\ |[^\s"'`<>|;&()])+)/g)) {
+  for (const m of text.matchAll(/`((?:~\/|\/|[A-Za-z]:[\\/])[^`\n]+)`|"((?:~\/|\/|[A-Za-z]:[\\/])[^"\n]+)"|'((?:~\/|\/|[A-Za-z]:[\\/])[^'\n]+)'|(?<![\w./:~-])((?:~\/|\/(?!\/)|[A-Za-z]:[\\/])(?:\\ |[^\s"'`<>|;&()])+)/g)) {
     const p = (m[1] ?? m[2] ?? m[3] ?? m[4]!.replace(/\\ /g, " ").replace(/[.,:!?]+$/, "")).trim();
     if (wholePath(p) && p.length > 2) out.push(p);
   }
