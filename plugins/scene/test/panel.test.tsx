@@ -173,6 +173,38 @@ describe("the 3D panel", () => {
     expect([f.doc.nodes.map((n) => n.name), notes().includes("changed since")]).toEqual([["group"], true]);
   });
 
+  test("two versions kept: a line says from where and when; the other is shown on a press, and stays to be chosen after OK", async () => {
+    const f = fakes(), call = f.api.host.call, asked: string[] = [];
+    const other = { id: "0a1b2c3d", by: "Laptop", at: Date.UTC(2026, 11, 3, 12) };
+    f.api.host.call = (async (name: string, args: unknown) => {
+      if (name === "get") return { doc: f.doc, copies: [other] };
+      if (name === "swap" || name === "seen") { asked.push(name); return name === "swap" ? { ok: true, doc: { ...f.doc, rev: 9 } } : undefined; }
+      return call(name, args);
+    }) as never;
+    mount(f);
+    await flush();
+    expect(notes()).toContain("The later one is shown; the one from Laptop (Dec 3, 2026");
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await flush();
+    expect([asked, screen.queryByRole("button", { name: "OK" })]).toEqual([["seen"], null]);
+    fireEvent.change(screen.getByLabelText("Kept copies"), { target: { value: other.id } });
+    await flush();
+    expect(asked).toEqual(["seen", "swap"]);
+  });
+
+  test("a scene that hasn't come here says on which environment it is, and never looks empty without a word", async () => {
+    const f = fakes(), call = f.api.host.call;
+    f.api.host.call = (async (name: string, args: unknown) => (name === "get" ? { doc: f.doc, elsewhere: { by: "Laptop", at: Date.UTC(2026, 11, 3, 12) } } : call(name, args))) as never;
+    mount(f);
+    await flush();
+    expect(notes()).toContain("This scene is on Laptop (changed Dec 3, 2026");
+    // It arrives: the line goes, and nothing counts as removed.
+    const made = applyOp(emptyDoc(), { op: "add", name: "crate", kind: { type: "primitive", shape: "box" } });
+    if ("error" in made) throw new Error(made.error);
+    await f.emit("scene-changed", { scope: { session: "s1" }, doc: made.doc, copies: [] });
+    expect([notesNow().includes("Laptop"), screen.getByRole("button", { name: "Select crate" }) !== null]).toEqual([false, true]);
+  });
+
   test("with no session or bot it says to open a session and calls nothing", async () => {
     const f = fakes();
     mount(f, {});
