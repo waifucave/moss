@@ -127,7 +127,7 @@ It exits with 0 when the task is done, and 1 when it failed, was refused or was 
 | `moss plugin index list`, `moss plugin index add <url>`, `moss plugin index remove <url>` | The plugin indexes you search |
 | `moss plugin logs <id>` | A plugin's log, newest last; `-n` sets how many lines |
 | `moss plugin dev <folder>` | Adds a development folder, which reloads on every change; `dev list`, `dev renew` and `dev remove` too |
-| `moss plugin new <template> <folder>` | Writes a plugin from a template: `tool`, `theme`, `ui`, `model`, `trigger` or `point` |
+| `moss plugin new <template> <folder>` | Writes a plugin from a template: `bot`, `theme`, `tool`, `ui`, `model`, `trigger` or `point` |
 | `moss plugin validate <folder>` | Checks a plugin folder without running it, and says what its card will say |
 
 `new` and `validate` work without the engine running. [Write your first plugin](/docs/first-plugin/) goes through them.
@@ -148,8 +148,8 @@ Each says what goes and what stays, and deletes nothing until you type the word 
 | Command | What it does |
 | :- | :- |
 | `moss autostart status` | Whether the engine starts at login |
-| `moss autostart disable` | Stops it starting at login; it keeps running until you quit MOSS |
+| `moss autostart disable` | Stops it starting at login. What runs now keeps running, also when you quit both apps; `moss autostart stop` stops it |
 | `moss autostart enable` | Starts it at login again |
 | `moss autostart remove` | Stops the engine and removes its login start, as in [Removing MOSS](/docs/uninstall/) |
-| `moss engine reset` | For an app that can never connect: takes the engine's own copy out of `~/.moss`, so the next app start installs its own. Quit MOSS first. It touches no conversation, setting, key or plugin. |
+| `moss engine reset` | For an app that can never connect: takes the engine's own copy out of `~/.moss`, so the next app start installs its own. Quit both apps and run `moss autostart stop` first. It touches no conversation, setting, key or plugin. |
 | `moss --version` | The engine's version |
