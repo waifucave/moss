@@ -54,5 +54,11 @@ final class CodeWordsHuntTests: XCTestCase {
         await folders.load()
         XCTAssertEqual(folders.refused, "このセッションにはフォルダを追加できません。")
     }
+
+    func testARefusedCardAnswerIsSaidInJapaneseWithTheEnvironmentsReason() {
+        japanese()
+        XCTAssertEqual(CardNote.refused("busy").said, "環境がこの回答を受け付けませんでした：busy")
+        XCTAssertEqual(CardNote.expired.said, "回答する前にカードの期限が切れました。")
+    }
 }
 
