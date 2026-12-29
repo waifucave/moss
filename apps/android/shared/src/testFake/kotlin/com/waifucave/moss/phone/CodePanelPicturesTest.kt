@@ -431,7 +431,8 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.onNodeWithContentDescription("Session actions").performClick()
             compose.onNodeWithText("Files").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("notes.md").performClick()
+            // (Opened before, it stands among the last files too.)
+            compose.onAllNodesWithText("notes.md").onFirst().performClick()
         }
         openFile()
         there("edit-file"); compose.onNodeWithTag("edit-file").performClick(); there("file-editor")
