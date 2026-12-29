@@ -16,7 +16,7 @@
 // token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes.
 
 import { bearerToken } from "../../shared/account-token";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { checkAccountTokenFrom, checkEraseTokenFrom, KEYS_RETRY_SECONDS, KEYS_UNAVAILABLE } from "../../shared/jwks";
 import { b64u, fromB64u, sha256, utf8 } from "../../shared/encoding";
 import { errorResponse, json, readJsonObject } from "../../shared/http";
 import { APNS_TOKEN_RE } from "./apns";
@@ -57,12 +57,16 @@ async function accountObject(env: Env, account: string): Promise<DurableObjectSt
   return env.PUSH.getByName(b64u(await sha256(utf8(`push-account|${account}`))));
 }
 
+/** The account service's keys can't be had now: the token may be good, so the caller asks again and keeps its sign-in. */
+const keysUnavailable = (): Response => errorResponse(503, "auth_unavailable", {}, { "retry-after": String(KEYS_RETRY_SECONDS) });
+
 async function authenticated(request: Request, env: Env, path: string[]): Promise<Response> {
   if (request.method === "DELETE" && path.length === 1 && path[0] === "account") return eraseAccount(request, env);
   const token = bearerToken(request);
   const identity = token
-    ? await verifyAccountTokenFrom(token, env, env.PUSH_AUDIENCE)
+    ? await checkAccountTokenFrom(token, env, env.PUSH_AUDIENCE)
     : null;
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!identity) return errorResponse(401, "unauthorized");
   const caller: Caller = { owner: b64u(await sha256(utf8(`owner|${identity.account}`))), device: identity.device };
   const stub = await accountObject(env, identity.account);
@@ -143,7 +147,8 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
 /** The account's deletion, on the account service's erase token alone. */
 async function eraseAccount(request: Request, env: Env): Promise<Response> {
   const token = bearerToken(request);
-  const identity = token ? await verifyEraseTokenFrom(token, env, env.PUSH_AUDIENCE) : null;
+  const identity = token ? await checkEraseTokenFrom(token, env, env.PUSH_AUDIENCE) : null;
+  if (identity === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!identity) return errorResponse(401, "unauthorized");
   const stub = await accountObject(env, identity.account);
   const result = await stub.eraseAccount(b64u(await sha256(utf8(`owner|${identity.account}`))));

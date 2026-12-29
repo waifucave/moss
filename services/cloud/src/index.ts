@@ -10,7 +10,7 @@
 import { bearerToken, type AccountIdentity } from "../../shared/account-token";
 import { b64u, hmacSha256, sha256, utf8 } from "../../shared/encoding";
 import { json, readBodyCapped, TooLarge } from "../../shared/http";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { checkAccountTokenFrom, checkEraseTokenFrom, KEYS_RETRY_SECONDS, KEYS_UNAVAILABLE } from "../../shared/jwks";
 import { addressKey } from "../../shared/web";
 import type { AccountLimits, AccountUseDO, Spent } from "./account-do";
 import type { AllLimits, AllUseDO, Overview, Trouble } from "./all-do";
@@ -52,6 +52,9 @@ function usedUp(code: "usage_limit_reached" | "usage_limit_exceeded", message: s
   return refusal(429, code, message, { resets_at: Math.round(until / 1000), resets_in_seconds: seconds }, { "retry-after": String(seconds) });
 }
 
+/** The account service's keys can't be had now: the sign-in may be good, so nobody is told to sign in again. */
+const keysUnavailable = (): Response => refusal(503, "auth_unavailable", "MOSS Cloud can't check your sign-in right now. It is asked again in a moment.", {}, { "retry-after": String(KEYS_RETRY_SECONDS) });
+
 const hashed = async (what: string): Promise<string> => b64u(await sha256(utf8(what)));
 /** What the upstream knows an account by, so that one person's misuse is theirs alone: the same as long as the secret stays, and nothing can be read from it. */
 const personNumber = async (account: string, key: string): Promise<string> => b64u((await hmacSha256(key, utf8(`cloud-person|${account}`))).subarray(0, 16));
@@ -69,12 +72,14 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (!(await env.ADDRESS_RATE.limit({ key: addressKey(request) })).success) return waits(60);
   const token = bearerToken(request);
   if (route === "DELETE /v1/account") {
-    const erased = token ? await verifyEraseTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+    const erased = token ? await checkEraseTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+    if (erased === KEYS_UNAVAILABLE) return keysUnavailable();
     if (!erased) return refusal(401, "unauthorized", "Not allowed.");
     await (await accountObject(env, erased.account)).erase(Date.now());
     return new Response(null, { status: 204 });
   }
-  const who = token ? await verifyAccountTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+  const who = token ? await checkAccountTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
+  if (who === KEYS_UNAVAILABLE) return keysUnavailable();
   if (!who) return refusal(401, "unauthorized", "Sign in to your MOSS account again.");
   if (!served(env, who.account)) return refusal(403, "not_served", "MOSS Cloud isn't open to this account yet.");
   const c = configOf(env);
