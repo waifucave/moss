@@ -59,16 +59,25 @@ export interface DiskFile {
   mtimeMs: number;
 }
 
+/** Reads a folder's names (a test's own can refuse, as a disk does). */
+export const memoryDisk = { names: (dir: string): string[] => readdirSync(dir) };
+
 /** The regular files in a memory folder, never through a link; at most `max` (more is `over: true`). A folder that
- *  isn't there is empty. */
-export function listMemory(base: string, root: string, max: number): { files: DiskFile[]; over: boolean } {
+ *  isn't there is empty. `unread`: the folders that are there and that the disk couldn't list now, as their files' keys
+ *  begin ("" for the whole memory): nothing is known of what they hold, so nothing in them counts as removed. */
+export function listMemory(base: string, root: string, max: number): { files: DiskFile[]; over: boolean; unread: string[] } {
   const files: DiskFile[] = [];
+  const unread: string[] = [];
   let over = false;
   const walk = (dir: string, prefix: string[], depth: number): void => {
     let names: string[];
     try {
-      names = readdirSync(dir);
-    } catch {
+      names = memoryDisk.names(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      const p = prefix.length === 0 ? undefined : memoryPath(prefix.join("/"));
+      if (p === undefined) unread.push("");
+      else if (!("refused" in p)) unread.push(`${p.key}/`);
       return;
     }
     for (const name of names.sort()) {
@@ -91,7 +100,7 @@ export function listMemory(base: string, root: string, max: number): { files: Di
     }
   };
   if (realRoot(base, root) !== undefined) walk(root, [], 0);
-  return { files, over };
+  return { files, over, unread };
 }
 
 /** A memory file's bytes, read without following a link; undefined when it's gone, a link, not a file, or bigger than
