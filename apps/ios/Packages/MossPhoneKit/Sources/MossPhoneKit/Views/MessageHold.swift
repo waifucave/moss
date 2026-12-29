@@ -252,7 +252,12 @@ private struct HeldMessage<Bubble: View>: View {
     static var emojis: [String] { ["❤️", "👍", "👎", "😂", "‼️", "✅"] }
     private let gap: CGFloat = 10
     private var bar: CGSize { CGSize(width: 308, height: link == nil ? 50 : 0) }
-    private var menu: CGSize { link == nil ? CGSize(width: 230, height: 104) : CGSize(width: 264, height: 140) }
+    /// As high as its rows: they grow with the letters.
+    @State private var menuHeight: CGFloat?
+    @Environment(\.dynamicTypeSize) private var letters
+    private var menu: CGSize {
+        CGSize(width: letters.isAccessibilitySize ? bar.width : link == nil ? 230 : 264, height: menuHeight ?? (link == nil ? 104 : 140))
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -276,7 +281,8 @@ private struct HeldMessage<Bubble: View>: View {
                         .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading).opacity(up && !picking ? 1 : 0)
                         .offset(x: side(bar.width), y: y - gap - bar.height)
                 }
-                actions(moved: y - frame.minY).frame(width: menu.width, height: menu.height)
+                actions(moved: y - frame.minY).frame(width: menu.width).fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuHeight = $0 }
                     .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .topTrailing : .topLeading).opacity(up && !picking ? 1 : 0)
                     .offset(x: side(menu.width), y: y + size.height + gap)
                 if picking { EmojiKeys { e in react(e); close() }.frame(width: 1, height: 1).opacity(0.02) }
@@ -326,7 +332,7 @@ private struct HeldMessage<Bubble: View>: View {
     private func action(_ title: String, _ icon: MossIcon, _ act: @escaping () -> Void) -> some View {
         Button { act() } label: {
             HStack(spacing: 14) { MossGlyph(icon, size: 21).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
-                .foregroundStyle(Color.primary).padding(.horizontal, 22).frame(height: 44).contentShape(.rect)
+                .foregroundStyle(Color.primary).padding(.horizontal, 22).padding(.vertical, 6).frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
     }

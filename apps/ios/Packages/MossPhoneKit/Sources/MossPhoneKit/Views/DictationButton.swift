@@ -120,6 +120,8 @@ struct Dictates: ViewModifier {
             }
         }
     }
+    /// The field the person writes in, as what can be pasted into.
+    static var pasted: (any UITextPasteConfigurationSupporting)? { current as? any UITextPasteConfigurationSupporting }
     private static var current: (any UITextInput)? {
         field = nil
         UIApplication.shared.sendAction(#selector(UIResponder.mossIsFirstResponder), to: nil, from: nil, for: nil)

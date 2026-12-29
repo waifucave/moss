@@ -99,6 +99,7 @@ struct ComposerView: View {
     @State private var showPermissionSheet = false
     @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
+    @State private var pastes = PicturePaste()
     @FocusState private var focused: Bool
     /// The attached keyboard's own field has the cursor.
     @State private var typing = false
@@ -502,7 +503,7 @@ struct ComposerView: View {
                                   // While a coding agent works Command with Return is for the next turn.
                                   queue: twoRow && isStreaming ? { if canSend { send(queue: true) } } : nil,
                                   // Escape closes what is open first; then it stops the bot.
-                                  stop: escape)
+                                  stop: escape, pictures: offers.pictures ? pastes : nil)
             } else {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -523,8 +524,17 @@ struct ComposerView: View {
                     }
                     .accessibilityLabel(hint)
                     .accessibilityHint(phoneText(model.hint?.words ?? ""))
+                    // The system's field takes words alone. It is asked for once it has the keyboard, which is some frames later.
+                    .task(id: focused && offers.pictures) {
+                        guard focused, offers.pictures else { return }
+                        for _ in 0..<30 {
+                            if let field = FieldCursor.pasted { return pastes.serve(field) }
+                            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                        }
+                    }
             }
         }
+        .onAppear { pastes.take = { data in Task { await add(data) } } }
     }
 
     /// Escape on an attached keyboard: the open thread first, then the bot's work.
