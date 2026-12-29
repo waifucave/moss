@@ -544,7 +544,7 @@
     "moss.plugin-index.known.yourSnowflakeCortexRestApiOpenai": "Snowflake Cortex REST API（OpenAI形式）のアカウント識別子です。エンドポイントのURL（https://<account-identifier>.snowflakecomputing.com/api/v2/cortex/v1）に含まれています。",
     "moss.plugin-index.known.turnOnClaudeInModelGarden": "Model Garden で Claude を有効にします。ページを開いてプロジェクトを選び、使いたい Claude のモデルごとに「有効にする」を押してください。プロジェクトには課金の設定が必要です。",
     "moss.plugin-index.known.makeAServiceAccountInThe": "同じプロジェクトでサービス アカウントを作り、「Agent Platform User」のロールを付けます。",
-    "moss.plugin-index.known.openTheAccountThenKeysAdd": "そのアカウントを開き、「キー」「鍵を追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。",
+    "moss.plugin-index.known.openTheAccountThenKeysAdd": "そのアカウントを開き、「キー」「キーを追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。",
     "moss.plugin-index.known.forClaudeOpus56ShareData": "Claude Opus 5.6 を使うには、プロジェクトで Anthropic とのデータ共有を有効にします。有効でない場合、Google はこのモデルだけを拒否します。",
     "moss.plugin-index.known.projectId": "プロジェクト ID",
     "moss.plugin-index.known.leaveItEmptyToUseThe": "空欄の場合は、キーが属するプロジェクトを使います。",

@@ -156,7 +156,7 @@ test("what MOSS's main process says to its window is Japanese there: a press tha
     setWindowStrings({ lang: "ja", strings: ja.strings });
     expect(refusalWords({ reason: "the press didn't come to this button" })).toBe("このボタンが押されたことを確認できませんでした");
     expect(writeRefusalWords({ check: "no press seen" })).toBe("自分でキーを押すかクリックした直後にだけ送信できます。");
-    expect(saidWords("The pairing didn't finish: the words differ")).toBe("ペアリングを完了できませんでした：the words differ");
+    expect(saidWords("The pairing didn't finish: the words differ")).toBe("ペアリングできませんでした：the words differ");
     expect(saidWords("Paired with Fern's phone")).toBe("Fern's phoneとペアリングしました");
     const said = [KEY_LOST_WORDS, KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS, HOST_DOWN_NOTICE, why(talkCommandOf(undefined, undefined)), why(talkCommandOf([], []))];
     expect(said.filter((t) => !/[ぁ-んァ-ヶ一-龠]/.test(saidWords(t)))).toEqual([]);

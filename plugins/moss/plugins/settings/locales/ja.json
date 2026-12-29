@@ -125,7 +125,7 @@
     "moss.settings.deleteAccountButton": "アカウントを削除…",
     "moss.settings.eraseEverything": "すべて消去",
     "moss.settings.eraseEverythingDetail": "この環境の会話、ボット、メモリ、設定、プラグイン、ログ、保存したログイン情報を消去します。",
-    "moss.settings.eraseEverythingHelp": "アプリ、ブラウザのCookie、承認の署名に使う鍵、自分のフォルダは残ります。MOSSのカードで確認後、アプリを終了して消去します。",
+    "moss.settings.eraseEverythingHelp": "アプリ、ブラウザのCookie、承認の署名に使うキー、自分のフォルダは残ります。MOSSのカードで確認後、アプリを終了して消去します。",
     "moss.settings.eraseEverythingButton": "すべて消去…",
     "moss.settings.deletionFailed": "削除リクエストを確認できませんでした。再試行する前にカードを確認してください。",
     "moss.settings.keysHelp": "プラグインのモデルや音声に使います。貼り付けたキーはMOSSのエンジンが保存し、再表示しません。",

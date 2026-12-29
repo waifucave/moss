@@ -150,8 +150,9 @@ for (const [app, pages] of [["MOSS", moss], ["MOSS Code", code]] as const) {
     }
     // The level's words are the level's alone, and a switch has only its two.
     expect(drawn({ Setting: "Weather", ID: "opensky:app.weather", To: "automatic" })).toEqual(["Weather", "opensky:app.weather", "automatic"]);
+    expect(drawn({ Plugin: "maple/weather", Setting: "Memory", Now: "Off", To: "On" })).toEqual(["maple/weather", "Memory", "Off", "On"]);
     expect(drawn({ "Wanted by": "The routine Morning" })).toEqual(["ルーチン「Morning」"]);
-    expect(drawn({ "Wanted by": "Morning" })).toEqual(["Morning"]);
+    for (const name of ["Morning", "Stop", "Agent", "Search files"]) expect(drawn({ "Wanted by": name })).toEqual([name]);
     expect(drawn({ Setting: "Memory", Now: "Off", To: "automatic" })).toEqual(["Memory", "オフ", "automatic"]);
   });
 
@@ -219,6 +220,17 @@ test("the sentence of a card with names in it is Japanese for every kind of act,
 test("what stands for a name or a value in a sentence is never changed, and a sentence that can be read in two ways stays in English", () => {
   for (const name of ["Ask", "On", "Use the screen?", "Run a command", "Delete"]) expect(cardSentence(`Fern wants to change Fern: name to ${name}.`, "ja")).toBe(`Fernが確認を求めています：「Fern: name」を「${name}」に変更する。`);
   expect(cardSentence("Fern wants to change Key to open to F2.", "ja")).toBe("Fernが確認を求めています：change Key to open to F2。");
+  // A bot is called what the person called it, in the place of who asks too.
+  for (const name of ["Stop", "Agent", "Plugin", "Ask", "Search files", "Use the screen", "Delete"]) {
+    const say = cardSay({ card: { kind: "tool", fields: { command: { type: "code", code: "ls" } } as never, options: [{ id: "always", kind: "approve", label: "Always allow", remember: "always" }] as never }, effect: "execute", computers: [], rule: { kind: "command", target: "ls" }, bot: "b", name });
+    expect(cardSentence(say.line!, "ja")).toBe(`${name}が確認を求めています：このコマンドを実行する。`);
+    expect(cardSentence(say.ask, "ja")).toStartWith(`${name}が確認を求めています：`);
+    expect(cardSentence(say.always!, "ja")).toStartWith(`常に許可（${name}）：`);
+    for (const pages of [moss, code]) expect(pages.askHtml({ who: name, verb: "run a command", note: "Use the screen?", shortened: false } as never, "ja").replace(/<[^>]+>/g, "")).toBe(`${name}が確認を求めています：コマンドを実行する Use the screen?`);
+  }
+  // Whoever asks is said first, then what for: the words for who asks never take the whole sentence.
+  for (const [who, said] of [["The routine Morning", "ルーチン「Morning」"], ["The bot Fern", "ボット「Fern」"], ["Fern's agent", "Fernのエージェント"], ["Fern, at the task Post,", "Fern（タスク：Post）"], ["A session of yours", "あなたのセッション"]] as const)
+    expect(cardSentence(`${who} wants to raise the approval level.`, "ja")).toStartWith(`${said}が確認を求めています：承認レベルを引き上げ`);
   // What the asker wrote of its own call.
   expect(cardSentence("Fern wants to use the big brush.", "ja", true)).toBe("Fernが確認を求めています：use the big brush。");
   expect(cardSentence("use the big brush", "ja")).toBe("use the big brush");

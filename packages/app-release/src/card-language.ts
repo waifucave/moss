@@ -12,7 +12,7 @@ const values = new Map<string, string>();
 /** What an app adds after a tool call's question, in its own words. */
 const notes = new Map<string, string>();
 for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
-  if (key.startsWith("moss.card.s.")) continue;
+  if (key.startsWith("moss.card.s.") || key.startsWith("moss.card.a.")) continue;
   (key.startsWith("moss.card.v.") ? values : key.startsWith("moss.card.n.") ? notes : japanese).set(en.strings[key], ja.strings[key]);
 }
 const isJapanese = (language?: string): boolean => language !== undefined && /^ja(?:-|$)/i.test(language);
@@ -23,9 +23,16 @@ export function cardWord(english: string, language?: string): string {
 }
 
 const find = sentencesOf(en.strings, "moss.card.s.");
-/** The parts of a sentence that are the engine's own sentences again: who asks, what for, and why. Every other part is a name or a value: it is
- *  drawn as it came, since a card shows what will be saved. */
-const AGAIN: ReadonlySet<string> = new Set(["who", "does", "why"]);
+const findAsker = sentencesOf(en.strings, "moss.card.a.");
+/** Who asks, where the engine has words for it ("A session of yours", "The routine Morning"). Anything else is a name and stays, whatever it is. */
+const asker = (who: string): string => {
+  const found = findAsker(who);
+  // The table takes a small first letter for a capital one; a name is written its own way.
+  return found === undefined || !found.sure ? who : formatString(ja.strings[found.key], "ja", found.names);
+};
+/** The parts of a sentence that are the engine's own sentences again: what is wanted, and why. Every part but these and who asks is a name or a
+ *  value: it is drawn as it came, since a card shows what will be saved. */
+const AGAIN: ReadonlySet<string> = new Set(["does", "why"]);
 const said = (text: string, theirs: boolean, inside: boolean): string => {
   const fixed = japanese.get(text);
   if (fixed !== undefined) return fixed;
@@ -36,7 +43,7 @@ const said = (text: string, theirs: boolean, inside: boolean): string => {
   // A name with the sentence's own words in it can't be told from them: such a sentence stays as the engine wrote it. So does a line that is only
   // what somebody wants to do: that is known where a sentence says who wants it.
   if (found === undefined || !found.sure || (!inside && /^[a-z]/.test(en.strings[found.key]))) return text;
-  return endedAs(text, formatString(ja.strings[found.key], "ja", Object.fromEntries(Object.entries(found.names).map(([n, v]) => [n, AGAIN.has(n) && !(theirs && n === "does") ? said(v, theirs, true) : v]))));
+  return endedAs(text, formatString(ja.strings[found.key], "ja", Object.fromEntries(Object.entries(found.names).map(([n, v]) => [n, n === "who" ? asker(v) : AGAIN.has(n) && !(theirs && n === "does") ? said(v, theirs, true) : v]))));
 };
 
 /** A sentence the engine wrote for a card, with the names in it as they are ("Fern wants to delete Morning for good."). `theirs`: what it wants to
@@ -49,14 +56,15 @@ export function cardSentence(english: string, language?: string, theirs = false)
  *  (`askHtml` in each `sealed-pages.ts`); in any other language it is this one. `undefined` in an English window. */
 export function cardAsk(s: { who: string; verb: string; ask?: string; on?: string; target?: string; count?: number; asked?: string; note?: string; also?: string }, language: string | undefined, e: (text: string) => string): string | undefined {
   if (!isJapanese(language)) return undefined;
-  const line = (t: string): string => cardSentence(t, language), after = (t: string | undefined, look: string): string => (t === undefined ? "" : ` <span class="${look}">${e(notes.get(t) ?? line(t))}</span>`);
-  if (s.ask !== undefined) return `${e(line(s.ask))}${after(s.note, "note also")}${after(s.also, "note also")}`;
+  const line = (t: string): string => cardSentence(t, language), after = (t: string | undefined, look: string): string => (t === undefined ? "" : ` <span class="${look}">${e(notes.get(t) ?? t)}</span>`);
+  const title = s.also === undefined ? "" : ` <span class="note also">${e(line(s.also))}</span>`;
+  if (s.ask !== undefined) return `${e(line(s.ask))}${after(s.note, "note also")}${title}`;
   // The file stands in the sentence as one mark no name holds, and is set apart when the rest is HTML.
   const MARK = "\u0001", bare = s.verb.replace(/\.$/, ""), file = /^(?:edit|write|read)$/.test(bare), at = s.on === undefined ? "" : ` on ${s.on}`;
   const asked = line(`${s.who.replaceAll(MARK, "")} wants to ${!file ? bare : s.target === undefined ? `${bare} a file` : `${bare} ${MARK}`}${at}`);
   const target = s.target === undefined ? "" : `${s.count !== undefined && s.count > 1 ? e(line(`{n} files, the first:`)).replace("{n}", String(s.count)) : ""}<b class="target">${e(s.target)}</b>${s.asked === undefined ? "" : ` <span class="note">${e(line(`(asked as ${s.asked})`))}</span>`}`;
   const [head = "", ...tail] = asked.split(MARK);
-  return `${tail.length > 0 ? `${e(head)}${target}${e(tail.join(""))}` : `${e(head)}${target === "" ? "" : ` ${target}`}`}${after(s.note, "note")}${after(s.also, "note also")}`;
+  return `${tail.length > 0 ? `${e(head)}${target}${e(tail.join(""))}` : `${e(head)}${target === "" ? "" : ` ${target}`}`}${after(s.note, "note")}${title}`;
 }
 
 /** The kinds of card whose question (`what`) is the engine's own sentence. A plugin's, a server's and a tool's hold somebody else's words or a tool's name. */
@@ -80,9 +88,10 @@ const ON_OFF: ReadonlySet<string> = new Set(["On", "Off", "None"]), LEVEL = "com
 export function cardRow(row: { label: string; value: string }, rows: readonly { label: string; value: string }[], language?: string): { label: string; value: string } {
   if (!isJapanese(language)) return { label: row.label, value: row.value };
   // Who wanted it is said by the engine ("The routine Morning"), with the name as it is.
-  if (row.label === "Wanted by") return { label: cardWord(row.label, language), value: cardSentence(row.value, language) };
+  if (row.label === "Wanted by") return { label: cardWord(row.label, language), value: asker(row.value) };
   const of = (label: string): string | undefined => rows.find((r) => r.label === label)?.value;
-  const changed = row.label === "Now" || row.label === "To", setting = of("Setting"), times = row.label === "When" && of("Tools of") !== undefined;
+  // A plugin's own setting names its plugin: what it can be is that plugin's.
+  const changed = row.label === "Now" || row.label === "To", setting = of("Plugin") === undefined ? of("Setting") : undefined, times = row.label === "When" && of("Tools of") !== undefined;
   const known = times ? true
     : !changed ? false
     : of("ID") === LEVEL ? LEVELS.has(row.value)

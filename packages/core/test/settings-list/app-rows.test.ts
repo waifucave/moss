@@ -331,6 +331,19 @@ test("a bot's local network is a switch of its own; an agent that turns it on as
   }
 });
 
+test("a card of a plugin's setting names the plugin, a bot's own of it too; a card of MOSS's own setting has no such row", async () => {
+  const w = world([], {}), field = { section: "plugins", title: "Memory", apps: ["moss"], kind: "text", value: "Off", belongs: "person", change: "yes" };
+  const list = { list: async (...a: Parameters<typeof w.list.list>) => { const all = await w.list.list(...a); all[0]!.entries.push(...["plugin:maple/weather.mode", "bot:pip.plugin:maple/weather.mode", "model.default2"].map((id) => ({ ...field, id }) as never)); return all; }, set: async () => { throw new Error("not reached"); } };
+  const asked: ApprovalRequest[] = [];
+  const set = settingsTools({
+    list: list as never, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "routine", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+    request: async (r) => { asked.push(r); return false; },
+  }).find((t) => t.name === "SettingsSet")!;
+  for (const id of ["plugin:maple/weather.mode", "bot:pip.plugin:maple/weather.mode", "model.default2"]) expect((await set.run({ id, value: "On" })).isError).toBe(true);
+  const rows = asked.map((r) => Object.fromEntries((r.fields.detail as { rows: { label: string; value: string }[] }).rows.map((x) => [x.label, x.value])));
+  expect(rows.map((r) => [r.Plugin, r.Setting, r.Now, r.To])).toEqual([["maple/weather", "Memory", "Off", "On"], ["maple/weather", "Memory", "Off", "On"], [undefined, "Memory", "Off", "On"]]);
+});
+
 test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {
   const key = async (os: "macos" | "windows") => { const w = world([], { os }); return (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "ui.newSessionKey")!; };
   const [mac, windows] = [await key("macos"), await key("windows")];

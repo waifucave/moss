@@ -78,6 +78,40 @@ const shape = (text: string): RegExp => new RegExp(`^${plain(text).split("{}").m
 const whole = [...source.all], lower = whole.map((t) => t.toLowerCase());
 /** Source sentences with a value in them, and enough of their own words to be known by. */
 const valued = whole.filter((t) => t.includes("{}") && t.replaceAll("{}", "").length >= 20).map((t) => new RegExp(shape(t).source.replaceAll("[^]+?", "[^]*?"), "i"));
+/** Sentences the engine joins from a value and pieces that stand apart in its sources: here each piece has to be there still. */
+const JOINED: ReadonlySet<string> = new Set([
+  "Downloading, {}% of {}",
+  "Goes on by itself, {}% of {}",
+  "Paused, {}% of {}",
+  "You removed an environment from your devices. It held copies of these keys and sign-ins: {}. If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.",
+  "This environment was removed from your devices on another of your environments, so the keys and sign-ins it had from your other environments were removed here: {}.",
+  "This environment left your devices, so the keys and sign-ins it had from your other environments were removed here: {}.",
+  "This environment was removed from your devices on another of your environments, so the keys it had from your other environments were removed here: {}.",
+  "This environment left your devices, so the keys it had from your other environments were removed here: {}.",
+  "{} needs you to sign in to {}.",
+  "{} needs {}'s screen, and it is locked. MOSS types your password and locks {} again when {} is done.",
+  "{} wants its commands to write in {}.",
+  "{} can use {} once you have closed it and opened it again.",
+  "click and type on {} on {}",
+  "start another session on {}",
+  "remove {} worktrees",
+  "have you always allow {}",
+  "have MOSS ask before {}",
+  "search on {}",
+  "change files on {}",
+  "use a tool on {}",
+  "{} wants to search",
+  "Always: {} may change {}",
+  "Always: {} may change {} on {}",
+  "Always: {} may use {}, whatever it is given",
+  "Always: {} may use {} on {}, whatever it is given",
+  "Always: {} may use {} from {}, whatever it is given",
+  "Always: {} may use {} from {} on {}, whatever it is given",
+  "edit {} on {}",
+  "delete this and everything in it{}",
+  "request permission{}",
+  "(asked as {})",
+].map(plain));
 /** Written as it is; or a source sentence with the name already in it (a manifest's price); or put together there from its fixed parts. */
 const there = (text: string): boolean => {
   const line = plain(text);
@@ -86,7 +120,7 @@ const there = (text: string): boolean => {
   if (made.some((t) => of.test(t)) || whole.some((t) => !t.includes("{}") && of.test(t))) return true;
   if (valued.some((t) => t.test(line))) return true;
   const parts = line.toLowerCase().split("{}").map((p) => p.trim()).filter((p) => /[a-z]{3}/i.test(p));
-  return line.includes("{}") && parts.every((p) => lower.some((t) => t.includes(p)));
+  return JOINED.has(line) && parts.every((p) => lower.some((t) => t.includes(p)));
 };
 /** Refusals written as whole sentences that no window shows: a tool's answer to a model, a test's, or one engine's to another. */
 const NOT_FOR_A_PERSON: ReadonlySet<string> = new Set([
@@ -144,6 +178,15 @@ test("both languages hold the same sentences, with the same names in them", () =
 
 test("every sentence the kit says in Japanese is still written that way in the engine or a plugin", () => {
   expect(written(said.strings, "moss.kit.said.").filter(([, v]) => !there(v)).map(([, v]) => v)).toEqual([]);
+});
+
+test("a sentence with one word changed is no longer found: a reworded one is reported", () => {
+  const changed = [...written(said.strings, "moss.kit.said."), ...written(cards.strings, "moss.card.s.")].map(([, v]) => {
+    const word = [...v.replace(/\{\w+\}/g, " ").matchAll(/[A-Za-z]{4,}/g)].map((m) => m[0]).sort((a, b) => b.length - a.length)[0];
+    return word === undefined ? undefined : v.replace(word, `${word}qx`);
+  }).filter((v) => v !== undefined);
+  expect(changed.length).toBeGreaterThan(1000);
+  expect(changed.filter((v) => there(v!))).toEqual([]);
 });
 
 test("every sentence of a card with a name in it is still written that way in the engine", () => {
