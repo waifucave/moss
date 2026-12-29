@@ -84,6 +84,12 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
       expect(r).toMatchObject({ isError: true, text: unsaid });
     }
   });
+  test("where a refusal ends in what a step threw, the bot hears it without that", async () => {
+    const err = new ContractError("refused", "moss/voice is only partly removed: the store is locked", { said: "moss/voice is only partly removed." });
+    for (const thrown of [err, toMethodError(err)]) {
+      expect((await action(deps({ dispatch: throws(thrown) }))("plugin.remove", { id: "moss/voice" })).text).toBe("Not done: moss/voice is only partly removed.");
+    }
+  });
   test("a path under the home folder is written from ~", async () => {
     const r = await action(deps({ dispatch: throws(new ContractError("refused", `a file in ${homedir()}/notes/data is still in use`)) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
     expect(r.text).toBe("Not done: a file in ~/notes/data is still in use");

@@ -149,7 +149,8 @@ export function refusalOf(err: unknown, hide: (text: string) => string = (text) 
     said = code !== "failed" && (err.code !== ERR.INTERNAL || code !== undefined);
   }
   if (!said) return undefined;
-  const { message } = err as Error, home = homedir();
+  const { data, detail } = err as { data?: { said?: unknown }; detail?: { said?: unknown } }, own = data?.said ?? detail?.said;
+  const message = typeof own === "string" ? own : (err as Error).message, home = homedir();
   return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/").replaceAll(`${home}\\`, "~\\") : message).slice(0, 600);
 }
 /** A failure after the call had gone out (the link lost while it was in flight, no answer from it in time), as whoever failed it

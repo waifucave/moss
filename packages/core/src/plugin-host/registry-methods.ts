@@ -203,8 +203,9 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
     }
     if (err instanceof RemovalIncomplete) {
       void registry.setEnabled(id, false).catch(() => { /* it stays as it is */ });
-      o.log?.(`plugins: removing ${id} stopped part-way: ${err.message}${err.why === undefined ? "" : ` (${err.why})`}`);
-      throw new ContractError("refused", `${id} is switched off and only partly removed: ${err.message}`);
+      o.log?.(`plugins: removing ${id} stopped part-way: ${err.message}`);
+      // (The person reads what the step threw; a tool says the sentence without it.)
+      throw new ContractError("refused", `${id} is switched off and only partly removed: ${err.message}`, { said: `${id} is switched off and only partly removed: "${err.step}" failed${err.code === undefined ? "" : ` (${err.code})`}. Removing it again finishes the job.` });
     }
     throw err;
   }
