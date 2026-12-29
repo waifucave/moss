@@ -1,6 +1,6 @@
 {
   "local": ["moss","builtin","core","moss_core"],
-  "passthrough": ["office","alpha","alphastage","environments","computers","sessions","creative","editor","officeoffice","creativecreative","mochimakereditor"],
+  "passthrough": ["office","alpha","alphastage","environments","computers","sessions","creative","editor","officeoffice","creativecreative","mochimakereditor","pictures"],
   "servers": {
     "computer-use": ["computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright"],
     "terminal": ["lsp", "terminal", "shell", "filesystem"],
