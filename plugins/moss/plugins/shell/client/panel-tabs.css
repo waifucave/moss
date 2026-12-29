@@ -368,6 +368,25 @@
   box-shadow: 2px 0 0 var(--moss-color-surface);
 }
 
+/* A tab that goes on under + fades before it, as long as the row can still be scrolled that way; with the last tab beside it, + covers none of it. */
+.cl-panel-tabs__new-wrap::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 100%;
+  width: var(--moss-space-s);
+  background: linear-gradient(to left, var(--moss-color-surface) 50%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: cl-panel-tabs-more linear both;
+  animation-timeline: scroll(nearest inline);
+}
+
+@keyframes cl-panel-tabs-more {
+  0%, 98% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 .cl-panel-tabs__list {
   position: absolute;
   z-index: 5;

@@ -491,6 +491,10 @@ describe("the panel filling the area", () => {
     expect(Number(edge("z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));
     expect(edge("pointer-events")).toBe("none");
   });
+  test("a tab that goes on under + fades before it while the row can be scrolled on, and the last one beside + is whole", () => {
+    const more = (name: string) => decl(tabsCss, ".cl-panel-tabs__new-wrap::before", name);
+    expect([more("right"), more("opacity"), more("animation-timeline"), more("pointer-events")]).toEqual(["100%", "0", "scroll(nearest inline)", "none"]);
+  });
   test("a panel tab is as wide as its name from 120 px: the one in front whole up to a hovered tab's width, another 134 at most; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBeUndefined();
