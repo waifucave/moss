@@ -8,6 +8,7 @@ import type { LibraryLinkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../../contracts/common";
 import { KEPT_FILE_MAX, KEPT_LEAVES_FREE, KeptFiles, type Where } from "../index";
 import { keptDisk } from "../store";
+import { fsWriteIo } from "../../../file-writes";
 
 const roots: string[] = [];
 const open: KeptFiles[] = [];
@@ -150,6 +151,26 @@ for (const call of ["stat", "sha"] as const) test(`an error of the disk (EIO) as
   renameSync(`${at}-aside`, at);
   await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
   expect(await text(g.engines.get("Studio")!, sent)).toBe("the plan");
+});
+
+test("a record made shorter at a start is on the drive before it takes the old one's place, and the old one stays where it can't be", async () => {
+  const g = group(["Studio"]), sent = id(await g.engines.get("Studio")!.take({ from: { path: g.file("plan.txt", "the plan") }, name: "plan.txt", by: "session" }));
+  await g.stop("Studio");
+  const library = join(g.home("Studio"), "library"), record = join(library, "kept.jsonl"), flush = fsWriteIo.flush!;
+  const long = readFileSync(record, "utf8") + `{"drop":"file_${"0".repeat(32)}"}\n`.repeat(300);
+  writeFileSync(record, long);
+  const flushed: [string, string, boolean][] = [];
+  try {
+    fsWriteIo.flush = async () => { throw Object.assign(new Error("EIO: i/o error, fsync"), { code: "EIO" }); };
+    expect(await text(g.start("Studio"), sent)).toBe("the plan");
+    expect(readFileSync(record, "utf8")).toBe(long);
+    expect(readdirSync(library).filter((n) => n.endsWith(".new"))).toEqual([]);
+    await g.stop("Studio");
+    fsWriteIo.flush = async (path, kind) => { flushed.push([path, kind, readFileSync(record, "utf8") === long]); await flush(path, kind); };
+    expect(await text(g.start("Studio"), sent)).toBe("the plan");
+  } finally { fsWriteIo.flush = flush; }
+  expect(flushed).toEqual([[`${record}.new`, "file", true], [library, "folder", false]]);
+  expect(readFileSync(record, "utf8").split("\n").filter((l) => l !== "")).toHaveLength(1);
 });
 
 test("keeping the same content here again repairs a damaged copy of the same size", async () => {
