@@ -338,12 +338,12 @@ export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<str
  *  program has open (a sharing or lock violation, 32 and 33) is tried again briefly; if it is still busy it counts as changeable, so the stamp is tried
  *  and a lock never counts as permission denied. Any other error (the path is gone, a
  *  name Windows can't open) is not an answer about the permissions either: changeable, the stamp decides. */
-export function canChangePermissions(open: () => { opened: boolean; error: number }, o: { sleep: (ms: number) => void; retries?: number; pauseMs?: number }): boolean {
+export async function canChangePermissions(open: () => { opened: boolean; error: number }, o: { sleep: (ms: number) => Promise<void>; retries?: number; pauseMs?: number }): Promise<boolean> {
   for (let i = 0; ; i++) {
     const r = open();
     if (r.opened) return true;
     if (r.error === 5) return false;
-    if ((r.error === 32 || r.error === 33) && i < (o.retries ?? 3)) { o.sleep(o.pauseMs ?? 150); continue; }
+    if ((r.error === 32 || r.error === 33) && i < (o.retries ?? 3)) { await o.sleep(o.pauseMs ?? 150); continue; }
     return true;
   }
 }
@@ -352,11 +352,11 @@ export function canChangePermissions(open: () => { opened: boolean; error: numbe
  *  installed, outside their home) can't carry a deny of theirs either (SetNamedSecurityInfo answers access denied), and one
  *  such path would refuse every command. Those are left out and named once to `say`; a path inside the home, or one that
  *  isn't there, stays (the home is the person's own). `writable` is the person's own write test of a file. */
-export function stampableStoreSecrets(paths: readonly string[], o: { home: string; exists?: (p: string) => boolean; writable: (p: string) => boolean; say?: (line: string, path: string) => void }): string[] {
+export async function stampableStoreSecrets(paths: readonly string[], o: { home: string; exists?: (p: string) => boolean; writable: (p: string) => boolean | Promise<boolean>; say?: (line: string, path: string) => void }): Promise<string[]> {
   const exists = o.exists ?? existsSync;
   const out: string[] = [];
   for (const p of paths) {
-    if (pathWithin(p, o.home, "windows") || !exists(p) || o.writable(p)) { out.push(p); continue; }
+    if (pathWithin(p, o.home, "windows") || !exists(p) || await o.writable(p)) { out.push(p); continue; }
     o.say?.(storePermissionNotice(p), p);
   }
   return out;

@@ -1,5 +1,6 @@
 // Choosing a folder for a project: the recent ones, the folders of an environment, the person's GitHub repositories (cloned first when they
 // aren't there), and, on this environment, the app's own dialog. The environment is chosen in the same menu, since a folder is on one.
+import { has } from "./has-word";
 import { ChoiceMenu, type MenuItem, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -7,7 +8,6 @@ import { repositoryOf, type FolderList, type Repository, type StartEnvironment, 
 import { S } from "./strings";
 
 const FOUND = 60;
-const has = (text: string, word: string) => text.toLowerCase().includes(word.trim().toLowerCase());
 
 export interface FolderPickProps {
   source: StartSource;

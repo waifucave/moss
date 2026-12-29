@@ -123,8 +123,8 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     val hosts = sessions.rows.map { it.computer }.distinct()
     AdvancedChoice(phoneText("Environment"), listOf(phoneText("Linked")) + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
     AdvancedChoice(phoneText("Period"), UsagePeriod.all.map(UsagePeriod::title), UsagePeriod.all.indexOf(days)) { days = UsagePeriod.all[it] }
-    AdvancedChoice(phoneText("Show"), UsageMeasure.entries.map { it.title }, measure.ordinal) { measure = UsageMeasure.entries[it] }
-    AdvancedChoice(phoneText("Group by"), UsageSplit.entries.map { it.title }, group.ordinal) { group = UsageSplit.entries[it] }
+    AdvancedChoice(phoneText("Show"), UsageMeasure.entries.map { phoneText(it.title) }, measure.ordinal) { measure = UsageMeasure.entries[it] }
+    AdvancedChoice(phoneText("Group by"), UsageSplit.entries.map { phoneText(it.title) }, group.ordinal) { group = UsageSplit.entries[it] }
     val now = LocalNow.current
     key(host, days) {
         val to = remember { now ?: System.currentTimeMillis() }

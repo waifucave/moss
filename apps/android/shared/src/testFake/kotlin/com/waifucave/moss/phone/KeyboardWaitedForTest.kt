@@ -1,0 +1,55 @@
+package com.waifucave.moss.phone
+
+import android.os.CancellationSignal
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimationController
+import android.view.WindowInsetsAnimationControlListener
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.ui.keyboardFollowsFinger
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The keyboard goes while a flung conversation still waits to be given it: the answer that comes afterwards ends nothing. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class KeyboardWaitedForTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun theKeyboardGoingWhileItIsWaitedForEndsNothing() {
+        var up by mutableStateOf(true)
+        compose.setContent {
+            LazyColumn(Modifier.fillMaxSize().keyboardFollowsFinger(up).testTag("list")) { items(100) { Text("Line $it", Modifier.height(48.dp)) } }
+        }
+        compose.onNodeWithTag("list").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        up = false
+        compose.waitForIdle()
+        // Someone else asks for the keyboard, and the system gives the waiting question up.
+        compose.runOnUiThread {
+            compose.activity.window.insetsController!!.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, CancellationSignal(),
+                object : WindowInsetsAnimationControlListener {
+                    override fun onReady(controller: WindowInsetsAnimationController, types: Int) {}
+                    override fun onFinished(controller: WindowInsetsAnimationController) {}
+                    override fun onCancelled(controller: WindowInsetsAnimationController?) {}
+                })
+        }
+        compose.waitForIdle()
+    }
+}

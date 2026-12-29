@@ -29,6 +29,22 @@
   --cl-before-cross: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px - var(--cl-fade) / 2), transparent calc(100% - 18px));
 }
 
+/* A tab scrolled out at the start goes under the row's own edge: a last sliver of its picture doesn't stand there, and one that is cut fades. A tab that
+   begins the row stands right after it. */
+.cl-panel-tabs::before {
+  content: "";
+  position: sticky;
+  /* (A sticky place is counted from inside the row's padding.) */
+  left: calc(-1 * var(--moss-space-s));
+  z-index: 2;
+  flex: none;
+  width: var(--moss-space-s);
+  height: var(--moss-control-tab-height);
+  margin: 0 -2px 0 calc(-1 * var(--moss-space-s));
+  background: linear-gradient(to right, var(--moss-color-surface) 50%, transparent);
+  pointer-events: none;
+}
+
 /* This window's bar has its content in the middle of the 44 over its line (styles.css, .cl-window__bar): so has the panel's row. */
 .cl-window .cl-panel-tabs {
   padding-bottom: 0;
@@ -350,6 +366,25 @@
   background: var(--moss-color-surface);
   /* The row's gap after it too: a tab scrolling past shows nowhere between + and the signs. */
   box-shadow: 2px 0 0 var(--moss-color-surface);
+}
+
+/* A tab that goes on under + fades before it, as long as the row can still be scrolled that way; with the last tab beside it, + covers none of it. */
+.cl-panel-tabs__new-wrap::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 100%;
+  width: var(--moss-space-s);
+  background: linear-gradient(to left, var(--moss-color-surface) 50%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: cl-panel-tabs-more linear both;
+  animation-timeline: scroll(nearest inline);
+}
+
+@keyframes cl-panel-tabs-more {
+  0%, 98% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 .cl-panel-tabs__list {

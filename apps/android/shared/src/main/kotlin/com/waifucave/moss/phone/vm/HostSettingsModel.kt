@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.phoneText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -129,7 +130,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
             return true
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: "$what wasn't changed. Try again."))
+            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: phoneText("{0} wasn't changed. Try again.", phoneText(what))))
             return false
         } finally { if (mine == turn) busy = busy - row }
     }
@@ -185,9 +186,8 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     suspend fun addPrivate(place: String): Boolean {
         val typed = place.trim()
         if (typed.isEmpty()) return false
-        val done = change("reads.add", "Private files") { rules = client.host(HostCalls.denyRead(typed)); HostOutcome.Applied }
-        if (!done) notes = notes + ("reads.add" to "Type a folder or file, like ~/Private.")
-        return done
+        // (A refusal says why in the engine's own words; a lost link or a second press is no fault of what was typed.)
+        return change("reads.add", "Private files") { rules = client.host(HostCalls.denyRead(typed)); HostOutcome.Applied }
     }
     suspend fun removePrivate(rule: ReadRule) {
         change("reads:${rule.rule}", "Private files") { rules = client.host(HostCalls.allowRead(rule.rule)); HostOutcome.Applied }

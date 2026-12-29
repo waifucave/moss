@@ -200,7 +200,11 @@ class TabWatchModel(
                 val at = when (what) { is PageChoice.Part -> page.parts[what.index].at; is PageChoice.Marked -> what.at }
                 val said = client.code.pointed(tab.id, what, on)
                 val picture = cut(page, if (part != null) PagePoints.around(at, page) else at)
-                val there = put(PointedPart(PagePoints.nameOf(part), picture.full, picture.small, phoneText("What the page says.txt"), PagePoints.wordsFile(page, part, at, said)))
+                val chose = PointedPart(PagePoints.nameOf(part), picture.full, picture.small, phoneText("What the page says.txt"), PagePoints.wordsFile(page, part, at, said))
+                val there = try { put(chose) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    pointNote = "This part couldn't be added to your message. Try again."
+                    return@launch
+                }
                 if (there) { stopPointing(); pointNote = "Added to your message."; then() } else pointNote = "Your message has no room for this. Send it first."
             } catch (e: CancellationException) { throw e } catch (_: Exception) { pointNote = "This part couldn't be read. Choose it again." }
             finally { pointBusy = false }

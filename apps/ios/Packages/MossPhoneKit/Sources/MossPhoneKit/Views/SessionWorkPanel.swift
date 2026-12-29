@@ -520,6 +520,7 @@ private struct WorkPanel: View {
         }
         .tint(.primary)
         .modifier(WorkFileConfirmation(board: board))
+        .modifier(LeavesForCard())
         .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
     }
 }

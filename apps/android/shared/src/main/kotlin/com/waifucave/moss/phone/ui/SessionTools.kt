@@ -170,8 +170,8 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                 var query by remember { mutableStateOf("") }
                 CodeField(phoneText("Find command"), query, "command-search") { query = it }
                 SheetGroup {
-                    model.commands.filter { it.name.contains(query.trimStart('/'), true) || it.about.contains(query, true) }.forEach { command ->
-                        SheetRow("/" + command.name, command.off ?: command.about, false, "insert-command", enabled = command.off == null) {
+                    model.commands.filter { it.name.contains(query.trimStart('/'), true) || phoneText(it.about).contains(query, true) }.forEach { command ->
+                        SheetRow("/" + command.name, phoneText(command.off ?: command.about), false, "insert-command", enabled = command.off == null) {
                             model.draft = "/" + command.name + " " + model.draft
                             close()
                         }

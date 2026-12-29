@@ -12,10 +12,7 @@
           {
             "method": "api-key",
             "secret": "api-key",
-            "help": "Your Moonshot AI China (Anthropic dialect) API key. MOSS keeps it in your credential store and adds it to Moonshot AI China (Anthropic dialect)'s requests itself.",
-            "placement": {
-              "header": "x-api-key"
-            }
+            "help": "Your Moonshot AI China (Anthropic dialect) API key. MOSS keeps it in your credential store and adds it to Moonshot AI China (Anthropic dialect)'s requests itself."
           }
         ],
         "endpoint": {
