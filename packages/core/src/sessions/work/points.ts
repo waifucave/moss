@@ -217,7 +217,7 @@ export class FolderPoints {
       // Out of the points: what is ignored again, now that the rules of then are back; and what went, or a disk that ignores case would find it
       // in the file that came back under the same letters.
       const out = [...stays, ...goes];
-      if (out.length > 0) await this.#git(place, ["update-index", "--force-remove", "-z", "--stdin"], LOOK_MS, { input: `${out.join("\0")}\0` });
+      if (out.length > 0) await this.#git(place, ["update-index", "--force-remove", "-z", "--stdin"], LOOK_MS, { input: `${out.join("\0")}\0` }).catch((err: unknown) => { stuck ??= err; });
       this.deps.wentBack?.(session);
       if (stuck !== undefined) throw refuse(`${stuck instanceof ContractError && stuck.message === FULL ? "The disk is full, so not" : "Not"} every file could be put back. The files as they were are kept: choose "${BEFORE}" to have them again.`);
       return { files: all.length };
@@ -249,9 +249,13 @@ export class FolderPoints {
     if (repo === undefined) return undefined;
     const dir = pointsDir(this.deps.home, session);
     await mkdir(join(dir, "objects"), { recursive: true, mode: 0o700 });
-    const index = join(dir, "index");
+    // (Under a name of its own: a session begun before the copy kept the index's time has one called `index`, which may take an edit for none.)
+    const index = join(dir, "index-timed");
     // The person's own index knows which files are as they were: with a copy of it only the others are read.
-    if (!await lstat(index).then(() => true, () => false)) await copyIndex(join(repo.gitDir, "index"), index).catch(() => { /* a repository with nothing in it yet */ });
+    if (!await lstat(index).then(() => true, () => false)) {
+      await copyIndex(join(repo.gitDir, "index"), index).catch(() => { /* a repository with nothing in it yet */ });
+      await rm(join(dir, "index"), { force: true });
+    }
     return { top: repo.top, dir, own: join(repo.gitDir, "index"), env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: repo.top, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: alternate(join(repo.common, "objects")) } };
   }
 
@@ -261,7 +265,7 @@ export class FolderPoints {
     const r = await personGit(place.top, [...SAFE, ...args], ms, { env: place.env, maxBytes, ...rest });
     if (performance.now() - began > 200) this.deps.log?.(`rewind: git ${args[0]} ${Math.round(performance.now() - began)} ms`);
     if (whole && r.ok && r.out.length > WHOLE_SAFE_BYTES) throw refuse("The folder has too many files.");
-    if (!r.ok) throw refuse(/no space left/i.test(r.err) ? FULL : "The folder's files couldn't be read. Nothing was done.");
+    if (!r.ok) throw refuse(/no space left|out of disk ?space|disk quota exceeded/i.test(r.err) ? FULL : "The folder's files couldn't be read. Nothing was done.");
     return r.out;
   }
 
@@ -270,7 +274,7 @@ export class FolderPoints {
     const by = performance.now() + ms;
     const rest = () => Math.max(1, by - performance.now());
     // One of a reading that was stopped: this index is MOSS's own, and read one at a time.
-    await rm(join(place.dir, "index.lock"), { force: true });
+    await rm(`${place.env.GIT_INDEX_FILE}.lock`, { force: true });
     // On a large index, let Git preload the tracked paths in parallel while its
     // directory walk finds the others. Both read the very same index, including
     // staged files and deletions. Small checkouts keep a single invocation.
@@ -338,15 +342,18 @@ export class FolderPoints {
     // There now and in no reading: ignored now. It isn't written over. On a disk that ignores case a file that goes away answers to its name
     // of then as well: that one makes room.
     const making = new Map(goes().map((p) => [folded(p), p]));
+    const makesRoom = async (path: string): Promise<boolean> => {
+      const other = making.get(folded(path));
+      if (other === undefined) return false;
+      const [a, b] = await Promise.all([path, other].map((p) => lstat(join(place.top, p), { bigint: true }).catch(() => undefined)));
+      return a !== undefined && b !== undefined && a.ino === b.ino && a.dev === b.dev;
+    };
     const there = new Set((await Promise.all(out.filter((f) => f.what === "comes-back").map(async (f) => {
       // Behind a link or a file where its folder was: that one makes room, or it is none of the points' and stays.
       const instead = await notFolder(place.top, f.path);
-      if (instead !== undefined) return making.has(folded(instead)) ? [] : [f.path];
-      const now = await lstat(join(place.top, f.path), { bigint: true }).catch(() => undefined);
-      if (now === undefined || now.isDirectory()) return [];
-      const other = making.get(folded(f.path));
-      const same = other === undefined ? undefined : await lstat(join(place.top, other), { bigint: true }).catch(() => undefined);
-      return same !== undefined && same.ino === now.ino && same.dev === now.dev ? [] : [f.path];
+      if (instead !== undefined) return await makesRoom(instead) ? [] : [f.path];
+      const now = await lstat(join(place.top, f.path)).catch(() => undefined);
+      return now === undefined || now.isDirectory() || await makesRoom(f.path) ? [] : [f.path];
     }))).flat());
     return { files: out.filter((f) => !there.has(f.path)), stays };
   }
