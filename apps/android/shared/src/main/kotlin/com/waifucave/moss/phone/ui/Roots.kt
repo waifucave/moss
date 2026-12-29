@@ -122,9 +122,11 @@ internal fun <T : Any> finishBack(stack: MutableList<T>, start: List<T>) {
 }
 
 /** A screen's own way back, only while that screen is still the one in front: a second press can arrive before it is gone (a busy phone
- *  hands both over at once), and must not take the screen under it too, or the first one, which would leave the app nothing to draw. */
+ *  hands both over at once), and must not take the screen under it too, or the first one, which would leave the app nothing to draw.
+ *  Compared by what the page is, not which: a page opened on top of its equal keeps the first one's buttons ([BackStack] tells pages apart
+ *  that way), and its cross has to close it all the same. */
 internal fun <T : Any> MutableList<T>.leave(screen: T) {
-    if (size > 1 && last() === screen) removeAt(lastIndex)
+    if (size > 1 && last() == screen) removeAt(lastIndex)
 }
 
 /**
