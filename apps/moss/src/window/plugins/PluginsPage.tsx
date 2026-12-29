@@ -9,7 +9,7 @@ import { windowText } from "../window-text";
 // Nothing here is specific to one plugin.
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toolChange } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { bridge } from "../bridge";
 import type { PluginRow, ToolRow } from "../../shared/view";
@@ -29,16 +29,29 @@ export const PERMISSION: readonly { value: ToolRow["permission"]; label: string 
 /** What MOSS shows of a plugin, said once for the page (MOSS can't tell a plugin's parts apart without its manifest). */
 export const WHAT_MOSS_SHOWS = "Plugins add tools, models and voices to your bots. Some plugins also add windows or panels: those open in MOSS Code.";
 
-export function PluginsPage(props: { strip?: React.ReactNode }) {
+export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a setting or a plugin changed anywhere: the list is read again. */ rev?: number }) {
   const [plugins, setPlugins] = useState<PluginRow[] | "waiting" | undefined>(undefined);
   const [link, setLink] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
-  const load = (): void => { void bridge().plugins().then((p) => setPlugins("waiting" in p ? "waiting" : p)); };
-  useEffect(load, []);
+  // A list that can't be read again stays as it is shown.
+  const load = (): void => { void bridge().plugins().then((p) => setPlugins((now) => !("waiting" in p) ? p : Array.isArray(now) ? now : "waiting")); };
+  // (The OK on a plugin's card comes after `addPlugin` has answered.)
+  useEffect(load, [props.rev]);
+  /** One is being added (an address can take a while to read): a second press is the same press. */
+  const [adding, setAdding] = useState(false), busy = useRef(false);
   const add = async (from: { link: string } | { file: true } | { folder: true }): Promise<void> => {
-    const r = await bridge().addPlugin(from);
-    setNote(r.ok ? { ok: true, text: windowText("moss.bots.dynamic.pluginConfirm") } : { ok: false, text: r.why });
-    if (r.ok) { setLink(""); load(); }
+    if (busy.current) return;
+    busy.current = true;
+    setAdding(true);
+    setNote(undefined);
+    try {
+      const r = await bridge().addPlugin(from);
+      setNote(r.ok ? { ok: true, text: windowText("moss.bots.dynamic.pluginConfirm") } : { ok: false, text: r.why });
+      if (r.ok) { setLink(""); load(); }
+    } finally {
+      busy.current = false;
+      setAdding(false);
+    }
   };
   const onLinkKey = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "Enter" && link.trim() !== "") { e.preventDefault(); void add({ link: link.trim() }); }
@@ -62,9 +75,9 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           <p className="muted">{windowText("moss.bots.toolsModelsVoicesOrSomethingThatShows")}</p>
           <div className="add__row">
             <input type="url" placeholder={windowText("moss.bots.pluginAddress")} value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label={windowText("moss.bots.aPluginSLink")} spellCheck={false} />
-            <button type="button" className="text-button text-button--solid" disabled={link.trim() === ""} onClick={() => void add({ link: link.trim() })}>{windowText("moss.bots.add")}</button>
-            <button type="button" className="text-button" onClick={() => void add({ folder: true })}>{windowText("moss.bots.fromAFolder")}</button>
-            <button type="button" className="text-button" onClick={() => void add({ file: true })}>{windowText("moss.bots.fromAFile")}</button>
+            <button type="button" className="text-button text-button--solid" disabled={adding || link.trim() === ""} onClick={() => void add({ link: link.trim() })}>{windowText("moss.bots.add")}</button>
+            <button type="button" className="text-button" disabled={adding} onClick={() => void add({ folder: true })}>{windowText("moss.bots.fromAFolder")}</button>
+            <button type="button" className="text-button" disabled={adding} onClick={() => void add({ file: true })}>{windowText("moss.bots.fromAFile")}</button>
           </div>
           {note !== undefined ? <p className={`add__note${note.ok ? "" : " ma2-why"}`} role="status">{note.text}</p> : null}
         </section>
