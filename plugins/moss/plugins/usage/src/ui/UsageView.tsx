@@ -3,7 +3,7 @@
 // hue and no legend; the table is the chart's numbers as text; plan states come with words, never colour alone.
 
 import { ownTimeZone } from "@waifucave/moss-plugin-sdk/own-day";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useState, type ReactElement } from "react";
 import {
   breakdown,
@@ -193,7 +193,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
               <tbody>
                 {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, drawn)]; }).map((row) => (
                   <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
-                    <td title={row.title}><span dir="auto">{row.title}</span></td>
+                    <td title={row.title}><FadingText text={row.title} /></td>
                     <td>{compactCount(row.inputTokens)}</td>
                     <td>{compactCount(row.outputTokens)}</td>
                     <td>{costWords(row)}</td>

@@ -436,8 +436,6 @@
   color: var(--moss-island-text, #FFFFFF);
   display: block;
   max-block-size: 4lh;
-  animation: cl-island-fade-below linear both;
-  animation-timeline: scroll(self block);
   overflow: hidden;
 }
 
@@ -477,8 +475,6 @@
   flex: 1 1 auto;
   display: block;
   max-block-size: 2lh;
-  animation: cl-island-fade-below linear both;
-  animation-timeline: scroll(self block);
   overflow: hidden;
 }
 
@@ -528,8 +524,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
 }
 
 /* The waiting pill under a hovered card. */
@@ -566,8 +560,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
 }
 
 /* The open island. */
@@ -641,8 +633,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
 }
 
 .clv-count-badge {
@@ -797,8 +787,6 @@
   line-height: 14px;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
   white-space: nowrap;
   color: var(--moss-island-muted, #8B8B8B);
 }
@@ -809,8 +797,6 @@
   line-height: 18px;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
   white-space: nowrap;
   color: var(--moss-island-text, #FFFFFF);
 }
@@ -952,8 +938,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
   transform-origin: 0 50%;
 }
 
@@ -975,8 +959,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
 }
 
 .clv-row-spacer {
@@ -997,8 +979,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
 }
 
 .clv-mark-dot {
@@ -1109,23 +1089,3 @@
 .clv-sealed-slot[data-look="label"] > iframe[data-moss-sealed] {
   padding: 0;
 }
-
-/* Only a plain label. A sealed field draws its own words. */
-.clv-card-header-line[dir] {
-  text-overflow: clip;
-  animation: cl-island-fade-end linear both;
-  animation-timeline: scroll(self inline);
-}
-
-:is(.clv-card-header-line, .clv-open-title, .clv-row-title, .clv-row-side, .clv-row-words > span, .clv-waiting-line, .clv-line-from, .clv-line-text, .clv-card-status):dir(rtl) { --cl-fade-to: to left; }
-
-/* A scroll timeline is inactive for text that fits. Only the letters fade. */
-@keyframes cl-island-fade-end {
-  from, to { mask-image: linear-gradient(var(--cl-fade-to, to right), black calc(100% - min(50%, 24px)), transparent); }
-}
-
-@keyframes cl-island-fade-below {
-  from, to { mask-image: linear-gradient(to bottom, black calc(100% - 1lh), transparent); }
-}
-
-.clv-line-text[data-cut] { animation-timeline: auto; }

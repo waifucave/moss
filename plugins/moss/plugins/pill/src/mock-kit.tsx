@@ -3,6 +3,7 @@
 // answer, and the card carries the `card.*` values it was handed as custom properties. Every part is marked
 // (`data-sealed`), so a test can walk what lies around it and after it.
 
+import { FadingText } from "@waifucave/moss-plugin-sdk/ui";
 import type { CSSProperties, ReactElement } from "react";
 import { Glyph } from "./ui/glyphs";
 import { MIN_SEALED_BUTTON, SealedCardIdProvider, tokenProperty, useSealedCardId, type SealedButtonProps, type SealedCardKit, type SealedField, type SealedFieldProps } from "./ui/sealed";
@@ -29,12 +30,9 @@ export function mockSealedKit(fixtures: SealedFixtures, onAnswer?: (cardId: stri
         </span>
       );
     }
-    const style: CSSProperties = lines
-      ? { display: "block", maxBlockSize: lines + "lh", overflow: "hidden", animation: "cl-pill-fade-below linear both", animationTimeline: "scroll(self block)" }
-      : {};
     return (
       <span className={className} data-sealed="field" data-field={name} style={lines ? { display: "block" } : undefined}>
-        {lines ? <span style={style}>{text}</span> : text}
+        {lines ? <FadingText text={text} lines={lines} /> : text}
       </span>
     );
   }
