@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { Card, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
+import { Card, personsCard, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, RESOLVED_KEEP_MS, UNRESOLVED_PATHS_REASON, type MossApprovalRequest } from "../../src/approvals/broker";
 import { CODE_MAX, botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
 import { fileRuleStore, savedRulesPath } from "../../src/approvals/rule-store";
@@ -16,6 +16,10 @@ import { MossFence } from "../../src/fence/fence";
 import { EngineCardRouter } from "../../src/surfaces/card-router";
 import { routeBrokerCards } from "../../src/surfaces/routing";
 import { brokerCardOpener } from "../../src/devices/rpc";
+import { beganByOther, underWish } from "../../src/approvals/wanted-by";
+import { cardMetaOf } from "../../src/contracts/approval-broker";
+import { noInternetCard } from "../../src/local-model/card";
+import { connectCard } from "../../src/registry/ok-cards";
 
 // B's suite: every rule of the contract, against the real broker.
 runApprovalBrokerConformance((opts) => new MossApprovalBroker(opts));
@@ -524,5 +528,35 @@ describe("brokerCardOpener (INT, #353's nit)", () => {
     expect((b.get(a.card!)!.card.fields["title"] as { text: string }).text).toBe("A");
     expect((b.get(z.card!)!.card.fields["title"] as { text: string }).text).toBe("Z");
     b.close();
+  });
+});
+
+describe("a card about MOSS says when somebody else than the person wanted it, and so where it shows", () => {
+  const cards = async (ask: (b: MossApprovalBroker) => void) => {
+    const b = new MossApprovalBroker({ clock: clockAt() });
+    b.setNotHis((session) => session === "b_night");
+    ask(b);
+    for (let n = 0; n < 50 && b.cards().length < 1; n++) await new Promise((r) => setTimeout(r, 1));
+    return b.cards().map((c) => ({ wantedByOther: c.wantedByOther, meta: cardMetaOf(c).wantedByOther, persons: personsCard(c), waits: c.expiresAt === null, parsed: Card.parse(c).wantedByOther }));
+  };
+  const theirs = [{ wantedByOther: true, meta: true, persons: false, waits: true, parsed: true }], persons = [{ wantedByOther: undefined, meta: undefined, persons: true, waits: true, parsed: undefined }];
+  const connector = connectCard({ row: "connector:x", name: "X", does: "use X", before: "You sign in at X next.", more: "X" }, undefined);
+
+  test("no internet, met by a routine's turn: that conversation's; met by the person's own message: theirs", async () => {
+    expect(await cards((b) => void b.request(noInternetCard("b_night", "luna")))).toEqual(theirs);
+    expect(await cards((b) => void b.request(noInternetCard("b_day", "luna")))).toEqual(persons);
+  });
+
+  test("a connector a bot offers by itself, or a plugin its settings tool turns on in a routine: the bot's; in the person's own turn, or with nobody's wish: theirs", async () => {
+    expect(await cards((b) => void b.request({ ...connector, session: "b_night", bot: "luna" }))).toEqual(theirs);
+    expect(await cards((b) => void underWish({ by: "The routine Morning", wantedByOther: true }, () => b.request(connector)))).toEqual(theirs);
+    expect(await cards((b) => void underWish({ by: "The bot Luna", asked: true }, () => b.request(connector)))).toEqual(persons);
+    expect(await cards((b) => void b.request(connector))).toEqual(persons);
+  });
+
+  test("who began what a session does now: the turn that runs or waits, and never one with a message of the person's in it", () => {
+    const host = (origin: string | undefined, waiting = 0, his = false) => ({ turnOrigin: () => origin, waiting: () => waiting, userWaits: () => his });
+    expect([host("routine"), host("bot"), host(undefined, 1)].map((h) => beganByOther(h, "s"))).toEqual([true, true, true]);
+    expect([host("user"), host(undefined), host("routine", 0, true), host(undefined, 2, true)].map((h) => beganByOther(h, "s"))).toEqual([false, false, false, false]);
   });
 });

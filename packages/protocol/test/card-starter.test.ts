@@ -1,6 +1,6 @@
 // Who started what a card asks about: a session in its work, or the person. It decides only where the card shows.
 import { expect, test } from "bun:test";
-import { CARD_KINDS, personsCard, TurnOrigin, type CardStart } from "../src";
+import { CARD_KINDS, notifierTells, personsCard, TurnOrigin, type CardStart } from "../src";
 
 const S = { session: "s_1" }, B = { session: "b_luna", bot: "luna" };
 
@@ -20,6 +20,19 @@ test("a plugin, a setting, a device, an account, a sign-in, a deletion is the pe
     { kind: "confirm", origin: "user" }, { kind: "elicitation", origin: "user" }, { kind: "change", origin: "plugin" }, { kind: "change" },
   ];
   expect(theirs.filter((c) => !personsCard(c))).toEqual([]);
+});
+
+test("what somebody else wanted, in a turn no message of the person's began, is that session's asking, though the card waits as the person's own", () => {
+  const wantedByOther = { origin: "user", wantedByOther: true } as const;
+  const asks: CardStart[] = [{ kind: "plugin-ok", ...wantedByOther }, { kind: "plugin-ok", ...wantedByOther, ...B }, { kind: "change", ...wantedByOther }, { kind: "change", ...wantedByOther, ...S }];
+  expect(asks.filter((c) => personsCard(c))).toEqual([]);
+  // The same cards when their message began it.
+  expect(asks.filter((c) => !personsCard({ ...c, wantedByOther: undefined }))).toEqual([]);
+});
+
+test("a card in a bot's own conversation has the notifier's one notification; any other of the person's has the app's", () => {
+  expect(notifierTells({ kind: "change", origin: "user", ...B })).toBe(true);
+  for (const c of [{ kind: "plugin-ok", origin: "user" }, { kind: "change", origin: "user", ...S }, { kind: "change", origin: "user", bot: "luna" }]) expect([c, notifierTells(c)]).toEqual([c, false]);
 });
 
 test("a card of a kind or an origin that isn't known here is the person's: it can't open over another app", () => {

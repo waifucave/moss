@@ -7,7 +7,7 @@
 // isn't known here is the person's, so a new one can't open a window over another app by default. No imports, so every window can use it.
 
 /** What is read of a card: the card itself, or its meta. */
-export interface CardStart { kind: string; origin?: string | undefined; session?: string | undefined; bot?: string | undefined }
+export interface CardStart { kind: string; origin?: string | undefined; session?: string | undefined; bot?: string | undefined; /** Somebody else wanted it (`CardMeta.wantedByOther`). */ wantedByOther?: boolean | undefined }
 
 /** Turns nobody's message started. */
 const THEIR_TURN: ReadonlySet<string> = new Set(["bot", "routine", "task-notification", "agent"]);
@@ -23,6 +23,12 @@ export function personsCard(c: CardStart): boolean {
   if (OF_WORK.has(c.kind)) return false;
   const theirs = c.origin !== undefined && THEIR_TURN.has(c.origin), inSession = c.session !== undefined || c.bot !== undefined;
   if (OF_EITHER.has(c.kind)) return !theirs && !inSession;
-  if (OF_MOSS.has(c.kind)) return !theirs && !(inSession && (c.origin === "plugin" || c.origin === "peer"));
+  if (OF_MOSS.has(c.kind)) return !theirs && c.wantedByOther !== true && !(inSession && (c.origin === "plugin" || c.origin === "peer"));
   return true;
+}
+
+/** Whether the notifier says that this card waits, under its bot's name, and its press opens that conversation (`CoreNotices`, for a card in a bot's own
+ *  conversation). An app that tells of the person's own cards leaves it to that one: a card has one notification. */
+export function notifierTells(c: CardStart): boolean {
+  return c.bot !== undefined && c.session !== undefined;
 }

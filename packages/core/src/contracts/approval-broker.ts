@@ -427,6 +427,7 @@ export function cardMetaOf(card: Card): CardMeta {
     ...(card.pluginId === undefined ? {} : { pluginId: card.pluginId }),
     ...(card.ownedBy === undefined ? {} : { ownedBy: [...card.ownedBy] }),
     origin: card.origin,
+    ...(card.wantedByOther === true ? { wantedByOther: true as const } : {}),
     ...(card.kind === "change" && card.change !== undefined ? { subject: card.change } : {}),
     ...(card.access === undefined ? {} : { access: card.access }),
     issuedAt: card.issuedAt,

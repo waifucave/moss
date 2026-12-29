@@ -29,10 +29,11 @@ describe("the island's strip", () => {
     ]);
   });
 
-  test("the no-internet card is drawn with its title, and answered in words, Wait first", () => {
-    const [card] = islandCards([{ id: "card_9", kind: "change", origin: "bot", subject: "local-model", bot: "luna", computer: null, issuedAt: 1, options: [{ id: "allow", kind: "approve" }, { id: "wait", kind: "deny" }] }]);
+  test("the no-internet card is drawn with its title, and answered in words, Wait first; met by the person's own message it is the app's", () => {
+    const [card] = islandCards([{ id: "card_9", kind: "change", origin: "user", wantedByOther: true, subject: "local-model", session: "b_luna", bot: "luna", computer: null, issuedAt: 1, options: [{ id: "allow", kind: "approve" }, { id: "wait", kind: "deny" }] }]);
     expect(card).toMatchObject({ kind: "approval", titled: true });
     expect(sealedButtons(card!)).toEqual([{ approve: false, option: "wait", look: "label" }, { approve: true, option: "allow", look: "label" }]);
+    expect(islandCards([{ id: "card_9", kind: "change", origin: "user", subject: "local-model", session: "b_luna", bot: "luna", computer: null, issuedAt: 1, options: [] }])).toEqual([]);
   });
 
   test("what the person started (a device, a plugin, a setting) is never on the island; an agent's or a routine's request still is", () => {

@@ -11,6 +11,8 @@ export interface CardMeta {
   kind: string;
   /** What started the turn it came from; absent in a meta that doesn't say. */
   origin?: string;
+  /** Somebody else than the person wanted it. */
+  wantedByOther?: true;
   subject?: string;
   /** The session it belongs to; absent when that session isn't one of this environment's. */
   session?: string;
@@ -39,11 +41,11 @@ const THEIR_TURN = ["bot", "routine", "task-notification", "agent"], OF_WORK = [
 
 /** Whether the person started what a card asks about: a plugin, a setting, a device. Those show in the app, never here. (The protocol's own rule, `personsCard`,
  *  copied: this file has no imports. test/starter-agreement.test.ts holds the two together.) */
-export function personsCard(c: { kind: string; origin?: string; session?: string; bot?: string }): boolean {
+export function personsCard(c: { kind: string; origin?: string; session?: string; bot?: string; wantedByOther?: true }): boolean {
   if (OF_WORK.includes(c.kind)) return false;
   const theirs = c.origin !== undefined && THEIR_TURN.includes(c.origin), inSession = c.session !== undefined || c.bot !== undefined;
   if (OF_EITHER.includes(c.kind)) return !theirs && !inSession;
-  if (OF_MOSS.includes(c.kind)) return !theirs && !(inSession && (c.origin === "plugin" || c.origin === "peer"));
+  if (OF_MOSS.includes(c.kind)) return !theirs && c.wantedByOther !== true && !(inSession && (c.origin === "plugin" || c.origin === "peer"));
   return true;
 }
 

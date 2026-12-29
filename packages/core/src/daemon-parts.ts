@@ -62,6 +62,7 @@ import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents"
 import { pluginAgentDefinitions } from "./agents/rpc";
 import { activeCatalog } from "./runtime-sdk/model-plugins/catalog-source";
 import { MossApprovalBroker } from "./approvals/broker";
+import { beganByOther } from "./approvals/wanted-by";
 import { CloudCardDesk } from "./approvals/cloud-cards";
 import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
@@ -1205,7 +1206,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const awake = workspace.awake = awakeWhileWorking(s.host, power);
       closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
-      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true));
+      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true), broker.setNotHis((id) => beganByOther(s.host, id)));
       if (broker) closers.push(broker.setUnasked((id) => s.unasked(id)));
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));

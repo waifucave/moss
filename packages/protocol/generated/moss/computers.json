@@ -2481,6 +2481,10 @@
                           "peer"
                         ]
                       },
+                      "wantedByOther": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "subject": {
                         "type": "string",
                         "enum": [
@@ -3106,6 +3110,10 @@
                         "plugin",
                         "peer"
                       ]
+                    },
+                    "wantedByOther": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "subject": {
                       "type": "string",
@@ -4346,6 +4354,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -5065,6 +5077,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -5777,6 +5793,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -6513,6 +6533,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -7225,6 +7249,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -7903,6 +7931,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -8580,6 +8612,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -9333,6 +9369,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -10046,6 +10086,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -10893,6 +10937,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -11635,6 +11683,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -12362,6 +12414,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -13049,6 +13105,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -13765,6 +13825,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -14436,6 +14500,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -15103,6 +15171,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -15777,6 +15849,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -16503,6 +16579,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -17413,6 +17493,10 @@
                       "plugin",
                       "peer"
                     ]
+                  },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "subject": {
                     "type": "string",
@@ -18463,6 +18547,10 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -19149,6 +19237,10 @@
                           "plugin",
                           "peer"
                         ]
+                      },
+                      "wantedByOther": {
+                        "type": "boolean",
+                        "const": true
                       },
                       "subject": {
                         "type": "string",

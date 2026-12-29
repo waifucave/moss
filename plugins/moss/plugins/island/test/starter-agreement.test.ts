@@ -8,8 +8,8 @@ const ORIGINS = [undefined, "user", "bot", "routine", "task-notification", "agen
 const WHO = [{}, { session: "s_1" }, { bot: "luna" }, { session: "b_luna", bot: "luna" }];
 
 test("the same answer as the protocol's, and only a session's own asking is on the island", () => {
-  for (const kind of KINDS) for (const origin of ORIGINS) for (const who of WHO) {
-    const card = { kind, ...(origin === undefined ? {} : { origin }), ...who };
+  for (const kind of KINDS) for (const origin of ORIGINS) for (const who of WHO) for (const wantedByOther of [{}, { wantedByOther: true as const }]) {
+    const card = { kind, ...(origin === undefined ? {} : { origin }), ...who, ...wantedByOther };
     expect([card, personsCard(card)]).toEqual([card, protocols(card)]);
     expect(islandCards([{ ...card, id: "card_1", computer: null, issuedAt: 1, options: [] }]).length).toBe(protocols(card) ? 0 : 1);
   }

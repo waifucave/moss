@@ -14,7 +14,7 @@ import { S } from "./strings";
 const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, Deny: CardDeny });
 
 /** Whether this page places the card: what the person started; a change says its subject. */
-export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "session" | "bot">): boolean {
+export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "session" | "bot" | "wantedByOther">): boolean {
   return personsCard(c) && (c.kind !== "change" || c.subject !== undefined);
 }
 
