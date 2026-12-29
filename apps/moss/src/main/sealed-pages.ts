@@ -554,6 +554,8 @@ export function ownCardPage(input: {
   const mains = say?.acts !== undefined && input.stands !== undefined ? say.acts.filter((name) => present.has(name)) : input.summary !== undefined ? [] : [...mainFieldNames((name) => present.has(name)), ...unknown];
   // A command, a file or folder says what it is; any other open field keeps its heading (a `command` may be a model, or a bot's instructions).
   const saysItself = (name: string): boolean => (name === "command" || name === "paths") && ["Command", "Files", "Folder", "File"].includes(headingOf(name, at(name)));
+  // Keep the source in sight when the engine names it as part of the decision.
+  if (input.say?.acts?.includes("source") && present.has("source") && !mains.includes("source")) mains.unshift("source");
   const views = new Map(mains.map((name) => [name, unknown.includes(name) ? { value: at(name), cut: false } : mainView(name, at(name))] as const));
   const anyCut = [...views.values()].some((v) => v.cut);
   const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);

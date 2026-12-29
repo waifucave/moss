@@ -215,7 +215,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const opens = (e: { fields: Record<string, unknown> }) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension);
   // Ordinary media and data imports have a plain preview. Opening one
   // must not start a project or convert the file until Edit is pressed.
-  const plain = /^(png|jpg|jpeg|webp|gif|bmp|tif|tiff|tga|mp4|m4v|mov|mkv|webm|avi|wav|mp3|m4a|aac|flac|ogg|aif|aiff|csv|json|db|sqlite|sqlite3|fcproj|ecproj)$/.test(extension);
+  const plain = /^(svg|png|jpg|jpeg|webp|gif|bmp|tif|tiff|tga|mp4|m4v|mov|mkv|webm|avi|wav|mp3|m4a|aac|flac|ogg|aif|aiff|csv|json|db|sqlite|sqlite3|fcproj|ecproj)$/.test(extension);
   const available = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
   const editor = plain && editingId !== selected?.id ? undefined : available;
   const at = selected === undefined || selected.off === true || editor !== undefined ? undefined : `${selected.id} ${selected.at}`;

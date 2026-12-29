@@ -105,3 +105,16 @@ test("Settings chooses each competing provider and restores the bundled default 
     records[0]!.enabled = true;
   }
 });
+
+test("Settings can pick a conversation button with only a positional id", async () => {
+  const ui = [{ spot: "composer.action", key: "conversation" }], grants = ["user.send", "audio", "microphone"];
+  const registry = registryOf([{ ...plugin("default", ui, grants), source: "bundled" }, plugin("speaker", ui, grants)]);
+  let picked: { pluginId: string; entryId: string } | undefined;
+  registry.points = () => [];
+  registry.chosen = () => picked;
+  registry.choose = (_point, ref) => { picked = ref; };
+  const row = oneAtATimeViews(registry).find(p => p.point === "phone.talk")!;
+  expect(row.fillers[1]!.entryId).toBe("0");
+  await commandListMethods(registry)["point.active.set"]!({ point: row.point, entry: { pluginId: "speaker", entryId: "0" } }, { caller: { kind: "user", client: "app" } });
+  expect(phoneSpeakers(registry)[0]).toBe("speaker");
+});
