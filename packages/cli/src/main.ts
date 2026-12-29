@@ -3354,12 +3354,12 @@ if (import.meta.main) {
       process.exit(2);
     }
     if (/[\\/]bun(\.exe)?$/.test(process.execPath)) {
-      console.error("server install needs the compiled moss-core binary (a release's moss-core-<version>-<target>)");
+      console.error(t("cli.server.needsBinary"));
       process.exit(1);
     }
     const base = currentLoginSpec();
     if (!isDefaultMossHome(base.home, base.profile)) {
-      console.error(`a server install serves the ${base.profile} profile's default home; MOSS_HOME is ${base.home}`);
+      console.error(t("cli.server.otherHome", { profile: base.profile, home: base.home }));
       process.exit(1);
     }
     const winUser = base.os === "win32" ? await windowsUserSid(bunRunner) : undefined;
@@ -3369,7 +3369,7 @@ if (import.meta.main) {
     if (base.os === "win32") {
       profile = winUser === undefined ? undefined : await windowsProfilePath(winUser, bunRunner);
       if (profile === undefined) {
-        console.error("server install: this account's profile folder could not be read from the registry (ProfileList), so its logon task can't be written");
+        console.error(`server install: ${t("cli.server.noProfile")}`);
         process.exit(1);
       }
       const note = profileNote(profile);
@@ -3383,12 +3383,12 @@ if (import.meta.main) {
       user: process.env.USER ?? process.env.LOGNAME, log: (line: string) => console.log(line),
       pluginBun: (path: string, channel: "latest" | "beta") => {
         const target = coreTargetOf(process.platform, process.arch);
-        if (target === undefined) return Promise.resolve({ kind: "refused" as const, why: `no release for ${process.platform}-${process.arch}` });
+        if (target === undefined) return Promise.resolve({ kind: "refused" as const, why: t("cli.server.noRelease", { target: `${process.platform}-${process.arch}` }) });
         return ensurePluginBun({ path, bunVersion: daemonBunVersion(), target, channel, log: (line) => console.log(line) });
       },
       plugins: async (dir: string, channel: "latest" | "beta") => {
         const target = coreTargetOf(process.platform, process.arch);
-        if (target === undefined) return { kind: "refused" as const, why: `no release for ${process.platform}-${process.arch}` };
+        if (target === undefined) return { kind: "refused" as const, why: t("cli.server.noRelease", { target: `${process.platform}-${process.arch}` }) };
         return ensureServerPlugins({ dir, home: base.home, version: CORE_VERSION, manifestSha256: await ownManifestSha256(), target, channel, committed: () => false, log: (line) => console.log(line) });
       },
     };
