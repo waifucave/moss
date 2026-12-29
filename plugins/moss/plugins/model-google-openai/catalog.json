@@ -391,7 +391,16 @@
         "value": {
           "inputPerMTokUsd": 0.75,
           "outputPerMTokUsd": 3.75,
-          "cacheReadPerMTokUsd": 0.075
+          "cacheReadPerMTokUsd": 0.075,
+          "validUntil": "2027-01-01T00:00:00Z",
+          "changes": [
+            {
+              "from": "2027-01-01T00:00:00Z",
+              "inputPerMTokUsd": 1.5,
+              "outputPerMTokUsd": 7.5,
+              "cacheReadPerMTokUsd": 0.15
+            }
+          ]
         },
         "source": "official-doc",
         "sourceRef": "https://aistudio.google.com/docs/deprecations (read 2026-12-23): requests to `gemini-2.5-pro` are served by `gemini-3.8-flash` at its rates; https://aistudio.google.com/docs/pricing (read 2026-12-23): Gemini 3.8 Flash, Standard: $0.75 / $3.75, caching $0.075 through December 31, 2026; $1.50 / $7.50 / $0.15 from January 1, 2027.",
@@ -859,10 +868,18 @@
         "value": {
           "inputPerMTokUsd": 2,
           "outputPerMTokUsd": 12,
-          "cacheReadPerMTokUsd": 0.2
+          "cacheReadPerMTokUsd": 0.2,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 200001,
+              "inputPerMTokUsd": 4,
+              "outputPerMTokUsd": 18,
+              "cacheReadPerMTokUsd": 0.4
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.1 Pro Preview: Standard paid tier <=200k prompt tokens; >200k $4/$18/$0.40; USD per 1M input/output/cache-read tokens",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.1 Pro Preview: Standard paid tier <=200k prompt tokens; >200k $4/$18/$0.40; USD per 1M input/output/cache-read tokens — https://aistudio.google.com/docs/pricing (read 2026-12-29): over 200k prompt tokens, $4 input, $18 output, $0.40 cached",
         "confidence": "declared",
         "observedAt": "2026-09-25T08:40:00Z"
       },
@@ -1007,17 +1024,33 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 1.5,
-          "outputPerMTokUsd": 9,
-          "cacheReadPerMTokUsd": 0.15
+          "inputPerMTokUsd": 0.75,
+          "outputPerMTokUsd": 3.75,
+          "cacheReadPerMTokUsd": 0.075,
+          "validUntil": "2027-01-01T00:00:00Z",
+          "changes": [
+            {
+              "from": "2027-01-01T00:00:00Z",
+              "inputPerMTokUsd": 1.5,
+              "outputPerMTokUsd": 7.5,
+              "cacheReadPerMTokUsd": 0.15
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.5 Flash: Standard paid tier; changelog says gemini-flash-latest currently points here; USD per 1M input/output/cache-read tokens",
+        "sourceRef": "https://aistudio.google.com/docs/pricing (read 2026-12-29) — served by `gemini-3.6-flash` at its rates (https://aistudio.google.com/docs/deprecations, read 2026-12-29)",
         "confidence": "declared",
-        "observedAt": "2026-09-25T08:40:00Z"
+        "observedAt": "2026-12-29T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
+      "successor": {
+        "value": "gemini-3.6-flash",
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/deprecations (read 2026-12-29): no longer in Google AI Studio; the endpoint stays and routes requests to gemini-3.6-flash",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T00:00:00Z"
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1307,10 +1340,19 @@
         "value": {
           "inputPerMTokUsd": 0.75,
           "outputPerMTokUsd": 3.75,
-          "cacheReadPerMTokUsd": 0.075
+          "cacheReadPerMTokUsd": 0.075,
+          "validUntil": "2027-01-01T00:00:00Z",
+          "changes": [
+            {
+              "from": "2027-01-01T00:00:00Z",
+              "inputPerMTokUsd": 1.5,
+              "outputPerMTokUsd": 7.5,
+              "cacheReadPerMTokUsd": 0.15
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.6 Flash: introductory Standard paid tier through 2026-12-31; 2027-01-01 rates $1.50/$7.50/$0.15; USD per 1M input/output/cache-read tokens",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.6 Flash: introductory Standard paid tier through 2026-12-31; 2027-01-01 rates $1.50/$7.50/$0.15; USD per 1M input/output/cache-read tokens — https://aistudio.google.com/docs/pricing (read 2026-12-29): this price holds through December 31, 2026; starting January 1, 2027 it is $1.50 input, $7.50 output, $0.15 cached",
         "confidence": "declared",
         "observedAt": "2026-09-25T08:40:00Z"
       },
@@ -1456,15 +1498,31 @@
         "value": {
           "inputPerMTokUsd": 0.75,
           "outputPerMTokUsd": 3.75,
-          "cacheReadPerMTokUsd": 0.075
+          "cacheReadPerMTokUsd": 0.075,
+          "validUntil": "2027-01-01T00:00:00Z",
+          "changes": [
+            {
+              "from": "2027-01-01T00:00:00Z",
+              "inputPerMTokUsd": 1.5,
+              "outputPerMTokUsd": 7.5,
+              "cacheReadPerMTokUsd": 0.15
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.7 Flash: introductory Standard paid tier through 2026-12-31; 2027-01-01 rates $1.50/$7.50/$0.15; USD per 1M input/output/cache-read tokens",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.7 Flash: introductory Standard paid tier through 2026-12-31; 2027-01-01 rates $1.50/$7.50/$0.15; USD per 1M input/output/cache-read tokens — https://aistudio.google.com/docs/pricing (read 2026-12-29): this price holds through December 31, 2026; starting January 1, 2027 it is $1.50 input, $7.50 output, $0.15 cached — served by `gemini-3.8-flash` at its rates (https://aistudio.google.com/docs/deprecations and /docs/pricing, read 2026-12-29)",
         "confidence": "declared",
         "observedAt": "2026-09-25T08:40:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/deprecations (read 2026-12-29): no longer in Google AI Studio; the endpoint stays and routes requests to gemini-3.8-flash",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T00:00:00Z"
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1604,10 +1662,19 @@
         "value": {
           "inputPerMTokUsd": 0.75,
           "outputPerMTokUsd": 3.75,
-          "cacheReadPerMTokUsd": 0.075
+          "cacheReadPerMTokUsd": 0.075,
+          "validUntil": "2027-01-01T00:00:00Z",
+          "changes": [
+            {
+              "from": "2027-01-01T00:00:00Z",
+              "inputPerMTokUsd": 1.5,
+              "outputPerMTokUsd": 7.5,
+              "cacheReadPerMTokUsd": 0.15
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.8 Flash: introductory Standard paid tier through 2026-12-31; 2027-01-01 rates $1.50/$7.50/$0.15; USD per 1M input/output/cache-read tokens",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 3.8 Flash: introductory Standard paid tier through 2026-12-31; 2027-01-01 rates $1.50/$7.50/$0.15; USD per 1M input/output/cache-read tokens — https://aistudio.google.com/docs/pricing (read 2026-12-29): this price holds through December 31, 2026; starting January 1, 2027 it is $1.50 input, $7.50 output, $0.15 cached",
         "confidence": "declared",
         "observedAt": "2026-09-25T08:40:00Z"
       },

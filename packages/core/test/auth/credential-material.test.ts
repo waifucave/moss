@@ -354,7 +354,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.164 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.164 → 0.0.165 (cut streams and silent ends are told apart, Stop ends a stalled stream at once, Read on large files, the Asian makers' thinking switches and refusals): checked 2026-12-29 with
     // `git diff v0.0.132 v0.0.165 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.165");
+    // 0.0.165 → 0.0.166 (local models keep the whole conversation, more makers and hosts, announced prices, scripts on other computers): checked 2026-12-29 with
+    // `git diff v0.0.132 v0.0.166 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.166");
   });
 
 

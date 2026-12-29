@@ -227,6 +227,17 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.834,
+          "outputPerMTokUsd": 2.501,
+          "cacheReadPerMTokUsd": 0.042
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.tencentcloud.com/document/product/1300/78937 (read 2026-12-29), USD per 1M tokens",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "hy4",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -322,6 +333,17 @@
       "unsupportedParameters": [],
       "status": "candidate",
       "canonicalModelId": "hy4-flash",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.07,
+          "outputPerMTokUsd": 0.281,
+          "cacheReadPerMTokUsd": 0.003
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.tencentcloud.com/document/product/1300/78937 (read 2026-12-29), USD per 1M tokens",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "modelFamily": "hunyuan",
       "strength": "medium"
     },

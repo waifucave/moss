@@ -1,0 +1,39 @@
+{
+  "manifest": 1,
+  "name": "Claude in Microsoft Foundry",
+  "description": "Claude in Microsoft Foundry's models, on its anthropic-messages endpoint. Generated from the SDK's catalog.",
+  "settings": {
+    "resource": {
+      "type": "string",
+      "title": "resource",
+      "description": "Your Claude in Microsoft Foundry resource, as its endpoint names it (https://<resource>.services.ai.azure.com/anthropic).",
+      "required": true
+    }
+  },
+  "capabilities": [
+    "network:${setting:resource}.services.ai.azure.com"
+  ],
+  "contributes": {
+    "models": [
+      {
+        "provider": "azure-anthropic",
+        "name": "Claude in Microsoft Foundry",
+        "catalog": "catalog.json",
+        "auth": [
+          {
+            "method": "api-key",
+            "secret": "api-key",
+            "help": "Your Claude in Microsoft Foundry API key. MOSS keeps it in your credential store and adds it to Claude in Microsoft Foundry's requests itself.",
+            "placement": {
+              "header": "x-api-key"
+            }
+          }
+        ],
+        "endpoint": {
+          "protocol": "anthropic-messages",
+          "baseUrl": "https://${setting:resource}.services.ai.azure.com/anthropic"
+        }
+      }
+    ]
+  }
+}
