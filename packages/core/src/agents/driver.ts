@@ -298,8 +298,9 @@ export class AgentDriver implements SessionDriver {
     if (this.#session) {
       // An agent whose process died while it sat idle is not asked: it is let go and started again on its saved
       // session, so the message that finds it dead runs instead of failing the turn and being used up.
+      // (Nor is one still in a turn the host gave up on: it never ended it after the person's Stop, and would refuse this one.)
       const state = this.#session.state();
-      if (state !== "failed" && state !== "stopped") return this.#session;
+      if (state === "starting" || state === "ready" || state === "idle") return this.#session;
       const dead = this.#session;
       this.#offLate?.();
       this.#offLate = undefined;
@@ -436,6 +437,13 @@ export class AgentDriver implements SessionDriver {
     return e;
   }
 
+  /** The turn is over. One the host gave up on may end after the next has begun: what is said of that one stays. */
+  #over(ctl: TurnControl): void {
+    if (this.#signal !== ctl.signal) return;
+    this.#origin = undefined;
+    this.#signal = undefined;
+  }
+
   async #turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     if (this.#stopping) return { reason: "stopped" };
     this.#cancelIdle();
@@ -457,8 +465,7 @@ export class AgentDriver implements SessionDriver {
         this.#record(ctl, { type: "agent_started", agentSessionId: session.agentSessionId });
       }
     } catch (err) {
-      this.#origin = undefined;
-      this.#signal = undefined;
+      this.#over(ctl);
       if (this.#stopping) return { reason: "stopped", unread: true };
       if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
       const end = await this.#fail(err);
@@ -475,15 +482,13 @@ export class AgentDriver implements SessionDriver {
           this.#watchLate(replaced);
         }
       } catch (err) {
-        this.#origin = undefined;
-        this.#signal = undefined;
+        this.#over(ctl);
         if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
         if (isContractError(err, "refused")) return { reason: "refusal", text: err instanceof Error ? err.message : String(err) };
         return this.#fail(err);
       }
       if (ctl.signal.aborted) {
-        this.#origin = undefined;
-        this.#signal = undefined;
+        this.#over(ctl);
         return { reason: "interrupted" };
       }
     }
@@ -542,8 +547,7 @@ export class AgentDriver implements SessionDriver {
     } finally {
       off();
       ctl.signal.removeEventListener("abort", onAbort);
-      this.#origin = undefined;
-      this.#signal = undefined;
+      this.#over(ctl);
     }
   }
 
