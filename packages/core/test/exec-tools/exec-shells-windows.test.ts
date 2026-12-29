@@ -76,6 +76,28 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
     expect(r.text).toContain("edition=Desktop");
   }, 60_000);
 
+  // Words outside the console's code page (CI's is 437): a Japanese, a Russian and an accented name, as a person's files and commits have them.
+  const WORDS = "こんにちは Zoë Юлия Ünal";
+  for (const shell of ["powershell", "bash"] as const) {
+    test(`${shell}: words in other alphabets come back as written, from the shell, from cmd and through a pipe`, async () => {
+      const cmd = shell === "powershell" ? `Write-Output '${WORDS}'; cmd /c echo ${WORDS}; cmd /c echo ${WORDS} | Select-Object -First 1` : `echo '${WORDS}'; echo '${WORDS}' | cat; printf '%s\\n' '${WORDS}'`;
+      const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd, shell, yield_time_ms: 20_000 }, signal());
+      console.log(`${shell} words: ${JSON.stringify(r.text)}`);
+      expect(r.text.split(WORDS).length - 1).toBe(3);
+    }, 60_000);
+  }
+
+  test("PowerShell reads what is written to it in other alphabets as written", async () => {
+    const t = tools();
+    const s = { id: "s1", folder: dir() };
+    let text = (await t.exec_command(s, { cmd: "Write-Output 'name?'; $n = [Console]::In.ReadLine(); Write-Output \"hello $n\"", yield_time_ms: 5_000 }, signal())).text;
+    const id = Number(/session ID (\d+)/.exec(text)?.[1]);
+    text += (await t.write_stdin(s, { session_id: id, chars: `${WORDS}\n`, eof: true, yield_time_ms: 10_000 }, signal())).text;
+    console.log(`powershell reads words: ${JSON.stringify(text)}`);
+    expect(text).toContain(`hello ${WORDS}`);
+    await t.close("s1");
+  }, 60_000);
+
   // `exec_command` keeps a command's input open for `write_stdin`.
   const READS = {
     powershell: "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; $d = [Console]::In.ReadLine(); Write-Output \"then $d\"; Write-Output ('end=' + ($null -eq [Console]::In.ReadLine()))",
