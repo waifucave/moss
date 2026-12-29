@@ -93,6 +93,7 @@
     "moss.screen-view.work.giveBack": "操作を返す",
     "moss.screen-view.work.notTaken": "いまは画面を操作できません",
     "moss.screen-view.work.close": "閉じる",
+    "moss.screen-view.work.sign": "OpenSky",
     "moss.screen-view.work.agent": "エージェント",
     "moss.screen-view.work.android": "Androidスマートフォン"
   }

@@ -1,16 +1,12 @@
 // A coding session at a computer, for the base theme's gallery: the card at the end of its conversation in every state a person sees, and the page a press opens.
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
-import { TestLayer, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { ConversationView } from "../../conversation/client/ConversationView";
-import talk from "../../conversation/client/styles.css" with { type: "text" };
 import css from "../client/styles.css" with { type: "text" };
 import type { ScreenSources } from "../client/ScreenView";
 import type { SessionHooks, SessionView } from "../client/session";
 import { SessionAtComputer } from "../client/work/ComputerInUse";
 import type { Work, WorkPort } from "../client/work/work";
 import ja from "../locales/ja.json" with { type: "json" };
-import talkJa from "../../conversation/locales/ja.json" with { type: "json" };
-import { at, bot, BOT, DEVICE, FORMAT, NOW, user } from "../../conversation/gallery/fixtures";
+import type { ComponentType, ReactNode } from "react";
 import type { ScreenStory } from "./stories";
 
 const DISPLAY = { id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 1440, pixelHeight: 900, scale: 1, main: true };
@@ -25,12 +21,10 @@ function still(): string { const c = document.createElement("canvas"); c.width =
 const NOTES: Work = { session: "s_1", computer: "Studio", on: "app", app: "Preview", doing: "Checking the tide table's page", picture: 1 };
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
-const ITEMS = [
-  user(at(0, 16, 1), "The tide table's page breaks on the small window. Can you look at it?"),
-  bot(at(0, 16, 1), "I'll open the page on Studio and see where it breaks."),
-];
+/** The chat the card stands at the end of: the conversation's own part, which the gallery that shows several parts together puts in (`end`: what stands last in it). */
+export interface Chat { Part: ComponentType<{ end: ReactNode }>; /** Its Japanese words, beside this part's own. */ ja: Readonly<Record<string, unknown>> }
 
-function story(id: string, title: string, work: Partial<Work>, o: { theme: string; width?: number; open?: boolean; held?: boolean; japanese?: boolean; large?: boolean }): ScreenStory {
+function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { theme: string; width?: number; open?: boolean; held?: boolean; japanese?: boolean; large?: boolean }): ScreenStory {
   let hooks: SessionHooks | undefined;
   const viewer = { state: { phase: "live", relayed: false, stills: false }, setSound() {}, hide() {}, show() {}, releaseAll() {}, releaseButtons() {} } as unknown as SessionView["viewer"];
   const sources: ScreenSources = { computers: async () => [], start: async (_c, _d, h) => { hooks = h; return { ok: true, display: DISPLAY, view: { viewer, session: "sr_1", stream: "sc_1", close: async () => {} } }; } };
@@ -41,13 +35,11 @@ function story(id: string, title: string, work: Partial<Work>, o: { theme: strin
   return {
     id: `screen-view/${id}`, title, width, height: o.open ? 700 : 620, theme: o.theme,
     render: () => {
-      if (o.japanese) setWindowStrings({ lang: "ja", strings: { ...talkJa.strings, ...ja.strings } });
+      if (o.japanese) setWindowStrings({ lang: "ja", strings: { ...Chat.ja, ...ja.strings } as never });
       return (
         <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", ...(o.large ? { zoom: 1.6 } : {}) }}>
-          <style>{talk}</style><style>{css}</style>
-          <TestLayer runtime={runtimeWith({})}>
-            <ConversationView bot={BOT} session="s_1" now={NOW} device={DEVICE} format={FORMAT} items={ITEMS} turn={{ running: true, phase: "working", startedAt: NOW - 42_000 }} end={<SessionAtComputer port={port} sources={sources} session="s_1" name="MOSS Code" />} />
-          </TestLayer>
+          <style>{css}</style>
+          <Chat.Part end={<SessionAtComputer port={port} sources={sources} session="s_1" name="MOSS Code" />} />
         </div>
       );
     },
@@ -74,23 +66,23 @@ function story(id: string, title: string, work: Partial<Work>, o: { theme: strin
 }
 
 const LOOKS = ["light", "dark"] as const;
-export const WORK_STORIES: ScreenStory[] = [
+export const workStories = (Chat: Chat): ScreenStory[] => [
   ...LOOKS.flatMap((look): ScreenStory[] => {
     const theme = `base-${look}`;
     return [
-      story(`work-looked-${look}`, "A session at a computer: the card at the end of the chat, with the newest picture", {}, { theme }),
-      story(`work-waiting-${look}`, "It hasn't looked yet: the bar alone", { picture: undefined } as Partial<Work>, { theme }),
-      story(`work-here-${look}`, "On the computer the window is on", { here: true }, { theme }),
-      story(`work-browser-${look}`, "In a browser of its own", { on: "browser" }, { theme }),
-      story(`work-held-${look}`, "The person has it, from here", { taken: { mine: true, by: "Mac" } }, { theme }),
-      story(`work-other-${look}`, "Another of their devices has it", { taken: { by: "iPad" } }, { theme }),
-      story(`work-page-${look}`, "A press: its screen over the window, with a cross and Take over", {}, { theme, open: true, width: 1000 }),
-      story(`work-page-held-${look}`, "Taken over: the screen itself, and Give back", {}, { theme, open: true, held: true, width: 1000 }),
-      story(`work-page-here-${look}`, "On the computer the window is on there is no button", { here: true }, { theme, open: true, width: 1000 }),
+      story(Chat, `work-looked-${look}`, "A session at a computer: the card at the end of the chat, with the newest picture", {}, { theme }),
+      story(Chat, `work-waiting-${look}`, "It hasn't looked yet: the bar alone", { picture: undefined } as Partial<Work>, { theme }),
+      story(Chat, `work-here-${look}`, "On the computer the window is on", { here: true }, { theme }),
+      story(Chat, `work-browser-${look}`, "In a browser of its own", { on: "browser" }, { theme }),
+      story(Chat, `work-held-${look}`, "The person has it, from here", { taken: { mine: true, by: "Mac" } }, { theme }),
+      story(Chat, `work-other-${look}`, "Another of their devices has it", { taken: { by: "iPad" } }, { theme }),
+      story(Chat, `work-page-${look}`, "A press: its screen over the window, with a cross and Take over", {}, { theme, open: true, width: 1000 }),
+      story(Chat, `work-page-held-${look}`, "Taken over: the screen itself, and Give back", {}, { theme, open: true, held: true, width: 1000 }),
+      story(Chat, `work-page-here-${look}`, "On the computer the window is on there is no button", { here: true }, { theme, open: true, width: 1000 }),
     ];
   }),
-  story("work-narrow", "In a narrow window", {}, { theme: "base-dark", width: 360 }),
-  story("work-large", "With the largest text, in a narrow window", { taken: { by: "iPad" } }, { theme: "base-light", width: 420, large: true }),
-  story("work-japanese", "In a Japanese window", {}, { theme: "base-light", japanese: true }),
-  story("work-page-japanese", "Its page in a Japanese window", {}, { theme: "base-dark", japanese: true, open: true, width: 1000 }),
+  story(Chat, "work-narrow", "In a narrow window", {}, { theme: "base-dark", width: 360 }),
+  story(Chat, "work-large", "With the largest text, in a narrow window", { taken: { by: "iPad" } }, { theme: "base-light", width: 420, large: true }),
+  story(Chat, "work-japanese", "In a Japanese window", {}, { theme: "base-light", japanese: true }),
+  story(Chat, "work-page-japanese", "Its page in a Japanese window", {}, { theme: "base-dark", japanese: true, open: true, width: 1000 }),
 ];

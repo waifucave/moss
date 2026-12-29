@@ -3,6 +3,7 @@
 
 import { useEffect, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { TestLayer, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { ISLAND_STORIES } from "../../../island/src/gallery";
 import { PILL_STORIES } from "../../../pill/src/gallery";
 import { VRM_STORIES } from "../../../vrm/src/gallery";
@@ -11,7 +12,11 @@ import { DELEGATION_STORIES } from "../../../delegation/src/gallery";
 import { NOTIFICATION_STORIES } from "../../../notifications/src/gallery";
 import { LIVE2D_STORIES } from "../../../live2d/src/gallery";
 import { SCREEN_STORIES } from "../../../screen-view/gallery/stories";
-import { WORK_STORIES } from "../../../screen-view/gallery/work";
+import { workStories, type Chat } from "../../../screen-view/gallery/work";
+import { ConversationView } from "../../../conversation/client/ConversationView";
+import talkCss from "../../../conversation/client/styles.css" with { type: "text" };
+import talkJa from "../../../conversation/locales/ja.json" with { type: "json" };
+import { at, bot, BOT, DEVICE, FORMAT, NOW, user } from "../../../conversation/gallery/fixtures";
 import { ISLAND_TAB_STORIES } from "./island-tabs";
 import { Specimen } from "./specimen";
 import { BASE_LAYER, scopedCss, themeStyle, type ThemeLayer } from "./themes";
@@ -42,7 +47,24 @@ const THEME_STORIES: GalleryStory[] = [
   { id: "theme/base-dark", title: "Base theme, dark", width: 1000, height: 470, theme: "base-dark", render: () => <Specimen title="MOSS, dark" /> },
 ];
 
-export const STORIES: GalleryStory[] = [...THEME_STORIES, ...ISLAND_STORIES, ...ISLAND_TAB_STORIES, ...USAGE_STORIES, ...DELEGATION_STORIES, ...PILL_STORIES, ...NOTIFICATION_STORIES, ...VRM_STORIES, ...LIVE2D_STORIES, ...SCREEN_STORIES, ...WORK_STORIES];
+const ASKED = [
+  user(at(0, 16, 1), "The tide table's page breaks on the small window. Can you look at it?"),
+  bot(at(0, 16, 1), "I'll open the page on Studio and see where it breaks."),
+];
+/** A coding session's chat while it works, for what stands at its end. */
+const SessionChat: Chat = {
+  ja: talkJa.strings,
+  Part: ({ end }) => (
+    <>
+      <style>{talkCss}</style>
+      <TestLayer runtime={runtimeWith({})}>
+        <ConversationView bot={BOT} session="s_1" now={NOW} device={DEVICE} format={FORMAT} items={ASKED} turn={{ running: true, phase: "working", startedAt: NOW - 42_000 }} end={end} />
+      </TestLayer>
+    </>
+  ),
+};
+
+export const STORIES: GalleryStory[] = [...THEME_STORIES, ...ISLAND_STORIES, ...ISLAND_TAB_STORIES, ...USAGE_STORIES, ...DELEGATION_STORIES, ...PILL_STORIES, ...NOTIFICATION_STORIES, ...VRM_STORIES, ...LIVE2D_STORIES, ...SCREEN_STORIES, ...workStories(SessionChat)];
 
 declare global {
   interface Window {

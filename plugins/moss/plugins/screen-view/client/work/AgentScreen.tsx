@@ -9,7 +9,7 @@ import { doingWords, type Work, type WorkPicture, type WorkPort } from "./work";
 
 /** Under the picture: what it does there, as it said it, and the sign of what it works the screen with. */
 export function ScreenFoot({ words, status }: { words: string; status?: boolean }) {
-  return <p className="cl-use-screen__foot"><span data-screen-doing {...(status === true ? { role: "status" } : {})}>{words}</span><img src={OPENSKY_LOGO} alt="OpenSky" width={24} height={24} draggable={false} /></p>;
+  return <p className="cl-use-screen__foot"><span data-screen-doing {...(status === true ? { role: "status" } : {})}>{words}</span><img src={OPENSKY_LOGO} alt={windowText("moss.screen-view.work.sign")} width={24} height={24} draggable={false} /></p>;
 }
 
 export function AgentScreen({ name, work, picture, port, sources, instead }: {

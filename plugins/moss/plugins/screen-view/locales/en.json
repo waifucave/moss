@@ -93,6 +93,7 @@
     "moss.screen-view.work.giveBack": "Give back",
     "moss.screen-view.work.notTaken": "The screen can't be taken over right now",
     "moss.screen-view.work.close": "Close",
+    "moss.screen-view.work.sign": "OpenSky",
     "moss.screen-view.work.agent": "The agent",
     "moss.screen-view.work.android": "Android phone"
   }
