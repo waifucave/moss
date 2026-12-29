@@ -607,6 +607,7 @@ export class AcpAgentSession implements AgentSession {
         if (isAuthRequired(err, this.#quirks.auth.requiredError)) {
           throw new ContractError("sign_in", "this agent needs its own sign-in: sign in to it yourself, then try again", { method });
         }
+        if (timeoutMs !== undefined && err.message === `${method} got no answer within ${timeoutMs} ms`) throw new ContractError("failed", err.message, { method, code: err.code, waited: true });
         throw new ContractError("failed", `the agent refused ${method}: ${err.message}`, { method, code: err.code });
       }
       if (err instanceof ContractError) throw err;
@@ -646,7 +647,7 @@ export class AcpAgentSession implements AgentSession {
         if (this.#stopping || turn.abort.signal.aborted) stopReason = "cancelled";
         else if (err instanceof RpcError && isAuthRequired(err, this.#quirks.auth.requiredError)) {
           throw new ContractError("sign_in", "this agent needs its own sign-in: sign in to it yourself, then try again");
-        } else if (this.#exited || (err instanceof ContractError && err.code === "closed")) {
+        } else if (this.#exited || this.#peer.closed || (err instanceof ContractError && err.code === "closed")) {
           throw new ContractError("closed", "the agent's process exited during the turn", { crashed: true });
         } else {
           stopReason = "error";

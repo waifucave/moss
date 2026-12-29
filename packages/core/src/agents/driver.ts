@@ -22,7 +22,8 @@ import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, 
 import { ContractError, isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
-import { agentFailureWords } from "../projector/failure-words";
+import { NOT_STARTED } from "../projector/errors";
+import { AGENT_GONE, agentFailureWords, failureWords } from "../projector/failure-words";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -474,7 +475,7 @@ export class AgentDriver implements SessionDriver {
       this.#over(ctl);
       if (this.#stopping) return { reason: "stopped", unread: true };
       if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
-      const end = await this.#fail(err);
+      const end = await this.#fail(err, true);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
     } finally {
@@ -536,6 +537,11 @@ export class AgentDriver implements SessionDriver {
           await this.#release();
           this.#failureCode = end.failureCode;
           this.#failureDetail = end.failureDetail;
+          // (An agent that gives no reason: the person is told that much.)
+          if ((end.said ?? end.text).trim() === "") {
+            this.#failureCode = "unknown_error";
+            return { reason: "failed", failure: "error", text: end.text, said: failureWords("unknown_error") };
+          }
           return { reason: "failed", failure: "error", text: end.text, said: end.said ?? agentFailureWords(end.text) };
         default:
           // A turn that ends with no word, no event of any kind and no tokens never reached the model (an end the agent
@@ -559,16 +565,24 @@ export class AgentDriver implements SessionDriver {
     }
   }
 
+  #gone(starting: boolean): string {
+    this.#failureCode = "process_death";
+    return starting ? NOT_STARTED : AGENT_GONE;
+  }
+
   async #failStalled(): Promise<TurnEnd> {
     await this.#release();
     return { reason: "failed", failure: "stalled", text: `The agent made no progress for ${Math.round(this.#stalledMs / 60_000)} minutes, so MOSS stopped it.` };
   }
 
-  async #fail(err: unknown): Promise<TurnEnd> {
+  /** `starting`: it never came up. What the person reads of an agent that is gone has a code, so every app says it in their language. */
+  async #fail(err: unknown, starting = false): Promise<TurnEnd> {
     await this.#release();
     const text = err instanceof Error ? err.message : String(err);
     if (isContractError(err, "sign_in")) return { reason: "failed", failure: "sign-in", text };
-    if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited." };
+    if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited.", said: this.#gone(starting) };
+    // (It said nothing to a step of its start, to that step's limit.)
+    if (starting && isContractError(err) && err.detail?.waited === true && err.detail.method !== undefined) return { reason: "failed", failure: "error", text, said: this.#gone(true) };
     return { reason: "failed", failure: "error", text };
   }
 

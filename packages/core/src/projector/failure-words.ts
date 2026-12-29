@@ -40,7 +40,8 @@ export function providerOfModel(model: string): string | undefined {
   return at > 0 ? model.slice(0, at) : undefined;
 }
 
-const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
+/** An agent whose program ended, or whose link broke, in the middle of its work. */
+export const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
 
 const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   network: (p) => (p.local ? `${p.name} didn't answer. Check that it is running, then try again.` : `${p.name} can't be reached. Check your internet connection, then try again.`),
