@@ -83,7 +83,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   try {
     // (Without `windowsHide`: an installed engine on Windows has a console without a window, which its gits share. The flag makes a new one for each, 9 ms for one git
     // and 25 for six at once.)
-    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", "-c", "diff.suppressBlankEmpty=false", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   } catch {
     clearInterval(clock);
     done();
