@@ -141,3 +141,15 @@ test("a plugin's setting the engine didn't take says so", async () => {
   await settle();
   expect(r.container.querySelector(".add__note")?.textContent).toBe("MOSS couldn’t confirm the change. Check the current setting.");
 });
+
+test("the Return that takes a word from an input method sets no plugin setting", async () => {
+  const sent: unknown[] = [];
+  const r = await botPanel("plugin:moss/tides", { botSettings: async () => [setting({ key: "harbour", type: "string", title: "Harbour", value: "" })], setBotSetting: async (_b, _p, _k, v) => { sent.push(v); return true; } });
+  const field = r.container.querySelector<HTMLInputElement>(".ma2-setting__control input")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "みなと" } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter", isComposing: true }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter", keyCode: 229 }); });
+  expect(sent).toEqual([]);
+  await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+  expect(sent).toEqual(["みなと"]);
+});

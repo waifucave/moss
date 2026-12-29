@@ -522,7 +522,7 @@ function Typed(props: { row: BotSetting; onSet: (value: unknown) => void }) {
         className="ma2-field" type={secret ? "password" : r.type === "number" ? "number" : r.type === "color" ? "color" : "text"} value={v}
         {...(r.type === "number" && r.min !== undefined ? { min: r.min } : {})} {...(r.type === "number" && r.max !== undefined ? { max: r.max } : {})}
         {...(secret ? { autoComplete: "off", placeholder: r.set ? windowText("moss.bots.setTypeToReplace") : windowText("moss.bots.notSet") } : {})}
-        onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} aria-label={r.title} aria-invalid={!valid}
+        onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); commit(); } }} aria-label={r.title} aria-invalid={!valid}
       />
       <button type="button" className="text-button" disabled={!dirty} onClick={commit}>{windowText("moss.bots.set")}</button>
     </span>
