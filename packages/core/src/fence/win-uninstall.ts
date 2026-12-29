@@ -1,0 +1,194 @@
+// The Windows sandbox's end: what its setup made in the system goes when the last of the two apps is removed.
+//
+// The setup (`sandbox first-run`, win-first-run.ts) needed the person's permission once, and so does this. It mirrors it, in two halves:
+//   * `moss-core sandbox uninstall`, run by the last app's uninstaller as the person: nothing set up for them asks nothing; else it lets go of
+//     what the launcher keeps for this person (`sandbox forget`) and asks Windows for the ONE prompt;
+//   * `moss-core sandbox uninstall --owner <SID> [--log <file>]`, elevated: the person's protected copy is brought up to this engine and runs its
+//     `sandbox remove` (accounts, network filters, tasks, the COM block, profiles, records), then the copy itself and the logs go.
+//
+// Only this person's own setup is touched, by the names and records MOSS made it under, never by a pattern: another Windows user's setup on
+// this computer keeps its accounts and what both share. A setup that couldn't be taken away keeps its protected copy: it is what finishes the job
+// later, with the same command from the engine's copy in the person's home.
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { posix, win32 } from "node:path";
+import { heldWait } from "../platform/rename-retry";
+import { copyIfDifferent, ELEVATION_DECLINED, FIRST_RUN_FILES, OPTIONAL_COPY, SID_SHAPE, type FirstRunPlan } from "./win-first-run";
+import { installMarkerPath, poolStateDir, psEncodedArgs, SANDBOX_EXIT } from "./win-sandbox";
+
+const P = process.platform === "win32" ? win32 : posix;
+
+/** `sandbox uninstall`'s exit codes, which the installers' hook reads: all gone; the sandbox is still set up; only files of it are left. */
+export const UNINSTALL_EXIT = { GONE: 0, STAYS: 1, FILES: 5 } as const;
+
+/** Where a person's setup lies. */
+export interface SandboxPlaces {
+  /** The protected copy the sandbox runs from, and the folder every person's lies in. */
+  readonly copy: string;
+  readonly copies: string;
+  /** MOSS's folder of records, with the folders in it that setup makes, the innermost first. */
+  readonly records: string;
+  readonly folders: readonly string[];
+  readonly marker: string;
+  readonly pool: string;
+  readonly logs: readonly string[];
+}
+export function sandboxPlaces(programFiles: string, programData: string, ownerSid: string): SandboxPlaces {
+  const copies = P.join(programFiles, "MOSS Sandbox");
+  const records = P.join(programData, "MOSS Sandbox");
+  return {
+    copy: P.join(copies, ownerSid), copies, records, folders: [P.join(records, "markers"), P.join(records, "pool")],
+    marker: P.join(records, "markers", win32.basename(installMarkerPath(programData, ownerSid))), pool: P.join(records, "pool", win32.basename(poolStateDir(programData, ownerSid))),
+    logs: ["reset", "reap"].map((w) => P.join(records, `${w}-${ownerSid}.log`)),
+  };
+}
+
+/** What is there of this person's setup, as far as the caller may look. */
+export const setupThere = (p: SandboxPlaces, exists: (path: string) => boolean = existsSync): string[] => [p.copy, p.marker, p.pool, ...p.logs].filter((f) => exists(f));
+
+/** The other people of this computer with a setup of their own, by its record (`markers\<SID>.json`). */
+export function otherOwners(markers: readonly string[], ownerSid: string): string[] {
+  return markers.map((f) => /^(S-1-[0-9-]+)\.json$/i.exec(f)?.[1]).filter((s): s is string => s !== undefined && s.toUpperCase() !== ownerSid.toUpperCase());
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// What the launcher keeps under names that aren't MOSS's (another program may use the same launcher)
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+/** The launcher's key in the machine's registry, and its folder in ProgramData. */
+export const LAUNCHER_KEY = "HKLM\\SOFTWARE\\sandbox-runtime";
+export const launcherFolder = (programData: string): string => P.join(programData, "sandbox-runtime");
+
+/** Which of the two weren't there before MOSS's first setup on this computer: only those are MOSS's to take away. Beside the markers, where only
+ *  administrators write; a setup from before this record says nothing, and both then stay. */
+export interface LauncherRecord { readonly key: boolean; readonly folder: boolean }
+export const launcherRecordPath = (programData: string): string => P.join(programData, "MOSS Sandbox", "launcher.json");
+export function parseLauncherRecord(text: string | null): LauncherRecord {
+  try {
+    const o = JSON.parse(text ?? "") as { key?: unknown; folder?: unknown };
+    return { key: o.key === true, folder: o.folder === true };
+  } catch { return { key: false, folder: false }; }
+}
+
+/** The system folders the launcher keeps shut to its accounts (its own list). Its uninstall takes ONE account's entries off them and then empties
+ *  the list, so it is given back for the next account of the pool. */
+export const SHUT_FOLDERS_VALUE = "AmbientDenies";
+export const shutFoldersQuery: readonly string[] = ["reg", "query", LAUNCHER_KEY, "/v", SHUT_FOLDERS_VALUE];
+/** `reg query`'s line of a list value: its entries are separated by a written `\0`. */
+export function parseShutFolders(out: string): string[] {
+  const m = new RegExp(`^\\s*${SHUT_FOLDERS_VALUE}\\s+REG_MULTI_SZ\\s+(.*?)\\s*$`, "im").exec(out);
+  return m === null ? [] : m[1]!.split("\\0").filter((x) => x !== "");
+}
+export const shutFoldersArgs = (folders: readonly string[]): readonly string[] => ["reg", "add", LAUNCHER_KEY, "/v", SHUT_FOLDERS_VALUE, "/t", "REG_MULTI_SZ", "/d", folders.join("\\0"), "/f"];
+
+/** The key deleted when nothing is kept in it any more: no value but an empty list, no key but the launcher's own three, empty. Exit 0 gone, 5 in use. */
+export function launcherKeyRemoveArgs(): readonly string[] {
+  return psEncodedArgs([
+    "$ErrorActionPreference='Stop'",
+    `$k='Registry::${LAUNCHER_KEY.replace("HKLM", "HKEY_LOCAL_MACHINE")}'`,
+    "if (-not (Test-Path -LiteralPath $k)) { exit 0 }",
+    "$root = Get-Item -LiteralPath $k",
+    `foreach ($n in $root.GetValueNames()) { if (@('${SHUT_FOLDERS_VALUE}','LoopbackModes') -notcontains $n -or @($root.GetValue($n) | Where-Object { $_ }).Count -gt 0) { Write-Output ('in use: ' + $n); exit 5 } }`,
+    "foreach ($s in Get-ChildItem -LiteralPath $k) { if (@('Cred','Ca','Users') -notcontains $s.PSChildName -or $s.ValueCount -gt 0 -or $s.SubKeyCount -gt 0) { Write-Output ('in use: ' + $s.PSChildName); exit 5 } }",
+    "Remove-Item -LiteralPath $k -Recurse -Force",
+    "exit 0",
+  ].join("; "));
+}
+
+/** Folders removed only while they are empty, in this order; those that are still there and why. */
+export function removeEmptyFolders(folders: readonly string[]): string[] {
+  const left: string[] = [];
+  for (const f of folders) {
+    try { rmdirSync(f); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") left.push(f); }
+  }
+  return left;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// The person's half: `moss-core sandbox uninstall`
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+export interface PersonUninstallDeps {
+  readonly ownerSid: string | null;
+  readonly programFiles: string;
+  readonly programData: string;
+  readonly execPath: string;
+  readonly logFile?: string;
+  /** The engine that finishes it later, once the apps are gone: the copy in the person's home, which stays with their data (else the protected copy). */
+  readonly finishWith: string;
+  exists(path: string): boolean;
+  /** `sandbox forget`: the launcher's grants for this person. */
+  forget(): Promise<number>;
+  startElevated(plan: FirstRunPlan): Promise<number>;
+  /** What the elevated half wrote to `logFile`. */
+  readLog?(): string;
+  say(line: string): void;
+}
+
+export async function uninstallSandbox(d: PersonUninstallDeps): Promise<number> {
+  if (d.ownerSid === null) { d.say("sandbox uninstall: Windows didn't say who you are; nothing was changed"); return UNINSTALL_EXIT.STAYS; }
+  const places = sandboxPlaces(d.programFiles, d.programData, d.ownerSid);
+  if (setupThere(places, d.exists).length === 0) { d.say("sandbox uninstall: no sandbox is set up for you here"); return UNINSTALL_EXIT.GONE; }
+  // As the person and before the accounts go: an administrator who answers the prompt for them would let go of their own alone.
+  if (await d.forget() !== 0) d.say("sandbox uninstall: some of the folders bots' commands used may keep an entry of an account that is gone");
+  const code = await d.startElevated({ file: d.execPath, args: ["sandbox", "uninstall", "--owner", d.ownerSid, ...(d.logFile !== undefined ? ["--log", d.logFile] : [])] });
+  for (const line of (d.readLog?.() ?? "").split(/\r?\n/)) if (line !== "") d.say(line);
+  if (code === UNINSTALL_EXIT.GONE) { d.say("sandbox uninstall: what MOSS set up in Windows for its sandbox is gone"); return code; }
+  if (code === UNINSTALL_EXIT.FILES) return code;
+  d.say(`sandbox uninstall: ${code === ELEVATION_DECLINED ? "Windows' question was answered No" : `it didn't finish (exit ${code})`}. Still there: the accounts whose names begin with moss-sb-, the tasks MOSS Sandbox Reset and MOSS Sandbox Reap, ${places.copy} and ${places.records}. To remove them: "${d.finishWith}" sandbox uninstall`);
+  return UNINSTALL_EXIT.STAYS;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// The elevated half: `moss-core sandbox uninstall --owner <SID>`
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+export interface ElevatedUninstallDeps {
+  elevated(): Promise<boolean>;
+  readonly selfPath: string;
+  readonly programFiles: string;
+  readonly programData: string;
+  /** A launcher file's problem against the pin. */
+  problemOf(path: string): string | null;
+  /** Runs the copy's `sandbox remove`, answering its exit code; its output goes to `say`. */
+  runRemove(copyEngine: string, say: (line: string) => void): Promise<number>;
+  say(line: string): void;
+}
+
+export async function runSandboxUninstall(args: readonly string[], d: ElevatedUninstallDeps): Promise<number> {
+  const valueOf = (flag: string): string | undefined => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const logFile = valueOf("--log");
+  const say = (line: string): void => {
+    d.say(line);
+    if (logFile !== undefined) { try { appendFileSync(logFile, `${line}\n`); } catch { /* the log is a courtesy */ } }
+  };
+  const owner = valueOf("--owner");
+  if (owner === undefined || !SID_SHAPE.test(owner)) { say("sandbox uninstall: --owner <the person's SID> is needed"); return UNINSTALL_EXIT.STAYS; }
+  if (!(await d.elevated())) { say("sandbox uninstall needs elevation"); return SANDBOX_EXIT.NOT_ELEVATED; }
+  const p = sandboxPlaces(d.programFiles, d.programData, owner);
+  const engine = P.join(p.copy, "moss-core.exe");
+  const from = P.dirname(d.selfPath);
+  const held = heldWait();
+  // An update that changes nothing the sandbox must match leaves an older engine in the protected copy: this one's own `remove` is run, as
+  // setup runs its own `setup`. Without a launcher of its own beside it, the copy goes on as it is.
+  if (P.normalize(from).toLowerCase() !== P.normalize(p.copy).toLowerCase() && d.problemOf(P.join(from, "srt-win.exe")) === null) {
+    try {
+      mkdirSync(p.copy, { recursive: true });
+      for (const f of FIRST_RUN_FILES) copyIfDifferent(f === "moss-core.exe" ? d.selfPath : P.join(from, f), P.join(p.copy, f), held);
+    } catch (e) { say(`sandbox uninstall: the protected copy couldn't be brought up to date (${(e as Error).message}); it goes on as it is`); }
+  }
+  if (!existsSync(engine)) { say(`sandbox uninstall: ${engine} is missing, and it is what takes the sandbox away`); return UNINSTALL_EXIT.STAYS; }
+  const code = await d.runRemove(engine, say);
+  if (code !== 0) { say(`sandbox uninstall: remove exited ${code}`); return UNINSTALL_EXIT.STAYS; }
+  // The copy's own files by their names (and what a replaced one left beside it), then each folder that is empty.
+  const ours = (f: string): boolean => FIRST_RUN_FILES.some((n) => f === n || f === `${n}.new` || f === `${n}.old`) || OPTIONAL_COPY.test(f);
+  let names: string[] = [];
+  try { names = readdirSync(p.copy); } catch { /* gone */ }
+  for (const f of [...names.filter(ours).map((n) => P.join(p.copy, n)), ...p.logs]) {
+    try { held(f, () => rmSync(f, { force: true })); } catch (e) { say(`sandbox uninstall: ${f} couldn't be deleted (${(e as Error).message})`); }
+  }
+  removeEmptyFolders([p.copy, p.copies, ...p.folders, p.records]);
+  const left = setupThere(p);
+  if (left.length === 0) { say("sandbox uninstall: done"); return UNINSTALL_EXIT.GONE; }
+  say(`sandbox uninstall: the sandbox is gone, and these are left; you can delete them: ${left.join(", ")}`);
+  return UNINSTALL_EXIT.FILES;
+}

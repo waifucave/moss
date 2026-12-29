@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { UNINSTALL_EXIT } from "../packages/core/src/fence/win-uninstall";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
@@ -176,6 +177,10 @@ describe("the installers' hooks", () => {
     // from the home's engine folder a bounded time, then ends it.
     expect(code).toContain(`nsExec::ExecToStack '"\${CLI}" \${ARGS}'`);
     expect(code.filter((l) => l === "!insertmacro mossEngineGone")).toHaveLength(2);
+    // What the sandbox's setup made goes with the LAST app alone: once, after the engine is gone, never at an upgrade or while MOSS stays.
+    expect(code.slice(code.indexOf("${ElseIf} ${FileExists} \"$LOCALAPPDATA\\Programs\\@waifucavemoss-moss\\MOSS.exe\"")).join("\n")).toContain(
+      ["${Else}", `!insertmacro mossCli "$mossCoreSelf" "${autostartArgs("remove").join(" ")}" "autostart remove"`, "!insertmacro mossEngineGone", "!insertmacro mossSandboxGone", "${EndIf}"].join("\n"));
+    expect(code.filter((l) => l === "!insertmacro mossSandboxGone")).toHaveLength(1);
     expect(code.join("\n")).toContain("$$t.Elapsed.TotalSeconds -lt 20");
     expect(code).not.toContain("ExecWait");
     expect(code).not.toContain("customUnInstall");
@@ -880,6 +885,28 @@ describe("the headless browser's AppArmor profile: one file for the machine, whi
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the last app's Windows uninstall and the sandbox's setup", () => {
+  const code = codeLines(read("packaging/windows/sandbox-remove.nsh"), ";");
+  test("it runs this install's own engine, without a console window, keeps its answer in the home's log and goes on whatever it is", () => {
+    expect(code.slice(0, 5)).toEqual(["!macro mossSandboxGone", `nsExec::ExecToStack '"$INSTDIR\\resources\\daemon\\moss-core.exe" sandbox uninstall'`, "Pop $0", "Pop $1",
+      '!insertmacro mossHookLog "$INSTDIR: moss-core sandbox uninstall: exit $0: $1"']);
+    expect(code.join("\n")).not.toMatch(/\b(Quit|Abort)\b/);
+    for (const f of ["installer.nsh", "installer-moss.nsh"]) expect(codeLines(read(`packaging/windows/${f}`), ";")).toContain('!include "${MOSS_NSH_DIR}\\sandbox-remove.nsh"');
+  });
+  test("what couldn't be removed is said in English and Japanese, with how to remove it; a silent uninstall shows nothing", () => {
+    const boxes = code.filter((l) => l.startsWith("MessageBox "));
+    expect(boxes).toHaveLength(4);
+    for (const b of boxes) expect(b).toEndWith("/SD IDOK");
+    expect(boxes.filter((b) => /[ぁ-んァ-ヶ]/.test(b))).toHaveLength(2);
+    // The one for a sandbox that is still there: what is left, and the command (the home's engine, which stays).
+    for (const b of boxes.slice(2)) for (const part of ["moss-sb-", "MOSS Sandbox Reset", "MOSS Sandbox Reap", "$PROGRAMFILES64\\MOSS Sandbox", "$2"]) expect(b).toContain(part);
+    expect(code.filter((l) => l.startsWith("StrCpy $2 '") && l.includes('"$PROFILE\\.moss\\bin\\daemon\\moss-core.exe" sandbox uninstall'))).toHaveLength(2);
+    // The codes are the engine's.
+    expect(code).toContain(`\${If} $0 == "${UNINSTALL_EXIT.FILES}"`);
+    expect(code).toContain(`\${ElseIf} $0 != "${UNINSTALL_EXIT.GONE}"`);
   });
 });
 

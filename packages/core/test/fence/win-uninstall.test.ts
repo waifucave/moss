@@ -1,0 +1,161 @@
+// The Windows sandbox's end (`moss-core sandbox uninstall`): the person's half (nothing set up asks nothing, one prompt else, what is said when it
+// isn't taken away), the elevated half (the protected copy brought up to date, its `remove`, then the copy and the logs), and the records that say
+// what is MOSS's. Plain rows over folders of this test's own, on any system.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { ELEVATION_DECLINED } from "../../src/fence/win-first-run";
+import {
+  launcherKeyRemoveArgs, otherOwners, parseLauncherRecord, parseShutFolders, removeEmptyFolders, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, UNINSTALL_EXIT, uninstallSandbox,
+  type ElevatedUninstallDeps, type PersonUninstallDeps,
+} from "../../src/fence/win-uninstall";
+
+const SID = "S-1-5-21-1000-2000-3000-1001", OTHER = "S-1-5-21-1000-2000-3000-1002";
+const root = mkdtempSync(join(tmpdir(), "moss-uninstall-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A computer: the last app's folder, and what `first-run` made for `owners`. */
+function computer(name: string, owners: readonly string[]) {
+  const at = join(root, name), pf = join(at, "pf"), pd = join(at, "pd"), install = join(at, "install");
+  const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+  put(join(install, "moss-core.exe"), "new engine");
+  put(join(install, "srt-win.exe"), "pinned");
+  mkdirSync(pf, { recursive: true });
+  mkdirSync(pd, { recursive: true });
+  for (const sid of owners) {
+    const p = sandboxPlaces(pf, pd, sid);
+    put(join(p.copy, "moss-core.exe"), "old engine");
+    put(join(p.copy, "srt-win.exe"), "pinned");
+    put(p.marker, "{}");
+    put(join(p.pool, "a.lock"), "");
+    for (const l of p.logs) put(l, "x");
+  }
+  return { pf, pd, install, places: sandboxPlaces(pf, pd, SID) };
+}
+
+describe("the person's half", () => {
+  const half = (c: ReturnType<typeof computer>, over: Partial<PersonUninstallDeps> = {}) => {
+    const did: string[] = [], said: string[] = [];
+    const deps: PersonUninstallDeps = {
+      ownerSid: SID, programFiles: c.pf, programData: c.pd, execPath: join(c.install, "moss-core.exe"), finishWith: "C:\\Users\\mo\\.moss\\bin\\daemon\\moss-core.exe", exists: existsSync,
+      forget: async () => { did.push("forget"); return 0; }, startElevated: async (plan) => { did.push(plan.args.join(" ")); return 0; }, say: (l) => said.push(l), ...over,
+    };
+    return { did, said, run: () => uninstallSandbox(deps) };
+  };
+
+  test("nothing set up for this person: done, and Windows is asked nothing, though another person has a sandbox", async () => {
+    const h = half(computer("none", [OTHER]));
+    expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
+    expect(h.did).toEqual([]);
+  });
+  test("a sandbox set up: the person's grants are let go of first, then one prompt for this install's engine, with the person's SID", async () => {
+    const h = half(computer("one", [SID]));
+    expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
+    expect(h.did).toEqual(["forget", `sandbox uninstall --owner ${SID}`]);
+  });
+  test("a No to the prompt, or a removal that failed: what is left is named, with the command that removes it", async () => {
+    for (const [code, why] of [[ELEVATION_DECLINED, "answered No"], [1, "didn't finish (exit 1)"]] as const) {
+      const c = computer(`no-${code}`, [SID]);
+      const h = half(c, { startElevated: async () => code });
+      expect(await h.run()).toBe(UNINSTALL_EXIT.STAYS);
+      const last = h.said.at(-1)!;
+      for (const part of [why, "moss-sb-", "MOSS Sandbox Reset", "MOSS Sandbox Reap", c.places.copy, c.places.records, '"C:\\Users\\mo\\.moss\\bin\\daemon\\moss-core.exe" sandbox uninstall']) expect(last).toContain(part);
+    }
+  });
+  test("files that couldn't be deleted are the elevated half's to name: its lines are said here", async () => {
+    const h = half(computer("files", [SID]), { startElevated: async () => UNINSTALL_EXIT.FILES, readLog: () => "one line\r\nthese are left: X\r\n" });
+    expect(await h.run()).toBe(UNINSTALL_EXIT.FILES);
+    expect(h.said).toEqual(["one line", "these are left: X"]);
+  });
+});
+
+describe("the elevated half", () => {
+  const half = (c: ReturnType<typeof computer>, over: Partial<ElevatedUninstallDeps> = {}) => {
+    const ran: string[] = [], said: string[] = [];
+    const deps: ElevatedUninstallDeps = {
+      elevated: async () => true, selfPath: join(c.install, "moss-core.exe"), programFiles: c.pf, programData: c.pd,
+      problemOf: (p) => { try { return readFileSync(p, "utf8") === "pinned" ? null : "not the pinned launcher"; } catch { return "missing"; } },
+      // What the real `sandbox remove` takes: this person's marker and pool state.
+      runRemove: async (engine) => { ran.push(readFileSync(engine, "utf8")); rmSync(c.places.marker); rmSync(c.places.pool, { recursive: true }); return 0; },
+      say: (l) => said.push(l), ...over,
+    };
+    return { ran, said, run: (args = ["--owner", SID]) => runSandboxUninstall(args, deps) };
+  };
+
+  test("this install's engine removes the sandbox from the protected copy; then the copy, the logs and every empty folder are gone", async () => {
+    const c = computer("gone", [SID]);
+    const h = half(c);
+    expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
+    expect(h.ran).toEqual(["new engine"]);
+    expect([readdirSync(c.pf), readdirSync(c.pd)]).toEqual([[], []]);
+  });
+  test("another person's setup on the same computer keeps every file", async () => {
+    const c = computer("two", [SID, OTHER]);
+    expect(await half(c).run()).toBe(UNINSTALL_EXIT.GONE);
+    const p = sandboxPlaces(c.pf, c.pd, OTHER);
+    expect(setupThere(p)).toEqual([p.copy, p.marker, p.pool, ...p.logs]);
+    expect(readdirSync(p.copy).sort()).toEqual(["moss-core.exe", "srt-win.exe"]);
+    expect(setupThere(c.places)).toEqual([]);
+  });
+  test("a removal that failed keeps the protected copy and the records: it is run again later", async () => {
+    const c = computer("failed", [SID]);
+    expect(await half(c, { runRemove: async () => 1 }).run()).toBe(UNINSTALL_EXIT.STAYS);
+    expect(setupThere(c.places)).toEqual([c.places.copy, c.places.marker, c.places.pool, ...c.places.logs]);
+  });
+  test("a file MOSS didn't put in the copy's folder stays, and is named", async () => {
+    const c = computer("foreign", [SID]);
+    writeFileSync(join(c.places.copy, "winfsp-2.2.26323.msi"), "the mount's installer, MOSS's too");
+    writeFileSync(join(c.places.copy, "notes.txt"), "somebody's");
+    const h = half(c);
+    expect(await h.run()).toBe(UNINSTALL_EXIT.FILES);
+    expect(readdirSync(c.places.copy)).toEqual(["notes.txt"]);
+    expect(h.said.at(-1)).toContain(c.places.copy);
+  });
+  test("not elevated: exit 2; no SID: refused; nothing changed either time", async () => {
+    const c = computer("refused", [SID]);
+    expect(await half(c, { elevated: async () => false }).run()).toBe(2);
+    expect(await half(c).run([])).toBe(UNINSTALL_EXIT.STAYS);
+    expect(await half(c).run(["--owner", "somebody"])).toBe(UNINSTALL_EXIT.STAYS);
+    expect(readFileSync(join(c.places.copy, "moss-core.exe"), "utf8")).toBe("old engine");
+  });
+  test("an install without the pinned launcher leaves the copy as it is and runs it", async () => {
+    const c = computer("older", [SID]);
+    writeFileSync(join(c.install, "srt-win.exe"), "another");
+    const h = half(c);
+    expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
+    expect(h.ran).toEqual(["old engine"]);
+  });
+});
+
+describe("whose it is", () => {
+  test("other people's setups are told by their records alone", () => {
+    expect(otherOwners([`${SID}.json`, `${OTHER}.json`, "notes.txt", "S-1-x.json"], SID)).toEqual([OTHER]);
+    expect(otherOwners([`${SID.toLowerCase()}.json`], SID)).toEqual([]);
+  });
+  test("the launcher's own key and folder are MOSS's only where setup's record says so", () => {
+    expect(parseLauncherRecord('{"key":true,"folder":false}')).toEqual({ key: true, folder: false });
+    for (const t of [null, "", "{}", "[]", '{"key":"yes"}']) expect(parseLauncherRecord(t)).toEqual({ key: false, folder: false });
+  });
+  test("the key's removal looks for anything kept in it first", () => {
+    const script = Buffer.from(launcherKeyRemoveArgs().at(-1)!, "base64").toString("utf16le");
+    expect(script.indexOf("exit 5")).toBeLessThan(script.indexOf("Remove-Item"));
+    expect(script).toContain("Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\sandbox-runtime");
+  });
+  test("the launcher's list of shut system folders is read and given back whole", () => {
+    const out = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\sandbox-runtime\r\n    AmbientDenies    REG_MULTI_SZ    C:\\ProgramData\\0C:\\Users\\Public\\0C:\\Windows\\Temp\r\n\r\n";
+    const folders = ["C:\\ProgramData", "C:\\Users\\Public", "C:\\Windows\\Temp"];
+    expect(parseShutFolders(out)).toEqual(folders);
+    expect(shutFoldersArgs(folders)).toContain("C:\\ProgramData\\0C:\\Users\\Public\\0C:\\Windows\\Temp");
+    expect(parseShutFolders("ERROR: The system was unable to find the specified registry key or value.")).toEqual([]);
+    expect(parseShutFolders("    AmbientDenies    REG_MULTI_SZ    \r\n")).toEqual([]);
+  });
+  test("a folder with something in it is never removed", () => {
+    const d = join(root, "folders");
+    mkdirSync(join(d, "empty"), { recursive: true });
+    mkdirSync(join(d, "full"));
+    writeFileSync(join(d, "full", "f"), "x");
+    expect(removeEmptyFolders([join(d, "empty"), join(d, "full"), join(d, "missing")])).toEqual([join(d, "full")]);
+    expect(readdirSync(d)).toEqual(["full"]);
+  });
+});

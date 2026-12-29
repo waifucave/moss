@@ -1943,11 +1943,12 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     setUpAccountProfile,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
+    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, shutFoldersQuery, parseShutFolders, shutFoldersArgs,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
-  const usage = "usage: moss-core sandbox setup [--force]|first-run --owner <SID>|remove|forget|reset|reap|status [--json]";
+  const usage = "usage: moss-core sandbox setup [--force]|first-run --owner <SID>|remove|uninstall|forget|reset|reap|status [--json]";
   if (process.platform !== "win32") {
     console.error("sandbox setup runs on Windows only");
     process.exitCode = 1;
@@ -2072,6 +2073,17 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           process.exitCode = 1;
           return;
         }
+      }
+      // What the launcher keeps under names of its own is MOSS's to take away again only where it wasn't there before MOSS's first setup.
+      const launcherRecord = launcherRecordPath(programData);
+      if (await readFile(launcherRecord, "utf8").then(() => false, () => true)) {
+        const { readdir, stat } = await import("node:fs/promises");
+        const first = (await readdir(join(markersRoot, "markers")).catch(() => ["?"])).length === 0;
+        const made = {
+          key: first && (await run(["reg", "query", LAUNCHER_KEY])).code !== 0,
+          folder: first && await stat(launcherFolder(programData)).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT"),
+        };
+        await writeFile(launcherRecord, JSON.stringify(made), "utf8").catch((e: Error) => console.error(`sandbox setup: ${launcherRecord} can't be written (${e.message}); a later removal then leaves the launcher's own key and folder`));
       }
       phase("secure the markers folder");
       const markerFile = installMarkerPath(programData, ownerSid);
@@ -2270,6 +2282,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     }
     // The elevated step of the app's setup button (fence/win-first-run.ts): the protected copy, then its `setup`.
     case "first-run": process.exitCode = await (await import("./sandbox-first-run")).runSandboxFirstRun(rest); return;
+    // The last app's uninstaller, as the person; `--owner` is its elevated half (fence/win-uninstall.ts).
+    case "uninstall": process.exitCode = await (await import("./sandbox-uninstall")).runSandboxUninstallCommand(rest); return;
     case "remove": {
       const elevated = (await runT([...NET_SESSION_PROBE])).code === 0;
       if (!elevated) {
@@ -2312,10 +2326,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           process.exitCode = 1;
           return;
         }
-        const { readFile, unlink } = await import("node:fs/promises");
+        const { readFile, readdir, unlink } = await import("node:fs/promises");
+        const { dirname } = await import("node:path");
         const markerFile = installMarkerPath(programData, ownerSid);
         const marker = await readFile(markerFile, "utf8").then((t) => parseInstallMarker(t), () => null);
         const gate = markerAllowsRemove(marker, ownerSid);
+        // Another person of this computer with a setup of their own: what both use stays (the COM block, the launcher's key and folder).
+        const others = otherOwners(await readdir(dirname(markerFile)).catch(() => []), ownerSid);
         if (!gate.ok) {
           console.error(`sandbox remove refused: ${gate.reason}`);
           process.exitCode = 1;
@@ -2352,7 +2369,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         {
           const { readFile: readState } = await import("node:fs/promises");
           const comState = await readState(dcomStatePath(poolStateDir(programData, ownerSid)), "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
-          const out = await runT([...dcomEditArgs("remove", comState)]);
+          const shared = others.length > 0;
+          const out = shared ? { code: 0, out: '{"ok":true}' } : await runT([...dcomEditArgs("remove", comState)]);
           let ok = false;
           let why = `exit ${out.code}`;
           try {
@@ -2365,7 +2383,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             process.exitCode = 1;
             return;
           }
-          console.error("sandbox remove: the COM block is out of the machine's launch restriction");
+          console.error(shared ? "sandbox remove: the COM block stays: another person of this environment has a sandbox of their own" : "sandbox remove: the COM block is out of the machine's launch restriction");
           const reap = await endResetTask(runT, ownerSid, reapTaskName(ownerSid));
           if (reap.code !== 0) { console.error(`sandbox remove: the reap task couldn't be ended and unregistered${reap.out.trim() ? `\n${reap.out.trim().slice(0, 1000)}` : ""}`); process.exitCode = 1; return; }
         }
@@ -2422,6 +2440,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           for (const slot of pool) console.error(`sandbox remove: ${slot.principal}: ended ${accountPids(list.out, slot.principal).length}`);
         };
         await endAll();
+        // The launcher's list of the system folders it shuts to its accounts: it takes one account's entries off them and empties the list, so
+        // the list is given back before each account, or the entries of all but the first would stay.
+        const shut = parseShutFolders((await runT(shutFoldersQuery)).out);
         const sids: string[] = [];
         for (const slot of pool) {
           const { principal, sublayer } = slot;
@@ -2460,6 +2481,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           // The wait stays inside this member's lock: let go, a reset still running from before the task was
           // unregistered could take the account and start a process as it, which would have to be ended again; the
           // marker is gone, so no daemon can lease it either way. Before each try this account is checked once more.
+          if (principalExists && shut.length > 0) await runT([...shutFoldersArgs(shut)]);
           let { code, out } = await runT([...removeArgs(launcher, sublayer, principal)]);
           let retries = 0;
           for (let i = 0; code === SRT_SESSIONS_RUNNING_EXIT && i < 12; i++) {
@@ -2488,15 +2510,17 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
               await runT([...removeDirArgs(profileRoot)]);
               step("profile by hand");
             }
-            if (realUserProfile !== null && commonStartup !== null) {
-              const startups = startupFolders({ profileRoot, realUserProfile, commonStartup });
-              for (const path of startups) await runT([...icaclsRemoveDenyArgs(path, principalSid)]);
-              step("startup folders");
-            }
+          }
+          // The denies on the person's and everyone's Startup folders, whether or not the account had a profile at this moment.
+          if (principalSid !== null && realUserProfile !== null && commonStartup !== null) {
+            const [, ...startups] = startupFolders({ profileRoot: realUserProfile, realUserProfile, commonStartup });
+            for (const path of startups) await runT([...icaclsRemoveDenyArgs(path, principalSid)]);
+            step("startup folders");
           }
           } finally { guard?.release(); }
           console.error(`sandbox remove: ${principal}: removed in ${((Date.now() - memberStarted) / 1000).toFixed(1)} s (${steps.join(", ")} s)`);
         }
+        if (others.length > 0 && shut.length > 0) await runT([...shutFoldersArgs(shut)]); // their accounts are shut out of the same folders
         if (failed) return;
         // The sweep: a profile a rebuild made for a member after its account went (its ProfileList entry and folder,
         // never a temporary profile) is deleted, so remove leaves nothing of a sandbox account behind.
@@ -2515,7 +2539,21 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         await unlink(markerFile).catch(() => {});
         // The pool's state goes with it (its folder is administrators', made by setup).
-        await (await import("node:fs/promises")).rm(poolStateDir(programData, ownerSid), { recursive: true, force: true }).catch(() => {});
+        const { rm } = await import("node:fs/promises");
+        await rm(poolStateDir(programData, ownerSid), { recursive: true, force: true }).catch(() => {});
+        // The last setup on this computer: the launcher's own key and folder go too, where setup's record says they came with MOSS and nothing is
+        // kept in them any more (another program may use the same launcher).
+        if (others.length === 0) {
+          const recordFile = launcherRecordPath(programData);
+          const made = parseLauncherRecord(await readFile(recordFile, "utf8").catch(() => null));
+          const key = made.key ? await runT([...launcherKeyRemoveArgs()]) : null;
+          const folder = made.folder ? removeEmptyFolders([launcherFolder(programData)]) : [];
+          for (const [what, state] of [[LAUNCHER_KEY, key === null ? "it was there before MOSS, or setup kept no record" : key.code === 0 ? null : key.out.trim().slice(0, 200) || `exit ${key.code}`],
+            [launcherFolder(programData), !made.folder ? "it was there before MOSS, or setup kept no record" : folder.length > 0 ? "something is kept in it" : null]] as const) {
+            console.error(state === null ? `sandbox remove: ${what} is gone` : `sandbox remove: ${what} stays: ${state}`);
+          }
+          await rm(recordFile, { force: true }).catch(() => {});
+        }
         console.error(`sandbox remove: done in ${((Date.now() - removeStarted) / 1000).toFixed(1)} s`);
         console.log("Bash's fence is removed");
         return;
@@ -2530,7 +2568,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       if (problem !== null) { console.log("nothing to forget: the launcher isn't installed"); return; }
       let failed = false;
       for (const argv of [[launcher, "acl", "forget", "--all"], [launcher, "profile", "forget"]]) {
-        const r = await run(argv);
+        const { result: r } = await retryWhileBusy(() => run(argv), { budgetMs: 60_000, say: (line) => console.error(`sandbox forget: ${line}`) });
         if (r.code !== 0) { failed = true; console.error(`sandbox forget: ${argv.slice(1).join(" ")} exited ${r.code}${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); }
       }
       process.exitCode = failed ? SANDBOX_EXIT.FAILED : SANDBOX_EXIT.OK;
