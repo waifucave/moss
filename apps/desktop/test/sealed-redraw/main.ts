@@ -19,14 +19,14 @@ if(kind==="covered"){const o=document.createElement("div");o.id="over";document.
 function arrive(){document.querySelector("iframe").style.top="10px"}</script>`;
 // The page's own observer, as buttonPage's.
 const PAGE = `<!doctype html><meta charset=utf-8><style>body{margin:0}</style><button class="seal-button" style="width:84px;height:35px">Allow</button><script>
-new IntersectionObserver((es)=>{const e=es[es.length-1];fetch("redraw-page://said/?ratio="+e.intersectionRatio+"&seen="+(e.intersectionRatio>=1&&e.isVisible===true?1:0));},{threshold:[0,.25,.5,.75,1],trackVisibility:true,delay:200}).observe(document.querySelector(".seal-button"));</script>`;
+new IntersectionObserver((es)=>{const e=es[es.length-1];fetch("/said?ratio="+e.intersectionRatio+"&seen="+(e.intersectionRatio>=1&&e.isVisible===true?1:0));},{threshold:[0,.25,.5,.75,1],trackVisibility:true,delay:200}).observe(document.querySelector(".seal-button"));</script>`;
 
 void app.whenReady().then(async () => {
   let said: { ratio: number; seen: boolean }[] = [];
   protocol.handle("redraw-root", () => html(ROOT));
   protocol.handle("redraw-page", (r) => {
     const u = new URL(r.url);
-    if (u.host !== "said") return html(PAGE);
+    if (u.pathname !== "/said") return html(PAGE);
     said.push({ ratio: Number(u.searchParams.get("ratio")), seen: u.searchParams.get("seen") === "1" });
     return new Response("");
   });
