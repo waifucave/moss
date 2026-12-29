@@ -37,7 +37,7 @@
     "moss.screen-view.dynamic.openFailed": "{computer}の画面を開けませんでした。",
     "moss.screen-view.said.locked": "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。",
     "moss.screen-view.said.back": "映像が戻りました。",
-    "moss.screen-view.said.noEncoder": "このWindowsにはH.264動画エンコーダーがありません（Media Feature PackのないNエディション）。Media Feature Packをインストールすると映像が滑らかになります。",
+    "moss.screen-view.said.noEncoder": "このWindows（Nエディション）にはH.264動画エンコーダーがありません。Media Feature Packを入れると映像が滑らかになります。",
     "moss.screen-view.said.encoderFailed": "H.264動画エンコーダーを開始できなかったため、画面を静止画で送っています。",
     "moss.screen-view.said.resizeFailed": "ディスプレイのサイズが変わり、動画エンコーダーが対応できなかったため、画面を静止画で送っています。",
     "moss.screen-view.said.refused": "管理者として実行中のウィンドウか、Windowsのセキュリティ画面のため、ここからは操作できません。",
