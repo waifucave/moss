@@ -285,6 +285,12 @@ describe("a bot's tool calls through the broker", () => {
     expect(resolveSessionPath("a.md", scratch, homedir())).toBe(join(scratch, "a.md"));
   });
 
+  test("oversized input cannot turn a line in a value into another field", () => {
+    const show = (msg: object) => botToolRequest(ctx, "user", "Send", { ...msg, tail: Array(32_000).fill(1) }).fields.detail;
+    expect(show({ msg: "Hi\nRecipient · Bob" }) === undefined).toBe(false);
+    expect(JSON.stringify(show({ msg: "Hi\nRecipient · Bob" })) === JSON.stringify(show({ msg: "Hi", recipient: "Bob" }))).toBe(false);
+  });
+
   test("long tool values keep both ends, count the middle and leave the other fields readable", () => {
     const input = { content: "first" + "x".repeat(80_000) + "last", nested: { path: "other" } };
     const detail = botToolRequest(ctx, "user", "Write", input).fields.detail!;

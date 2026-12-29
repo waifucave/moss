@@ -50,21 +50,31 @@ function keysOf(o: Readonly<Record<string, unknown>>): string[] {
   return [...lead, ...Object.keys(o).filter((k) => !lead.includes(k)).sort(byUnits)];
 }
 
-function flatten(v: unknown, at: string, depth: number, out: { label: string; value: string }[]): void {
-  if (isScalar(v)) { out.push({ label: at === "" ? "Value" : at, value: scalar(v) }); return; }
+function flatten(v: unknown, at: string, depth: number, out: { label: string; value: string }[], input = false): void {
+  const here = at === "" ? "Value" : at;
+  if (isScalar(v)) {
+    const kind = input && typeof v !== "string" ? ` [${v === null ? "null" : typeof v}]` : "";
+    out.push({ label: here + kind, value: scalar(v) });
+    return;
+  }
   const under = (l: string): string => (at === "" ? l : `${at} › ${l}`);
   if (Array.isArray(v)) {
-    if (v.length === 0) out.push({ label: at === "" ? "Value" : at, value: "None" });
-    else if (v.every(isScalar)) out.push({ label: at === "" ? "Value" : at, value: v.map(scalar).join("\n") });
+    if (v.length === 0) out.push({ label: input ? here + " []" : here, value: "None" });
+    else if (!input && v.every(isScalar)) out.push({ label: at === "" ? "Value" : at, value: v.map(scalar).join("\n") });
     else if (depth >= MAX_DEPTH) out.push({ label: at, value: JSON.stringify(v) });
-    else v.forEach((x, i) => flatten(x, under(String(i + 1)), depth + 1, out));
+    else v.forEach((x, i) => flatten(x, input ? `${here} [${i + 1}]` : under(String(i + 1)), depth + 1, out, input));
     return;
   }
   const o = v as Record<string, unknown>;
   const keys = keysOf(o);
-  if (keys.length === 0) out.push({ label: at === "" ? "Value" : at, value: "None" });
+  if (keys.length === 0) out.push({ label: input ? here + " {}" : here, value: "None" });
   else if (depth >= MAX_DEPTH) out.push({ label: at, value: JSON.stringify(o) });
-  else for (const k of keys) flatten(o[k], under(humanLabel(k)), depth + 1, out);
+  else for (const k of keys) {
+    // Only the canonical snake_case spelling becomes words. Quote other keys verbatim,
+    // including camelCase and punctuation that could read as part of the path or type.
+    const key = input && !/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(k) ? JSON.stringify(k) : humanLabel(k);
+    flatten(o[k], under(key), depth + 1, out, input);
+  }
 }
 
 /** A value as rows: every leaf with the way to it. */
@@ -142,7 +152,9 @@ export function readableInput(v: SealedValue): SealedValue {
   try {
     const o: unknown = JSON.parse(v.code);
     if (o === null || typeof o !== "object" || Array.isArray(o)) return v;
-    return { type: "rows", rows: readableRows(o) };
+    const rows: { label: string; value: string }[] = [];
+    flatten(o, "", 0, rows, true);
+    return { type: "rows", rows };
   } catch { return v; }
 }
 

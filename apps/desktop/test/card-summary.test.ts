@@ -175,7 +175,8 @@ describe("the fallback card", () => {
     // The whole sealed input stays on the card, for whoever opens it.
     expect(page).toContain("<dt>Old string</dt><dd><bdi>a\nb</bdi></dd>");
     expect(page).toContain("<dt>New string</dt><dd><bdi>a\nc</bdi></dd>");
-    expect(page).not.toContain("old_string");
+    expect(page.split('class="all exact"')[0]).not.toContain("old_string");
+    expect(page).toContain("&quot;old_string&quot;");
     // Deny, then Always allow, then Approve last.
     expect(page.indexOf('data-option="deny"')).toBeLessThan(page.indexOf('data-option="always"'));
     expect(page.indexOf('data-option="always"')).toBeLessThan(page.indexOf('data-option="approve"'));
@@ -381,4 +382,9 @@ describe("a paired environment's sealed tool card", () => {
     expect(s).toMatchObject({ who: "Alpha", verb: "read a file on Beta", target: "home/Beta/file" });
     expect(previewHtml(s)).toBe("");
   });
+});
+
+test("a nested message and a recipient never share a preview", () => {
+  const preview = (msg: unknown) => summarize({ kind: "tool", fields: { what: { type: "text", text: "Send" }, detail: { type: "code", language: "json", code: JSON.stringify({ msg }) } } })!.preview;
+  expect(preview({ text: "Hello To · bob" })).not.toEqual(preview({ text: "Hello", to: "bob" }));
 });

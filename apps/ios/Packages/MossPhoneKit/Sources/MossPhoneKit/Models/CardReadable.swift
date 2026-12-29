@@ -94,25 +94,36 @@ enum CardReadable {
         }
     }
 
-    static func rows(_ v: JSONValue) -> [SealedValue.Row] {
+    static func rows(_ v: JSONValue, input: Bool = false) -> [SealedValue.Row] {
         var out: [SealedValue.Row] = []
         func add(_ v: JSONValue, _ at: String, _ depth: Int) {
             let here = at.isEmpty ? "Value" : at
             func under(_ l: String) -> String { at.isEmpty ? l : "\(at) › \(l)" }
             switch v {
             case .array(let a):
-                if a.isEmpty { out.append(.init(label: here, value: "None")) }
-                else if a.allSatisfy(\.isScalar) { out.append(.init(label: here, value: a.map(scalar).joined(separator: "\n"))) }
+                if a.isEmpty { out.append(.init(label: input ? here + " []" : here, value: "None")) }
+                else if !input && a.allSatisfy(\.isScalar) { out.append(.init(label: here, value: a.map(scalar).joined(separator: "\n"))) }
                 else if depth >= maxDepth { out.append(.init(label: here, value: json(v))) }
-                else { for (i, x) in a.enumerated() { add(x, under(String(i + 1)), depth + 1) } }
+                else { for (i, x) in a.enumerated() { add(x, input ? "\(here) [\(i + 1)]" : under(String(i + 1)), depth + 1) } }
             case .object(let o):
-                if o.isEmpty { out.append(.init(label: here, value: "None")) }
+                if o.isEmpty { out.append(.init(label: input ? here + " {}" : here, value: "None")) }
                 else if depth >= maxDepth { out.append(.init(label: here, value: json(v))) }
                 else {
                     let lead = keyOrder.filter { o[$0] != nil }
-                    for k in lead + o.keys.filter({ !lead.contains($0) }).sorted(by: byUnits) { add(o[k]!, under(humanLabel(k)), depth + 1) }
+                    for k in lead + o.keys.filter({ !lead.contains($0) }).sorted(by: byUnits) {
+                        let key = input && k.wholeMatch(of: #/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/#) == nil ? json(.string(k)) : humanLabel(k)
+                        add(o[k]!, under(key), depth + 1)
+                    }
                 }
-            default: out.append(.init(label: here, value: scalar(v)))
+            default:
+                let kind: String
+                switch v {
+                case .bool: kind = " [boolean]"
+                case .integer, .number: kind = " [number]"
+                case .null: kind = " [null]"
+                default: kind = ""
+                }
+                out.append(.init(label: input ? here + kind : here, value: scalar(v)))
             }
         }
         add(v, "", 0)
@@ -152,7 +163,7 @@ enum CardReadable {
     /// engine clips a very long input) stays the code it is.
     static func input(_ v: SealedValue) -> SealedValue {
         guard case .code(let c, "json") = v, let o = JSONValue(json: c), case .object = o else { return v }
-        return .rows(rows(o))
+        return .rows(rows(o, input: true))
     }
 
     /// What a card carries that this phone has no name for: a part of the card itself, or something said of one of its answers or

@@ -94,6 +94,7 @@ public struct CardView: View {
     private var boxed = false
     func inTheBox() -> Self { var copy = self; copy.boxed = true; return copy }
     /// "Show everything": the fields the sentence already says, and a title it stands for.
+    @State private var exact = false
     @State private var everything = false
     /// Details opened or closed by a press.
     @State private var pressedDetails: Bool?
@@ -173,6 +174,12 @@ public struct CardView: View {
                 if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: !card.saysItself(name)) }
             }
             if hasDetails { details }
+            if case .code(let code, "json")? = card.fields["detail"] {
+                DisclosureGroup(isExpanded: $exact) {
+                    whole(Sealed.visible(code)).font(.system(.footnote, design: .monospaced))
+                } label: { Text(phoneText("Show exact input")).font(.callout) }
+                .tint(.primary)
+            }
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }
             if let note {
                 VStack(alignment: .leading, spacing: 8) {

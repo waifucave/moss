@@ -47,6 +47,7 @@
     "moss.card.folder": "Folder",
     "moss.card.file": "File",
     "moss.card.detail": "Everything it sends",
+    "moss.card.exactInput": "Show exact input",
     "moss.card.details": "Details",
     "moss.card.expires": "Expires",
     "moss.card.rule": "What Always would keep",

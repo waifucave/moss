@@ -155,6 +155,29 @@ test("a tool's sealed details show every input row in the field and the whole ca
     expect(html).toContain("<dt>File path</dt><dd><bdi>/work/a</bdi></dd>");
     expect(html).toContain("<dt>Options › Old string</dt><dd><bdi>&lt;first&gt;</bdi></dd>");
     expect(html).toContain("<dt>Options › New string</dt><dd><bdi>last</bdi></dd>");
-    expect(html).not.toContain("&quot;file_path&quot;");
+    expect(html.split('class="all exact"')[0]).not.toContain("&quot;file_path&quot;");
   }
+});
+
+test("a tool input keeps types, keys and nested values distinct, with its exact text one press away", () => {
+  const options = [{ id: "approve", kind: "approve" as const, label: "Approve" }, { id: "deny", kind: "deny" as const, label: "Deny" }];
+  const show = (raw: unknown) => {
+    const value = { type: "code" as const, language: "json", code: JSON.stringify(raw) };
+    const shared = { cardId: "card_x", token: TOKEN };
+    const html = ownCardPage({ ...shared, origin: "user", issuedAt: 0, expiresAt: null, fields: { detail: value }, options });
+    const field = fieldPage({ ...shared, field: "detail", value });
+    return { html, field, rows: field.match(/<dl[^>]*>[\s\S]*?<\/dl>/)?.[0] };
+  };
+  for (const [a, b] of [
+    [{ to: ["a", "b"] }, { to: "a\nb" }], [{ to: null }, { to: "None" }], [{ to: true }, { to: "Yes" }],
+    [{ to: 1 }, { to: "1" }], [{ old_string: "a" }, { oldString: "a" }],
+    [{ msg: { text: "Hello To · bob" } }, { msg: { text: "Hello", to: "bob" } }],
+  ]) {
+    const x = show(a), y = show(b);
+    expect(x.rows).toBeDefined();
+    expect(x.rows).not.toEqual(y.rows);
+    expect(x.html === y.html).toBe(false);
+    for (const html of [x.html, x.field]) expect(html.includes("<summary>Show exact input</summary>")).toBe(true);
+  }
+  expect(show({ old_string: "<tag>" }).field).toContain("{&quot;old_string&quot;:&quot;&lt;tag&gt;&quot;}");
 });

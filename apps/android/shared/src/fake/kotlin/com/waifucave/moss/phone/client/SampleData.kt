@@ -645,6 +645,10 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             "file" to card(2, "tool", "Change a file?", "Alpha wants to write your packing list.",
                 mapOf("paths" to SealedValue.Code("/home/ada/Documents/packing.txt"), "reason" to SealedValue.Text("This file is outside the folders its tools may write to.")),
                 listOf(CardOption("once", CardOption.Kind.approve, "Just this file"), CardOption("folder", CardOption.Kind.approve, "Any file in Documents"), CardOption("deny", CardOption.Kind.deny, "Deny")), listOf("paths")),
+            "input" to card(7, "tool", "Use Notes?", "Alpha wants to add a note called Pasta.", mapOf("detail" to SealedValue.Rows(listOf(
+                SealedValue.Row("Title", "Pasta"), SealedValue.Row("Tags [1]", "food"), SealedValue.Row("Tags [2]", "fast"),
+                SealedValue.Row("When › Day [number]", "3"), SealedValue.Row("When › Repeat [boolean]", "Yes"),
+            ))), two(), listOf("detail")).copy(exactInput = """{"title":"Pasta","tags":["food","fast"],"when":{"day":3,"repeat":true}}"""),
             "mail" to card(3, "tool", "Send an email?", "Ember wants to send the answer to your dentist.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("To", "The practice"), SealedValue.Row("Subject", "Tuesday at 11")))), two("Send", "Don't send"), emptyList()),
             "delete" to card(4, "change", "Delete a bot?", "Alpha wants to delete Fern for good. It can't be undone.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Fern")))), two("Delete", "Keep"), emptyList()),
             "plugin" to card(5, "plugin-ok", "Turn on a plugin?", "Alpha wants to turn on Office, which works with documents.", mapOf("source" to SealedValue.Text("From the plugins of MOSS")), two("Turn on", "Don't"), emptyList(),

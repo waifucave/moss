@@ -80,8 +80,10 @@ object Decode {
                     acts = if (s["acts"] == null) null else s["acts"].arr().mapNotNull { it.str() }, words = text(s["words"])?.ifBlank { null }?.let(clean))
             }
         }
+        val detail = o["fields"]["detail"]
+        val exact = if (detail["type"].str() == "code" && detail["language"].str() == "json") detail["code"].str()?.let(clean) else null
         return Card(
-            id = id, kind = o["kind"].str() ?: "", computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
+            exactInput = exact, id = id, kind = o["kind"].str() ?: "", computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
             issuedAt = o["issuedAt"].long() ?: 0, expiresAt = o["expiresAt"].long() ?: Long.MAX_VALUE, hash = hash, fields = fields, options = options,
             children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(), away = o["away"].str()?.let(clean),
         )

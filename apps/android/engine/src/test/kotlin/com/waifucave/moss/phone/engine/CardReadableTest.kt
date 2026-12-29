@@ -21,6 +21,19 @@ import org.junit.Test
  * `CardDrawingTest`, in the shared module.
  */
 class CardReadableTest {
+    @Test fun exactInputKeepsTypesAndSpelling() {
+        fun read(code: String) = Decode.card("""{"id":"test","kind":"tool","fields":{"detail":{"type":"code","language":"json","code":${kotlinx.serialization.json.JsonPrimitive(code)}}},"options":[{"id":"deny","kind":"deny","label":"Deny"}]}""", "h")!!
+        for ((one, other) in listOf(
+            """{"to":["a","b"]}""" to """{"to":"a\nb"}""",
+            """{"to":null}""" to """{"to":"None"}""",
+            """{"to":true}""" to """{"to":"Yes"}""",
+            """{"old_string":"a"}""" to """{"oldString":"a"}""",
+        )) {
+            assertEquals(one, read(one).exactInput)
+            assertTrue(read(one).fields["detail"] != read(other).fields["detail"])
+        }
+    }
+
     @Test fun everyCardIsReadWhole() {
         val file = Decode.parse(File("../../../packages/core/test/approvals/engine-cards.json").readText())!!.jsonObject
         val entries = (file.getValue("engine") as JsonArray) + (file.getValue("invented") as JsonArray)

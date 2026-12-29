@@ -2746,19 +2746,23 @@
       "type": "rows",
       "rows": [
        {
-        "label": "Tags",
-        "value": "food\nfast"
+        "label": "Tags [1]",
+        "value": "food"
+       },
+       {
+        "label": "Tags [2]",
+        "value": "fast"
        },
        {
         "label": "Title",
         "value": "Pasta"
        },
        {
-        "label": "When › Day",
+        "label": "When › Day [number]",
         "value": "3"
        },
        {
-        "label": "When › Repeat",
+        "label": "When › Repeat [boolean]",
         "value": "Yes"
        }
       ]

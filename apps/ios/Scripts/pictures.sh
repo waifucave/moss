@@ -693,6 +693,8 @@ for AP in light dark; do
     done
     for colour in mint ink; do shoot $AP moss $MOSS "card-kind-0-$colour" -screen conversation -scenario cardKinds -open alpha -kind 0 -kindColour "$colour"; done
   fi
+  shoot $AP moss $MOSS card-input -screen conversation -scenario cardKinds -open alpha -kind 5 -kindColour ink
+  shoot $AP moss $MOSS card-input-largest -screen conversation -scenario cardKinds -open alpha -kind 5 -kindColour ink -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS files-kept-largest -screen conversation -scenario keptFiles -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS library -screen conversation -scenario keptFiles -open alpha -settingsTab library
   shoot $AP moss $MOSS library-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

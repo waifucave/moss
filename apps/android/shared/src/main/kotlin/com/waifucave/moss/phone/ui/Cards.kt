@@ -374,6 +374,13 @@ fun CardView(
                 if (left > 0) Text(phoneText("Expires in {0} min", maxOf(1, left / 60)), style = MossType.caption, color = c.quiet)
             }
         }
+        card.exactInput?.let { code ->
+            var exact by remember(card.id, card.hash) { mutableStateOf(false) }
+            TextButton(onClick = { exact = !exact }, contentPadding = PaddingValues(0.dp)) {
+                Text(phoneText(if (exact) "Show less" else "Show exact input"), style = MossType.body, color = c.quiet)
+            }
+            if (exact) Whole(Sealed.visible(code), MossType.footnote.copy(fontFamily = FontFamily.Monospace))
+        }
         // A plugin OK's checkboxes, one per child, last in the values (so passed, and scrolled past, on the way to the
         // buttons), as the desktop draws them: a ticked one is covered by Allow. More than eight are cut like a list.
         if (card.children.isNotEmpty()) {

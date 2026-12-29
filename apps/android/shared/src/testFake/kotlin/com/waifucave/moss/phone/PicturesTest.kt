@@ -359,6 +359,8 @@ val PICTURES = listOf(
     moss("chat-question", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
     moss("chat-question-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren"), fontScale = 2f),
     moss("chat-question-answered", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
+    moss("kind-input-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f),
+    moss("kind-input-details", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Show exact input"),
     moss("kind-command-details", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Details"),
     moss("kind-command-black", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("kind-command-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f),

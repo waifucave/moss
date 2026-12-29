@@ -581,6 +581,7 @@ data class Card(
     val accessRow: String? = null,
     /** The environment that takes the answer, while it can't be reached. */
     val away: String? = null,
+    val exactInput: String? = null,
 ) {
     /**
      * Why this card can't be approved here, in one line, or null. Only a card that is broken: no answer to give, an answer or a box

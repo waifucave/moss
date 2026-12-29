@@ -815,13 +815,13 @@
 "Default model" = "Default model";
 "Delete" = "Delete";
 "Delete a file?" = "Delete a file?";
+"Delete a note?" = "Delete a note?";
+"Delete a routine?" = "Delete a routine?";
 "Delete files?" = "Delete files?";
 "Delete forward" = "Delete forward";
 "Delete message" = "Delete message";
 "Delete note" = "Delete note";
 "Delete routine" = "Delete routine";
-"Delete a routine?" = "Delete a routine?";
-"Delete a note?" = "Delete a note?";
 "Delete this routine?" = "Delete this routine?";
 "Delete {0}?" = "Delete {0}?";
 "Delete %@?" = "Delete %1$@?";
@@ -2526,6 +2526,7 @@
 "Show everything" = "Show everything";
 "Show everything this approves" = "Show everything this approves";
 "Show everything to read the full command." = "Show everything to read the full command.";
+"Show exact input" = "Show exact input";
 "Show fewer" = "Show fewer";
 "Show its pairing code and pair it again." = "Show its pairing code and pair it again.";
 "Show its sessions" = "Show its sessions";

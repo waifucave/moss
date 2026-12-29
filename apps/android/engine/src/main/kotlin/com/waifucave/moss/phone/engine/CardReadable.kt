@@ -17,6 +17,7 @@ import kotlinx.serialization.json.booleanOrNull
 internal object CardReadable {
     /** The input keys a tool's call is read in first; the rest follow by name, as on every other screen. */
     private val KEY_ORDER = listOf("file_path", "path", "command", "url", "query", "description", "old_string", "new_string", "content")
+    private val INPUT_KEY = Regex("[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
     private const val MAX_DEPTH = 12
     private val CARD_KEYS = setOf("id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say", "access", "accessRow", "away")
     private val PICTURES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
@@ -31,25 +32,33 @@ internal object CardReadable {
     }
 
     /** A value as rows: every leaf with the way to it ("Address › City"). */
-    fun rows(v: JsonElement, clean: (String) -> String): List<SealedValue.Row> {
+    fun rows(v: JsonElement, clean: (String) -> String, input: Boolean = false): List<SealedValue.Row> {
         val out = mutableListOf<SealedValue.Row>()
         fun add(e: JsonElement, at: String, depth: Int) {
             val here = at.ifEmpty { "Value" }
             fun under(l: String) = if (at.isEmpty()) l else "$at › $l"
             when (e) {
-                is JsonPrimitive -> out += SealedValue.Row(here, clean(scalar(e)))
+                is JsonPrimitive -> {
+                    val kind = when {
+                        !input || e.isString -> ""
+                        e is JsonNull -> " [null]"
+                        e.booleanOrNull != null -> " [boolean]"
+                        else -> " [number]"
+                    }
+                    out += SealedValue.Row(here + kind, clean(scalar(e)))
+                }
                 is JsonArray -> when {
-                    e.isEmpty() -> out += SealedValue.Row(here, "None")
-                    e.all { it is JsonPrimitive } -> out += SealedValue.Row(here, e.joinToString("\n") { clean(scalar(it as JsonPrimitive)) })
+                    e.isEmpty() -> out += SealedValue.Row(if (input) "$here []" else here, "None")
+                    !input && e.all { it is JsonPrimitive } -> out += SealedValue.Row(here, e.joinToString("\n") { clean(scalar(it as JsonPrimitive)) })
                     depth >= MAX_DEPTH -> out += SealedValue.Row(here, clean(e.toString()))
-                    else -> e.forEachIndexed { i, x -> add(x, under((i + 1).toString()), depth + 1) }
+                    else -> e.forEachIndexed { i, x -> add(x, if (input) "$here [${i + 1}]" else under((i + 1).toString()), depth + 1) }
                 }
                 is JsonObject -> when {
-                    e.isEmpty() -> out += SealedValue.Row(here, "None")
+                    e.isEmpty() -> out += SealedValue.Row(if (input) "$here {}" else here, "None")
                     depth >= MAX_DEPTH -> out += SealedValue.Row(here, clean(e.toString()))
                     else -> {
                         val lead = KEY_ORDER.filter { it in e }
-                        for (k in lead + e.keys.filter { it !in lead }.sorted()) add(e.getValue(k), under(clean(humanLabel(k))), depth + 1)
+                        for (k in lead + e.keys.filter { it !in lead }.sorted()) add(e.getValue(k), under(clean(if (input && !INPUT_KEY.matches(k)) JsonPrimitive(k).toString() else humanLabel(k))), depth + 1)
                     }
                 }
             }
@@ -75,7 +84,7 @@ internal object CardReadable {
             "code" -> o["code"].string()?.takeIf { only("type", "code", "language") && (o["language"] == null || o["language"].string() != null) }?.let { code ->
                 val language = o["language"].string()
                 val input = if (language == "json") Decode.parse(code) as? JsonObject else null
-                return if (input != null) SealedValue.Rows(rows(input, clean)) else SealedValue.Code(clean(code), language)
+                return if (input != null) SealedValue.Rows(rows(input, clean, input = true)) else SealedValue.Code(clean(code), language)
             }
             "list" -> (o["items"] as? JsonArray)?.takeIf { a -> only("type", "items") && a.all { it.string() != null } }?.let { a -> return SealedValue.ListOf(a.map { clean(it.string()!!) }) }
             "rows" -> (o["rows"] as? JsonArray)?.takeIf { only("type", "rows") }?.let { a ->

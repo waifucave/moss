@@ -147,7 +147,13 @@ function valueHtml(escaped: string): string {
 }
 
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
-export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>>; /** The card asks with its title: that is its question. */ titled?: boolean }): string {
+function exactInput(raw: unknown, language?: string): string {
+  const value = readableValue(raw);
+  if (value.type !== "code" || value.language !== "json") return "";
+  return `<details class="all exact"><summary>${esc(cardWord("Show exact input", language))}</summary><pre class="code"><code>${esc(sealedEscape(value.code))}</code></pre></details>`;
+}
+
+export function fieldPage(input: { language?: string; cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>>; /** The card asks with its title: that is its question. */ titled?: boolean }): string {
   const drawn = readableValue(input.value);
   const titled = input.titled === true, field = input.field;
   const body = drawn.type === "picture" ? pictureHtml(drawn) : ((value: SealedValue) => {
@@ -158,7 +164,7 @@ export function fieldPage(input: { cardId: string; token: string; field: string;
     if (input.value.type === "list" && field === "detail" && input.value.items.length === 1) return `<p class="text">${esc(sealedEscape(input.value.items[0]!))}</p>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-  })(readableInput(drawn));
+  })(readableInput(drawn)) + exactInput(drawn, input.language);
   return page(input, input.field === "reason" ? CUT_LOOK + body : body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
@@ -469,6 +475,7 @@ export function ownCardPage(input: {
           : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };
+  const exact = fields.map(name => exactInput(input.fields[name], input.language)).join("");
   const bits = fields.map((name) => bit(name, at(name))).join("\n");
   // Deny first, then an "always" approve, then the plain approve last, where the eye ends.
   const kids = drawChildren(input.children);
@@ -693,7 +700,7 @@ ${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-
   }
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
 <header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
-${pairHtml ?? `${preview}\n${all}`}
+${pairHtml ?? `${preview}\n${all}${exact}`}
 ${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>

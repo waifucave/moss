@@ -47,6 +47,7 @@
     "moss.card.folder": "フォルダ",
     "moss.card.file": "ファイル",
     "moss.card.detail": "送信する内容",
+    "moss.card.exactInput": "入力をそのまま表示",
     "moss.card.details": "詳細",
     "moss.card.expires": "有効期限",
     "moss.card.rule": "「常に許可」で保存するルール",

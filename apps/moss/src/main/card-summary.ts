@@ -8,7 +8,7 @@
  *
  *  Pure: the tests drive all of it under Bun. */
 
-import { isProse, readableRows, type CardSay } from "@waifucave/moss-protocol";
+import { isProse, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 
 /** The most lines of a diff side, a command or a file's start one preview shows before it says the rest is hidden. */
@@ -355,9 +355,8 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
   } else if (input !== undefined) {
     const entries = Object.entries(input);
     const rows = entries.slice(0, PREVIEW_ROWS).map(([k, v]) => {
-      const text = v !== null && typeof v === "object"
-        ? readableRows(v).map(r => r.label + " · " + r.value).join("\n")
-        : typeof v === "string" ? v : String(v);
+      // Keep boundaries inside nested input. Words in a message cannot introduce another field.
+      const text = typeof v === "string" ? v : JSON.stringify(v) ?? "";
       const one = text.replace(/\s+/g, " ");
       const c = clipLine(one);
       return { label: k, value: c.text, cut: c.cut || one.length < text.length };

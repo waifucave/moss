@@ -1,6 +1,6 @@
 // The path cut of a card line (src/main/card-summary.ts, MOSS's copy of MOSS Code's): the separator is the path's own shape.
 import { describe, expect, test } from "bun:test";
-import { shortenPath, underHome } from "../src/main/card-summary";
+import { summarize, shortenPath, underHome } from "../src/main/card-summary";
 
 describe("a long path", () => {
   test("a POSIX path is cut as before", () => {
@@ -21,4 +21,9 @@ describe("a long path", () => {
     expect(underHome("C:\\Users\\me\\Documents\\a.md", "C:\\Users\\me")).toBe("~\\Documents\\a.md");
     expect(underHome("C:\\Users\\me", "C:\\Users\\me\\")).toBe("~");
   });
+});
+
+test("a nested message and a recipient never share a preview", () => {
+  const preview = (msg: unknown) => summarize({ kind: "tool", fields: { what: { type: "text", text: "Send" }, detail: { type: "code", language: "json", code: JSON.stringify({ msg }) } } })!.preview;
+  expect(preview({ text: "Hello To · bob" })).not.toEqual(preview({ text: "Hello", to: "bob" }));
 });

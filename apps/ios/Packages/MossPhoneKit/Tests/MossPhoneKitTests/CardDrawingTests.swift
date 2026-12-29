@@ -7,6 +7,21 @@ import XCTest
 /// card, field or shape is in it before it reaches a phone: each is drawn whole, each field under its heading with all it holds, and
 /// each answer is a button that answers.
 final class CardDrawingTests: XCTestCase {
+    func testExactInputKeepsTypesAndSpelling() throws {
+        for (one, other) in [
+            (#"{"to":["a","b"]}"#, #"{"to":"a\nb"}"#),
+            (#"{"to":null}"#, #"{"to":"None"}"#),
+            (#"{"to":true}"#, #"{"to":"Yes"}"#),
+            (#"{"old_string":"a"}"#, #"{"oldString":"a"}"#)
+        ] {
+            let code = SealedValue.code(one, language: "json")
+            let json = try JSONSerialization.data(withJSONObject: ["id": "test", "kind": "tool", "fields": ["detail": ["type": "code", "language": "json", "code": one]], "options": [["id": "deny", "kind": "deny", "label": "Deny"]]])
+            let card = try XCTUnwrap(Card.read(json: String(decoding: json, as: UTF8.self)))
+            XCTAssertEqual(card.fields["detail"], code)
+            XCTAssertNotEqual(card.shown("detail"), CardReadable.input(.code(other, language: "json")))
+        }
+    }
+
     func testARowPreviewNamesBothEndsAndCountsTheMiddle() {
         let preview = Sealed.rowPreview("abcd" + String(repeating: "日", count: 40) + "wxyz", limit: 8)
         XCTAssertTrue(preview.hasPrefix("abcd") && preview.hasSuffix("wxyz") && preview.contains("40"))

@@ -6,7 +6,7 @@
 //   * A command that looks like it carries a credential is never offered "always" (`looksCredentialBearing`), and a
 //     saved rule keeps only a hash of its key and a scrubbed display string (`ruleKeyHash`, `ruleDisplay`), never
 //     the raw command.
-import { readableRows, type SealedValue } from "@waifucave/moss-protocol";
+import type { SealedValue } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
 
 /** What hides or reorders text: every control and format character (`Cc`, `Cf`: the bidi marks, embeddings,
@@ -122,6 +122,7 @@ export function cardInput(input: Record<string, unknown>, max: number): SealedVa
     if (code.length <= max) return json(code);
   }
   // Even the keys or the number of items exceed the field. Keep both ends of the readable list.
-  const lines = readableRows(plain).map(r => `${r.label} · ${r.value}`).join("\n");
+  const lines = Object.entries(plain as Record<string, unknown>)
+    .map(([key, value]) => `${JSON.stringify(key)} · ${JSON.stringify(value)}`).join("\n");
   return { type: "code", language: "text", code: cardEnds(shownCode(lines), max) };
 }
