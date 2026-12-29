@@ -31,8 +31,8 @@ Your devices talk to each other over one encrypted link per pair, directly where
 
 Each change asks you on a card first.
 
-- **Remove**, beside another device, puts it out of the group. Your devices that are on cut their links to it at once, and one that is off does so as soon as it is back and hears of it. Do this for a lost phone or an environment you no longer use.
+- **Remove**, beside another device, puts it out of the group. Your devices that are on cut their links to it at once, and one that is off does so as soon as it is back and hears of it: from the others, or from your account where it is signed in. Do this for a lost phone or an environment you no longer use.
 - **Leave**, beside the device you are on, takes that one out.
 - **Transfer main**, beside the main environment, makes another environment the main one. While you have other environments, the main one can leave or be removed only after that.
 
-A device that is out can come back by being paired again. Keys and sign-ins it already had can't be taken back from a lost device: change those at their providers.
+A device that is out can come back by being paired again. One you removed comes back as a new device: a phone makes itself a new key when you pair it, and a removed environment signs out, restarts MOSS once and then has one. It keeps its name and settings. Until it has restarted, a pairing says so; pair it again a moment later. Keys and sign-ins it already had can't be taken back from a lost device: change those at their providers.

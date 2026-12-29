@@ -4,6 +4,7 @@
 // and tool.setPermission, show the declared default and are worded apart; a key typed in Settings reaches the engine
 // once and is never drawn back; a bot's page edits its record; and a bot's plugin settings are drawn from schemas this
 // file makes up (two plugins nobody ships), so nothing in the page knows a plugin.
+import { PAIRING_NEW_KEY } from "@waifucave/moss-protocol";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -936,6 +937,10 @@ describe("Settings", () => {
     await until(() => engine.view().pairing?.ended !== undefined);
     await redraw();
     expect(r.container.querySelector("[data-pairing]")?.textContent).toContain("The pairing didn't finish: the words didn't match");
+    // An environment that was removed is told what happens next, whether the engine ends the pairing or refuses it.
+    expect(await engine.pairJoin("KQ7-M2P")).toEqual({ ok: true });
+    e.devicesEvent({ type: "pairing_changed", pairingId: "pair_join", step: "failed", reason: PAIRING_NEW_KEY });
+    await until(() => engine.view().pairing?.ended === PAIRING_NEW_KEY);
     // Removing a device asks the engine to revoke, which is a sealed card: nothing is applied here.
     await act(async () => { fireEvent.click(r.container.querySelector("[aria-label='Remove Phone']")!); });
     await until(() => callsOf(e, "device.revoke").length === 1);

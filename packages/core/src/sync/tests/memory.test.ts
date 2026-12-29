@@ -134,6 +134,34 @@ async function push(from: Computer, to: Computer, entries: unknown[], bot = BOT)
 }
 
 describe("a bot's memory across environments", () => {
+  test("what a computer wrote before it had a new key reaches the others once they lack it, and stands in the way of nothing they wrote since", async () => {
+    const w = await world(["Studio", "Laptop"]), a = w.at("Studio"), b = w.at("Laptop");
+    await w.link("Studio", "Laptop");
+    b.write("shared.md", "first");
+    await waitFor(() => a.read("shared.md") === "first");
+    w.c.net.partition(a.d.key.publicKey, b.d.key.publicKey);
+    b.write("mine.md", "written while away");
+    await waitFor(() => Object.keys(b.sync.versions(BOT)).length === 2);
+    b.sync.close();
+    // The Laptop as it is after its new key: all it wrote names the id it had.
+    const old = "a".repeat(32), dir = join(b.home, "sync", "memory");
+    for (const f of readdirSync(dir)) writeFileSync(join(dir, f), readFileSync(join(dir, f), "utf8").replaceAll(b.d.id, old));
+    mkdirSync(join(b.home, "devices"), { recursive: true });
+    writeFileSync(join(b.home, "devices", "former-ids.json"), JSON.stringify({ v: 1, ids: [old] }));
+    const other = join(a.home, "sync", "memory");
+    a.sync.close();
+    for (const f of readdirSync(other)) writeFileSync(join(other, f), readFileSync(join(other, f), "utf8").replaceAll(b.d.id, old));
+    await a.restart();
+    a.write("shared.md", "changed on Studio");
+    await b.restart();
+    w.c.net.heal(a.d.key.publicKey, b.d.key.publicKey);
+    await w.link("Studio", "Laptop");
+    await waitFor(() => a.read("mine.md") === "written while away" && b.read("shared.md") === "changed on Studio");
+    expect(a.sync.versions(BOT)["mine.md"]?.by).toBe(b.d.id);
+    // No second copy of anything, on either.
+    for (const d of [a, b]) expect(Object.keys(d.sync.versions(BOT)).sort()).toEqual(["mine.md", "shared.md"]);
+  });
+
   test("memory travels as written and newer bookkeeping stays through another file's edit", async () => {
     const w = await world(["Studio", "Laptop"]), a = w.at("Studio"), b = w.at("Laptop");
     await w.linkAll();

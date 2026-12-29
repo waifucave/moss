@@ -697,6 +697,11 @@ export const PAIRING_NEW_KEY = "This environment was removed from your devices. 
 export const PAIRING_REMOVED_THERE = "The other environment says that this one was removed, and this one still has other devices. Leave your devices here first, then pair it again.";
 export const PAIRING_OTHER_REMOVED = "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.";
 
+/** Which of the three `reason` is, for a page that says it in the person's language. */
+export function pairingRemovalOf(reason: string): "newKey" | "removedThere" | "otherRemoved" | undefined {
+  return reason.includes(PAIRING_NEW_KEY) ? "newKey" : reason.includes(PAIRING_REMOVED_THERE) ? "removedThere" : reason.includes(PAIRING_OTHER_REMOVED) ? "otherRemoved" : undefined;
+}
+
 export const PairingChangedEvent = coreEvent("pairing_changed", {
   pairingId: utf16(128, 1),
   step: z.enum(["waiting", "words", "card", "done", "failed", "expired"]),

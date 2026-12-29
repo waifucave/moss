@@ -1,5 +1,6 @@
 // Pairing without an account: the QR and the short code, the four words, the card, the pair credential and the group
 // at the handshake (a local stand-in for lane I's service), and three devices that pair and then link.
+import { PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { fsWriteIo } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
 import { hkdfSync } from "node:crypto";
@@ -686,7 +687,7 @@ describe("pairing", () => {
       expect(phone.registry.pairs()).toHaveLength(1);
     });
 
-    test("a removed phone is out until the person pairs it again: a new pairing, confirmed, brings it back", async () => {
+    test("a removed phone is out: with the key it had it is refused before any words, and with a new one it is paired", async () => {
       const net = new MemoryNetwork();
       const host = await device(net, "Studio");
       const phone = await device(net, "Phone", { kind: "phone", os: "ios", app: "moss" });
@@ -694,16 +695,13 @@ describe("pairing", () => {
       await host.registry.revoke(phone.key.id);
       expect(host.registry.get(phone.key.id)).toMatchObject({ app: "moss" });
       expect(host.registry.list().some((d) => d.id === phone.key.id)).toBe(false);
-      // A code entered and not confirmed changes nothing.
       const view = await host.pairing.begin();
-      await phone.pairing.join(view.qr!);
-      expect(host.registry.list().some((d) => d.id === phone.key.id)).toBe(false);
-      await host.pairing.cancel(view.pairingId);
+      await expect(phone.pairing.join(view.qr!)).rejects.toThrow(PAIRING_REMOVED_THERE);
+      expect([host.registry.get(phone.key.id)?.revokedAt !== undefined, host.pairing.get(view.pairingId)?.status]).toEqual([true, "waiting"]);
+      const anew = await device(net, "Phone", { kind: "phone", os: "ios", app: "moss" });
+      await pairBoth(host, anew);
+      expect(host.registry.list().filter((d) => d.kind === "phone")).toMatchObject([{ id: anew.key.id, app: "moss" }]);
       expect(host.registry.get(phone.key.id)?.revokedAt).toBeDefined();
-      // The phone heard of its removal, so its list is without the host too.
-      await phone.registry.revoke(host.key.id);
-      await pairBoth(host, phone);
-      expect(host.registry.list().find((d) => d.id === phone.key.id)).toMatchObject({ app: "moss" });
     });
   });
 
@@ -749,7 +747,7 @@ describe("pairing", () => {
       const said: unknown[] = [];
       const anew = await again(net, phone, { heard: (m) => said.push(m) });
       const view = await host.pairing.begin();
-      await expect(anew.pairing.join(view.qr!)).rejects.toThrow("refused");
+      await expect(anew.pairing.join(view.qr!)).rejects.toThrow(PAIRING_REMOVED_THERE);
       expect(said).toEqual([["refused", { reason: "this phone was removed from the person's devices", code: "out" }]]);
       expect(host.pairing.get(view.pairingId)?.status).toBe("waiting");
       expect(host.registry.get(phone.key.id)?.revokedAt).toBeDefined();
