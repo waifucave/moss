@@ -1853,8 +1853,21 @@ describe("the session tabs in the top bar", () => {
     expect(toggles()).toContain("Terminal");
   });
 
-  test("two open sessions use one default shard and change together on a settings event", async () => {
-    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] });
+  test("a session uses the mark and dark variant from its backend, with a letter for an unknown agent", async () => {
+    const icon = { mediaType: "image/png", data: "YQ==", at: 1 };
+    const iconDark = { ...icon, data: "Yg==" };
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] }, [],
+      [s("code-1", { kind: "coding", backend: "sample" }), s("code-0", { kind: "coding", backend: "unknown" })],
+      undefined, {}, { "agent.backends": () => ({ backends: [{ id: "sample", name: "Sample", icon, iconDark }] }) });
+    const tab = document.querySelector('[data-tab="code-1"]')!;
+    await waitFor(() => expect(tab.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,YQ=="));
+    expect(tab.querySelector("source")?.getAttribute("srcset")).toBe("data:image/png;base64,Yg==");
+    expect(document.querySelector('[data-tab="code-0"] [data-agent-mark=letter]')?.textContent).toBe("U");
+    expect(document.querySelector("[data-tab] [data-shard]")).toBeNull();
+  });
+
+  test("both MOSS backends use one default shard and change together on a settings event", async () => {
+    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] }, [], SESSIONS.map(row => row.id === "code-1" ? { ...row, backend: "moss" } : row));
     const seeds = () => [...document.querySelectorAll(".cl-tab[data-tab] [data-shard]")].map((node) => node.getAttribute("data-shard"));
     expect(seeds()).toEqual(["session-5", "session-5"]);
     await act(async () => {
@@ -1879,7 +1892,7 @@ describe("the session tabs in the top bar", () => {
   });
 
   test("a turn blocked on a card shows needs-you on the tab's mark, though the engine keeps it at prompting; after the answer the mark clears", async () => {
-    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
+    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "moss-code", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
     const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="session-5"]');
     const badge = () => shard()?.querySelector("[data-shard-badge]")?.getAttribute("data-status") ?? null;
