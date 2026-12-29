@@ -3,10 +3,12 @@
 // written in there and that window closed while the session works; and the window's keys with New project open. It goes on past what it finds and
 // fails once, with all of it. What the transcript's widths and the keys show is said in the row's words and fails nothing: it is looked at, not gated.
 import { randomUUID } from "node:crypto";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { TEXT_SIZE_KEY, TEXT_SIZE_PLUGIN, type TextSize } from "../../apps/desktop/src/main/text-size";
 import { picture } from "./code-voice-step";
 import { MAIN_PAGE_URL } from "./cdp";
-import { clickTree, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { clickTree, deleteSession, fail, openOwnPanel, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { answersTo } from "./fake-anthropic";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
@@ -265,6 +267,63 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     }
     if (lost.length > 0) seen.push(`with New project open and a name typed, these keys took the window and the name away: ${lost.join(", ")}`);
     return `the window's keys were pressed with New project open (${keys.length - lost.length} of ${keys.length} left it standing)`;
+  });
+
+  // Last: the lines a failure draws, each made for real in a session of its own whose folder is then taken away, pictured light and dark.
+  await part("what a failure looks like", async () => {
+    const folder = join(ctx.userHome, "walk-looks");
+    mkdirSync(join(folder, "inner"), { recursive: true });
+    writeFileSync(join(folder, "inner", "note.txt"), "a note\n");
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+    const model = (await rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha")?.model ?? fail("Alpha has no model to give the session");
+    const own = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/walk-looks`, model, prompt: "Say hello." }, 30_000)).session;
+    const press = (what: string, selector: string, text?: string, ms?: number) => clickTree(cdp, what, selector, text, ms);
+    const said = async (selector: string, want: RegExp, name: string): Promise<string> => {
+      const line = await until(`the line about ${name}`, 30_000, async () => {
+        for (const d of await treeDocs(cdp)) {
+          const t = await cdp.evaluate(d.session, `[...document.querySelectorAll('${selector}')].filter((e) => e.getClientRects().length > 0).map((e) => e.innerText.trim()).join(' / ')`).catch(() => "");
+          if (typeof t === "string" && want.test(t)) return t;
+        }
+        return undefined;
+      });
+      await picture(ctx, `walk-looks-${name}`);
+      return `${name}: "${line.replace(/\s+/g, " ").slice(0, 120)}"`;
+    };
+    const lines: string[] = [], missed: string[] = [];
+    const look = async (fn: () => Promise<string>) => { try { lines.push(await fn()); } catch (err) { missed.push(err instanceof Error ? err.message.slice(0, 200) : String(err)); } };
+    try {
+      await toSessionTab(ctx);
+      await toCodingSession(cdp, own, press);
+      await openOwnPanel(cdp, "Files");
+      await until("the folder's row", 30_000, async () => ((await holding(".cl-files__row[data-path$=inner]")) === undefined ? undefined : true));
+      renameSync(folder, `${folder}-gone`);
+      await look(async () => {
+        await press("the folder that is gone", ".cl-files__row[data-path$=inner]");
+        return said(".cl-files__loading", /couldn’t be read/, "files-folder");
+      });
+      await look(async () => {
+        const doc = await drawn("the files' filter", ".cl-files__filter-input");
+        await cdp.evaluate(doc, "document.querySelector('.cl-files__filter-input').focus()");
+        await cdp.send("Input.insertText", { text: "?note" }, doc);
+        for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, doc);
+        return said(".cl-files__loading", /search didn’t run/, "files-search");
+      });
+      await look(async () => {
+        await openOwnPanel(cdp, "Terminal");
+        return said(".cl-term__hint[data-about=failed]", /./, "terminal");
+      });
+      await look(async () => {
+        await press("the session's menu", `[data-session-menu="${own}"]`);
+        await press("Open in", "[role=menuitem]", "Open in");
+        await press("Its folder", "[role=menuitem]", "Its folder");
+        return said(".cl-sidebar [role=status], .cl-sidebar [role=alert]", /./, "sidebar");
+      });
+    } finally {
+      try { renameSync(`${folder}-gone`, folder); } catch { /* never moved */ }
+      await deleteSession(ctx, own).catch(() => undefined);
+    }
+    if (missed.length > 0) seen.push(`a failure line that did not come with the folder gone: ${missed.join("; ")}`);
+    return `with the session's folder gone, ${lines.join("; ") || "no line came"}`;
   });
 
   await toSessionTab(ctx).catch(() => undefined);
