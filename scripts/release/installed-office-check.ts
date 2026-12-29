@@ -49,6 +49,7 @@ async function main(label: string, core: string): Promise<void> {
     const set = await ask(["credentials", "set", "anthropic"], { input: key, ms: 60_000 });
     if (set.code !== 0) throw new Error(`the stand-in model's key wasn't taken: ${set.out.slice(0, 400)}`);
     const path = `home/${computerNameFor(defaultDeviceName(machineName())) || "Computer"}/${basename(folder)}/Report.docx`;
+    const began = Date.now();
     const said = await ask(["-p", `ACCEPTANCE-CALL OfficeOpen ${JSON.stringify({ path, app: "documents" })}`, "--auto"], { ms: 300_000 });
     const answers = fake.requests.flatMap((r) => (r.toolResult === undefined ? [] : [r.toolResult.text]));
     if (!answers.some(openedByProgram)) {
@@ -56,7 +57,7 @@ async function main(label: string, core: string): Promise<void> {
     }
     const downloads = join(home, "run", "plugin-downloads", "office");
     if (existsSync(downloads)) throw new Error(`something was downloaded: ${downloads} is there`);
-    console.log(`installed-office: ok: ${label}: ${answers.find(openedByProgram)!.split("\n")[0]!.slice(0, 200)}; nothing downloaded`);
+    console.log(`installed-office: ok: ${label}: ${answers.find(openedByProgram)!.split("\n")[0]!.slice(0, 200)}; nothing downloaded, ${Math.round((Date.now() - began) / 1000)} s`);
   } catch (err) {
     const file = join(home, "logs", "daemon.log"), lines = existsSync(file) ? readFileSync(file, "utf8") : log;
     console.log(`installed-office: the engine's last lines:\n${lines.split("\n").filter((l) => /office|plugin|fence|staged|bundled/i.test(l)).slice(-25).join("\n")}`);
