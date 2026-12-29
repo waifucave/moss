@@ -46,6 +46,20 @@ class HostSettingsTest {
     }
     private suspend fun FakeEngineClient.settle(kind: CardOption.Kind) { val card = cards().last(); answer(card, card.options.first { it.kind == kind }, emptyList()) }
 
+    @Test fun archiveAndBringBackKeepTheSameBot() = runTest {
+        val (client, model) = made()
+        val bot = client.bots().first()
+        val rows = model.botTabs("alpha").single { it.id == "conversation" }.entries.map { it.id }
+        assertTrue(rows.containsAll(listOf("bot:alpha.speed", "bot:alpha.effort")))
+        assertTrue(model.host.archive(bot))
+        model.host.refresh()
+        val archived = model.host.archivedBots.single { it.id == bot.id }
+        assertEquals(bot.name, archived.name)
+        model.host.restore(archived)
+        assertTrue(client.bots().any { it.id == bot.id })
+        assertTrue(model.host.archivedBots.isEmpty())
+    }
+
     @Test fun whatANewBotShouldDoIsItsInstructionsAndEmptyIsTheBotOfToday() = runTest {
         val c = FakeEngineClient(Scenario.quiet)
         val m = NewBotModel(c)

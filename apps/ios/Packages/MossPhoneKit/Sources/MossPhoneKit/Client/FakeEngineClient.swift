@@ -223,6 +223,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextHostSeq = 2
     private var sharedPhone: Bool
     private var paired: PairedComputer?
+    private var archivedBots: [String: (Bot, BotSummary?)] = [:]
     private var botList: [Bot]
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
@@ -2633,6 +2634,28 @@ public actor FakeEngineClient: EngineClient {
         }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
+        if ["bot.remove", "bot.archived", "bot.restore"].contains(request.method) {
+            let params = try JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any]
+            let id = params?["id"] as? String ?? ""
+            let reply: [String: Any]
+            switch request.method {
+            case "bot.remove":
+                guard let index = botList.firstIndex(where: { $0.id == id }) else { throw NotSaved() }
+                archivedBots[id] = (botList.remove(at: index), summaryList.first { $0.id == id })
+                summaryList.removeAll { $0.id == id }
+                emit(.botRemoved(id: id))
+                reply = ["ok": true]
+            case "bot.restore":
+                guard let (bot, summary) = archivedBots.removeValue(forKey: id) else { throw NotSaved() }
+                botList.append(bot)
+                emit(.botChanged(bot))
+                if let summary { summaryList.append(summary); emit(.botSummaryChanged(summary)) }
+                reply = ["bot": ["id": id, "name": bot.name]]
+            default:
+                reply = ["bots": archivedBots.values.map { ["id": $0.0.id, "name": $0.0.name] }]
+            }
+            return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
+        }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
         let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)

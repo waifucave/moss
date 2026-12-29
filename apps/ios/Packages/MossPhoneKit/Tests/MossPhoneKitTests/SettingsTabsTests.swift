@@ -61,12 +61,27 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertTrue(code.search("  ").isEmpty)
     }
 
+    func testArchiveAndBringBackKeepTheSameBot() async throws {
+        let (client, model) = await make(app: .moss)
+        let before = try await client.bots()
+        let bot = try XCTUnwrap(before.first)
+        let done = await model.host.archive(bot)
+        XCTAssertTrue(done)
+        await model.host.refresh()
+        let archived = try XCTUnwrap(model.host.archivedBots.first { $0.id == bot.id })
+        XCTAssertEqual(archived.name, bot.name)
+        await model.host.restore(archived)
+        let after = try await client.bots()
+        XCTAssertTrue(after.contains { $0.id == bot.id })
+        XCTAssertTrue(model.host.archivedBots.isEmpty)
+    }
+
     func testBotSettingsBelongOnlyToThatBot() async {
         let (_, model) = await make(app: .moss)
         XCTAssertFalse(model.appSections.contains { $0.id.hasPrefix("bot:") })
         XCTAssertFalse(model.search("visual").contains { $0.tabID.hasPrefix("bot:") })
         XCTAssertEqual(model.botTabs("alpha").map(\.id), ["look", "conversation"])
-        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers", "bot:alpha.ownWork"])
+        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.speed", "bot:alpha.effort", "bot:alpha.visualAnswers", "bot:alpha.ownWork"])
         XCTAssertTrue(model.botTabs("luna").flatMap(\.entries).isEmpty)
     }
 

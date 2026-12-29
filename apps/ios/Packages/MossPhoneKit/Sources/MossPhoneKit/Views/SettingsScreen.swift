@@ -256,6 +256,18 @@ public struct SettingsScreen: View {
                     if model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
+                if model.app == .moss, !model.host.archivedBots.isEmpty {
+                    Section {
+                        ForEach(model.host.archivedBots) { bot in
+                            VStack(alignment: .leading) {
+                                Text(verbatim: bot.name)
+                                Button(phoneText("Bring back")) { Task { await model.host.restore(bot) } }
+                                    .disabled(model.host.busy.contains("restore:" + bot.id))
+                                if let note = model.host.notes["restore:" + bot.id] { Text(phoneText(note)).cardNote() }
+                            }
+                        }
+                    } header: { FormHeader(phoneText("Archived bots")) }
+                }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
                         ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }

@@ -14,7 +14,7 @@ export const PHONE_LACKS = {
   forGood: { why: "A bot can only be deleted on an environment, on the card that says what goes.", calls: "bot.delete" },
   program: { why: "It is what a plugin wrote for whoever mends it, read on an environment.", calls: "plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */
-  later: { why: "The phones have no page for it yet.", calls: "bot.edit bot.remove bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.file bot.move.status signins.renewHere models.setDefault main.handOver" },
+  later: { why: "The phones have no page for it yet.", calls: "bot.edit bot.pluginSettings bot.setUserLayer bot.home bot.file bot.move.status signins.renewHere models.setDefault main.handOver" },
 } as const;
 export type PhoneLack = keyof typeof PHONE_LACKS;
 

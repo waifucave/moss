@@ -124,6 +124,27 @@ describe("this environment's list", () => {
     expect(w.fileReads).toBe(1);
   });
 
+  test("a paired phone sets a bot's effort and speed from the model's choices", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", effort: "high" } as never];
+    const call = w.sources.call;
+    w.sources.call = async (method, params) => method === "models.list" ? {
+      default: "sample/base", models: [
+        { id: "sample/base", efforts: ["low", "high"], signedIn: true },
+        { id: "sample/fast", efforts: ["low"], variantOf: { model: "sample/base", label: "Fast" }, signedIn: true },
+      ],
+    } : call(method, params);
+    const set = (key: string, value: string) => w.list.set(phone, { computer: "Studio", id: `bot:pip.${key}`, value });
+    await set("effort", "low");
+    await set("effort", "default");
+    await set("speed", "sample/fast");
+    expect(w.calls.filter((c) => c.method === "bot.edit").map((c) => c.params)).toEqual([
+      { id: "pip", patch: { effort: "low" } }, { id: "pip", patch: { effort: null } },
+      { id: "pip", patch: { model: "sample/fast", effort: null } },
+    ]);
+    expect((await refusal(set("speed", "other"))).code).toBe("invalid");
+  });
+
   test("a paired phone and the CLI can set just the material through settings", async () => {
     const w = world();
     w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];

@@ -3984,3 +3984,6 @@
 "%@’s screen" = "%1$@’s screen";
 "%lld’s screen" = "%1$lld’s screen";
 "“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart." = "“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart.";
+"Archived bots" = "Archived bots";
+"Archive {0}?" = "Archive {0}?";
+"Bring it back with its conversation, memory and routines in Settings." = "Bring it back with its conversation, memory and routines in Settings.";
