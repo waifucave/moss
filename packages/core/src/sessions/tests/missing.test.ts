@@ -11,9 +11,10 @@ import { ContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput } from "../../contracts/session-host";
-import { clearDeleted, deleteKeptHere } from "../../deletion/session-rpc";
+import { clearDeleted, deleteKeptHere, deleteSession } from "../../deletion/session-rpc";
 import { finishSessionDeletions } from "../../deletion/session-files";
 import { isDeletedSession } from "../../deletion/tombstones";
+import { botsDisk } from "../../bots/records";
 import { outboxHooks } from "../../bots/wiring";
 import { chatsRootOf, receivedRootOf } from "../../bots/staged-files";
 import { DurableSessionHost, sessionsDisk } from "../durable-host";
@@ -68,6 +69,36 @@ describe("a session that isn't in the list", () => {
     answerFile();
     clock.advance(10 * 60_000);
     expect([host.get("s_two")?.id, host.wholeList(), heard]).toEqual(["s_two", true, [["s_one"], ["s_two"]]]);
+    await host.close();
+  });
+
+  test("one whose record the drive refuses once is in the list once it is read again", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    first.open(spec("s_one"), new FakeSessionDriver());
+    await first.close();
+    const read = sessionsDisk.record, refused = new Set([sessionMetaPath(h, undefined, "s_one")]);
+    const disk = spyOn(sessionsDisk, "record").mockImplementation((path) => { if (refused.delete(path)) throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" }); return read(path); });
+    undo.push(() => disk.mockRestore());
+    const host = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    expect([host.get("s_one"), host.unsure("s_one"), host.wholeList()]).toEqual([undefined, true, false]);
+    clock.advance(30_000);
+    expect([host.get("s_one")?.id, host.wholeList()]).toEqual(["s_one", true]);
+    await host.close();
+  });
+
+  test("one whose own file can't be read is read again also while a folder stays unlisted", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    first.open(spec("s_one"), new FakeSessionDriver());
+    first.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    await first.close();
+    refusing(sessionFolder(h, "alpha"));
+    const answer = refusingFile(sessionMetaPath(h, undefined, "s_one"));
+    const host = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    answer();
+    clock.advance(30_000);
+    expect([host.get("s_one")?.id, host.unsure("b_alpha"), host.unsure("s_new", { bot: undefined })]).toEqual(["s_one", true, false]);
     await host.close();
   });
 
@@ -135,6 +166,86 @@ describe("a session that isn't in the list", () => {
     await clearDeleted(deps(third));
     expect(existsSync(sessionLogPath(h, undefined, "s_one"))).toBe(false);
     await third.close();
+  });
+});
+
+describe("what goes with a session the person deletes, and can't be read then", () => {
+  const deps = (h: string, host: DurableSessionHost, more: object = {}) => ({ home: h, host, openCard: (async () => ({ allowed: Promise.resolve(false) })) as never, ...more });
+  const engine = (h: string, clock: FakeClock) => new DurableSessionHost({ home: h, clock, warn: () => {}, computer: "Studio" });
+
+  for (const restarted of [false, true]) test(`its side chat, its agent and a chat's other version go once they can be read${restarted ? ", also after a restart" : ""}; other sessions stay`, async () => {
+    const h = home(), clock = new FakeClock({ start }), parts = ["s_side", "a_helper", "s_later"];
+    let host = engine(h, clock);
+    host.open({ ...spec("s_main"), chat: {} }, new FakeSessionDriver());
+    host.open(spec("s_other"), new FakeSessionDriver());
+    host.duplicate("s_main", "s_side", undefined, { side: true });
+    host.duplicate("s_main", "s_later", undefined, { upTo: 0, version: { root: "s_main", from: "s_main", at: 0 } });
+    host.open({ id: "a_helper", kind: "agent", parent: "s_main", computer: "Studio", backend: "fake" }, new FakeSessionDriver());
+    await host.close();
+    const answers = [...parts, "s_other"].map((id) => refusingFile(sessionMetaPath(h, undefined, id)));
+    host = engine(h, clock);
+    expect(await deleteSession(deps(h, host), "s_main")).toEqual(["s_main"]);
+    if (restarted) { await host.close(); host = engine(h, clock); await finishSessionDeletions({ home: h }); await clearDeleted(deps(h, host)); }
+    for (const answer of answers) answer();
+    clock.advance(30_000);
+    await clearDeleted(deps(h, host));
+    expect(host.list().map((v) => v.id)).toEqual(["s_other"]);
+    expect(parts.map((id) => [existsSync(sessionMetaPath(h, undefined, id)), isDeletedSession(h, id)])).toEqual(parts.map(() => [false, true]));
+    expect(existsSync(join(h, "transcripts", "deleting.json"))).toBe(false);
+    await host.close();
+  });
+
+  test("a bot's emptied conversation: the agent it had then goes, the conversation that opened again and its new agent stay", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const bot = { id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" } as const, agent = (id: string) => ({ id, kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }) as const;
+    let host = engine(h, clock);
+    host.open(bot, new FakeSessionDriver());
+    host.open(agent("a_then"), new FakeSessionDriver());
+    await host.close();
+    const answer = refusingFile(sessionMetaPath(h, "alpha", "a_then"));
+    host = engine(h, clock);
+    clock.advance(1_000);
+    await deleteSession(deps(h, host, { now: () => clock.now(), bots: { mainSession: () => "b_alpha", conversationDeleted: async () => undefined, sessionRemoved: () => {} } }), "b_alpha");
+    clock.advance(1_000);
+    host.open(bot, new FakeSessionDriver());
+    host.open(agent("a_now"), new FakeSessionDriver());
+    await host.close();
+    answer();
+    host = engine(h, clock);
+    await clearDeleted(deps(h, host));
+    expect(host.list().map((v) => v.id).sort()).toEqual(["a_now", "b_alpha"]);
+    await host.close();
+  });
+});
+
+describe("the list another environment tells", () => {
+  test("is taken whole though one of its copies can't be read here; that one is as it was told last once it can be", async () => {
+    const at = { studio: home(), laptop: home() }, clock = new FakeClock({ start });
+    const studio = new DurableSessionHost({ home: at.studio, clock, warn: () => {}, computer: "Studio" });
+    let laptop = new DurableSessionHost({ home: at.laptop, clock, warn: () => {}, computer: "Laptop" });
+    const unheard = async (): Promise<unknown> => ({});
+    let there = new SessionLists({ host: laptop, up: () => [], offer: unheard });
+    const here = new SessionLists({ host: studio, up: () => ["Laptop"], offer: async (_c, p) => there.hear("Studio", p) });
+    for (const id of ["agent_one0000001", "agent_two0000001"]) studio.open(spec(id), new FakeSessionDriver());
+    await here.up("Laptop");
+    expect(laptop.list().map((v) => v.id).sort()).toEqual(["agent_one0000001", "agent_two0000001"]);
+    there.close();
+    await laptop.close();
+    const answer = refusingFile(sessionMetaPath(at.laptop, undefined, "agent_one0000001"));
+    laptop = new DurableSessionHost({ home: at.laptop, clock, warn: () => {}, computer: "Laptop" });
+    there = new SessionLists({ host: laptop, up: () => [], offer: unheard });
+    studio.open({ ...spec("agent_new0000001"), model: "maker/one" }, new FakeSessionDriver());
+    studio.update("agent_one0000001", { model: "maker/two" });
+    await deleteKeptHere({ home: at.studio, host: studio, computer: () => "Studio", openCard: (async () => ({ allowed: Promise.resolve(false) })) as never }, "agent_two0000001");
+    await here.up("Laptop");
+    expect(laptop.list().map((v) => v.id)).toEqual(["agent_new0000001"]);
+    answer();
+    clock.advance(30_000);
+    await there.up("Studio");
+    expect(laptop.list().map((v) => v.id).sort()).toEqual(["agent_new0000001", "agent_one0000001"]);
+    expect(laptop.get("agent_one0000001")?.model).toBe("maker/two");
+    here.close(); there.close();
+    await studio.close(); await laptop.close();
   });
 });
 
@@ -208,6 +319,24 @@ describe("the bot side at a start the drive refuses", () => {
     await settle();
     expect(b.host.isAttached("b_nova")).toBe(true);
     expect(b.host.history("b_nova").some((r) => r.type === "input" && r.input.from === "user" && r.input.text === "remember the tea")).toBe(true);
+    await b.shutdown();
+  });
+
+  test("bots whose folder can't be listed are there once it can be, while MOSS runs", async () => {
+    const h = tempDir(), clock = new FakeClock();
+    let b = await side(h, clock);
+    await call(b, "bot.create", { name: "Nova" });
+    await b.shutdown();
+    const names = botsDisk.names, disk = spyOn(botsDisk, "names").mockImplementation(() => { throw Object.assign(new Error("EIO: i/o error, scandir"), { code: "EIO" }); });
+    undo.push(() => disk.mockRestore());
+    b = await side(h, clock);
+    clock.advance(30_000);
+    await settle();
+    expect(b.bots.list()).toEqual([]);
+    disk.mockImplementation(names);
+    clock.advance(30_000);
+    await settle();
+    expect([b.bots.list().map((v) => v.id), b.host.isAttached("b_nova")]).toEqual([["nova"], true]);
     await b.shutdown();
   });
 

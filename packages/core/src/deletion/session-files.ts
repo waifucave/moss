@@ -69,9 +69,9 @@ const driverStem = (id: string) => id.replace(/[^A-Za-z0-9._-]/g, "_");
 /** Writes the sessions about to be deleted into the journal, before anything of theirs is removed. */
 export function journalSessionDeletion(home: string, sessions: DeletedSession[]): void {
   const have = readJournal(home);
-  const known = (s: DeletedSession) => have.find((h) => h.id === s.id)?.saved ?? [];
+  const known = (s: DeletedSession) => have.find((h) => h.id === s.id && h.unread !== true)?.saved ?? [];
   const now = sessions.map((s) => { const saved = [...new Set([...known(s), ...(s.saved ?? [])])]; return { ...s, ...(saved.length === 0 ? {} : { saved }) }; });
-  writeJournal(home, [...have.filter((h) => !sessions.some((s) => s.id === h.id)), ...now]);
+  writeJournal(home, [...have.filter((h) => h.unread === true || !sessions.some((s) => s.id === h.id)), ...now]);
 }
 
 /** Takes sessions off the journal without removing anything (their deletion was refused before it began). */
@@ -115,7 +115,7 @@ const stillThere = (path: string): boolean => { try { lstatSync(path); return tr
  *  still go, and it is thrown at the end (`LeftBehind`). */
 export async function removeSessionFiles(deps: SessionFileDeps, sessions: DeletedSession[]): Promise<void> {
   const left: string[] = [];
-  const journaled = readJournal(deps.home);
+  const journaled = readJournal(deps.home).filter((x) => x.unread !== true);
   const held = deps.held ?? heldSteps();
   for (const s of sessions) {
     forgetReading(s.id);
@@ -159,7 +159,7 @@ export async function removeSessionFiles(deps: SessionFileDeps, sessions: Delete
     } catch {
       // The runtime's own deletion logs its failures.
     }
-    if (whole) writeJournal(deps.home, readJournal(deps.home).filter((x) => x.id !== s.id));
+    if (whole) writeJournal(deps.home, readJournal(deps.home).filter((x) => x.unread === true || x.id !== s.id));
     else left.push(s.id);
   }
   if (left.length > 0) throw new LeftBehind(left);

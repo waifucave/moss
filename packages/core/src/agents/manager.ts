@@ -1205,6 +1205,9 @@ export class AgentManager {
   async #madeBefore(req: Pick<AgentRequest, "id" | "caller" | "prompt">): Promise<StartedAgent | undefined> {
     const { id, caller, prompt } = req;
     const made = id === undefined ? undefined : this.#o.host.get(id);
+    // (Made before, and it can't be read now: what is written of it stays, its folder and its agent's record too.)
+    const host = this.#o.host as TellsMissing;
+    if (id !== undefined && made === undefined && host.unsure?.(id, { bot: caller.kind === "bot" ? caller.bot : undefined }) === true) throw missing(host, id);
     if (made === undefined || caller.kind !== "user") return undefined;
     // (Under the same message id: one that is there already is not said twice.)
     if (prompt.length > 0) await this.#o.host.sendUser(made.id, { text: prompt, device: caller.device, clientMessageId: caller.clientMessageId, sentAt: caller.sentAt ?? this.#o.clock.now() });
@@ -1234,8 +1237,6 @@ export class AgentManager {
     const before = await this.#madeBefore(req);
     if (before !== undefined) return before;
     const id = req.id ?? this.newSessionId();
-    // (Made before, and it can't be read now: its folder is that chat's, and stays.)
-    if (req.id !== undefined && (this.#o.host as TellsMissing).unsure?.(id) === true) throw missing(this.#o.host as TellsMissing, id);
     const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, id, req.id !== undefined);
     try {
       const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });

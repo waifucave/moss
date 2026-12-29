@@ -275,6 +275,17 @@ export function removeFileDurably(path: string): void {
 const textOf = (t: string | Uint8Array): string => (typeof t === "string" ? t : new TextDecoder().decode(t));
 
 /** The file's JSON, or `undefined` when it doesn't exist or doesn't parse. One queued to be written (file-writes.ts) reads as what is queued. */
+/** The same, and why the drive refused it (`refused`): one read, so its answer is the one that counts. Neither: none is there, or it isn't JSON. */
+export function readJsonOrWhy(path: string, read: (path: string) => string): { value?: unknown; refused?: string } {
+  const queued = queuedText(path);
+  let text: string;
+  try {
+    if (queued !== undefined && queued.text === undefined) return {};
+    text = queued === undefined ? read(path) : textOf(queued.text!);
+  } catch (err) { return (err as NodeJS.ErrnoException).code === "ENOENT" ? {} : { refused: err instanceof Error ? err.message : String(err) }; }
+  try { return { value: JSON.parse(text) as unknown }; } catch { return {}; }
+}
+
 export function readJson(path: string): unknown {
   const queued = queuedText(path);
   if (queued === undefined ? !existsSync(path) : queued.text === undefined) return undefined;

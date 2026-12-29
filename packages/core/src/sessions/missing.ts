@@ -4,7 +4,8 @@
 // the drive says.
 import { ContractError } from "../contracts/common";
 
-export interface TellsMissing { unsure?(id: string): boolean }
+/** `of`: whose it would be (a bot's, or none's), where that is known: then only that folder counts. */
+export interface TellsMissing { unsure?(id: string, of?: { bot: string | undefined }): boolean }
 
 /** What is said of a session that isn't in the list: `busy` (asked again later, never final) while it may be here all the same, else that there is none. */
 export function missing(host: TellsMissing, id: string, none = `no session ${id}`): ContractError {

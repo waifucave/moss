@@ -74,6 +74,9 @@ import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { localModelOffer, notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 
+/** How long until a bots' folder that couldn't be listed is looked at again. */
+const BOTS_AGAIN_MS = 30_000;
+
 /** The engine's cards for the person's deletions; without a broker that raises cards, an app's ask is refused (the
  *  person's own terminal still works). */
 function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?: ApprovalBroker["watch"] } | undefined): CardOpener {
@@ -511,6 +514,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
       ...(o.warn === undefined ? {} : { warn: o.warn }),
     });
     records = store;
+    // A bots' folder the drive couldn't list is looked at again until it can be.
+    let again: ReturnType<typeof o.clock.setTimeout> | undefined;
+    const look = (): void => { again = store.unlisted ? o.clock.setTimeout(() => { store.lookAgain(); look(); }, BOTS_AGAIN_MS) : undefined; };
+    look();
+    closers.push(() => { if (again !== undefined) o.clock.clearTimeout(again); });
   }
   // `own-bot` with bots as records: a plugin's own-bot parts reach only a bot its record says was moved from it. The
   // default bot (Alpha) keeps her old plugin's stage until lane MC2 makes her figure a pack (the controller's ruling).

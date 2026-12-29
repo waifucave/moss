@@ -333,12 +333,14 @@ export class SessionLists {
   /** Environments that didn't take what they were last told (one that is still starting answers its link before it can): told all of it again
    *  when they say what they keep themselves, which is as they are ready, or with the next change here. */
   readonly #missed = new Set<string>();
+  /** What was told last of copies that can't be read here now, by session: taken once they can be. */
+  readonly #untaken = new Map<string, { view: SessionView; meta: HandedMeta; computer: string }>();
   readonly #off: Unsubscribe;
   #soon: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
   constructor(private readonly o: {
-    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore" | "withdrawCopies"> & Partial<Pick<DurableSessionHost, "wholeList">>;
+    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore" | "withdrawCopies"> & Partial<Pick<DurableSessionHost, "wholeList" | "unsure">>;
     removed?(id: string): void;
     up(): readonly string[]; offer(computer: string, p: z.input<typeof Offered>): Promise<unknown>;
     /** The person deleted it here: it isn't listed again. */ deleted?(id: string): boolean;
@@ -374,10 +376,25 @@ export class SessionLists {
   /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. While some of its sessions can't be
    *  read the list isn't the whole one, and goes without `all`: nothing is let go of by it. It is told again once they can be (daemon-parts.ts). */
   up(computer: string): Promise<void> {
+    this.#takeLeft();
     this.#older.delete(computer.toLowerCase());
     this.#missed.delete(computer.toLowerCase());
     return this.#send(computer, this.o.host.list().filter((v) => this.#mine(v)).map((v) => v.id), true)
       .then(() => this.#withdraw(computer, [...this.#withdrawn]));
+  }
+
+  #takeLeft(): void {
+    for (const [id, { view, meta, computer }] of [...this.#untaken]) if (this.o.host.unsure?.(id) !== true) { this.#untaken.delete(id); this.#take(view, meta, computer); }
+  }
+
+  /** One row of another environment's. One that isn't taken keeps none of the others from it: why, or undefined. */
+  #take(view: SessionView, meta: HandedMeta, computer: string): unknown {
+    try { this.o.host.listAs(view, meta, computer); this.#untaken.delete(view.id); return undefined; } catch (err) {
+      this.o.log?.(`sessions: ${view.id} of ${computer} isn't listed now: ${err instanceof Error ? err.message : String(err)}`);
+      if (this.o.host.unsure?.(view.id) !== true) return err;
+      this.#untaken.set(view.id, { view, meta, computer });
+      return undefined;
+    }
   }
 
   #again(computer: string): void {
@@ -399,13 +416,18 @@ export class SessionLists {
   /** What `computer` keeps, as it says. */
   hear(computer: string, raw: unknown): { ok: true } {
     const { sessions, all, removed } = Offered.parse(raw);
+    let failed: unknown;
     for (const { view, meta } of sessions) {
       if (!listed(view) || view.computer.toLowerCase() !== computer.toLowerCase() || this.o.deleted?.(view.id) === true) continue;
-      this.o.host.listAs(view, meta as HandedMeta, computer);
+      failed = this.#take(view, meta as HandedMeta, computer) ?? failed;
     }
+    for (const id of removed ?? []) this.#untaken.delete(id);
     if (removed?.length) for (const id of this.o.host.withdrawCopies(computer, removed)) this.o.removed?.(id);
+    if (all !== undefined) for (const [id, u] of [...this.#untaken]) if (u.computer.toLowerCase() === computer.toLowerCase() && !all.includes(id)) this.#untaken.delete(id);
     if (all !== undefined) for (const id of this.o.host.listNoMore(computer, new Set(all))) this.o.removed?.(id);
     if (all !== undefined && this.#missed.has(computer.toLowerCase())) this.#again(computer);
+    // (One that couldn't be written: it is told of all again.)
+    if (failed !== undefined) throw failed;
     return { ok: true };
   }
 

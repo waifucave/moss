@@ -109,6 +109,9 @@ export type MoveInput = PluginBotForMove & {
   archive?: true;
 };
 
+/** The names in the bots' folder, so a test can fail it. */
+export const botsDisk = { names: (dir: string): string[] => readdirSync(dir) };
+
 export interface BotRecordStoreOptions {
   home: string;
   clock: Clock;
@@ -246,12 +249,20 @@ export class BotRecordStore implements BotRecords {
   /** Every bot folder with a readable record of its own id; archives (finishing one a crash cut off); the journal. */
   #load(): void {
     this.#recoverArchives();
+    this.#loadBots();
+    const journal = BotMoveJournal.safeParse(readJson(join(this.#home, ...BOT_MOVE_JOURNAL.split("/"))));
+    if (journal.success) this.#journal = journal.data;
+    else if (existsSync(join(this.#home, ...BOT_MOVE_JOURNAL.split("/")))) this.#warn(`${BOT_MOVE_JOURNAL} doesn't parse; the move is held until it is looked at`);
+  }
+
+  #loadBots(again = false): void {
     const bots = join(this.#home, "bots");
     let names: string[] = [];
-    try { names = readdirSync(bots); } catch (err) {
+    this.#unlisted = false;
+    try { names = botsDisk.names(bots); } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
         this.#unlisted = true;
-        this.#warn(`the bots' folder can't be listed now (${(err as NodeJS.ErrnoException).code ?? "error"}); its bots are left as they are`);
+        if (!again) this.#warn(`the bots' folder can't be listed now (${(err as NodeJS.ErrnoException).code ?? "error"}); its bots are left as they are`);
       }
     }
     for (const name of names) {
@@ -272,11 +283,19 @@ export class BotRecordStore implements BotRecords {
         this.#warn(`bots/${name}/bot.json names ${record.id}, whose folder is another; it is left as it is`);
         continue;
       }
-      this.#records.set(record.id, { record });
+      if (!this.#records.has(record.id)) this.#records.set(record.id, { record });
     }
-    const journal = BotMoveJournal.safeParse(readJson(join(this.#home, ...BOT_MOVE_JOURNAL.split("/"))));
-    if (journal.success) this.#journal = journal.data;
-    else if (existsSync(join(this.#home, ...BOT_MOVE_JOURNAL.split("/")))) this.#warn(`${BOT_MOVE_JOURNAL} doesn't parse; the move is held until it is looked at`);
+  }
+
+  /** Whether the bots' folder couldn't be listed: which bots there are isn't known (`lookAgain`). */
+  get unlisted(): boolean { return this.#unlisted; }
+
+  /** The bots' folder, once it can be listed: its bots are there from then on, and whoever watches hears of each. */
+  lookAgain(): void {
+    if (!this.#unlisted) return;
+    const had = new Set(this.#records.keys());
+    this.#loadBots(true);
+    for (const [id, held] of this.#records) if (!had.has(id)) this.#listeners.emit({ bot: this.#view(held) });
   }
 
   /** A record file with more than one name made whole again: its bytes copied to a temp file and renamed over it. */

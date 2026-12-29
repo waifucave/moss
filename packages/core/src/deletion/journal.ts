@@ -14,6 +14,8 @@ export interface DeletedSession {
   saved?: string[];
   /** The person deleted it while it couldn't be read here: its record goes once it can be. */
   unread?: true;
+  /** With `unread`: only what it started before then goes with it, not itself (a bot's conversation, which opens again under the same id). */
+  before?: number;
 }
 
 const JOURNAL = "deleting.json";
@@ -42,15 +44,17 @@ export function writeJournal(home: string, sessions: DeletedSession[]): void {
   renameSync(tmp, journalPath(home));
 }
 
-/** The person deleted it while it couldn't be read here. */
-export function journalUnread(home: string, id: string): void {
-  const have = readJournal(home);
-  if (!have.some((s) => s.id === id)) writeJournal(home, [...have, { id, kind: "coding", unread: true }]);
+/** The person deleted these while they, or some of what goes with them, couldn't be read here. Beside what else the journal says of them, until every session
+ *  here was read (`noneUnread`). */
+export function journalUnread(home: string, sessions: readonly { id: string; before?: number }[]): void {
+  const have = readJournal(home).filter((h) => h.unread !== true || !sessions.some((s) => s.id === h.id));
+  writeJournal(home, [...have, ...sessions.map(({ id, before }) => ({ id, kind: "coding", unread: true as const, ...(before === undefined ? {} : { before }) }))]);
 }
 
-/** The sessions the person deleted while they couldn't be read here, whose record hasn't been read since. */
-export function deletedUnread(home: string): ReadonlySet<string> {
-  return new Set(readJournal(home).flatMap((s) => (s.unread === true ? [s.id] : [])));
+/** Those, by id, with their `before`. */
+export type DeletedUnread = ReadonlyMap<string, number | undefined>;
+export function deletedUnread(home: string): DeletedUnread {
+  return new Map(readJournal(home).flatMap((s) => (s.unread === true ? [[s.id, s.before] as const] : [])));
 }
 
 /** Every session here was read: what is still waited for never was here. */

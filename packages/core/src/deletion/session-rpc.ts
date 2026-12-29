@@ -36,6 +36,8 @@ export interface SessionDeletionMethodsDeps {
     keptHere?(id: string): boolean;
     /** Whether one that isn't in the list may be here all the same (`DurableSessionHost.unsure`). */
     unsure?(id: string): boolean;
+    /** Whether every session here is in the list (`DurableSessionHost.wholeList`). */
+    wholeList?(): boolean;
     /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
     icons?: { set(id: string, icon: undefined): boolean };
   };
@@ -89,7 +91,14 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   else if (v.private !== true) tombstoneSessions(deps.home, [id], at);
   // The journal first: a stop from here on is finished at the next start. With each, the runtime's saved sessions that go with it, which
   // only its record names.
-  const going = deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
+  const with_ = deps.host.goesWith(id);
+  // What of it can't be read now goes once it can be (`clearDeleted`): a side chat, an agent, or another version of a chat, its first one too.
+  const roots = deps.host.wholeList?.() !== false || v.private === true ? undefined : with_.flatMap((s) => s.chat?.version?.root ?? []).filter((r, i, all) => all.indexOf(r) === i && !with_.some((s) => s.id === r));
+  if (roots !== undefined) {
+    tombstoneSessions(deps.home, roots, at);
+    journalUnread(deps.home, [...with_.map((s) => ({ id: s.id, ...(s.id === id && main !== undefined ? { before: at } : {}) })), ...roots.map((r) => ({ id: r }))]);
+  }
+  const going = with_.map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
   const saved = await agentSessionsOf(deps.home, going);
   journalSessionDeletion(deps.home, going.map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
   if (deps.placed !== undefined) orderThere(deps.home, (await placedOf(deps.home, going, deps.placed.self())).map((p) => ({ ...p, saved: saved.get(p.id) ?? [] })));
@@ -99,7 +108,7 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   } catch (err) {
     // Those still there are off the journal, so a start never removes a live session's files.
     const stays = going.map((s) => s.id).filter((s) => deps.host.get(s) !== undefined);
-    unjournalSessions(deps.home, stays);
+    unjournalSessions(deps.home, stays.includes(id) ? [...stays, ...(roots ?? [])] : stays);
     unorderThere(deps.home, stays);
     throw err;
   }
@@ -142,7 +151,7 @@ export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: strin
   } else if (deps.host.unsure?.(id) === true) {
     // It can't be read now: written down as deleted, so it never comes back, and removed once it can be (`clearDeleted`).
     tombstoneSessions(deps.home, [id], deps.now?.() ?? Date.now());
-    journalUnread(deps.home, id);
+    journalUnread(deps.home, [{ id }]);
     deps.gone?.([id]);
   }
   return { ok: true };
