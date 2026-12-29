@@ -98,6 +98,9 @@ export interface RecordFrom {
 
 /** What a stream's user gives it. `list` and `read` THROW while the items can't be read (a locked store). */
 export interface RecordSource<V> {
+  /** This source can replace a local edit only after the stream has read and
+   *  compared it. Other sources handle their own read conflicts in apply. */
+  requiresLocalComparison?: boolean;
   /** The ids of the local items this source syncs. */
   list(): string[] | Promise<string[]>;
   /** An item's current value, or undefined when there is none. */
@@ -706,8 +709,9 @@ export class RecordStream<V> {
         try {
           value = await this.#o.source.read(id);
         } catch (e) {
-          // A locked source stops the look; one item that can't be read is left as it is (never taken for removed).
-          if (isLocked(e)) throw e;
+          // A scan can pass over one unreadable item. A source relying on this
+          // comparison must leave the incoming version untaken too.
+          if (isLocked(e) || (rethrow && this.#o.source.requiresLocalComparison)) throw e;
           this.#warn(`unread:${id}`, `${id} can't be read here (${errCode(e)}); it is left as it is`);
           continue;
         }
@@ -724,6 +728,7 @@ export class RecordStream<V> {
         const text = this.#o.source.encode(value);
         if (utf8(text).length > this.#limits.valueBytes) {
           this.#warn(`big:${id}`, `${id} is over ${this.#limits.valueBytes} bytes and doesn't sync`);
+          if (rethrow && this.#o.source.requiresLocalComparison) throw new ContractError("failed", "the local edit is too large to sync");
           continue;
         }
         const mac = this.#mac(text);
