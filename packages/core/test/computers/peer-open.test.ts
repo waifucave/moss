@@ -180,7 +180,7 @@ describe("a command on another environment", () => {
 
   posixTest("a shell this environment hasn't is refused before anybody is asked", async () => {
     const w = await pair({ beta: "ask-risky", verdict: "risky" });
-    const r = await w.studio.node.tools.run("Bash", { command: "cd home/Beta/Projects/app && Get-Date", shell: "powershell" }, { session: "s_alpha", sessionKind, cwd: "home/Studio", callId: "c_ps", level: "automatic" });
+    const r = await w.studio.node.tools.run("Bash", { command: "cd home/Beta/Projects/app && Get-Date", shell: "powershell" }, { session: "s_alpha", sessionKind: "bot", cwd: "home/Studio", callId: "c_ps", level: "automatic" });
     expect([r.isError, JSON.stringify(r.output).includes("PowerShell runs only on a Windows environment"), w.read.length, w.phone.shown.length]).toEqual([true, true, 0, 0]);
   });
 

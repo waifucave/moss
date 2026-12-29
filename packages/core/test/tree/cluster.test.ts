@@ -13,6 +13,7 @@ import { answersFor, makePhone } from "./answer-support";
 import { Cluster, until } from "./cluster-support";
 import { JUDGED } from "./here-support";
 
+const CODING = { kind: "session", sessionId: "s_code", sessionKind: "coding" } as const;
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
 const code = async (p: Promise<unknown>) => ((await rejection(p)) as { code?: string } | undefined)?.code ?? "ok";
@@ -417,10 +418,10 @@ describe("moves between environments take the direct path (review S1)", () => {
     expect(existsSync(join(studio.home, "proj", "a.txt"))).toBe(true);
     await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });
     expect(readdirSync(laptop.home).some((n) => n.startsWith(".moss-receiving-"))).toBe(false);
-    // At accept-edits a move is allowed whole: no answer for each file and none for the delete at the source.
+    // In a coding session at accept-edits a move is allowed whole: no answer for each file and none for the delete at the source.
     await laptop.node.registry.setLevel("Laptop1", "accept-edits", { via: "terminal" });
     await until(() => studio.node.registry.get("Laptop1")!.level === "accept-edits", 2000, "Laptop1's level to reach Studio");
-    await studio.node.tree.move("home/Studio/proj", "home/Laptop1/proj", { as: BOT });
+    await studio.node.tree.move("home/Studio/proj", "home/Laptop1/proj", { as: CODING });
     expect(readFileSync(join(laptop.home, "proj", "b.txt"), "utf8")).toBe("b");
     expect(existsSync(join(studio.home, "proj"))).toBe(false);
   });

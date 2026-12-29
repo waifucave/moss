@@ -2254,9 +2254,10 @@ export class AgentManager {
   /** The level in force: the session's own (a raise still waiting for its turn's end is not yet), else its computer's now, else
    *  read-only; a bot's agent is never above what its bot asked. */
   #levelOf(e: Entry): Level {
-    if (e.bot !== undefined) {
-      // A delegated task from an older version may have no recorded cap.
-      const current = this.#o.botLevelOf ? this.#o.botLevelOf(e.computer) : botLevel(this.#o.levelOf?.(e.computer));
+    if (e.bot !== undefined && this.#o.botLevelOf) {
+      // Only the owning environment supplies a split bot policy. A delegation from an
+      // earlier version may have no recorded cap and never inherits Fully automatic.
+      const current = this.#o.botLevelOf(e.computer);
       if (current !== "automatic" && current !== "ask-risky") return "read-only";
       return botLevel(current, e.level ?? "ask-risky");
     }
@@ -2266,7 +2267,7 @@ export class AgentManager {
 
   /** The level a broker request carries: a routine's, or the session's own; none says the computer's level decides. */
   #routineLevelOf(e: Entry): Level | undefined {
-    if (e.bot === undefined && e.level === undefined && this.#chosenOf(e) === undefined) return undefined;
+    if (e.level === undefined && this.#chosenOf(e) === undefined && !(e.bot !== undefined && this.#o.botLevelOf)) return undefined;
     return this.#levelOf(e);
   }
 

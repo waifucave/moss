@@ -1,3 +1,4 @@
+import { botLevel } from "../bots/level";
 // The Agent tool (spec §9.3; plan §4 lane K, M1): bots delegate to ACP agents running as local processes, through
 // one bridge MCP server per agent session. Owner: lane K.
 //
@@ -293,7 +294,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.codingStart ? { codingStart: o.codingStart } : {}),
-    ...(o.botLevelOf ? { botLevelOf: o.botLevelOf } : {}),
+    botLevelOf: o.botLevelOf ?? ((computer) => botLevel(o.levelOf?.(computer))),
     ...(o.plans ? { plans: o.plans } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
     ...(o.pause ? { pause: o.pause } : {}),

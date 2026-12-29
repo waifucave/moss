@@ -2,6 +2,7 @@
 // Over the real manager, the scripted agent and the real session host (`World`, `durableHost`). Throwaway homes only.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { botLevel } from "../../bots/level";
 import { sessionMetaPath } from "../../sessions/ids";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { waitFor, World, type WorldOptions } from "./world";
@@ -37,7 +38,7 @@ describe("a session's own approval level", () => {
 
   for (const saved of ["read-only", "ask", "accept-edits", "automatic"] as const) {
     test(`an older delegation with no recorded level is capped at Ask if risky on ${saved}`, async () => {
-      const w = make({ level: saved, script: [[{ tool: { kind: "other", title: "Check the task", ask: true } }, { say: "Done." }]] });
+      const w = make({ level: saved, botLevelOf: () => botLevel(saved), script: [[{ tool: { kind: "other", title: "Check the task", ask: true } }, { say: "Done." }]] });
       const seen: (string | undefined)[] = [];
       const real = w.approvals.request.bind(w.approvals);
       w.approvals.request = async (req, opts) => {

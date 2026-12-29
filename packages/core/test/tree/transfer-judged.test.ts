@@ -47,7 +47,7 @@ async function two(level: Level): Promise<{ studio: TestComputer; laptop: TestCo
 /** Studio's judgement for the bot at `level`, and the same bot's own Read and Write of a path, from ONE set of options
  *  built as the daemon builds its file tools' (`fileToolCheckOptions`). `level.now` may change mid-call (the bot's
  *  computer's level, read live as the registry's is). */
-function judgeOn(studio: TestComputer, start: Level) {
+function judgeOn(studio: TestComputer, start: Level, coding = false) {
   const level = { now: start };
   const cards: string[][] = [];
   const broker: Pick<ApprovalBroker, "request"> = {
@@ -89,7 +89,7 @@ function judgeOn(studio: TestComputer, start: Level) {
     const judge = botPathsJudge(broker, opts)(ctx, () => "user");
     return mintHereJudge(command, async (op) => { await judge(op); if (op.top) after?.(); });
   };
-  const run = (command: string, callId: string, after?: () => void) => studio.node.tools.run("Bash", { command }, { session: "s_luna", sessionKind: "bot", bot: "luna", callId, cwd: "home/Studio", here: here(command, after) });
+  const run = (command: string, callId: string, after?: () => void) => studio.node.tools.run("Bash", { command }, { session: "s_luna", ...(coding ? { sessionKind: "coding" as const } : { sessionKind: "bot" as const, bot: "luna" }), callId, cwd: "home/Studio", here: here(command, after) });
   return { run, write, writeCards, ask, cards, level, here, opts, ctx, broker };
 }
 
@@ -247,7 +247,7 @@ describe("a transfer out of this computer: each path that leaves is the bot's Re
   for (const level of LEVELS) {
     posixOnly(`${level}: cp out and mv out of ~/Library/Application Support, pairwise with the bot's Read and Write`, async () => {
       const { studio, laptop } = await two(level);
-      const j = judgeOn(studio, level);
+      const j = judgeOn(studio, level, level === "accept-edits");
       const app = join(studio.home, "Library", "Application Support", "SomeApp");
       mkdirSync(app, { recursive: true });
       writeFileSync(join(app, "data.db"), "db");
