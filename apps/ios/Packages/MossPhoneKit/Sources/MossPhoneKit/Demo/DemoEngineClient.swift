@@ -32,7 +32,9 @@ actor DemoEngineClient: EngineClient {
         func messages(_ id: String, _ all: [DemoContent.Said], _ other: MessageRole) -> [ChatMessage] {
             all.enumerated().map { ChatMessage(id: "\(id)#\($0.offset)", role: $0.element.me == true ? .user : other, text: $0.element.text, at: now - $0.element.ago * 60_000) }
         }
-        for b in content.bots { said["s-" + b.id] = messages(b.id, b.messages, .bot) }
+        for b in content.bots {
+            said["s-" + b.id] = messages(b.id, b.messages, .bot).map { var m = $0; m.message = m.id; return m }
+        }
         for s in content.sessions { said[s.id] = messages(s.id, s.messages, .agent) }
     }
 
@@ -168,9 +170,26 @@ actor DemoEngineClient: EngineClient {
     func stageImage(session: String, data: Data) -> String { count += 1; return "demo/picture-\(count)" }
     func stageFile(session: String, name: String, data: Data) -> StagedFile { count += 1; return StagedFile(path: "demo/\(count)/\(name)", name: name, size: Int64(data.count)) }
 
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) {
+        guard let i = said[session]?.firstIndex(where: { $0.id == message }) else { return }
+        said[session]?[i].react(emoji, by: true, on: piece)
+        emit(.reacted(subject: session, id: message, mine: true, piece: piece, emoji: emoji))
+    }
+    func thread(session: String, message: String) -> MessagePage {
+        let all = said[session] ?? []
+        let first = all.first(where: { $0.id == message })?.thread ?? message
+        return MessagePage(session: session, messages: all.filter { ($0.thread ?? $0.id) == first })
+    }
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) {
+        send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: nil, on: nil)
+    }
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) {
         guard !ended, said[session]?.contains(where: { $0.id == clientMessageId }) != true else { return }
-        say(session, ChatMessage(id: clientMessageId, role: .user, text: text, at: Self.now()))
+        var message = ChatMessage(id: clientMessageId, role: .user, text: text, at: Self.now())
+        if let replyTo, let parent = said[session]?.first(where: { $0.id == replyTo }) {
+            message.answers(.init(id: parent.id, thread: parent.thread ?? parent.id, said: .init(mine: parent.role == .user, text: parent.text), on: on))
+        }
+        say(session, message)
         let of = bot(of: session)
         let reply = images.isEmpty && files.isEmpty ? content.reply(to: text, code: of == nil)
             : DemoContent.Reply(when: [], doing: phoneText("Thinking"), say: content.picture, card: nil)
@@ -190,6 +209,11 @@ actor DemoEngineClient: EngineClient {
         finish(session, nil)
     }
     private func say(_ session: String, _ m: ChatMessage) {
+        var m = m
+        if bot(of: session) != nil { m.message = m.id }
+        if m.role == .bot, let parent = said[session]?.last, parent.role == .user, let first = parent.thread {
+            m.answers(.init(id: parent.id, thread: first, said: .init(mine: true, text: parent.text)))
+        }
         said[session, default: []].append(m)
         emit(.message(subject: session, m))
         if let b = bot(of: session) { emit(.botSummaryChanged(summary(b))) }

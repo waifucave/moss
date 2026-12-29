@@ -47,7 +47,7 @@ class DemoEngineClient(
             SessionRow(it.id, computer = content.environment, title = it.title, status = SessionStatus.idle, startedAt = now - (it.ago + 60) * 60_000, updatedAt = now - it.ago * 60_000,
                 backend = "moss-code", model = "demo", root = it.root)
         }
-        for (b in content.bots) said["s-${b.id}"] = messages(b.id, b.messages, MessageRole.bot)
+        for (b in content.bots) said["s-${b.id}"] = messages(b.id, b.messages, MessageRole.bot).map { it.copy(message = it.id) }
         for (s in content.sessions) said[s.id] = messages(s.id, s.messages, MessageRole.agent)
     }
 
@@ -151,9 +151,23 @@ class DemoEngineClient(
     override suspend fun stageImage(session: String, data: ByteArray) = "demo/picture-${++count}"
     override suspend fun stageFile(session: String, name: String, data: ByteArray) = StagedFile("demo/${++count}/$name", name, data.size.toLong())
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+    override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String) {
+        said[session] = said[session].orEmpty().map { if (it.id == message) it.reacted(true, piece, emoji) else it }
+        tell(EngineEvent.Reacted(session, message, true, piece, emoji))
+    }
+    override suspend fun thread(session: String, message: String): MessagePage {
+        val all = said[session].orEmpty()
+        val first = all.firstOrNull { it.id == message }?.thread ?: message
+        return MessagePage(session, all.filter { (it.thread ?: it.id) == first })
+    }
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) =
+        send(session, text, clientMessageId, images, files, null, null)
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?) {
         if (said[session].orEmpty().any { it.id == clientMessageId }) return
-        say(session, ChatMessage(clientMessageId, MessageRole.user, text, now()))
+        val parent = said[session]?.firstOrNull { it.id == replyTo }
+        say(session, ChatMessage(clientMessageId, MessageRole.user, text, now()).answers(parent?.let {
+            ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text), on)
+        }))
         val of = botOf(session)
         val reply = if (images.isEmpty() && files.isEmpty()) content.reply(text, code = of == null) else DemoContent.Reply(emptyList(), phoneText("Thinking"), content.picture, null)
         change(session) { it.copy(status = SessionStatus.prompting, title = it.title ?: text.take(60)) }
@@ -170,7 +184,12 @@ class DemoEngineClient(
         asking.values.firstOrNull { it.first.session == session }?.let { (card) -> asking.remove(card.id); tell(EngineEvent.CardResolved(card.id)) }
         finish(session, null)
     }
-    private fun say(session: String, message: ChatMessage) {
+    private fun say(session: String, line: ChatMessage) {
+        var message = if (botOf(session) == null) line else line.copy(message = line.id)
+        val parent = said[session]?.lastOrNull()
+        if (line.role == MessageRole.bot && parent?.role == MessageRole.user) {
+            parent.thread?.let { message = message.answers(ReplyLink(parent.id, it, ReplyLink.Said(true, parent.text))) }
+        }
         said[session] = said[session].orEmpty() + message
         tell(EngineEvent.Message(session, message))
         botOf(session)?.let { tell(EngineEvent.BotSummaryChanged(summary(it))) }

@@ -68,6 +68,26 @@ final class DemoTests: XCTestCase {
         XCTAssertFalse(fresh.awake)
     }
 
+    func testRepliesAndReactionsStayInTheirThread() async throws {
+        let demo = client()
+        let id = await demo.bots()[0].mainSession
+        let messages = await demo.history(session: id, before: nil, limit: 20).messages
+        let root = try XCTUnwrap(messages.last?.message)
+        let engine: any EngineClient = demo
+        try await engine.react(session: id, message: root, piece: "0", emoji: "👍", words: "")
+        try await engine.send(session: id, text: "What is on my list today?", clientMessageId: "reply", images: [], files: [], replyTo: root, on: nil)
+        for _ in 0..<100 {
+            let thread = try await engine.thread(session: id, message: "reply").messages
+            if thread.count == 3 {
+                XCTAssertEqual(thread.first?.reactions["0"], "👍")
+                XCTAssertEqual(thread.last?.thread, root)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("No answer in the thread")
+    }
+
     func testACardIsAllowedOrDenied() async throws {
         let client = client()
         let bot = await client.bots()[0].mainSession

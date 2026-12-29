@@ -75,6 +75,19 @@ class DemoTest {
         assertFalse(DemoEngineClient(content, this).sessionOptions(id).awake)
     }
 
+    @Test fun repliesAndReactionsStayInTheirThread(): Unit = runBlocking {
+        val client = DemoEngineClient(DemoContent.read(context, "en"), this, pace = 0)
+        val id = client.bots().first().mainSession
+        val root = client.last(id).message!!
+        client.react(id, root, "0", "👍", "")
+        client.send(id, "What is on my list today?", "reply", emptyList(), emptyList(), root, null)
+        answered()
+        val thread = client.thread(id, "reply").messages
+        assertEquals(3, thread.size)
+        assertEquals("👍", thread.first().reactions["0"])
+        assertEquals(root, thread.last().thread)
+    }
+
     @Test fun aCardIsAllowedOrDenied(): Unit = runBlocking {
         val client = DemoEngineClient(DemoContent.read(context, "en"), this, pace = 0)
         val bot = client.bots().first().mainSession
