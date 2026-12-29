@@ -25,8 +25,10 @@ public enum FetchedFiles {
         let kind = (last as NSString).pathExtension
         let ending = kind.isEmpty || kind.utf16.count > 20 ? "" : "." + kind
         var stem = String(last.dropLast(ending.count))
-        var units = stem.utf16.count
-        while !stem.isEmpty, units + ending.utf16.count > 255 { units -= stem.removeLast().utf16.count }
+        // Counted as the disk gets it, taken apart: が is two units, 한 three, é two.
+        func taken(_ s: String) -> Int { s.decomposedStringWithCanonicalMapping.utf16.count }
+        var units = taken(stem)
+        while !stem.isEmpty, units + taken(ending) > 255 { units -= taken(String(stem.removeLast())) }
         // (One letter with hundreds of marks on it goes whole, and may leave nothing, or dots alone.)
         let cut = stem + ending
         return cut.allSatisfy({ $0 == "." }) ? "file" : cut

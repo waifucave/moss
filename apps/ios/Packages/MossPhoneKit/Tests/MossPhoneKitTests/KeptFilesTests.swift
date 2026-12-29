@@ -264,6 +264,11 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertEqual(FetchedFiles.safe(longest), longest)
         try FetchedFiles.add(Data(count: 3), to: "long", at: 0)
         XCTAssertEqual(try FetchedFiles.whole("long", name: "あ" + longest, size: 3).lastPathComponent.utf16.count, 255)
+        // Letters the disk takes apart count as their parts: each of these names is moved onto the disk.
+        for (n, letter) in ["が", "한", "é"].enumerated() {
+            try FetchedFiles.add(Data(count: 3), to: "apart-\(n)", at: 0)
+            XCTAssertNoThrow(try FetchedFiles.whole("apart-\(n)", name: String(repeating: letter, count: 251) + ".pdf", size: 3), letter)
+        }
         let faces = FetchedFiles.safe(String(repeating: "😀", count: 200) + ".pdf")
         XCTAssertEqual(faces, String(repeating: "😀", count: 125) + ".pdf")
         let marked = "a" + String(repeating: "\u{301}", count: 300)
