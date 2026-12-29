@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone
 
+import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import androidx.activity.ComponentActivity
@@ -9,8 +11,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
@@ -21,6 +25,7 @@ import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.PhoneKey
 import com.waifucave.moss.phone.ui.Shortcuts
 import com.waifucave.moss.phone.vm.EnvironmentScreenModel
+import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
@@ -32,11 +37,26 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.InputDeviceBuilder
 
 private fun event(code: Int, with: Int = 0, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0) = KeyEvent(0, 0, action, code, repeat, with)
 private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
 private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
 private const val META = KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON
+
+private const val KEYBOARD = 7
+
+/** A keyboard with letters is attached to the phone, as number [KEYBOARD]. */
+@Implements(InputDevice::class)
+class AttachedKeyboard {
+    companion object {
+        @JvmStatic @Implementation
+        fun getDevice(id: Int): InputDevice? = if (id != KEYBOARD) null else InputDeviceBuilder.newBuilder().setId(id).setName("Keyboard")
+            .setSources(InputDevice.SOURCE_KEYBOARD).setKeyboardType(InputDevice.KEYBOARD_TYPE_ALPHABETIC).build()
+    }
+}
 
 /** The iPad's shortcuts on an attached keyboard. */
 @RunWith(RobolectricTestRunner::class)
@@ -58,11 +78,51 @@ class PhoneKeysTest {
     private fun press(code: Int, with: Int = CTRL): Boolean { var took = false; compose.runOnIdle { took = PhoneKeys.handle(event(code, with)) }; compose.waitForIdle(); return took }
     private fun there(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun title(words: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("session-title") and hasText(words), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-    private fun code() {
+    private fun code(): FakeEngineClient {
         val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
         val fake = launch.client()
         compose.setContent { MossCodeApp(fake, launch.launch, false) }
         there("composer-input")
+        return fake
+    }
+    /** A press that reaches what has the cursor, from the attached keyboard or, with [on], another one. */
+    private fun typed(code: Int, with: Int = 0, on: Int = KEYBOARD) {
+        val root = requireNotNull(compose.onNodeWithTag("composer-input").fetchSemanticsNode().root)
+        compose.runOnIdle { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) root.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(KeyEvent(0, 0, action, code, 0, with, on, 0))) }
+        compose.waitForIdle()
+    }
+    private fun box() = compose.onNodeWithTag("composer-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    @Test @Config(shadows = [AttachedKeyboard::class]) fun inTheMessageBoxReturnSendsWithShiftItIsALineAndEscapeStops() {
+        val fake = code()
+        val before = fake.sent.size
+        compose.onNodeWithTag("composer-input").performClick().performTextInput("First")
+        typed(KeyEvent.KEYCODE_ENTER, SHIFT)
+        assertEquals("First\n", box()); assertEquals("a line sends nothing", before, fake.sent.size)
+        compose.onNodeWithTag("composer-input").performTextInput("second")
+        typed(KeyEvent.KEYCODE_ENTER, on = KeyCharacterMap.VIRTUAL_KEYBOARD)
+        assertEquals("the screen's own Return sends nothing", before, fake.sent.size)
+        compose.onNodeWithTag("composer-input").performTextReplacement("First\nsecond")
+        typed(KeyEvent.KEYCODE_ENTER)
+        compose.waitUntil(10_000) { compose.waitForIdle(); fake.sent.size == before + 1 }
+        assertEquals("c1" to "First\nsecond", fake.sent.last().let { it.first to it.second }); assertEquals("", box())
+        compose.runOnIdle { fake.startTurn("c1") }
+        assertFalse("c1" in fake.stopped)
+        typed(KeyEvent.KEYCODE_ESCAPE)
+        compose.waitUntil(10_000) { compose.waitForIdle(); "c1" in fake.stopped }
+    }
+
+    private fun letter(code: Int): Boolean { var took = false; compose.runOnIdle { took = PhoneKeys.handle(event(code)) || PhoneKeys.late(event(code)) }; compose.waitForIdle(); return took }
+
+    @Test fun aQuestionsAnswerIsChosenByItsLetter() {
+        val fake = code()
+        assertFalse("a letter is a letter while nothing is asked", letter(KeyEvent.KEYCODE_B))
+        compose.runOnIdle { fake.askQuestion("c1", AskQuestion("ask_day", text = "Which day?", options = listOf(AskQuestion.Option("Friday"), AskQuestion.Option("Saturday")))) }
+        there("code-question")
+        assertFalse("there is no third answer", letter(KeyEvent.KEYCODE_C))
+        assertTrue(letter(KeyEvent.KEYCODE_B))
+        compose.waitUntil(10_000) { compose.waitForIdle(); fake.questionsAnswered.isNotEmpty() }
+        assertEquals(listOf("c1" to mapOf("Which day?" to "Saturday")), fake.questionsAnswered)
     }
 
     @Test fun theSessionsTabsAreSteppedThroughPickedAndClosed() {
