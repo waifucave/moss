@@ -182,7 +182,8 @@ export function runPluginHostConformance(make: PluginHostFactory): void {
       expect(host.status("p")).toMatchObject({ state: "stopped", reason: "crashed 3 times in 10 minutes: segfault again" });
       const err = await rejection(host.invoke({ pluginId: "p", handler: "ok", args: 0, caller: USER }));
       expect(isContractError(err, "plugin_stopped")).toBe(true);
-      expect((err as Error).message).toBe("plugin stopped: crashed 3 times in 10 minutes: segfault again");
+      // The error says that it stopped and where the reason is read, never the reason: that is what the plugin threw (`stopSaid`).
+      expect((err as Error).message).toBe("plugin stopped: crashed 3 times in 10 minutes; why is on its page in Settings, Plugins");
 
       await host.restart("p");
       expect(host.status("p")).toMatchObject({ state: "running", crashes: 0 });

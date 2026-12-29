@@ -42,7 +42,7 @@ import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { withoutCard } from "../../agent/mcp/connector-sign-in";
 import { afterRunning, type WaitClock } from "../../clock/running-time";
-import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
+import { hostProcessFor, isCrashStop, stopSaid, WHY_ON_PAGE, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
 import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
 import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
@@ -1180,6 +1180,16 @@ export class PluginMcp {
   }
 
   /** What the host says of a plugin that isn't running (`restarting: the worker failed: …`), for a log line. */
+  /** `#why` as a call's answer may say it: the state, never what the plugin threw or printed (that is in the logs and on its page). */
+  #whySaid(pluginId: string): string {
+    try {
+      const s = this.#o.host.status?.(pluginId);
+      return s === undefined || s.state === "running" || s.state === "idle" ? "" : ` (the plugin is ${s.state}${s.reason ? `; ${WHY_ON_PAGE}` : ""})`;
+    } catch {
+      return "";
+    }
+  }
+
   #why(pluginId: string): string {
     try {
       const s = this.#o.host.status?.(pluginId);
@@ -1217,7 +1227,7 @@ export class PluginMcp {
       // The plugin left `running` under this try: its channel (if one opened) is let go.
       this.#clients.get(key)?.client.close();
       this.#clients.delete(key);
-      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${this.#o.host.status?.(c.pluginId)?.reason ?? "stopped"}`);
+      if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${stopSaid(this.#o.host.status?.(c.pluginId)?.reason)}`);
       if (tries >= RELIST_TRIES || this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin's worker went again during the listing");
       await this.#hostRunning(c.pluginId);
     }
@@ -1297,7 +1307,7 @@ export class PluginMcp {
     } finally { this.#needed.delete(key); }
     signal?.throwIfAborted();
     const now = this.#listed.get(key), name = this.#o.registry.get(l.plugin)?.manifest?.name, plugin = typeof name === "string" ? name : name?.en ?? l.plugin;
-    if (now === undefined) throw new ContractError("failed", `${plugin} didn't start${this.#why(l.plugin)}, so ${tool} can't be used now. Nothing was done.`);
+    if (now === undefined) throw new ContractError("failed", `${plugin} didn't start${this.#whySaid(l.plugin)}, so ${tool} can't be used now. Nothing was done.`);
     if (now.stopped === undefined && !allTools(now).some((t) => t.name === tool)) throw new ContractError("not_found", `${plugin} has no tool ${tool} any more. Nothing was done. The tools it has now are offered from the next turn.`);
     return now;
   }
