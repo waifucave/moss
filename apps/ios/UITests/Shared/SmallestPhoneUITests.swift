@@ -51,77 +51,90 @@ final class SmallestPhoneUITests: XCTestCase {
             .contains { abs($0.frame.midY - entry.frame.midY) < 2 && abs($0.frame.midX - entry.frame.midX) < 2 && $0.isHittable }
     }
 
-    /// Goes through the open menu from its first entry, `first`, to its end. `last`: what stands there, so that a menu cut short isn't taken for a whole one.
-    /// `then`: the entry to press once all were reached.
-    private func reach(_ name: String, first: String, last: String, then: String? = nil, line: UInt = #line) throws {
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", first)).firstMatch.waitForExistence(timeout: 20), "\(name): it didn't open", line: line)
+    /// Pulls the menu a part of its way on (`up`: what is further down comes), from an entry a finger can lie on.
+    private func pull(_ now: [Entry], up: Bool) -> Bool {
+        let near = now.filter(takesAPress)
+        guard let from = up ? near.last : near.first, let top = now.map(\.frame.minY).min(), let foot = now.map(\.frame.maxY).max() else { return false }
+        let room = up ? from.frame.midY - max(top, screen.minY) - 24 : min(foot, screen.maxY) - from.frame.midY - 24
+        // A shorter way would be a press.
+        let way = max(60, min(160, room))
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.frame.midX, dy: from.frame.midY))
+        start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? -way : way)), withVelocity: .default, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 0.4)
+        return true
+    }
+
+    /// Goes through the open menu to both its ends (one that opens over its button begins at its lower end). `holds`: an entry in sight as it opens. `ends`:
+    /// what stands at its first and its last place, so that a menu cut short isn't taken for a whole one. `then`: the entry to press once all were reached.
+    private func reach(_ name: String, holds: String, ends: [String], then: String? = nil, line: UInt = #line) throws {
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", holds)).firstMatch.waitForExistence(timeout: 20), "\(name): it didn't open", line: line)
         Thread.sleep(forTimeInterval: 0.8)
         AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-\(name)", header: nil)
-        var seen: [String] = [], reached = Set<String>(), known = first, before: [CGRect] = [], still = 0
-        for _ in 0..<40 {
-            let now = try entries(with: known)
-            XCTAssertFalse(now.isEmpty, "\(name): the menu that holds \(known) is gone", line: line)
-            for entry in now where !seen.contains(entry.label) { seen.append(entry.label) }
-            for entry in now where !reached.contains(entry.label) && takesAPress(entry) { reached.insert(entry.label) }
-            // Twice no further: a single pull can be taken for a press that thinks better of it.
-            still = now.map(\.frame) == before ? still + 1 : 0
-            before = now.map(\.frame)
-            if still == 2 || (reached.isSuperset(of: seen) && reached.contains(last)) { break }
-            // From the lowest entry a finger can lie on, a part of the way up.
-            guard let from = now.last(where: takesAPress) else { break }
-            known = from.label
-            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.frame.midX, dy: from.frame.midY))
-            start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -min(160, from.frame.midY - screen.minY - 60))), withVelocity: .slow, thenHoldForDuration: 0.1)
-            Thread.sleep(forTimeInterval: 0.4)
+        var seen: [String] = [], reached = Set<String>(), known = holds
+        func whole() -> Bool { reached.isSuperset(of: seen) && reached.isSuperset(of: ends) }
+        for up in [true, false] where !whole() {
+            var before: [CGRect] = [], still = 0
+            for _ in 0..<25 {
+                let now = try entries(with: known)
+                XCTAssertFalse(now.isEmpty, "\(name): the menu that holds \(known) is gone", line: line)
+                for entry in now {
+                    if !seen.contains(entry.label) { seen.append(entry.label) }
+                    if !reached.contains(entry.label), takesAPress(entry) { reached.insert(entry.label); known = entry.label }
+                }
+                if whole() { break }
+                // Twice no further: that is its end.
+                still = now.map(\.frame) == before ? still + 1 : 0
+                before = now.map(\.frame)
+                guard still < 2, pull(now, up: up) else { break }
+                known = now.last(where: { $0.frame.minY > screen.minY && $0.frame.maxY < screen.maxY })?.label ?? known
+            }
         }
         print("IW MENU \(code ? "code" : "moss") \(name) on \(Int(screen.width))x\(Int(screen.height)): \(seen.joined(separator: " | "))")
         XCTAssertEqual(seen.filter { !reached.contains($0) }, [], "\(name): these can't be reached", line: line)
-        XCTAssertTrue(reached.contains(last), "\(name): its end, \(last), never came: \(seen)", line: line)
+        XCTAssertEqual(ends.filter { !reached.contains($0) }, [], "\(name): its end never came: \(seen)", line: line)
         AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-\(name)-end", header: nil)
-        guard let then else { return }
-        for _ in 0..<20 {
-            guard let entry = try entries(with: known).first(where: { $0.label == then }), takesAPress(entry) else {
-                let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.first?.midX ?? screen.midX, dy: screen.midY))
-                start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.1)
-                known = try entries(with: known).isEmpty ? then : known
-                continue
+        if let then { try bring(then, known: known, line: line) }
+    }
+
+    /// Presses an entry, scrolled into sight if need be.
+    private func bring(_ name: String, known: String, line: UInt = #line) throws {
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", known)).firstMatch.waitForExistence(timeout: 20), known, line: line)
+        var known = known
+        for up in [false, true] {
+            var before: [CGRect] = []
+            for _ in 0..<25 {
+                let now = try entries(with: known)
+                if let entry = now.first(where: { $0.label == name }), takesAPress(entry) {
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: entry.frame.midX, dy: entry.frame.midY)).tap()
+                    Thread.sleep(forTimeInterval: 0.8)
+                    return
+                }
+                guard now.map(\.frame) != before, pull(now, up: up) else { break }
+                before = now.map(\.frame)
+                known = now.first(where: takesAPress)?.label ?? known
             }
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: entry.frame.midX, dy: entry.frame.midY)).tap()
-            return
         }
-        XCTFail("\(name): \(then) didn't come back into sight", line: line)
+        XCTFail("\(name) can't be reached", line: line)
     }
 
     // MARK: MOSS Code
 
-    private func list(_ path: [String]) {
+    private func list() {
         open(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
         press(app.buttons["sessions-more"].firstMatch)
-        // An entry further down is scrolled to by the test tool.
-        for step in path {
-            XCTAssertTrue(app.buttons[step].firstMatch.waitForExistence(timeout: 20), step)
-            app.buttons[step].firstMatch.tap()
-        }
     }
     func testTheListsMenu() throws {
         guard code else { return }
-        list([])
-        try reach("list", first: "New session", last: "Settings")
+        list()
+        try reach("list", holds: "New session", ends: ["New session", "Settings"], then: "More")
+        try reach("list-more", holds: "Library", ends: ["Library", "Account"], then: "Account")
+        try reach("list-account", holds: "Usage", ends: ["Usage", "Phone apps"])
     }
     func testTheListsView() throws {
         guard code else { return }
-        list(["View"])
-        try reach("list-view", first: "Priority", last: "Session tabs")
-    }
-    func testTheListsMore() throws {
-        guard code else { return }
-        list(["More"])
-        try reach("list-more", first: "Library", last: "Account")
-    }
-    func testTheListsAccount() throws {
-        guard code else { return }
-        list(["More", "Account"])
-        try reach("list-account", first: "Usage", last: "Phone apps")
+        list()
+        try bring("View", known: "New session")
+        try reach("list-view", holds: "Priority", ends: ["Priority", "Session tabs"])
     }
 
     /// With every entry there is, the way forward too, and what its rows open.
@@ -133,25 +146,27 @@ final class SmallestPhoneUITests: XCTestCase {
         app.buttons["Files"].firstMatch.tap()
         press(app.buttons["Done"].firstMatch)
         press(app.buttons["session-more"].firstMatch)
-        try reach("session", first: "New session", last: "More", then: "More")
-        try reach("session-more", first: "Session tabs", last: "Session controls", then: "More")
-        XCTAssertTrue(app.buttons["Organize"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Organize"].firstMatch.tap()
-        try reach("session-organize", first: "Move", last: "Export session")
+        try reach("session", holds: "New session", ends: ["New session", "More"], then: "More")
+        try reach("session-more", holds: "Side chats", ends: ["Side chats", "Session controls"], then: "More")
+        try bring("Organize", known: "New session")
+        try reach("session-organize", holds: "Move", ends: ["Move", "Export session"])
     }
 
     func testAHeldAnswer() throws {
         guard code else { return }
         open(["-screen", "session", "-scenario", "branches", "-open", "c2", "-everyPlace"])
-        press(labelled("Starting with profile"), for: 1)
-        try reach("answer", first: "Copy", last: "Go on from here in a new session")
+        let answer = labelled("Starting with profile")
+        XCTAssertTrue(answer.waitForExistence(timeout: 40))
+        for _ in 0..<8 where !answer.isHittable { app.swipeDown(velocity: .slow) }
+        answer.press(forDuration: 1)
+        try reach("answer", holds: "Copy", ends: ["Copy", "Go on from here in a new session"])
     }
 
     func testANewSessionsChoices() throws {
         guard code else { return }
         open(["-screen", "home", "-scenario", "chats"])
         press(app.buttons["Permission mode"].firstMatch)
-        try reach("permission", first: "Use environment settings", last: "Fully automatic")
+        try reach("permission", holds: "Use environment settings", ends: ["Use environment settings", "Fully automatic"])
     }
 
     // MARK: Both
@@ -168,20 +183,20 @@ final class SmallestPhoneUITests: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         }
         press(app.buttons["Add to message"].firstMatch)
-        try reach(typing ? "plus-keys" : "plus", first: "Photos", last: code ? "Plan" : "Plugins")
+        try reach(typing ? "plus-keys" : "plus", holds: "Photos", ends: ["Photos", code ? "Plan" : "Plugins"])
     }
 
     func testTheLibrarysFilter() throws {
         open(code ? ["-screen", "sessions", "-scenario", "keptFiles", "-everyPlace"] : ["-screen", "conversation", "-open", "alpha", "-scenario", "keptFiles"])
         press(code ? app.buttons["open-library"].firstMatch : app.buttons["Library"].firstMatch)
         press(app.buttons["library-filter"].firstMatch)
-        try reach("library", first: "All files", last: code ? "View" : "By name")
+        try reach("library", holds: "All files", ends: ["All files", code ? "View" : "By name"])
     }
 
     func testTheWatchedScreensMore() throws {
         open(["-screen", code ? "environments" : "home", "-scenario", "screenShare", "-environmentScreen", "Studio"])
         press(app.buttons["screen-more"].firstMatch)
-        try reach("screen", first: "Turn the picture", last: "Direct touch")
+        try reach("screen", holds: "Turn the picture", ends: ["Turn the picture", "Direct touch"])
     }
 
     // MARK: MOSS
@@ -205,6 +220,6 @@ final class SmallestPhoneUITests: XCTestCase {
         open(["-screen", "conversation", "-open", "alpha"])
         press(app.buttons["More"].firstMatch)
         press(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'place-'")).firstMatch, for: 1)
-        try reach("place", first: "Reorder", last: "Pin to tab bar")
+        try reach("place", holds: "Reorder", ends: ["Reorder", "Pin to tab bar"])
     }
 }
