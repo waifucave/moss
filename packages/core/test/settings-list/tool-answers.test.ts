@@ -96,9 +96,8 @@ describe("SettingsAction and a connector that still waits", () => {
   });
 });
 
-async function secrets(over: Partial<SettingsTools> = {}, use: Partial<SecretUse> = {}) {
+async function secrets(over: Partial<SettingsTools> = {}, use: Partial<SecretUse> = {}, value = "sk-sample-0123456789") {
   const store = new MemorySecretStore(), prompts = new SecretPrompts(store, () => {});
-  const value = "sk-sample-0123456789";
   await store.set(ref("openai"), JSON.stringify({ value, purpose: "Talk to a model", addedAt: 1 }), { synced: false });
   const tool = secretsTool(deps(over), { prompts, computer: "Studio", blocked: () => [], command: async () => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }), ...use });
   return { value, call: (input: Record<string, unknown>) => tool.run(input) };
@@ -109,6 +108,16 @@ describe("Secrets says what happened", () => {
     const w = await secrets({ dispatch: throws(new MethodError(ERR.INVALID_PARAMS, "this sign-in takes no key (sk-sample-0123456789)", { code: "invalid" })) });
     expect(await w.call({ action: "provider", name: "openai", provider: "moss/model-openai" }))
       .toEqual({ isError: true, text: "Not done: this sign-in takes no key ([masked])" });
+  });
+  test("a long refusal is masked before it is cut, and a value the engine quotes trimmed is masked too", async () => {
+    const across = await secrets({ dispatch: throws(new ContractError("refused", `${"x".repeat(590)} sk-sample-0123456789 was turned down`)) });
+    const long = await across.call({ action: "provider", name: "openai", provider: "moss/model-openai" });
+    expect(long.text).not.toContain("sk-sam");
+    expect(long.text).toContain("[masked]");
+    const spaced = await secrets({ dispatch: throws(new ContractError("refused", "the key sk-sample-0123456789 was turned down")) }, {}, "sk-sample-0123456789 \n");
+    const short = await spaced.call({ action: "provider", name: "openai", provider: "moss/model-openai" });
+    expect(short.text).toContain("[masked]");
+    expect(short.text).not.toContain("sk-sam");
   });
   test("a signed-in provider's models are still to be chosen", async () => {
     const w = await secrets({ dispatch: async () => ({ state: "signed-in" }) });

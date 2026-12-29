@@ -139,8 +139,8 @@ type Action = keyof typeof actions;
 const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
 /** A failure in the engine's own words, the home folder written `~`: a `ContractError`, or an RPC error it built from one or wrote
  *  itself. `failed` is the code that carries what a plugin's handler or another environment threw, so it stays unsaid, and so does
- *  an error of any other kind (a connector's, a library's): that text may hold anything. */
-export function refusalOf(err: unknown): string | undefined {
+ *  an error of any other kind (a connector's, a library's): that text may hold anything. `hide` masks before the text is cut. */
+export function refusalOf(err: unknown, hide: (text: string) => string = (text) => text): string | undefined {
   let said = false;
   if (isContractError(err)) said = err.code !== "failed";
   else if (err instanceof MethodError || err instanceof MossRpcError) {
@@ -149,7 +149,7 @@ export function refusalOf(err: unknown): string | undefined {
   }
   if (!said) return undefined;
   const { message } = err as Error, home = homedir();
-  return (home.length > 1 ? message.replaceAll(`${home}/`, "~/") : message).slice(0, 600);
+  return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/") : message).slice(0, 600);
 }
 /** The fields' names alone: what stood in them may be a secret. */
 const wrongFields = (error: z.ZodError) => ({ text: `Check ${[...new Set(error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true });

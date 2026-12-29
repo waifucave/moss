@@ -53,7 +53,8 @@ export interface SecretUse {
 
 // Collect both streams before masking, then cut. No progress, native errors, headers or output files.
 function masked(output: string, value: string) {
-  const forms = [value, ...value.split(/\r?\n/).filter(Boolean), JSON.stringify(value).slice(1, -1), encodeURIComponent(value), Buffer.from(value).toString("base64"), Buffer.from(value).toString("base64url")];
+  // The value as saved and as the engine may quote it, trimmed.
+  const forms = [value, value.trim()].flatMap((v) => [v, ...v.split(/\r?\n/).flatMap((line) => [line, line.trim()]), JSON.stringify(v).slice(1, -1), encodeURIComponent(v), Buffer.from(v).toString("base64"), Buffer.from(v).toString("base64url")]).filter(Boolean);
   for (const form of forms.sort((a, b) => b.length - a.length)) output = output.replaceAll(form, "[masked]");
   return output.length > 30000 ? `${output.slice(0, 30000)}\n[cut at 30000 of ${output.length} characters]` : output;
 }
@@ -175,8 +176,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         await store.set(used(n), String(Date.now()), { synced: false });
         return ok(result);
       } catch (err) {
-        const why = refusalOf(err);
-        return why === undefined ? failed : no(`Not done: ${held === undefined ? why : masked(why, held)}`);
+        const why = refusalOf(err, (text) => (held === undefined ? text : masked(text, held)));
+        return why === undefined ? failed : no(`Not done: ${why}`);
       }
     },
   };
