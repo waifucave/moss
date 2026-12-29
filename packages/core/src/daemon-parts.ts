@@ -974,7 +974,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   tasks: {
                     started: (id, label, source) => {
                       d.host.taskStarted(s.sessionId, id, {
-                        kind: "command", title: label, step: source.step, command: source.command,
+                        kind: "command", engine: true, title: label, step: source.step, command: source.command,
                         stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
                       });
                       d.host.tasks.outputAt(s.sessionId, id, source.log);
