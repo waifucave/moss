@@ -33,8 +33,9 @@ use crate::{
 
 pub const QR_PREFIX: &str = "clover-pair:1:";
 const STEP: Duration = Duration::from_secs(30);
-/// How long a phone that cancelled waits to hear whether the computer's yes came first.
-const CANCEL_WAIT: Duration = Duration::from_secs(5);
+/// How long a phone that cancelled waits to hear whether the computer's yes came first. The computer answers a cancel at once, by its
+/// confirm or by closing; one on an older MOSS doesn't read it, and finds the connection closed after this.
+const CANCEL_WAIT: Duration = Duration::from_secs(15);
 /// How far the computer's `t` may be from this phone's clock (`STATEMENT_FRESH_MS`).
 const STATEMENT_FRESH_MS: f64 = 9.0 * 60_000.0;
 /// A pairing frame's limit, as the engine reads them.

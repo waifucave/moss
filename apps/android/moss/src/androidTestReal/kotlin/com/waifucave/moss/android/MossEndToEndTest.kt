@@ -206,6 +206,7 @@ class MossEndToEndTest {
             client.unpair()
             // The code's link, as the phone's own Camera opens it: the phone asks nothing. Not confirmed there nothing is paired, and
             // stopped on the phone it is over on both sides: the card there is withdrawn.
+            val phonesBefore = Runner.text("/phones")
             val linked = PairingModel(client, PhoneApp.moss)
             linked.opened("https://moss.waifucave.com/pair/moss#" + Runner.json("/pair?hold=1").getString("qr"))
             assertEquals("Studio", (linked.step as? PairingModel.Step.Confirming)?.proposal?.computer)
@@ -216,7 +217,7 @@ class MossEndToEndTest {
             asking.join()
             assertEquals(PairingModel.Step.Scanning, linked.step)
             eventually("its card is withdrawn") { Runner.json("/adds").getInt("waiting") == 0 }
-            assertEquals("[]", Runner.text("/phones"))
+            assertEquals(phonesBefore, Runner.text("/phones"))
             assertNull(client.pairedComputer())
 
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
