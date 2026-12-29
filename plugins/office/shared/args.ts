@@ -83,11 +83,16 @@ function members(v: Record<string, unknown>, s: Schema, at: string): Record<stri
   return out;
 }
 
+/** Tools' values that a tool checks itself and refuses in words of its own that say more: `{ MediaExport: ["format"] }`. */
+export type OwnWords = Readonly<Record<string, readonly string[]>>;
+
 /** A tool call's arguments as the tool takes them, or the sentence that says what is wrong with them. */
-export function given(tool: string, schema: Record<string, unknown>, args: unknown): { args: Record<string, unknown> } | { wrong: string } {
+export function given(tool: string, schema: Record<string, unknown>, args: unknown, own: OwnWords = {}): { args: Record<string, unknown> } | { wrong: string } {
   try {
     if (args !== undefined && args !== null && !isObject(args)) throw new Wrong("its arguments are an object");
-    return { args: members((args ?? {}) as Record<string, unknown>, schema as Schema, "") };
+    const s = schema as Schema, left = own[tool] ?? [];
+    const properties = Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, p]) => [k, left.includes(k) ? {} : p]));
+    return { args: members((args ?? {}) as Record<string, unknown>, { ...s, properties }, "") };
   } catch (e) {
     if (!(e instanceof Wrong)) throw e;
     return { wrong: `Nothing was done. ${tool}: ${e.message}.` };

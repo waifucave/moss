@@ -3,7 +3,7 @@
 // Each `tools/call` is handled inside the transport's `onmessage`, so the plugin API calls it makes act for the calling
 // session (the files it may read, and `ui.send`'s caller).
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
-import { given } from "../../office/shared/args";
+import { given, type OwnWords } from "../../office/shared/args";
 import type { ToolDef, ToolResult } from "./tools";
 
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -11,7 +11,7 @@ export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as c
 type Id = string | number;
 const isId = (v: unknown): v is Id => typeof v === "string" || (typeof v === "number" && Number.isFinite(v));
 
-export async function serveMcp(transport: McpServerTransport, o: { name: string; version: string; instructions?: string; tools: readonly ToolDef[]; call(name: string, args: unknown): Promise<ToolResult> }): Promise<void> {
+export async function serveMcp(transport: McpServerTransport, o: { name: string; version: string; instructions?: string; tools: readonly ToolDef[]; own?: OwnWords; call(name: string, args: unknown): Promise<ToolResult> }): Promise<void> {
   const reply = (id: Id, body: { result: unknown } | { error: { code: number; message: string } }) => void transport.send({ jsonrpc: "2.0", id, ...body }).catch(() => {});
   transport.onmessage = (m) => {
     const method = typeof m.method === "string" ? m.method : undefined;
@@ -38,7 +38,7 @@ export async function serveMcp(transport: McpServerTransport, o: { name: string;
           reply(id, { error: { code: -32602, message: `unknown tool: ${name.slice(0, 64)}` } });
           return;
         }
-        const got = given(name, tool.inputSchema, params.arguments);
+        const got = given(name, tool.inputSchema, params.arguments, o.own);
         if ("wrong" in got) {
           reply(id, { result: { content: [{ type: "text", text: got.wrong }], isError: true } });
           return;

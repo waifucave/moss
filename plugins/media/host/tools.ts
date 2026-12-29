@@ -55,6 +55,9 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "MediaExport", description: `Exports the active sequence (Video) or composition (Motion) to one file of an offered format (${allExportNames().join(", ")}) at \`path\`, which ends with the format's extension; a file already there is only replaced with replace: true. Video offers all of them but webm; Motion offers gif and webm (see MediaStatus). MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: allExportNames() }, path: { type: "string" }, resolution: { type: "string", enum: ["full", "half", "third", "quarter"], description: "Motion only (refused in Video): the render's size against the composition's own (default full; a smaller one renders faster)." }, replace: REPLACE_PARAM }, ["format", "path"]) },
 ];
 
+/** An export that isn't offered is refused with why, and with what is. */
+export const OWN_WORDS = { MediaExport: ["format"] } as const;
+
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
 
 export const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });

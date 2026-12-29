@@ -13,7 +13,7 @@ import { editorFolder } from "./editor-folder";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
-import { runTool, TOOLS } from "./tools";
+import { OWN_WORDS, runTool, TOOLS } from "./tools";
 import { entryFiles } from "../shared/entry-files";
 import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
 import { CHANNEL_NAME, NO_BUILD, type PanelReply } from "../shared/protocol";
@@ -73,7 +73,7 @@ export function stop(): void {
 export const mcp = {
   async editor(transport: McpServerTransport, a?: MochiHostApi): Promise<void> {
     if (a !== undefined) callApi = a;
-    await serveMcp(transport, { name: "mochi", version: "1.0.0", instructions: INSTRUCTIONS, tools: TOOLS, call: (name, args) => runTool(name, args, ready().relay) });
+    await serveMcp(transport, { name: "mochi", version: "1.0.0", instructions: INSTRUCTIONS, tools: TOOLS, own: OWN_WORDS, call: (name, args) => runTool(name, args, ready().relay) });
   },
 };
 
