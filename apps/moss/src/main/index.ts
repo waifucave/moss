@@ -20,8 +20,8 @@ import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "no
 import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
-import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
-import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
+import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
+import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
@@ -297,14 +297,24 @@ const adoptedStart = new TakeOnce<LoginResult>();
 const prepareStop = new AbortController();
 app.on?.("will-quit", () => prepareStop.abort());
 let updater: Updater | undefined;
+/** Settled once `updater` is there. */
+let updaterStarts: Promise<void> | undefined;
+/** What came of the installs this version started. */
+const attempts = new InstallAttempts(home, "moss", app.getVersion(), log);
+/** Whether nothing answers on the engine's endpoint and its process has ended, within `maxMs`. */
+const noEngine = (maxMs?: number) => engineGone({ home, log: maxMs === undefined ? log : () => {}, answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
 const installs = new InstallGate(mossInstallGateDeps({
   dirty: () => editors.dirty,
   client: () => connection.client,
   stopApp: () => { presence.stop(); connection.stop(); },
-  engineGone: () => engineGone({ home, log: (line) => log(line), answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
+  engineGone: () => noEngine(),
+  engineDown: () => noEngine(1_000),
   install: (relaunch) => updater?.install(relaunch) ?? false,
+  mayTry: (version) => attempts.mayTry(version),
+  began: (version) => attempts.began(version),
+  notBegun: (version) => attempts.notBegun(version),
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
     if (relaunch) app.relaunch();
@@ -326,13 +336,17 @@ let releaseNow: ReleaseNotice | undefined;
 const { catchUp, event: releaseEvent, bringWatch } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  updaterReady: () => updaterStarts,
+  // This MOSS can do nothing until it is updated, so a second try comes at once.
+  mayTry: (version) => attempts.mayTry(version, 2),
+  began: (version) => attempts.began(version),
   mayInstall: async () => !editors.dirty,
   // The way out for a MOSS that can never connect: its own engine takes the home's out (`engine reset`); the next start installs its own.
   resetCommand: () => (bundledEngine === undefined ? undefined : `"${bundledEngine}" engine reset`),
   bring: async (p) => {
     const c = connection.client;
     if (c === undefined) throw new Error("not connected");
-    return await c.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000);
+    return await c.request<{ state: "waiting" | "switching" }>("release.bring", p, BRING_ANSWER_MS);
   },
   startEngine,
   changed: (n) => {
@@ -2144,13 +2158,16 @@ if (!app.requestSingleInstanceLock()) {
     // headless or test run (no network from those). A downloaded update installs through the idle gate (`installs`), which
     // stops the engine and the host first, since MOSS's bundle may be the one the host runs from.
     if (app.isPackaged && !headless && !(typeof __MOSS_TEST_BUILD__ === "string")) {
-      void startUpdater({
-        packaged: true, home, resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
+      const say = (title: Parameters<typeof windowText>[0], body: Parameters<typeof windowText>[0], version: string) => new Notification({ title: windowText(title, { version }), body: windowText(body, { version }) }).show();
+      updaterStarts = startUpdater({
+        packaged: true, home, fixedPlace: runsFromImage(ownBundle()), resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
-          if (installs.ready !== version) new Notification({ title: windowText("moss.bots.engine.update"), body: windowText("moss.bots.pages.update", { version }) }).show();
+          if (installs.ready !== version) attempts.cameToNothing(version) ? say("moss.bots.pages.updateFailedTitle", "moss.bots.pages.updateFailed", version) : say("moss.bots.engine.update", "moss.bots.pages.update", version);
           void installs.downloaded(version);
         },
+        onFound: (version) => installs.newer(version),
         onNone: () => installs.gone(),
+        onCannot: (version, why) => why === "place" ? say("moss.bots.pages.updatePlaceTitle", "moss.bots.pages.updatePlace", version) : say("moss.bots.pages.updateRoomTitle", "moss.bots.pages.updateRoom", version),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));
     }
     startClock.at("first dial");

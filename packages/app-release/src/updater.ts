@@ -27,13 +27,14 @@
 import type { RequestOptions } from "node:http";
 import { execFileSync } from "node:child_process";
 import { replaceImage } from "./appimage-update";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider";
-import type { UpdateOutcome } from "./release";
+import { INSTALL_QUIT_MS, type UpdateOutcome } from "./release";
 import { verifyFeed, MOSS_APP_FEED_PREFIX, SIGNATURE_SUFFIX, type FeedVerdict } from "@waifucave/moss-update-feed";
 
-export { MOSS_APP_FEED_PREFIX };
+export { INSTALL_QUIT_MS, MOSS_APP_FEED_PREFIX };
+export { InstallAttempts } from "./install-attempts";
 
 /** Whose update files an updater reads: MOSS Code's (no prefix) or MOSS's (`MOSS_APP_FEED_PREFIX`). */
 export type FeedPrefix = "" | typeof MOSS_APP_FEED_PREFIX;
@@ -70,11 +71,36 @@ interface Executor {
   request(options: RequestOptions, cancellationToken: unknown, data?: unknown): Promise<string | null | undefined>;
 }
 
+/** How long the update server may take for one answer. electron-updater's own limit waits for a "socket" event that Electron's requests never send:
+ *  a server that took the connection and said nothing held the check for ever, and every later one joined it. */
+export const FEED_ANSWER_MS = 60_000;
+/** A download that hasn't moved for this long is given up (the next check starts it anew). */
+export const DOWNLOAD_STALL_MS = 5 * 60_000;
+
+function timedOut(what: string): Error {
+  return Object.assign(new Error(`${what} (ETIMEDOUT)`), { code: "ETIMEDOUT" });
+}
+
+/** `asked`, or an error after `ms`; the request itself is ended then. */
+async function within<T>(asked: Promise<T>, token: unknown, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([asked, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(timedOut(`the update server gave no answer in ${ms / 1000} s`));
+        (token as { cancel?(): void } | undefined)?.cancel?.();
+      }, ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * An executor that answers as `inner` does, except that an update file's text is returned only once its `.sig`
  * (fetched through the same executor, from the same place) verifies over exactly those bytes; otherwise it throws.
  */
-export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: string | null, prefix: FeedPrefix = ""): E {
+export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: string | null, prefix: FeedPrefix = "", answerMs = FEED_ANSWER_MS): E {
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop !== "request") return Reflect.get(target, prop, receiver);
@@ -83,13 +109,15 @@ export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: stri
         // refused before it is fetched (another arch's, a custom channel's), not handed over unchecked.
         const unknown = unknownReleaseYml(options.path, prefix);
         if (unknown !== undefined) throw new FeedRefused(unknown, { ok: false, reason: "bad name" });
-        const text = await target.request(options, token, data);
+        const text = await within(target.request(options, token, data), token, answerMs);
         const file = feedFileOf(options.path, prefix);
         if (file === undefined) return text;
         let signature: string | undefined;
         try {
-          signature = (await target.request({ ...options, path: `${options.path!.split("?")[0]}${SIGNATURE_SUFFIX}` }, token)) ?? undefined;
-        } catch {
+          signature = (await within(target.request({ ...options, path: `${options.path!.split("?")[0]}${SIGNATURE_SUFFIX}` }, token), token, answerMs)) ?? undefined;
+        } catch (err) {
+          // Refused either way. A server that can't be reached is said as that, not as a release without its signature.
+          if (isOfflineError(err)) throw err;
           signature = undefined;
         }
         const bytes = new TextEncoder().encode(text ?? "");
@@ -222,16 +250,17 @@ export function writeInstallMarker(home: string, kind: "app" | "package", log: (
   }
 }
 
+const STALL_TICK_MS = 30_000;
 export const UPDATE_CHECK_MS = 4 * 60 * 60 * 1000;
 /** While an update is ready, how often the app asks the daemon whether it is idle. */
 export const IDLE_POLL_MS = 60_000;
 /** While the person has pressed and the update waits for running work, how often the app asks: they are looking at the row. */
 export const PRESSED_POLL_MS = 2_000;
+/** How often in a row the engine can't be asked before the app looks whether there is one at all: ten minutes by itself, ten seconds after a press. */
+export const NO_ANSWER_POLLS = 10, NO_ANSWER_PRESSED_POLLS = 5;
 /** How long nobody has used this computer before an update restarts the app by itself. Long enough that a person who reads, thinks or takes
  *  a call never finds the app gone; short enough that a computer which only runs bots is current the same day. */
 export const AWAY_INSTALL_MS = 30 * 60_000;
-/** An install that started quits the app within this (macOS's Squirrel first fetches it from electron-updater). */
-export const INSTALL_QUIT_MS = 120_000;
 
 /** Where a downloaded update stands. `waiting`: the person pressed, and `busy` still runs (as `update.status` names it; empty when the engine
  *  can't be asked). */
@@ -270,6 +299,18 @@ export interface InstallGateDeps {
   unsavedHeldAgain?(): void;
   /** `stand` changed. */
   changed?(stand: UpdateStand): void;
+  /** Whether the app may install this version without being asked: false for a while after an install of it that came to nothing
+   *  (`InstallAttempts`). The person's own press always may. */
+  mayTry?(version: string): boolean;
+  /** An install of this version starts now. */
+  began?(version: string): void;
+  /** Whether no engine runs (nothing answers, its process has ended): then no work of its can be cut off, and the update may be the one that mends
+   *  an engine which doesn't start. Asked only after it couldn't be asked for a while. */
+  engineDown?(): Promise<boolean>;
+  /** Whether something of the person's is unsaved in this app, which an engine that is down can't say. */
+  unsavedHere?(): boolean;
+  /** The engine didn't finish stopping, so this install never began: the wait before the next try stays, but it isn't told as a failed install. */
+  notBegun?(version: string): void;
 }
 
 /** When a downloaded update installs: at the person's press or their Quit, and by itself at the daemon's first idle moment (`away`). */
@@ -286,6 +327,9 @@ export class InstallGate {
   #stand: UpdateStand = { kind: "none" };
   /** Said once, not every minute. */
   #saidUsed = false;
+  #saidFailed = false;
+  /** How often in a row the engine gave no answer. */
+  #unanswered = 0;
 
   constructor(private readonly d: InstallGateDeps, private readonly pollMs = IDLE_POLL_MS) {}
 
@@ -311,7 +355,10 @@ export class InstallGate {
   /** An update finished downloading: ask now, then every `pollMs`, until an idle moment installs it. */
   downloaded(version: string): Promise<void> {
     if (this.#stopped || this.#installing) return Promise.resolve();
-    if (this.#ready !== version) this.#generation++;
+    if (this.#ready !== version) {
+      this.#generation++;
+      this.#unpress();
+    }
     this.#ready = version;
     if (!this.#pressed) this.#stands({ kind: "ready" });
     this.#stopPolling ??= this.d.every(this.pollMs, () => void this.check());
@@ -325,6 +372,17 @@ export class InstallGate {
     this.d.log(`updater: the person pressed to install ${this.#ready}`);
     this.#stopQuick ??= this.d.every(PRESSED_POLL_MS, () => void this.check());
     return this.check();
+  }
+
+  /** A newer release than the downloaded one is being fetched, and its download takes the older one's place on the disk: there is nothing to
+   *  install until it is here. A press was for the version it named: the newer one is offered afresh. */
+  newer(version: string): void {
+    if (this.#ready === undefined || this.#ready === version || this.#installing) return;
+    this.d.log(`updater: ${version} takes the place of ${this.#ready}`);
+    this.#ready = undefined;
+    this.#generation++;
+    this.#unpress();
+    this.#stands({ kind: "none" });
   }
 
   /** Nothing is offered any more (the release was taken back, or the person changed the channel): there is nothing to install. */
@@ -346,6 +404,11 @@ export class InstallGate {
   /** One poll: installs if the daemon is idle and agrees. */
   async check(): Promise<void> {
     if (this.#stopped || this.#ready === undefined || this.#installing || this.#checking) return;
+    if (!this.#pressed && this.d.mayTry?.(this.#ready) === false) {
+      if (!this.#saidFailed) this.d.log(`updater: an install of ${this.#ready} came to nothing; it isn't tried again by itself yet`);
+      this.#saidFailed = true;
+      return;
+    }
     if (!this.#pressed && this.d.away?.() === false) {
       if (!this.#saidUsed) this.d.log(`updater: ${this.#ready} waits for the person: this computer is in use`);
       this.#saidUsed = true;
@@ -372,7 +435,26 @@ export class InstallGate {
         if (stale()) return;
       }
       if (this.#pressed && status?.idle !== true) this.#stands({ kind: "waiting", busy: status?.busy ?? [] });
-      if (status === undefined) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
+      this.#unanswered = status === undefined ? this.#unanswered + 1 : 0;
+      if (status === undefined) {
+        const down = this.#unanswered >= (this.#pressed ? NO_ANSWER_PRESSED_POLLS : NO_ANSWER_POLLS) && await this.d.engineDown?.().catch(() => false) === true;
+        if (stale()) return;
+        if (!down) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
+        if (this.d.unsavedHere?.() === true) {
+          // By itself it never goes over that; after a press it is the one question, as when the engine names it.
+          if (!this.#pressed || this.d.unsavedMayGo === undefined) return;
+          asked = await this.d.unsavedMayGo();
+          if (stale()) return;
+          if (!asked) {
+            this.#unpress();
+            this.#stands({ kind: "ready" });
+            return this.d.log("updater: the person kept the app open; the update waits");
+          }
+        }
+        this.d.log("updater: no engine runs, so nothing can be cut off");
+        await this.#install(true, false);
+        return;
+      }
       if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
       const at = await this.d.apply().catch(() => undefined);
       if (stale()) return;
@@ -387,7 +469,7 @@ export class InstallGate {
   /** The user's Quit, after `pair.quit` stopped the pair: installs (without starting the app again) and owns the exit.
    *  False when there is nothing to install, and the caller exits as usual. */
   async quitting(): Promise<boolean> {
-    if (this.#stopped || this.#ready === undefined || this.#installing) return false;
+    if (this.#stopped || this.#ready === undefined || this.#installing || this.d.mayTry?.(this.#ready) === false) return false;
     this.d.log(`updater: installing ${this.#ready} at the user's Quit`);
     await this.#install(false, false);
     return true;
@@ -401,11 +483,15 @@ export class InstallGate {
       this.d.log(`updater: the daemon refused the update's exit; ${this.#ready} waits for the next idle moment`);
       return;
     }
+    this.d.began?.(this.#ready!);
     this.stop();
     this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);
     this.d.stopApp();
-    if (!(await this.d.daemonGone().catch(() => false))) return this.d.recover(relaunch, "the engine didn't finish stopping");
+    if (!(await this.d.daemonGone().catch(() => false))) {
+      this.d.notBegun?.(this.#ready!);
+      return this.d.recover(relaunch, "the engine didn't finish stopping");
+    }
     let started = false;
     try {
       started = this.d.install(relaunch);
@@ -444,8 +530,14 @@ export interface UpdaterDeps {
   resourcesPath: string;
   /** The update is downloaded and checked, and installs at an idle moment (`InstallGate`). */
   onReady(version: string): void;
+  /** A check found this release, and its download starts (or it is there already): an older one downloaded before goes. */
+  onFound?(version: string): void;
   /** A check found that no newer release is offered (any more). */
   onNone?(): void;
+  /** A newer release is there and this copy can't take it: it runs from a disk image (`place`), or the disk is full (`room`). Once per version and start. */
+  onCannot?(version: string, why: "place" | "room"): void;
+  /** The folder this copy runs from can't be written (`runsFromImage`): nothing is downloaded, and `onCannot` says so. */
+  fixedPlace?: boolean;
   log(line: string): void;
   /** A test-marked build's feed seam (test-feed.ts), which the caller passes only behind the compile-time test-build define:
    *  the try's own feed on 127.0.0.1 and its own key in place of the release's, and an install that never reopens the app. */
@@ -457,7 +549,7 @@ export interface UpdaterDeps {
 
 /** The part of electron-updater's `autoUpdater` a forced check uses (a fake stands in for it in the tests). */
 export interface AutoUpdaterLike {
-  checkForUpdates(): Promise<{ isUpdateAvailable?: boolean; updateInfo?: { version?: string }; downloadPromise?: Promise<unknown> | null } | null | undefined>;
+  checkForUpdates(): Promise<{ isUpdateAvailable?: boolean; updateInfo?: { version?: string }; downloadPromise?: Promise<unknown> | null; cancellationToken?: { cancel(): void } } | null | undefined>;
 }
 
 /** Whether an update check failed for want of a network (a lookup, a connection, a timeout, Chromium's `net::ERR_`). */
@@ -465,19 +557,63 @@ export function isOfflineError(err: unknown): boolean {
   const e = err as { code?: unknown; message?: unknown } | null;
   const code = typeof e?.code === "string" ? e.code : "";
   const message = typeof e?.message === "string" ? e.message : "";
+  const status = (err as { statusCode?: unknown } | null)?.statusCode;
+  if (status === 429 || (typeof status === "number" && status >= 500) || /HttpError: (429|5\d\d)\b/.test(message)) return true;
   return /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED)$/.test(code)
-    || /net::ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_CHANGED|CONNECTION_(REFUSED|RESET|TIMED_OUT)|TIMED_OUT)|getaddrinfo|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN/.test(message);
+    || /net::ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_CHANGED|NETWORK_IO_SUSPENDED|ADDRESS_UNREACHABLE|EMPTY_RESPONSE|CONTENT_LENGTH_MISMATCH|INCOMPLETE_CHUNKED_ENCODING|PROXY_CONNECTION_FAILED|TUNNEL_CONNECTION_FAILED|CONNECTION_(REFUSED|RESET|CLOSED|ABORTED|FAILED|TIMED_OUT)|TIMED_OUT)|getaddrinfo|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN/.test(message);
+}
+
+/** Whether a download failed because the disk is full. */
+export function isNoRoomError(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return e?.code === "ENOSPC" || (typeof e?.message === "string" && /ENOSPC|ERR_FILE_NO_SPACE/.test(e.message));
+}
+
+/** Whether a Mac app runs from a disk image or from the read-only copy macOS makes of one just downloaded: no update can take its place there. */
+export function runsFromImage(bundlePath: string, platform: NodeJS.Platform = process.platform, writable: (folder: string) => boolean = canWrite): boolean {
+  if (platform !== "darwin") return false;
+  return bundlePath.includes("/AppTranslocation/") || (bundlePath.startsWith("/Volumes/") && !writable(dirname(bundlePath)));
+}
+function canWrite(folder: string): boolean {
+  try { accessSync(folder, constants.W_OK); return true; } catch { return false; }
+}
+
+/** Ends a download that stopped moving: `moved` at each step of it, `tick` at even intervals (a computer that slept isn't one that waited). */
+export class StallWatch {
+  #token: { cancel(): void } | undefined;
+  #still = 0;
+  /** The last download was ended here. */
+  stalled = false;
+  constructor(private readonly ticks: number) {}
+
+  /** A download runs until `done`; one already watched stays the one that is. */
+  watch(token: { cancel(): void } | undefined, done: Promise<unknown>): void {
+    if (token === undefined || this.#token !== undefined) return;
+    this.#token = token;
+    this.#still = 0;
+    this.stalled = false;
+    const over = () => { this.#token = undefined; };
+    done.then(over, over);
+  }
+  moved(): void { this.#still = 0; }
+  tick(): void {
+    if (this.#token === undefined || ++this.#still < this.ticks) return;
+    this.stalled = true;
+    this.#token.cancel();
+  }
 }
 
 /** A forced check: looks for an update and waits for it to download, saying which of the four things happened. */
-export async function checkAndDownload(au: AutoUpdaterLike): Promise<UpdateOutcome> {
+export async function checkAndDownload(au: AutoUpdaterLike, stalls?: StallWatch): Promise<UpdateOutcome> {
+  if (stalls !== undefined) stalls.stalled = false;
   try {
     const r = await au.checkForUpdates();
     if (r === null || r === undefined || r.isUpdateAvailable !== true) return { kind: "none" };
+    if (r.downloadPromise) stalls?.watch(r.cancellationToken, r.downloadPromise);
     await r.downloadPromise;
     return { kind: "ready", version: r.updateInfo?.version ?? "" };
   } catch (err) {
-    return isOfflineError(err) ? { kind: "offline" } : { kind: "failed", why: err instanceof Error ? err.message : String(err) };
+    return isNoRoomError(err) ? { kind: "room" } : isOfflineError(err) || stalls?.stalled === true ? { kind: "offline" } : { kind: "failed", why: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -494,7 +630,9 @@ const NO_UPDATER: Updater = { checkNow: async () => ({ kind: "unavailable" }), s
 /** Starts the checks (now, then every UPDATE_CHECK_MS). A no-op where the app doesn't update itself. */
 export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   const nothing = typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string" ? deps.testFeed?.installsNothing : undefined;
-  if (nothing === undefined && !updatesItself(deps.packaged, process.platform, process.env)) return NO_UPDATER;
+  if (nothing === undefined && !updatesItself(deps.packaged, process.platform, process.env)) {
+    return deps.packaged && process.platform === "linux" ? { ...NO_UPDATER, checkNow: async () => ({ kind: "packages" }) } : NO_UPDATER;
+  }
   let config: ReturnType<typeof parseUpdateConfig>;
   try {
     config = parseUpdateConfig(readFileSync(join(deps.resourcesPath, "app-update.yml"), "utf8"));
@@ -539,25 +677,43 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   const baked = config?.channel ?? "latest";
   const applyChannel = (): void => { applyUpdateChannel(autoUpdater, deps.home, baked); };
   applyChannel();
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = deps.fixedPlace !== true;
+  const stalls = new StallWatch(DOWNLOAD_STALL_MS / STALL_TICK_MS);
+  autoUpdater.on("download-progress", () => stalls.moved());
+  const stallTimer = setInterval(() => stalls.tick(), STALL_TICK_MS);
+  stallTimer.unref?.();
+  const said = new Set<string>();
+  const cannot = (version: string, why: "place" | "room"): void => {
+    if (said.has(`${why} ${version}`)) return;
+    said.add(`${why} ${version}`);
+    deps.log(`updater: ${version} can't be taken: ${why === "place" ? "this copy runs from a disk image" : "the disk is full"}`);
+    deps.onCannot?.(version, why);
+  };
+  let offered = "";
+  autoUpdater.on("update-available", (info: { version: string }) => { offered = info.version; if (deps.fixedPlace === true) cannot(info.version, "place"); else deps.onFound?.(info.version); });
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-downloaded", (info: { version: string }) => deps.onReady(info.version));
   if (deps.onNone !== undefined) autoUpdater.on("update-not-available", () => deps.onNone!());
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
-  const check = (): void => {
+  const checkOnce = async (): Promise<UpdateOutcome> => {
     applyChannel();
-    autoUpdater.checkForUpdates().then(result => result?.downloadPromise).catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
+    const r = await checkAndDownload(autoUpdater as unknown as AutoUpdaterLike, stalls);
+    if (r.kind === "room") cannot(offered, "room");
+    return r;
+  };
+  const check = (): void => {
+    void checkOnce().then((r) => { if (r.kind === "failed" || r.kind === "offline") deps.log(`updater: ${r.kind === "failed" ? r.why : stalls.stalled ? "the download stopped moving; the next check starts it anew" : "the update server can't be reached"}`); });
   };
   check();
   const timer = setInterval(check, UPDATE_CHECK_MS);
   timer.unref?.();
   return {
-    checkNow: () => {
-      applyChannel();
-      return checkAndDownload(autoUpdater as unknown as AutoUpdaterLike);
+    checkNow: async () => {
+      const r = await checkOnce();
+      return deps.fixedPlace === true && r.kind === "ready" ? { kind: "place" } : r;
     },
-    stop: () => clearInterval(timer),
+    stop: () => { clearInterval(timer); clearInterval(stallTimer); },
     install: (asked) => {
       if (nothing !== undefined) {
         nothing.ends();
@@ -569,7 +725,8 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
       // macOS (Squirrel) reads this instead of quitAndInstall's arguments: relaunch, or install as the app quits.
       autoUpdater.autoRunAppAfterInstall = relaunch;
       autoUpdater.quitAndInstall(true, relaunch);
-      return true;
+      // Windows' and Linux's say here that nothing was started (no installer, a folder that can't be written); macOS' has no such word.
+      return (autoUpdater as unknown as { quitAndInstallCalled?: boolean }).quitAndInstallCalled !== false;
     },
   };
 }
