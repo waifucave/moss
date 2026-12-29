@@ -17,7 +17,7 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 ## Adding a plugin
 
-**In MOSS**, press the person button (**You**) at the foot of the strip of bots, then **Plugins**. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a folder…** or **From a file…**. Then look for its card.
+**In MOSS**, press the person button (**You**) at the foot of the strip of bots, then **Plugins**. Under **Add a plugin**, paste a link (an MCP server's `https://…` address, or `npm:` and a package's name) and press **Add**. **From a folder…** adds a plugin's folder, and **From a file…** an agent file. Then look for its card.
 
 {{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link, a folder or a file, which runs only after you OK its card; what the two settings of a tool mean; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
 
@@ -46,7 +46,7 @@ Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugi
 
 | Setting | Choices |
 | :- | :- |
-| **Bots get it** | **Off** hides the tool. **On demand** lets a bot look it up when it needs it. **Always on** puts it in every turn. The plugin's own choice is marked *default*. |
+| **Bots get it** | **Off** hides the tool. **On demand** lets a bot look it up when it needs it. **Always on** puts it in every turn. The plugin's own choice is marked *default*. In Settings this one is called **Offered to bots and agents**. |
 | **When a bot uses it** | **Always allow** runs it. **Ask** follows your [approval level](/docs/approvals/). **Always block** refuses every use while the tool stays in sight. |
 
 For a [connected service](/docs/connectors/#what-a-bot-may-do-with-it), a tool that only reads starts at **Always allow**, and one that can change things at **Ask**, which there means a card each time below **Fully automatic**.

@@ -14,7 +14,7 @@ An agent is an entry under `contributes`, `agentBackends`:
 | Field | What it is |
 | :- | :- |
 | `id` | The agent's id. Not `moss` or `moss-code`, which are MOSS's own, and not the id of an agent MOSS ships while that plugin is on. |
-| `name` | The name people see. Only MOSS's own agents may have a name that starts with "MOSS". |
+| `name` | The name people see, with your plugin's id beside it. Only MOSS's own agents may have a name that starts with "MOSS". |
 | `protocol` | `"acp"` |
 | `command`, `args` | The program MOSS starts and its arguments, the same on every system. The program is found on your `PATH`; on Windows, as its `.exe` or `.cmd`. |
 | `quirks` | The quirks file, a JSON file in the plugin's folder. An agent without one isn't offered. |
