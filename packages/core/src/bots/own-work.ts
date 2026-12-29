@@ -10,6 +10,7 @@
 //
 // Both are the engine's own input (`from: "routine"` with `own`), so their turns have an automated origin: they answer no card and widen nothing. They are judged
 // as at "ask if risky" at most, and what would need a card is refused (`unasked.ts`): the bot asks in its message. The times are kept by the routine engine (`RoutineEngine.keepTime`); there is no scheduler here.
+import { toolPreview } from "../tool-preview";
 import { join } from "node:path";
 import type { BotLook, BotRecordView } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
@@ -145,7 +146,7 @@ const own = (r: SessionRecord): "begin" | "look" | undefined => (r.type === "inp
 const isWord = (r: SessionRecord): boolean => messageOf(r)?.by === "bot" && !(r.type === "driver" && r.event["greeting"] === true);
 /** For the bot's page: cut at a word's end, with no mark (the page fades what is long). */
 const begins = (text: string, most = 300): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length <= most ? t : t.slice(0, most).replace(/\s+\S*$/, "").toWellFormed(); };
-const oneLine = (text: string, most: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length <= most ? t : `${t.slice(0, most).toWellFormed()}…`; };
+const oneLine = (text: string, most: number): string => { const t = text.replace(/\s+/g, " ").trim(); return toolPreview(t, most); };
 
 export class OwnWork {
   readonly #d: OwnWorkDeps;

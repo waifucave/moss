@@ -205,7 +205,7 @@ export class HarnessGroup {
   }
 
   #display(tool: string, input: Record<string, unknown>): ToolDisplay | undefined {
-    const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+    const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : t);
     const label = clip(this.#where(input), 40);
     switch (tool) {
       case "exec_command": return { kind: "command", label, value: clip(String(input["cmd"] ?? "").split("\n")[0]!.trim() || "command", 120) };

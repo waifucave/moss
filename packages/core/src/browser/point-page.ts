@@ -12,7 +12,7 @@ const WORLD = "moss-point";
 /** Runs in the page. `ask`: nothing reads the parts; a number, the words of that part; an area, the words in it. Self-contained: its text is sent. */
 export function readPage(ask: number | Area | null, partsMax: number, wordsMax: number, nameMax: number): PageReading | PartWords {
   const kept = globalThis as unknown as { __mossParts?: Element[] };
-  const line = (t: string | null | undefined, max: number): string => { const flat = (t ?? "").replace(/\s+/g, " ").trim(); return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat; };
+  const line = (t: string | null | undefined, max: number): string => { const flat = (t ?? "").replace(/\s+/g, " ").trim(); return flat.length > max ? flat.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : flat; };
   const fields = "input, textarea, select, [contenteditable]:not([contenteditable=false])";
   const wordsOf = (el: Element): string => el.matches(fields) ? "" : ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   const placeOf = (el: Element): string => {

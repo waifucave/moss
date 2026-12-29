@@ -76,7 +76,7 @@ describe("projector: the runtime's own terminal reasons are visible (WS-23)", ()
 
   test("the refusal text reaches the message through the one bounded door (AGENT_ERROR_DETAIL_MAX chars + an ellipsis)", () => {
     const err = agentErrorOf(endTurnWith({ is_error: true, result: "R".repeat(5000), terminal_reason: "refusal" }));
-    expect(err.detail).toBe(`${CLASS_MESSAGE.refusal}: ${"R".repeat(AGENT_ERROR_DETAIL_MAX)}…`);
+    expect(err.detail).toBe(`${CLASS_MESSAGE.refusal}: ${"R".repeat(AGENT_ERROR_DETAIL_MAX)}`);
   });
 
   test("an empty refusal still says what happened, with no dangling separator", () => {

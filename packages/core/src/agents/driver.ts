@@ -411,7 +411,7 @@ export class AgentDriver implements SessionDriver {
       const suffix = ` — ${note}`;
       const title = e.title.replace(/\s+/g, " ").trim();
       const room = 60 - suffix.length;
-      return { ...out, displayTitle: `${title.length > room ? `${title.slice(0, Math.max(1, room - 1))}…` : title}${suffix}` };
+      return { ...out, displayTitle: `${title.length > room ? title.slice(0, Math.max(1, room)).replace(/[\uD800-\uDBFF]$/, "") : title}${suffix}` };
     } catch {
       return out;
     }

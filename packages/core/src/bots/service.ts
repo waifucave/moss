@@ -41,6 +41,7 @@
 // The driver of each session comes from `DriverFactory`: lane A's embedded runtime once A-M1 merges; tests use the
 // contracts' FakeSessionDriver.
 import { missing } from "../sessions/missing";
+import { toolPreview } from "../tool-preview";
 import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
@@ -2003,7 +2004,7 @@ export function sideThreadSaid(end: TurnEnd): string | undefined {
 /** A side thread's short result: its final text, or what stopped it. */
 export function sideThreadResult(end: TurnEnd): string {
   const text = end.text?.trim() ?? "";
-  const capped = (s: string) => (s.length <= SIDE_THREAD_RESULT_MAX_CHARS ? s : `${s.slice(0, SIDE_THREAD_RESULT_MAX_CHARS - 1)}…`);
+  const capped = (s: string) => (toolPreview(s, SIDE_THREAD_RESULT_MAX_CHARS));
   switch (end.reason) {
     case "end_turn":
     case "refusal":

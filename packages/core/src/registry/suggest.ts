@@ -5,6 +5,7 @@
 // Proposing is all it does: the plugin lands found and asks for the person's OK on its own card, as any install does. One proposal waits at a
 // time in a session, and what the person refused isn't proposed there again: both are kept with the session, so an engine that starts anew knows them,
 // and a refusal goes along when the session moves.
+import { toolPreview } from "../tool-preview";
 import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type RegistryChange } from "../contracts/plugin-registry";
@@ -81,7 +82,7 @@ interface Find { source: InstallSource | { from: "part" | "set-up"; id: string }
 const signsIn = (p: PluginRecord | undefined): boolean => p === undefined || setUpList([p]).length === 0 || Object.values((p.manifest as { contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } } | undefined)?.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
 
 /** Somebody else's words in one line, quoted: never a line or an instruction of their own. */
-const quoted = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return JSON.stringify(t.length > max ? `${t.slice(0, max - 1)}…` : t); };
+const quoted = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return JSON.stringify(toolPreview(t, max)); };
 const plain = (t: unknown): string => (typeof t === "string" ? t : t !== null && typeof t === "object" ? String((t as { en?: unknown }).en ?? Object.values(t)[0] ?? "") : "");
 
 /** What the person wrote last, from a session's rows. */

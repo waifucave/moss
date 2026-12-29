@@ -282,7 +282,7 @@ describe("SessionStore", () => {
     const sid = store.createSession("global");
     expect(store.list().find(r => r.sessionId === sid)!.title).toBeUndefined();
     store.append(sid, { type: "user_message", sessionId: sid, threadId: "main", text: "x".repeat(80), clientName: "t" });
-    expect(store.list().find(r => r.sessionId === sid)!.title).toBe("x".repeat(59) + "…");
+    expect(store.list().find(r => r.sessionId === sid)!.title).toBe("x".repeat(60));
   });
 
   test("index rebuild from logs restores title and first_message", () => {
