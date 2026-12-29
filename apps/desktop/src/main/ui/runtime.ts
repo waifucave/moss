@@ -236,6 +236,10 @@ export interface RuntimeOptions {
   /** Which frames hold unsaved work changed (a frame held or let go, or one that held went away): the app's main process
    *  tells the engine the new count (`unsaved-report.ts`). Called after the change, with no argument: read `heldTitles()`. */
   onHoldChange?: () => void;
+  /** Work that was not saved went with a page that stopped: what each part that held it is called. */
+  onWorkLost?: (titles: string[]) => void;
+  /** One of MOSS's own surfaces or background parts keeps stopping: it has no place that could say so. */
+  onSurfaceStopped?: (windowId: number) => void;
   /** The system's language, until the user picks one in Settings. */
   systemLanguage?: string;
   /** The sealed frames' store (E-M3): the cards' own book, its mint and its serves. */
@@ -682,6 +686,7 @@ export class UiRuntime {
     if (root.frame !== undefined) {
       this.byFrame.delete(root.frame.key);
       this.log(`layers: window ${windowId}'s page was loaded anew`);
+      this.workLost(root);
       this.placedAnew(root);
     }
     root.frame = { key: frameKey(frame), processId: frame.processId, routingId: frame.routingId, ...(frame.osPid !== undefined ? { osPid: frame.osPid } : {}) };
@@ -705,8 +710,23 @@ export class UiRuntime {
     if (root === undefined) return false;
     if (root.frame !== undefined) this.byFrame.delete(root.frame.key);
     delete root.frame;
+    this.workLost(root);
     this.placedAnew(root);
     return this.comesBack(root, end);
+  }
+
+  /** A page is gone, and every page under it: what they held and had not saved is lost, but for a hold whose work comes back by itself (`survivesQuit`).
+   *  Called before anything of them is let go. */
+  private workLost(m: Mount): void {
+    const held: Mount[] = [];
+    const under = (x: Mount): void => {
+      if (this.holdsUnsaved(x)) held.push(x);
+      for (const id of x.children.values()) { const child = this.mounts.get(id); if (child !== undefined) under(child); }
+    };
+    under(m);
+    if (held.length === 0) return;
+    this.log(`layers: unsaved work went with ${m.id} (${m.plugin?.id ?? "core"}): ${held.length} part(s)`);
+    this.opts.onWorkLost?.(held.map((x) => this.heldTitle(x)));
   }
 
   /** Counts a stop and says it in the log: which part, why, and what comes of it. */
@@ -1483,13 +1503,16 @@ export class UiRuntime {
    *  what Quit says it would lose. One per frame, in no set order. A hold whose work comes back by itself (`survivesQuit`) is
    *  not in it: nothing is lost. */
   heldTitles(): string[] {
-    const out: string[] = [];
-    for (const m of this.mounts.values()) {
-      if (m.kind !== "frame" || m.held !== true || m.heldSurvivesQuit === true) continue;
-      const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
-      out.push(String((entry && this.entryFields(entry).title) ?? m.plugin?.name ?? ""));
-    }
-    return out;
+    return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m)).map((m) => this.heldTitle(m));
+  }
+
+  private holdsUnsaved(m: Mount): boolean {
+    return m.kind === "frame" && m.held === true && m.heldSurvivesQuit !== true;
+  }
+
+  private heldTitle(m: Mount): string {
+    const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
+    return String((entry && this.entryFields(entry).title) ?? m.plugin?.name ?? "");
   }
 
   /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
@@ -2037,6 +2060,7 @@ export class UiRuntime {
    *  wrote in it is with the window (`useKept`) and the app. One that keeps stopping, and any other plugin's, is told to that document as gone:
    *  its place says so, with a button that loads it. */
   private lost(m: Mount, end: PartEnd): void {
+    this.workLost(m);
     if (this.comesBack(m, end)) return this.refreshDocument(m, "its page is gone", false, true);
     this.opts.onGone?.(m.id);
     m.tokenState = "gone";
@@ -2053,6 +2077,7 @@ export class UiRuntime {
     }
     const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
     if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
+    if (parentDoc?.kind === "root" && parentDoc.surfaceRef !== undefined && m.plugin?.source === "bundled") this.opts.onSurfaceStopped?.(m.windowId);
   }
 
   /** This load of a page, and no other of the same place. */

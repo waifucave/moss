@@ -19,10 +19,10 @@ function frame(url: string, parent: FrameRef | null = null, osPid = ++pid): Fram
   return { processId: osPid, routingId: ++pid, url, osPid, parent };
 }
 
-function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void; onHoldChange?: () => void } = {}) {
+function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; onWorkLost?: (titles: string[]) => void; later?: (fn: () => void, ms: number) => void; onHoldChange?: () => void } = {}) {
   const sent: { to: string; m: LayerMessage }[] = [];
   let n = 0;
-  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), ...(opts.onHoldChange ? { onHoldChange: opts.onHoldChange } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
+  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorkLost ? { onWorkLost: opts.onWorkLost } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), ...(opts.onHoldChange ? { onHoldChange: opts.onHoldChange } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
   const plugins = [...readUiPlugins([...mossViews(), alphaView()] as never), ...extra];
   rt.setRegistry(plugins);
   rt.openWindow(WIN, { material: "vibrancy", ...(opts.render ? { render: true } : {}) });
@@ -284,6 +284,64 @@ describe("one of MOSS's own parts that stops comes back by itself", () => {
     expect(s.rt.starting().map((p) => p.mount)).toEqual([s.root.mount, shell.item.mount]);
     s.rt.holdAwake(shell.shellFrame, true);
     expect(s.rt.starting()).toEqual([]);
+  });
+
+  describe("work that isn't saved and goes with a page is said", () => {
+    /** An editor's page under the shell, one of MOSS's own; what the app was told of lost work, and the log's lines about it. */
+    const editing = (source: UiPlugin["source"] = "bundled") => {
+      const lost: string[][] = [], log: string[] = [];
+      const s = setup(composerFixture().map((p) => ({ ...p, source })), { log: (l) => log.push(l), onWorkLost: (t) => lost.push(t) });
+      const shell = mountShell(s);
+      const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
+      const item = s.rt.resolve(shell.shellFrame, tab.mount, "composer").items[0] as { url: string; mount: string };
+      s.rt.serveDocument("fixture-composer", tokenOf(item.url));
+      const editor = frame(item.url, shell.shellFrame);
+      s.rt.describe(editor, WIN, tokenOf(item.url));
+      const ends = (f: FrameRef) => s.rt.census((x) => x.routingId !== f.routingId);
+      return { s, shell, item, editor, lost, ends, said: () => log.filter((l) => /unsaved work went/.test(l)) };
+    };
+
+    test("its own page ends: the part is loaded again, and the person is told what it is called", () => {
+      const e = editing();
+      e.s.rt.holdAwake(e.editor, true);
+      e.s.sent.length = 0;
+      expect(e.ends(e.editor)).toEqual([e.item.mount]);
+      expect(e.lost).toEqual([["Fixture composer"]]);
+      expect(e.said()).toEqual([`layers: unsaved work went with ${e.item.mount} (fixture-composer): 1 part(s)`]);
+      expect(e.s.sent.some((x) => x.m.type === "child-reload" && x.m.child === e.item.mount)).toBe(true);
+      expect(e.s.rt.heldTitles()).toEqual([]);
+    });
+
+    test("a page above it ends and takes it along: the shell's, the window's own, and a window's page that is loaded anew", () => {
+      const shell = editing();
+      shell.s.rt.holdAwake(shell.editor, true);
+      shell.ends(shell.shell.shellFrame);
+      const page = editing();
+      page.s.rt.holdAwake(page.editor, true);
+      page.s.rt.pageEnded(WIN, { why: "ended" });
+      const anew = editing();
+      anew.s.rt.holdAwake(anew.editor, true);
+      anew.s.rt.describe(anew.s.rootFrame, WIN, undefined);
+      expect([shell.lost, page.lost, anew.lost]).toEqual([[["Fixture composer"]], [["Fixture composer"]], [["Fixture composer"]]]);
+      expect([shell, page, anew].map((x) => x.s.rt.heldTitles())).toEqual([[], [], []]);
+    });
+
+    test("nothing is said where nothing is lost: no work held, or work that comes back by itself", () => {
+      const none = editing(), kept = editing();
+      none.ends(none.editor);
+      kept.s.rt.holdAwake(kept.editor, true, true);
+      kept.ends(kept.editor);
+      expect([none.lost, kept.lost, none.said(), kept.said()]).toEqual([[], [], [], []]);
+    });
+
+    test("another plugin's part that stops says so in its place, and its lost work is said too", () => {
+      const e = editing("installed");
+      e.s.rt.holdAwake(e.editor, true);
+      e.s.sent.length = 0;
+      e.ends(e.editor);
+      expect(e.lost).toEqual([["Fixture composer"]]);
+      expect(e.s.sent.some((x) => x.m.type === "child-gone" && x.m.child === e.item.mount)).toBe(true);
+    });
   });
 
   test("the window's own page ends: loaded again three times with its parts, then the person is asked", () => {

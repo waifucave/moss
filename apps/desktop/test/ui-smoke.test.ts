@@ -210,6 +210,9 @@ beforeAll(() => {
   writeFileSync(registries.waiting, JSON.stringify({ plugins: [...base, unbuilt[0]] }));
   registries.button = join(work, "button.json");
   writeFileSync(registries.button, JSON.stringify({ plugins: [...base, { ...unbuilt[0], ui: [{ spot: "composer.action", key: "fixture", component: "FixtureComposer", title: "Fixture" }] }] }));
+  // The same part as one of MOSS's own: an editor in a page of its own.
+  registries.editor = join(work, "editor.json");
+  writeFileSync(registries.editor, JSON.stringify({ plugins: [...base, { ...folderView(join(FIXTURES, "fixture-composer")), source: "bundled" }] }));
   registries.media = join(work, "media.json");
   writeFileSync(registries.media, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-media"), 1006)] }));
   // The same page twice: as it is, and as a plugin that asks for cross-origin isolation in its manifest (`client.isolated`).
@@ -502,6 +505,23 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(back!.after).not.toBe(back!.before);
     expect(partLines(r)).toMatch(/layers: m\d+ \(moss\/shell\) in window \d+ stopped \(it answered nothing, so its process was ended\): it is loaded again, 1 of 3/);
     expect(r.all).not.toContain("restarting in safe mode");
+    expectShell(r);
+  }, 120_000);
+
+  for (const [how, what] of [["held-own", "an editor's own process ends"], ["held-above", "the shell's process ends"], ["held-window", "the process of the window's own page ends"]] as const) {
+    test(`${what} while the editor holds work that isn't saved: the editor is there again, and the bell says what was lost`, () => {
+      const r = smoke(electron(), [root], "editor", { MOSS_SMOKE_STOP: how, MOSS_SMOKE_LAYERS: "1" });
+      expect(r.facts?.toldOfLost, partLines(r)).toEqual(["Fixture composer stopped. Changes that weren't saved in it are lost, unless it offers you a copy."]);
+      expect(partLines(r)).toMatch(/layers: unsaved work went with m\d+ \(\S+\): 1 part\(s\)/);
+      expect(r.facts!.frames.some((f) => f.origin === "moss-plugin://fixture-composer"), partLines(r)).toBe(true);
+      expectShell(r);
+    }, 120_000);
+  }
+
+  test("a surface whose page ended four times is there again when its line in the tray's menu is pressed", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "surface" });
+    expect(r.facts?.surfaceBack, partLines(r)).toBe(true);
+    expect(r.all).toContain("surface: moss/pill#pill keeps stopping; it is opened again in 10 minutes, or when it is asked for");
     expectShell(r);
   }, 120_000);
 
