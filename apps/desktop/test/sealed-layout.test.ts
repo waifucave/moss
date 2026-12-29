@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
 import { redrawRun } from "./sealed-redraw";
+import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
 const root = join(import.meta.dir, "..");
@@ -179,4 +180,18 @@ describe.if(ci)("a card's button that hasn't said it shows yet (real Electron, o
     expect(of("slides").filter((r) => !["reads itself", "settled"].includes(r.did) || r.went || !r.said.at(-1)!.endsWith("shows")), seen).toEqual([]);
     for (const kind of ["covered", "no room"]) expect(of(kind).filter((r) => r.did !== "hidden" || r.back !== "" || r.said.some((x) => x.endsWith("shows"))), seen).toEqual([]);
   }, 200_000);
+});
+
+// The app's own card window is put away (its card's buttons are in sight again) while it is about to be shown: at once, a few milliseconds before, or as its
+// contents go. `isDestroyed()` is still false then. On CI alone: these windows are really shown.
+describe.if(ci)("a card window put away as it comes (real Electron)", () => {
+  test("the app lives, a window put away is never shown, and a card that isn't put away is, as tall as its page", async () => {
+    const got = await closingRun(electron(), 240);
+    const seen = `the last thing written: ${got.last}\n${got.printed}`;
+    expect([got.signal, got.status], seen).toEqual([null, 0]);
+    expect(got.rounds, seen).toHaveLength(240);
+    expect(got.rounds.filter((r) => r.ended !== true), seen).toEqual([]);
+    expect(got.rounds.filter((r) => r.when !== "stays" && (r.shown === true || r.known !== ""))).toEqual([]);
+    expect(got.rounds.filter((r) => r.when === "stays" && (r.shown !== true || r.visible !== true || r.height !== 330))).toEqual([]);
+  }, 260_000);
 });
