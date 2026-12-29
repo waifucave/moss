@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { FakeClock, advanceAndSettle } from "../../contracts/fakes/clock";
 import { makeLinkCluster } from "../testing";
-import { isContractError } from "../../contracts/common";
+import { ContractError, isContractError } from "../../contracts/common";
 import { LEGACY_IDLE_TIMEOUT_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "../timings";
 import { recordFor } from "../testing";
 import { offlineAs } from "../../tree/remote";
@@ -215,4 +215,10 @@ describe("a late liveness check", () => {
     expect(lines.filter((l) => l.includes("ran ") && l.includes(" late"))).toHaveLength(1);
     expect(link.view().up).toBe(true);
   });
+});
+
+test("a read cut off mid-call is told as the computer offline, not as a command that may have run", () => {
+  const cut = (method: string) => (offlineAs("Beta", new ContractError("offline", "the link was lost", { method, lostInFlight: true })) as Error).message;
+  for (const method of ["tree.stat", "tree.read", "tree.list", "tree.walk", "tree.grep"]) expect([method, cut(method)]).toEqual([method, "Beta is offline"]);
+  for (const method of ["tree.write", "tree.remove", "tree.move"]) expect(cut(method)).toContain("it may have run there");
 });

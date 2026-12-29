@@ -12,7 +12,8 @@ export type Unsubscribe = () => void;
 export const CONTRACT_ERROR_CODES = [
   /** The computer is off or unreachable; answered at once, never after a hang (§9.1). */
   "computer_offline",
-  /** The plugin is stopped (after crashes, or by the user); the message carries the reason (§5.1). */
+  /** The plugin is stopped (after crashes, or by the user); the message carries the reason (§5.1), except a crash's own words, which
+   *  its status keeps (`stopSaid`). */
   "plugin_stopped",
   /** A call names a plugin, handler or command that isn't installed (§5.4). */
   "not_installed",
