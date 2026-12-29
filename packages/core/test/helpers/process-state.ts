@@ -27,6 +27,22 @@ export function running(pid: number): boolean {
   }
 }
 
+/** The child processes of THIS test process that run: by their number, with their command line, so that a red row says which it found. One that has ended is
+ *  none (`running`): a list alone (`pgrep -P`) also counts an orphan that ended and stays listed, as bubblewrap's inner process does on Linux. */
+export const childrenByName = (): Map<string, string> => new Map(
+  Bun.spawnSync(["ps", "-axww", "-o", "pid=,ppid=,command="]).stdout.toString().split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+    .filter((m): m is RegExpExecArray => m !== null && m[2] === String(process.pid) && !m[3]!.startsWith("ps -axww") && running(Number(m[1]))).map((m) => [m[1]!, m[3]!]));
+
+/** The child processes that came since `before` and stay, by their command lines: none, or what is still there after 5 s. For "a session is a Worker, never a
+ *  process": a process would stay as long as the session is open, while the engine's and the runtime's short looks (`systemctl --user show-environment`,
+ *  `bwrap --help` and its bind probe when the first session loads) are over in milliseconds. */
+export async function staysSince(before: ReadonlyMap<string, string>): Promise<string[]> {
+  for (const until = Date.now() + 5_000; ; await Bun.sleep(50)) {
+    const there = [...childrenByName()].filter(([pid]) => !before.has(pid)).map(([, command]) => command);
+    if (there.length === 0 || Date.now() > until) return there;
+  }
+}
+
 const PR_SET_CHILD_SUBREAPER = 36;
 const PR_GET_CHILD_SUBREAPER = 37;
 

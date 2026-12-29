@@ -36,13 +36,13 @@
       ${If} ${FileExists} "$PROFILE\.moss\bin\daemon\moss-core.exe"
         StrCpy $2 'その後、Windows キー + R を押して次を入力し、Windows の確認で「はい」を選んでください。$\r$\n$\r$\n"$PROFILE\.moss\bin\daemon\moss-core.exe" sandbox uninstall'
       ${EndIf}
-      MessageBox MB_OK|MB_ICONEXCLAMATION 'ボットのコマンドのために Windows に作った保護領域は削除していません。フォルダー $3 の所有者が Windows の管理者ではなくなったため、MOSS はその中身を使いません。$\r$\n$\r$\n所有者を自分で変更した場合は、ターミナルを管理者として開き、次を入力してください。$\r$\n$\r$\ntakeown /a /r /f "$3"$\r$\n$\r$\n$2$\r$\n$\r$\nボット、セッション、設定はそのまま残ります。' /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION 'ボットのコマンドのために Windows に作った保護領域は削除していません。フォルダー $3 の所有者が Windows の管理者ではなくなったため、MOSS はその中身を使いません。$\r$\n$\r$\n所有者を自分で変更した場合は、ターミナルを管理者として開き、次を入力してください。$\r$\n$\r$\ntakeown /a /r /skipsl /f "$3"$\r$\n$\r$\n$2$\r$\n$\r$\nボット、セッション、設定はそのまま残ります。' /SD IDOK
     ${Else}
       StrCpy $2 "Then install MOSS again and remove it."
       ${If} ${FileExists} "$PROFILE\.moss\bin\daemon\moss-core.exe"
         StrCpy $2 'Then press Windows+R, enter this, and answer Yes when Windows asks:$\r$\n$\r$\n"$PROFILE\.moss\bin\daemon\moss-core.exe" sandbox uninstall'
       ${EndIf}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "The protected area MOSS made in Windows for bots' commands wasn't removed. Its folder $3 no longer belongs to Windows' administrators, so MOSS doesn't use what is in it.$\r$\n$\r$\nIf you changed the owner yourself, open Terminal as administrator and enter this:$\r$\n$\r$\ntakeown /a /r /f $\"$3$\"$\r$\n$\r$\n$2$\r$\n$\r$\nYour bots, sessions and settings stay." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "The protected area MOSS made in Windows for bots' commands wasn't removed. Its folder $3 no longer belongs to Windows' administrators, so MOSS doesn't use what is in it.$\r$\n$\r$\nIf you changed the owner yourself, open Terminal as administrator and enter this:$\r$\n$\r$\ntakeown /a /r /skipsl /f $\"$3$\"$\r$\n$\r$\n$2$\r$\n$\r$\nYour bots, sessions and settings stay." /SD IDOK
     ${EndIf}
   ${ElseIf} $0 != "0"
   ${AndIf} $0 != "error"
