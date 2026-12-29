@@ -2809,6 +2809,7 @@
 "That didn’t work. Try again." = "That didn’t work. Try again.";
 "That environment is busy" = "That environment is busy";
 "That environment isn't paired with this phone any more." = "That environment isn't paired with this phone any more.";
+"That file is empty." = "That file is empty.";
 "That file couldn't be added." = "That file couldn't be added.";
 "That file couldn't be read." = "That file couldn't be read.";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "That folder can't be used. Choose a folder outside the MOSS directory on your environment.";

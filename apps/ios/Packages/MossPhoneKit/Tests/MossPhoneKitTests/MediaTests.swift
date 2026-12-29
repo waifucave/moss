@@ -4,6 +4,30 @@ import XCTest
 
 @MainActor
 final class MediaTests: XCTestCase {
+    /// A film this phone can't play is said to be one, where its page stood black; one it can play is taken.
+    func testAFilmThePhoneCannotPlayIsSaid() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let broken = folder.appending(path: "Walk.mp4"), tone = folder.appending(path: "Tone.wav")
+        try Data("not a film".utf8).write(to: broken)
+        // A second's fifth of silence: 8 kHz, one byte a sample.
+        var wav = Data("RIFF".utf8)
+        func put(_ n: UInt32, _ bytes: Int) { withUnsafeBytes(of: n.littleEndian) { wav.append(contentsOf: $0.prefix(bytes)) } }
+        put(36 + 1600, 4); wav.append(Data("WAVEfmt ".utf8)); put(16, 4); put(1, 2); put(1, 2); put(8000, 4); put(8000, 4); put(1, 2); put(8, 2)
+        wav.append(Data("data".utf8)); put(1600, 4); wav.append(Data(repeating: 128, count: 1600))
+        try wav.write(to: tone)
+        let playable = await Film.plays(tone), unplayable = await Film.plays(broken)
+        XCTAssertEqual([playable, unplayable], [true, false])
+        let page = ZoomedPage(ZoomedFile(id: "w", name: "Walk.mp4", film: true, preview: { nil }) { broken })
+        page.stand(pressed: true) {}
+        for _ in 0..<400 where !page.unplayable { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(page.unplayable)
+        XCTAssertNil(page.playing)
+        XCTAssertFalse(page.comes)
+        page.end()
+    }
+
     func testFramesAreReadOnDemandFromBytesAndFile() async throws {
         let data = SampleData.lake
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")

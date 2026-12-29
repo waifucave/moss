@@ -2014,7 +2014,14 @@ public actor FakeEngineClient: EngineClient {
     }
     public static let fileLimit = StagingLimits.maxFileBytes
     public private(set) var stagedFiles: [String] = []
+    private var holdsUpload = false
+    private var heldUpload: CheckedContinuation<Void, Never>?
+    private var uploadAwaited: CheckedContinuation<Void, Never>?
+    public func holdUpload() { holdsUpload = true }
+    public func uploadIsOnItsWay() async { if heldUpload == nil { await withCheckedContinuation { uploadAwaited = $0 } } }
+    public func letUploadGo() { holdsUpload = false; heldUpload?.resume(); heldUpload = nil }
     public func stageFile(session: String, name: String, data: Data) async throws -> StagedFile {
+        if holdsUpload { await withCheckedContinuation { heldUpload = $0; uploadAwaited?.resume(); uploadAwaited = nil } }
         try await maybeFail()
         if Int64(data.count) > Self.fileLimit { throw FileTooLarge(limit: Self.fileLimit) }
         if filesThisMessage[session, default: 0] >= StagingLimits.maxFilesPerMessage { throw TooManyFiles(limit: StagingLimits.maxFilesPerMessage) }
