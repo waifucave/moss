@@ -556,9 +556,13 @@ export class RoutineEngine {
     return { type: t.type, fields: (await this.checkTrigger(t.type, fields, bot)).fields };
   }
 
-  #nameFree(bot: string, name: string): void {
-    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-    if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+  readonly #creating = new Set<string>();
+
+  #nameFree(bot: string, name: string, except?: string): string {
+    const wanted = name.toLocaleLowerCase(), key = JSON.stringify([bot, wanted]);
+    const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.id !== except && o.routine.name.toLocaleLowerCase() === wanted);
+    if (taken || this.#creating.has(key)) throw new ContractError("conflict", `the bot has a routine named ${taken?.routine.name ?? name} already`);
+    return key;
   }
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
@@ -574,7 +578,6 @@ export class RoutineEngine {
       try { trigger = { type: "schedule", spec: this.fixed((made.schedule ?? "").trim()) }; }
       catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
     }
-    this.#nameFree(bot, name);
     const id = mintRoutineId();
     const text = serializeRoutine({
       id, name, missed: "run-once", body, thread: made.thread ?? "fork", triggers: [trigger],
@@ -584,13 +587,18 @@ export class RoutineEngine {
     if (!read.ok) throw new ContractError("invalid", read.reason);
     // Two names may make one file name ("Café" and "Caf"): the next free one.
     const file = routineFileName(name);
-    for (let n = 1; ; n++) {
-      const path = routineFilePath(this.#o.home, bot, n === 1 ? file : `${file}-${n}`);
-      await mkdir(dirname(path), { recursive: true });
-      try { await writeFile(path, text, { flag: "wx" }); break; }
-      catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err; }
-    }
-    await this.rescan();
+    // Reserve the display name until the new file is visible to other creates and renames.
+    const key = this.#nameFree(bot, name);
+    this.#creating.add(key);
+    try {
+      for (let n = 1; ; n++) {
+        const path = routineFilePath(this.#o.home, bot, n === 1 ? file : `${file}-${n}`);
+        await mkdir(dirname(path), { recursive: true });
+        try { await writeFile(path, text, { flag: "wx" }); break; }
+        catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err; }
+      }
+      await this.rescan();
+    } finally { this.#creating.delete(key); }
     const view = this.get(id);
     if (!view) throw new ContractError("failed", "the routine was written, but didn't load; look at it in the list");
     return view;
@@ -618,9 +626,7 @@ export class RoutineEngine {
     const folder = dirname(l.path);
     let path = l.path;
     if (patch.name !== undefined) {
-      const wanted = out.routine.name.toLocaleLowerCase();
-      const taken = [...this.#loaded.values()].find((o) => o.bot === bot && o.routine.id !== id && o.routine.name.toLocaleLowerCase() === wanted);
-      if (taken) throw new ContractError("conflict", `the bot has a routine named ${taken.routine.name} already`);
+      this.#nameFree(bot, out.routine.name, id);
       const next = join(folder, `${routineFileName(out.routine.name)}.md`);
       if (dirname(next) !== folder) throw new ContractError("invalid", "a routine's file stays in its bot's folder");
       if (next !== l.path && existsSync(next) && !sameFile(next, l.path)) throw new ContractError("conflict", `${basename(next)} is another file in the bot's routines; choose another name`);
