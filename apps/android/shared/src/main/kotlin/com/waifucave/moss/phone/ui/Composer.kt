@@ -223,7 +223,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing, above = if (attached && !twoRow) ({ AttachedSquares(model) }) else null, ground = if (twoRow) c.softButton else c.messageBox) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
-            ModelEffortChip(group?.base?.shortName ?: group?.title ?: phoneText("Model and effort"), offers.effort,
+            if (LocalDemoExamples.current != null) Spacer(Modifier.weight(1f))
+            else ModelEffortChip(group?.base?.shortName ?: group?.title ?: phoneText("Model and effort"), offers.effort,
                 onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
             model.box?.used?.takeIf { model.opensSessions && it.isFinite() }?.let { fill ->
                 TextButton(onClick = { dictation.end(); model.page = CodePage.Context }, modifier = Modifier.testTag("context-meter")) {
@@ -421,7 +422,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
-        if (model.opensSessions && model.currentSession?.sideOf == null) {
+        if (LocalDemoExamples.current == null && model.opensSessions && model.currentSession?.sideOf == null) {
             DropdownMenuItem({ Text(phoneText("Session tools")) }, { onClose(); model.page = CodePage.Tools }, leadingIcon = { Icon(MossIcon.Panel.vector, null) })
             DropdownMenuItem({ Text(phoneText("Commands")) }, { onClose(); model.page = CodePage.Help }, leadingIcon = { Icon(MossIcon.Terminal.vector, null) })
         }

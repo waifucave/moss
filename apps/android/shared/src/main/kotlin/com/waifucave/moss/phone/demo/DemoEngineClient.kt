@@ -45,7 +45,7 @@ class DemoEngineClient(
         bots = content.bots.map { Bot(it.id, it.name, face = it.face, state = BotState.idle, computer = content.environment, mainSession = "s-${it.id}") }
         rows = content.sessions.map {
             SessionRow(it.id, computer = content.environment, title = it.title, status = SessionStatus.idle, startedAt = now - (it.ago + 60) * 60_000, updatedAt = now - it.ago * 60_000,
-                backend = "moss-code", model = "demo", root = it.root)
+                backend = "moss-code", model = "demo", root = it.root, level = "ask-risky")
         }
         for (b in content.bots) said["s-${b.id}"] = messages(b.id, b.messages, MessageRole.bot).map { it.copy(message = it.id) }
         for (s in content.sessions) said[s.id] = messages(s.id, s.messages, MessageRole.agent)
@@ -137,7 +137,7 @@ class DemoEngineClient(
     override suspend fun recentStart() = RecentStart(RecentStart.Choice("moss-code", "demo"), roots = content.sessions.map { it.root }.distinct())
     override suspend fun startSession(request: StartRequest): String {
         val id = "demo-session-${++count}"
-        val row = SessionRow(id, computer = content.environment, status = SessionStatus.idle, startedAt = now(), updatedAt = now(), backend = "moss-code", model = "demo", root = request.root)
+        val row = SessionRow(id, computer = content.environment, status = SessionStatus.idle, startedAt = now(), updatedAt = now(), backend = "moss-code", model = "demo", root = request.root, chat = request.chat, level = "ask-risky")
         rows = listOf(row) + rows
         said[id] = emptyList()
         tell(EngineEvent.SessionChanged(row))

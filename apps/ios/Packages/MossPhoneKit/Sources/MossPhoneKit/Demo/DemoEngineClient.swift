@@ -26,7 +26,7 @@ actor DemoEngineClient: EngineClient {
         botList = content.bots.map { Bot(id: $0.id, name: $0.name, face: $0.face, state: .idle, computer: content.environment, mainSession: "s-" + $0.id) }
         rows = content.sessions.map {
             SessionRow(id: $0.id, computer: content.environment, title: $0.title, status: .idle, startedAt: now - ($0.ago + 60) * 60_000, updatedAt: now - $0.ago * 60_000,
-                       backend: "moss-code", model: "demo", root: $0.root)
+                       backend: "moss-code", model: "demo", root: $0.root, level: "ask-risky")
         }
         unread = Set(content.bots.filter { $0.unread == true }.map(\.id))
         func messages(_ id: String, _ all: [DemoContent.Said], _ other: MessageRole) -> [ChatMessage] {
@@ -157,7 +157,7 @@ actor DemoEngineClient: EngineClient {
     func startSession(_ request: StartRequest) -> String {
         count += 1
         let id = "demo-session-\(count)", now = Self.now()
-        rows.insert(SessionRow(id: id, computer: content.environment, status: .idle, startedAt: now, updatedAt: now, backend: "moss-code", model: "demo", root: request.root, chat: request.chat), at: 0)
+        rows.insert(SessionRow(id: id, computer: content.environment, status: .idle, startedAt: now, updatedAt: now, backend: "moss-code", model: "demo", root: request.root, level: "ask-risky", chat: request.chat), at: 0)
         said[id] = []
         emit(.sessionChanged(rows[0]))
         return id

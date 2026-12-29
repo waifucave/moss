@@ -53,16 +53,21 @@ final class DemoTests: XCTestCase {
     }
 
     func testFileMatchesThePatchAndSessionEditsLastOneVisit() async throws {
-        let c = client(), id = "demo-search"
+        let c: any EngineClient = client(), id = "demo-search"
         let list = try await c.files(session: id, path: "", offset: 0)
         let name = try XCTUnwrap(list.entries?.first?.name)
         let file = try await c.files(session: id, path: name, offset: 0)
-        let patch = await c.changes(session: id).files.first
+        let patch = try await c.changes(session: id).files.first
         XCTAssertEqual(patch?.path, name)
         XCTAssertEqual(file.data, patch?.hunks?.first?.lines.last?.text.data(using: .utf8))
-        await c.organize(session: id, edit: .title("Notes"))
-        await c.setOption(session: id, .awake(true))
-        let rows = await c.sessions(), saved = await c.options(session: id), fresh = await client().options(session: id)
+        let original = try await c.sessions()
+        XCTAssertEqual(original.first { $0.id == id }?.level, "ask-risky")
+        _ = try await c.setSessionLevel(session: id, level: "ask", confirmed: false)
+        try await c.organize(session: id, edit: .title("Notes"))
+        try await c.setOption(session: id, .awake(true))
+        let next: any EngineClient = client()
+        let rows = try await c.sessions(), saved = try await c.options(session: id), fresh = try await next.options(session: id)
+        XCTAssertEqual(rows.first { $0.id == id }?.level, "ask")
         XCTAssertEqual(rows.first { $0.id == id }?.title, "Notes")
         XCTAssertTrue(saved.awake)
         XCTAssertFalse(fresh.awake)
