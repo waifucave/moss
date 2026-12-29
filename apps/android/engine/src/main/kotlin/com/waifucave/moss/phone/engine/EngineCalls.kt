@@ -724,6 +724,12 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             result["target"].str(), result["targets"].arr().mapNotNull { it.str() })
     }
 
+    suspend fun saveFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
+        val o = call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
+            "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
+            else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
+    }
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
         val result = call("session.files", p("id" to id, "path" to path, "offset" to offset))
         val entries = (result["entries"] as? JsonArray)?.mapNotNull { item ->

@@ -884,6 +884,7 @@
 "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag." = "ドラッグでポインタを移動、タップでクリック、2本指のタップで右クリック。2本指でスクロール、ピンチで拡大縮小。長押ししてから動かすとドラッグできます。";
 "Draw" = "描画";
 "Drop" = "しずく";
+"Drop mine and load the new one" = "自分の変更を破棄して新しい内容を読み込む";
 "Each run starts a session in this folder, with the environment’s time and approval level." = "毎回このフォルダでセッションを開始します。時刻と承認レベルは実行環境の設定に従います。";
 "Each runs with only the OKs you gave it. Turn one off to stop everything it adds." = "許可した範囲でのみ動作します。オフにすると、そのプラグインの機能がすべて停止します。";
 "Each tool" = "個別のツール";
@@ -1002,6 +1003,7 @@
 "File actions" = "ファイルの操作";
 "File name" = "ファイル名";
 "File name or text" = "ファイル名またはテキスト";
+"File text" = "ファイルの内容";
 "File type" = "ファイルの種類";
 "File: " = "ファイル：";
 "File: {0}, {1}" = "ファイル：{0}、{1}";
@@ -1303,6 +1305,7 @@
 "Join" = "参加";
 "Keep" = "残す";
 "Keep awake" = "スリープを防ぐ";
+"Keep editing" = "編集を続ける";
 "Keep it" = "残す";
 "Keep it on {0} for next time" = "次回のために{0}に保存";
 "Keep it on %@ for next time" = "次回のために%1$@に保存";
@@ -2232,6 +2235,7 @@
 "Replace " = "置き換え：";
 "Replace the key" = "キーを置き換える";
 "Replace the key, or remove it. A key is never shown again." = "キーの置き換えや削除ができます。キーは再表示されません。";
+"Replace with mine" = "自分の内容で置き換える";
 "Replace {0}" = "{0}を置き換える";
 "Replace %@" = "%1$@を置き換える";
 "Replace %lld" = "%1$lldを置き換える";
@@ -2343,6 +2347,7 @@
 "Save file?" = "ファイルを保存しますか？";
 "Save icon" = "アイコンを保存";
 "Save instructions" = "指示を保存";
+"Save it again" = "もう一度保存";
 "Save label" = "ラベルを保存";
 "Save name" = "名前を保存";
 "Save or share the messages and answers as Markdown. Files and tool steps stay in the session." = "メッセージと回答をMarkdownで保存または共有します。ファイルとツールの手順はセッションに残ります。";
@@ -2353,6 +2358,9 @@
 "Save what {0} should do?" = "{0}への指示を保存しますか？";
 "Save what %@ should do?" = "%1$@への指示を保存しますか？";
 "Save what %lld should do?" = "%1$lldへの指示を保存しますか？";
+"Save your changes to {0}?" = "{0}への変更を保存しますか？";
+"Save your changes to %@?" = "%1$@への変更を保存しますか？";
+"Save your changes to %lld?" = "%1$lldへの変更を保存しますか？";
 "Save {0}" = "{0}を保存";
 "Save %@" = "%1$@を保存";
 "Save %lld" = "%1$lldを保存";
@@ -2803,6 +2811,7 @@
 "The environment didn’t confirm the new file. Check the Library before trying again." = "環境から保存の確認が届きませんでした。もう一度試す前にライブラリを確認してください。";
 "The environment didn’t confirm the request. Check the project before trying again." = "環境側でリクエストを確認できませんでした。再試行の前にプロジェクトを確認してください。";
 "The environment didn’t confirm the retry. Check the conversation before sending again." = "環境から再試行の確認が届きませんでした。もう一度送信する前に会話を確認してください。";
+"The environment didn’t confirm the save. Your changes are still here." = "保存を確認できませんでした。変更内容はここに残っています。";
 "The environment didn’t confirm the start. Check Projects before trying again." = "環境から開始の確認が届きませんでした。再度試す前にプロジェクトを確認してください。";
 "The environment doesn’t go to sleep until you archive this session or turn this off." = "セッションをアーカイブするかこの設定をオフにするまで、環境はスリープしません。";
 "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first." = "起動中にボットを実行する環境です。「デバイス」で変更できます。先にカードで確認します。";
@@ -2918,6 +2927,10 @@
 "This environment" = "この環境";
 "This environment uses ordinary helpers." = "この環境では通常のヘルパーを使います。";
 "This file can’t be previewed here." = "このファイルはプレビューできません。";
+"This file changed since you opened it" = "開いた後にこのファイルが変更されました";
+"This file is too large to edit here." = "このファイルは大きすぎるため、ここでは編集できません。";
+"This file is too large to save from here." = "このファイルは大きすぎるため、ここからは保存できません。";
+"This file isn’t there any more" = "このファイルはなくなっています";
 "This file wasn't kept" = "このファイルは保存されませんでした";
 "This happened again. " = "同じ問題が再び発生しました。";
 "This iPad" = "このiPad";
@@ -3070,6 +3083,7 @@
 "Unpin from tab bar" = "タブバーのピン留めを解除";
 "Unread" = "未読";
 "Unread messages" = "未読メッセージ";
+"Unsaved changes" = "未保存の変更";
 "Untitled" = "無題";
 "Untitled chat" = "無題のチャット";
 "Untitled session" = "無題のセッション";
@@ -3325,6 +3339,7 @@
 "Your bots" = "自分のボット";
 "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone." = "MOSSが開いている間、ボットとエージェントはこのフォルダ内のファイルを読み書きできます。このスマートフォンの他のデータは見えません。";
 "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them." = "ボットの会話を数分間最新に保ちます。MOSSを開いて確認してください。";
+"Your changes aren’t saved yet." = "変更はまだ保存されていません。";
 "Your choice wasn't sent." = "選択を送信できませんでした。";
 "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again." = "言語データを取得できませんでした。インターネット接続を確認し、もう一度マイクをタップしてください。";
 "Your devices" = "自分のデバイス";

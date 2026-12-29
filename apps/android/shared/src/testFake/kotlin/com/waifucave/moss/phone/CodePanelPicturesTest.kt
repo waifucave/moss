@@ -347,6 +347,50 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneFileEdit() = fileEdit("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneFileEditLargest() = fileEdit("phone-largest", 2f)
+
+    /** A file is opened from the session's folder, changed and saved; one that the agent changed meanwhile, and one that is left unsaved, are asked about. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun fileEdit(device: String, scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        fake.files["notes.md"] = "# Release notes\n\n- Pairing waits for both sides\n- The list keeps its place\n\nReady for review\n".toByteArray() to 1L
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        fun picture(name: String) { compose.waitForIdle(); captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-file-$name-${if (dark) "dark" else "light"}.png") }
+        fun there(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session actions").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Files").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("notes.md").performClick()
+        there("edit-file")
+        compose.onNodeWithTag("edit-file").performClick()
+        there("file-editor")
+        compose.onNodeWithTag("edit-save").assertIsNotEnabled()
+        compose.onNodeWithTag("file-editor").performTextInput("Draft. ")
+        compose.onNodeWithTag("edit-save").assertIsEnabled()
+        picture("edit")
+        compose.runOnIdle { fake.files["notes.md"] = "The agent wrote this".toByteArray() to 7L }
+        compose.onNodeWithTag("edit-save").performClick()
+        there("edit-clash")
+        picture("changed")
+        compose.runOnIdle { assertEquals("The agent wrote this", fake.files.getValue("notes.md").first.decodeToString()) }
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Done").performClick()
+        there("edit-unsaved")
+        picture("unsaved")
+        compose.onNodeWithTag("edit-drop").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("panel-Files").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminalProgram() = program("phone", 1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminalProgramLargest() = program("phone-largest", 2f)

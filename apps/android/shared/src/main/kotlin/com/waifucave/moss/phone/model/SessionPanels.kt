@@ -51,8 +51,20 @@ fun childPath(path: String, name: String): String {
 
 class PreviewTooLarge : Exception()
 
+/** How a file stood when it was read or saved: a later one of another size or time isn't the same. */
+data class FileStamp(val size: Long, val modified: Long)
+class SessionFile(val bytes: ByteArray, val stamp: FileStamp)
+/** What the environment said to a save. */
+sealed interface FileSaved {
+    data class Yes(val stamp: FileStamp) : FileSaved
+    /** Nothing was written: the file changed since it was opened, or ([gone]) isn't there any more. */
+    data class Not(val gone: Boolean) : FileSaved
+}
+
+suspend fun EngineClient.readSessionFile(id: String, path: String): ByteArray = readStampedFile(id, path).bytes
+
 /** Keep only one file in memory. Refuse mixed revisions and non-advancing reads. */
-suspend fun EngineClient.readSessionFile(id: String, path: String): ByteArray {
+suspend fun EngineClient.readStampedFile(id: String, path: String): SessionFile {
     var bytes: ByteArray? = null
     var stamp: Long? = null
     var offset = 0
@@ -71,7 +83,7 @@ suspend fun EngineClient.readSessionFile(id: String, path: String): ByteArray {
         offset += chunk.size
         if (page.next == null) {
             require(offset == target.size)
-            return target
+            return SessionFile(target, FileStamp(size, modified))
         }
         require(chunk.isNotEmpty() && page.next == offset.toLong() && offset < target.size)
     }
