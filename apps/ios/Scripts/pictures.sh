@@ -276,6 +276,8 @@ code_table_pictures() {
 }
 
 picture_failure=0
+# A row meant for the device it runs on may not be skipped there: right_device <log> <iPhone|iPad>. (The base's own scripts may not know the question.)
+right_device() { [ "$LABEL" != after ] || python3 -I Scripts/ui-parts.py skips "$1" "$2" || { picture_failure=1; echo "@@FAIL a row was skipped on its own device"; }; }
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
@@ -1147,6 +1149,7 @@ if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PI
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "-only-testing:$wide_test" ${wide_args[@]+"${wide_args[@]}"} > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
+  right_device "$DD/wide.log" iPad
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
   alone "$WIDE" "$SIM"
 fi
@@ -1236,6 +1239,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
         -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "${only[@]}" > "$log" 2>&1 \
         || { picture_failure=1; echo "@@FAIL $S's screen on $device"; }
       grep -E "Test Case|error:|Executed|^REMOTE " "$log" | cut -c1-600 | tail -40
+      if [ "$device" = ipad ]; then right_device "$log" iPad; else right_device "$log" iPhone; fi
       bundle="$MOSS"; [ "$S" = MOSS ] || bundle="$CODE"
       container="$(xcrun simctl get_app_container "$udid" "$bundle.uitests.xctrunner" data)" && cp "$container"/tmp/*-remote-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL $S's screen on $device: no pictures"; }
       print_new
@@ -1320,6 +1324,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${pad_tests[@]}" > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
+  right_device "$DD/code-ipad.log" iPad
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
   alone "$PAD" "$SIM"
 fi
@@ -1360,6 +1365,7 @@ if [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
       -parallel-testing-enabled NO "${rows[@]}" > "$DD/pad-name.log" 2>&1 || { echo "@@FAIL the name, $LABEL"; if [ "$LABEL" = after ]; then picture_failure=1; tail -40 "$DD/pad-name.log" | cut -c1-400; fi; }
     grep -E "Test Case|error:|IW |^@@" "$DD/pad-name.log"
+    if [ "$on" = "$WIDE" ]; then right_device "$DD/pad-name.log" iPad; else right_device "$DD/pad-name.log" iPhone; fi
   done
   alone "$WIDE" "$SIM"
 fi

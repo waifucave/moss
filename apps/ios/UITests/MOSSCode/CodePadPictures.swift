@@ -3,8 +3,8 @@ import XCTest
 /// MOSS Code on an iPad, for the picture job alone (Scripts/pictures.sh, `code-ipad-`).
 @MainActor
 final class CodePadPictures: XCTestCase {
-    func testSessionUsesTheTabletWindowInLandscape() {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+    func testSessionUsesTheTabletWindowInLandscape() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-open", "c1", "-stillMotion"]
         app.launch()
@@ -19,7 +19,7 @@ final class CodePadPictures: XCTestCase {
     }
 
     func testQuietLines() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for look in ["light", "dark"] {
             app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "quietLines", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
@@ -32,17 +32,17 @@ final class CodePadPictures: XCTestCase {
     }
 
     func testDeleteSession() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try deletionPictures()
     }
 
     func testDeleteSessionJapanese() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try deletionPictures(looks: ["ja"])
     }
 
     func testListMenu() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for look in ["light", "dark"] {
             app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
@@ -58,28 +58,28 @@ final class CodePadPictures: XCTestCase {
     }
 
     func testLibrarySourceSession() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try librarySourcePictures()
     }
 
     func testFindProjectFromSearch() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try projectSearchPictures(look: "light")
     }
 
     func testFindProjectFromSearchDark() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try projectSearchPictures(look: "dark")
     }
 
     func testProposedSessions() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try proposalPictures()
     }
 
     /// The plan's ring in the list's bar, nearly empty and full.
     func testPlanRing() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for (used, look) in [("5", "light"), ("100", "light"), ("5", "dark"), ("100", "dark")] {
             app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion", "-planUsed", used] + (look == "dark" ? ["-dark"] : [])
@@ -93,7 +93,7 @@ final class CodePadPictures: XCTestCase {
     }
 
     func testUsage() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         for (japanese, dark) in [(false, false), (true, false), (false, true)] {
             try usagePictures(japanese: japanese, dark: dark) { name, element in
                 XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 20), name)
@@ -105,25 +105,25 @@ final class CodePadPictures: XCTestCase {
     }
 
     func testAgents() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try agentPictures(largest: false)
         try agentPictures(largest: true)
     }
 
     func testAgentSummary() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try agentPictures(largest: false, scroll: true)
         try agentPictures(largest: true, scroll: true)
     }
 
     func testWork() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         try workPictures()
     }
 
     func testBranch() throws {
         // Drawn on an iPad alone. On a phone there is nothing to do, and no skip: the runs count a test that says neither passed nor failed as one that hung.
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         continueAfterFailure = true
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         for look in ["light", "dark"] {

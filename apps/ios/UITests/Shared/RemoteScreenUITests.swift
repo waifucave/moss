@@ -73,8 +73,8 @@ final class RemoteScreenUITests: XCTestCase {
     // MARK: Turning
 
     /// The phone turned by hand, by the page's own button, and straight from one side to the other. The simulator has no rotation lock: only a phone shows that.
-    func testItTurnsWithTheHandAndByItsButtonAndComesBackUpright() {
-        guard !pad else { return }
+    func testItTurnsWithTheHandAndByItsButtonAndComesBackUpright() throws {
+        try XCTSkipIf(pad, "only on an iPhone")
         open()
         XCTAssertFalse(wide)
         for way in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
@@ -102,8 +102,8 @@ final class RemoteScreenUITests: XCTestCase {
 
     /// The app started with the phone on its side. The app itself is upright then; the screen's page opened from it lies as the phone does. Opened in the app's
     /// first moment, which only `-environmentScreen` does, it is whole, takes touches and turns with the hand.
-    func testStartedWithThePhoneOnItsSideThePageIsWhole() {
-        guard !pad else { return }
+    func testStartedWithThePhoneOnItsSideThePageIsWhole() throws {
+        try XCTSkipIf(pad, "only on an iPhone")
         for way in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
             open(["-screenSays"], held: way)
             says("a tap", "move \\d+,\\d+; down left 1; up left 1") { at(0.5, 0.5).tap() }
@@ -140,8 +140,8 @@ final class RemoteScreenUITests: XCTestCase {
     }
 
     /// With the keyboard up the last clicked place stays in sight: low on the picture, where the keyboard would leave no room for it.
-    func testWhatIsTypedInStaysInSight() {
-        guard !pad else { return }
+    func testWhatIsTypedInStaysInSight() throws {
+        try XCTSkipIf(pad, "only on an iPhone")
         open(["-screenSays"])
         XCUIDevice.shared.orientation = .landscapeLeft
         wait("the wide page") { self.wide }
@@ -180,13 +180,13 @@ final class RemoteScreenUITests: XCTestCase {
         XCTAssertEqual(seen.height, page.height, accuracy: 2, "the whole picture, as high as the phone")
     }
 
-    func testTheOtherDisplayIsChosenUnderThePictureAndUnderMoreOnItsSide() {
+    func testTheOtherDisplayIsChosenUnderThePictureAndUnderMoreOnItsSide() throws {
         open()
         app.buttons["Display"].firstMatch.tap()
         XCTAssertTrue(item("Display 2").waitForExistence(timeout: 15))
         item("Display 2").tap()
         wait("the other display's shape") { abs(self.picture.frame.width / max(1, self.picture.frame.height) - 1920.0 / 1080) < 0.05 }
-        guard !pad else { return }
+        try XCTSkipIf(pad, "only on an iPhone")
         XCUIDevice.shared.orientation = .landscapeLeft
         wait("the wide page") { self.wide }
         sides()
