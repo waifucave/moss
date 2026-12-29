@@ -1268,10 +1268,10 @@ class CoreEngineClient(
         settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
     }
 
-    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> = io {
+    override suspend fun settingsChoices(computer: String, list: String): SettingChoices = io {
         val conn = c()
         if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
-        settingsMapped { conn.settingsChoices(computer, list).map(Typed::settingChoice) }
+        settingsMapped { conn.settingsChoices(computer, list).let { SettingChoices(it.choices.map(Typed::settingChoice), it.more) } }
     }
 
     override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry = io {

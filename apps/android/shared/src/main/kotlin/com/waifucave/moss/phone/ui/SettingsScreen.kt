@@ -1234,6 +1234,20 @@ private fun SettingsChoicePickerScreen(
                                 if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
                             }
                         }
+                        model.typedChoice(query, currentEntry)?.let { own ->
+                            if (filtered.isNotEmpty()) RowLine(16.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("settings-choice-typed")
+                                    .clickable(role = Role.Button) {
+                                        scope.launch {
+                                            model.choose(currentEntry, SettingValue.Text(own))
+                                            if (model.error(currentEntry) == null) onBack()
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) { FadingText(phoneText("Use “{0}”", own), MossType.body, c.text, maxLines = 2) }
+                        }
                     }
                 }
             }

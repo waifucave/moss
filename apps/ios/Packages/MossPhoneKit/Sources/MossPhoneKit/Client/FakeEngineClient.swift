@@ -254,6 +254,8 @@ public actor FakeEngineClient: EngineClient {
     /// Settings calls made against this fake: tests read them.
     private var takesKeys = true
     public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    /// The lists that aren't all there is.
+    private var openLists: Set<String> = []
     public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
     /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
     private var hostStates: [String: FakeHostSettings] = [:]
@@ -2573,7 +2575,10 @@ public actor FakeEngineClient: EngineClient {
 
     public func setOlderSettings(_ older: Bool) { olderSettings = older }
     public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
-    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
+    public func setSettingsChoices(_ list: String, _ choices: [SettingChoice], more: Bool = false) {
+        settingsChoicesByList[list] = choices
+        if more { openLists.insert(list) } else { openLists.remove(list) }
+    }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
     public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
     public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
@@ -2705,7 +2710,7 @@ public actor FakeEngineClient: EngineClient {
         return settingsEnvironments
     }
 
-    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+    public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         settingsChoicesCalls.append((computer, list))
@@ -2714,7 +2719,7 @@ public actor FakeEngineClient: EngineClient {
             throw SettingsRefused(words: "\(computer) wasn't found")
         }
         guard env.online else { throw SettingsRefused(words: "\(computer) is offline") }
-        return settingsChoicesByList[list] ?? []
+        return SettingChoices(settingsChoicesByList[list] ?? [], more: openLists.contains(list))
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {

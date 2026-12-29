@@ -78,6 +78,14 @@ class SettingsTest {
         moss.choose(modelEntry, SettingValue.Text("openai/gpt-5"))
         assertEquals(SettingValue.Text("openai/gpt-5"), moss.entry("keys.defaultModel")?.value)
 
+        // Only beside a list that isn't all there is can another value be typed.
+        assertNull(moss.typedChoice("my own", modelEntry))
+        c.openLists += "models"
+        moss.loadChoices(modelEntry)
+        assertEquals("声-9", moss.typedChoice("  声-9 ", modelEntry))
+        assertNull(moss.typedChoice("  ", modelEntry))
+        assertNull(moss.typedChoice("openai/gpt-5", modelEntry))
+
         // Number
         val maxAgents = code.entry("tools.maxConcurrent")!!
         code.setNumber(maxAgents, "not a number")

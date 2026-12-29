@@ -649,8 +649,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func settingsList(computer: String?) async throws -> [MossPhoneKit.SettingsComputerList] {
         try await mapped { try await c.settingsList(computer: computer).map(Records.settingsComputer) }
     }
-    func settingsChoices(computer: String, list: String) async throws -> [MossPhoneKit.SettingChoice] {
-        try await mapped { try await c.settingsChoices(computer: computer, list: list).map(Records.settingChoice) }
+    func settingsChoices(computer: String, list: String) async throws -> MossPhoneKit.SettingChoices {
+        try await mapped { let l = try await c.settingsChoices(computer: computer, list: list); return MossPhoneKit.SettingChoices(l.choices.map(Records.settingChoice), more: l.more) }
     }
     func settingsSet(computer: String, id: String, value: MossPhoneKit.SettingValue, confirmed: Bool) async throws -> MossPhoneKit.SettingsEntry {
         try await mapped { Records.settingsEntry(try await c.settingsSet(computer: computer, id: id, value: Records.coreSettingValue(value), confirmed: confirmed)) }

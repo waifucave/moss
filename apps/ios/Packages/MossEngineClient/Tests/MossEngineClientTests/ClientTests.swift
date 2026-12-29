@@ -362,7 +362,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     func features() -> [String] { helloFeatures }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { settingsChoicesList }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { SettingChoices(settingsChoicesList, more: true) }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
         if let e = settingsSetError { throw e }
         settingsSetCalls.append((computer, id, value, confirmed))
@@ -1450,7 +1450,8 @@ final class ClientTests: XCTestCase {
         let list = try await c.settingsList(computer: nil)
         XCTAssertEqual(list.map(\.computer), ["Studio"])
         let choices = try await c.settingsChoices(computer: "Studio", list: "models")
-        XCTAssertEqual(choices.map(\.title), ["M1"])
+        XCTAssertEqual(choices.choices.map(\.title), ["M1"])
+        XCTAssertTrue(choices.more)
         let updated = try await c.settingsSet(computer: "Studio", id: "ui.appearance", value: .text("light"), confirmed: false)
         XCTAssertEqual(updated.value, .text("light"))
         XCTAssertEqual(conn.settingsSetCalls.count, 1)

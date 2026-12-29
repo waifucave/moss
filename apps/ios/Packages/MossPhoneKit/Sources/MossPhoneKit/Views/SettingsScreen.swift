@@ -895,6 +895,16 @@ private struct SettingsChoicePickerScreen: View {
                         .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
                 }
+                if let own = model.typedChoice(query, for: currentEntry) {
+                    Button {
+                        Task {
+                            await model.choose(currentEntry, value: .text(own))
+                            if model.error(for: currentEntry) == nil { dismiss() }
+                        }
+                    } label: { row(SettingChoice(value: .text(own), title: phoneText("Use “{0}”", own))) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-choice-typed")
+                }
             }
             if let err = model.error(for: currentEntry) {
                 Section {
