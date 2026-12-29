@@ -1744,6 +1744,8 @@ class CoreEngineClient(
      */
     override suspend fun unpair(pressed: String?): Unit = io {
         val active = lock.withLock { ensureIndexLocked().activeSlot() }
+        // Only the one it was asked on: a first press, or a removal from the other side, may have put another in use by now.
+        if (pressed != null && active?.id != pressed) return@io
         if (active != null) {
             leaveAll(active.prefix)
             return@io

@@ -82,7 +82,16 @@ class RemovingFailsTest {
         val other = fake.hosts().single().id
         model.unpair()
         assertEquals(listOf(other), fake.hosts().map { it.id })
-        // And it is said, not only that the question closes.
+    }
+
+    @Test fun anUnpairingWithAnotherInUseByThenTakesNothingAndSaysSo() = runTest {
+        val model = SettingsModel(fake, "1", PhoneApp.moss)
+        model.load()
+        model.confirmingUnpair = true
+        val both = fake.hosts().map { it.id }
+        fake.selectHost(fake.hosts().first { !it.isActive }.id)
+        assertEquals(false, model.unpair())
+        assertEquals(both, fake.hosts().map { it.id })
         assertEquals("The environment in use changed, so nothing was removed.", model.hostError)
     }
 }

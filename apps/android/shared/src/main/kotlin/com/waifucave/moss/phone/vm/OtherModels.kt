@@ -964,32 +964,40 @@ class SettingsModel(
     private suspend fun knownHosts(): List<PairedHost>? =
         try { client.hosts() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
 
+    private var unpairing = false
+
     /**
      * The person confirmed, on the environment [pressed]. Forgets it; switches to another if one remains, or back to the pairing screen.
-     * `false`: it is still here, which [hostError] says where the phone tried and couldn't, and nothing of it is to be cleared away.
+     * `false`: it is still here, which [hostError] says, and nothing of it is to be cleared away.
      */
     suspend fun unpair(pressed: String? = computer?.id): Boolean {
-        hostError = null
-        unpairFailed = false
-        // The engine forgets the environment in use: only while that is still the one the person pressed it on.
-        val inUse = knownHosts()?.firstOrNull { it.isActive }?.id
-        if (pressed != null && inUse != null && inUse != pressed) { confirmingUnpair = false; resetHostSettings(); load(); return false }
-        try { client.unpair(pressed) }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) {
+        // (A second press while the first is under way asks for nothing more.)
+        if (unpairing) return false
+        unpairing = true
+        try {
+            hostError = null
+            unpairFailed = false
+            val failed = try { client.unpair(pressed); false } catch (e: CancellationException) { throw e } catch (_: Exception) { true }
+            // What is so now is what is shown and gone on from: it is still here where the phone failed, or where another was in use by then.
             val left = knownHosts()
-            // What is so now is shown: it may be gone all the same, and another be in use.
-            if (left == null || left.any { it.id == pressed }) { load(); hostError = REMOVE_FAILED; unpairFailed = true; confirmingUnpair = false; return false }
-        }
-        resetHostSettings()
-        load()
-        confirmingUnpair = false
-        return true
+            if (left?.any { it.id == pressed } == true || left == null && failed) {
+                load()
+                hostError = if (failed) REMOVE_FAILED else IN_USE_CHANGED
+                unpairFailed = true
+                confirmingUnpair = false
+                return false
+            }
+            resetHostSettings()
+            load()
+            confirmingUnpair = false
+            return true
+        } finally { unpairing = false }
     }
 
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
         private const val REMOVE_FAILED = "Couldn't remove this environment. Try again."
+        private const val IN_USE_CHANGED = "The environment in use changed, so nothing was removed."
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
         private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels")
 

@@ -1918,6 +1918,7 @@ class FakeEngineClient(
     var unpairCount = 0
         private set
     override suspend fun unpair(pressed: String?) {
+        if (pressed != null && pressed != activeHostId) return
         unpairCount += 1
         val id = activeHostId
         if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }
