@@ -42,6 +42,8 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
   const marked = inside >= 0 ? innerRows[inside] : at >= 0 ? rows[at] : undefined;
 
   const enter = (row: SlashRow) => {
+    // A choice under All commands needs the first menu for its own list.
+    if (innerRows.includes(row) && row.line !== undefined) return onLine(row.line);
     const list = flat(row.choices!());
     setOpenKey(row.key);
     setSecond(Math.max(0, list.findIndex((r) => r.checked)));
@@ -75,7 +77,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
       setByArrows(true);
       return take();
     }
-    if (e.key === "ArrowRight" && plain && atEnd && inside < 0 && marked?.choices !== undefined) { enter(marked); return take(); }
+    if (e.key === "ArrowRight" && plain && atEnd && marked?.choices !== undefined) { enter(marked); return take(); }
     if (e.key === "ArrowLeft" && plain && inside >= 0) { setSecond(-1); setOpenKey(undefined); return take(); }
     if (e.key === "Tab" && !e.shiftKey && marked?.line !== undefined) { onLine(marked.line); return take(); }
     if (e.key === "Enter" && !e.shiftKey && !e.altKey) {

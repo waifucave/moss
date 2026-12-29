@@ -216,6 +216,11 @@ function pinRefusal(err: unknown): string {
 interface NamedFile { exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
+  // The viewport, pending jumps and event stream belong to the same session. Never draw the old rows under the new session's name.
+  return <SessionConversation key={props.session} props={props} />;
+}
+
+function SessionConversation({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
   const openLink = useOpenLink();
   const core = useCore();

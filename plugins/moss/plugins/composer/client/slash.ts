@@ -41,12 +41,14 @@ const NAME = /^[A-Za-z0-9._-]*$/;
 
 /** The line as a command line, or undefined when it isn't one. A `/` followed at once by a space or a line break is
  *  text (a paste that starts with one never runs a command). */
-export function slashLine(text: string): SlashLine | undefined {
+export function slashLine(text: string, entries?: readonly { name: string; skill?: boolean }[]): SlashLine | undefined {
   if (!text.startsWith("/")) return undefined;
   const body = text.slice(1);
   const space = body.search(/\s/);
   const token = space < 0 ? body : body.slice(0, space);
-  if (!NAME.test(token) || (token === "" && body !== "")) return undefined;
+  if (token === "" && body !== "") return undefined;
+  // A skill completed from the list may have a qualified name such as moss/builder:charts. Ordinary paths remain text.
+  if (!NAME.test(token) && !entries?.some((e) => e.skill && e.name === token)) return undefined;
   return { token, rest: space < 0 ? "" : body.slice(space).trim() };
 }
 

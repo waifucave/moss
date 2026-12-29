@@ -7,7 +7,7 @@ import { S } from "../strings";
 import type { Attachment, UserItem } from "../types";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
-import { AskedSigns, canEdit, EditMessage, Versions } from "./asked";
+import { AskedSigns, EditMessage, Versions } from "./asked";
 import { DeliveryMark } from "./DeliveryMark";
 
 const TOKEN = /\[(Image|File) #(\d+)\]/g;
@@ -55,7 +55,8 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
   const plugged = item.seq !== undefined ? actionsFor(ctx, "user") : [];
   const [note, setNote] = useMessageNote();
   const [editing, setEditing] = useState(false);
-  if (editing && canEdit(item, ctx)) return <article className="cl-conv-user" data-kind="user" data-editing="" aria-label={S.you}><EditMessage item={item} ctx={ctx} onDone={() => setEditing(false)} /></article>;
+  // Another window can start a turn while this message is being revised. Keep the field and its selection until the person is done.
+  if (editing && ctx.actions.onEditMessage !== undefined) return <article className="cl-conv-user" data-kind="user" data-editing="" aria-label={S.you}><EditMessage item={item} ctx={ctx} onDone={() => setEditing(false)} /></article>;
   const files = item.seq !== undefined && ctx.asked?.versions[item.seq]?.files === true;
   return (
     <article className="cl-conv-user" data-kind="user" aria-label={S.you}>

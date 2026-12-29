@@ -382,18 +382,24 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   const takesFiles = kind === "coding";
   // The files that stood there come a moment after the words; until they are here nothing is said of the box, or they would be forgotten.
-  const [coming, setComing] = useState<string | undefined>(undefined);
+  // From the first draw, including when a previously seen session is already loaded. A send or a save of just the words would leave its files behind.
+  const bringing = broughtTo.current;
+  const coming = bringing.files > 0;
   useEffect(() => {
-    if ((broughtTo.current?.files ?? 0) === 0) return;
+    if (!coming) return;
     let on = true;
-    setComing(id);
-    void stands.files(id).then((came) => { bringFiles(id, came, (name) => pictureMediaType(name)); if (on) drawFiles(); }).finally(() => { if (on) setComing(undefined); });
+    void stands.files(id).then((came) => {
+      if (!on) return;
+      bringFiles(id, came, (name) => pictureMediaType(name));
+      bringing.files = 0;
+      drawFiles();
+    });
     return () => { on = false; };
-  }, [id, stands]);
+  }, [id, stands, bringing, coming]);
   // What stands in the box, for the next window: gone once it is sent or emptied, and never a private chat's.
   const leavesNothing = session === undefined || (session as { private?: boolean }).private === true;
   useEffect(() => {
-    if (leavesNothing || coming === id) return;
+    if (leavesNothing || coming) return;
     let on = true;
     const say = () => { if (on) stands.box(id, draft, heldFiles.flatMap((f) => f.at ?? [])); };
     say();
@@ -898,7 +904,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
 
   // The window's search lists this session's own too. One with choices opens the menu here, at them.
   const levelNow = session?.planning !== undefined ? PLAN_LEVEL.id : session?.level ?? computer?.level;
-  const openAt = (name: string) => () => { setDraft(`/${name} `); requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); };
+  const [openSetting, setOpenSetting] = useOwn<ComposerProps["openSetting"]>(id, undefined);
+  const openAt = (name: "model" | "effort" | "permissions") => () => {
+    if (unsentOf(id).draft !== "") return setOpenSetting({ menu: name === "permissions" ? "level" : name });
+    setDraft(`/${name} `);
+    requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); });
+  };
   const handed: WindowAction[] = [
     ...(model ? [{ id: "model", value: modelName(current ?? "") || S.defaultModel, setting: true as const, run: openAt("model") }] : []),
     ...(model?.efforts?.length ? [{ id: "effort", ...((effort ?? model.defaultEffort) !== undefined ? { value: effortName((effort ?? model.defaultEffort)!) } : {}), setting: true as const, run: openAt("effort") }] : []),
@@ -987,6 +998,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(environments ? { environments } : {})}
       {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
       controlsInside={controlsInside}
+      openSetting={openSetting}
       botName={props.bot.name}
       value={draft}
       fieldRef={field}
@@ -995,7 +1007,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onChange={(v) => { setNotice(undefined); setDraft(v); }}
       onSend={(message, o) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
-        if (!send || sending) return;
+        if (!send || sending || coming) return;
         setNotice(undefined);
         // The bytes were read when they were attached: this await is already settled by send time, so the send still rides
         // this press. A refused send keeps the words and what is attached here.
@@ -1015,7 +1027,19 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         const recorded = (seq: number) => {
           if (running && going.length > 0) went.current = [...went.current, { session: id, seq, words: message.text, files: going }].slice(-20);
         };
-        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ }, recorded)).finally(() => setSending(false)).then(() => {
+          if (running) joining.current++;
+          setDraft((d) => (d === message.text ? "" : d));
+          drop((f) => going.includes(f));
+          // A different session's box is drawn now, so its saving effect cannot retire this one.
+          if (!leavesNothing && shown.current !== id) {
+            const left = unsentOf(id);
+            const saved = stands.read().boxes[id];
+            if (saved?.words === message.text && saved.files === going.filter((f) => f.at !== undefined).length) {
+              stands.box(id, left.draft, left.files.flatMap((f) => f.at ?? []));
+            }
+          }
+        }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));
         });
@@ -1085,7 +1109,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}), ...(p.place !== undefined ? { place: p.place } : {}) }))}
       maxAttachments={takesFiles ? SESSION_PICTURES + MAX_FILES : MAX_PICTURES}
       takesFiles={takesFiles}
-      sending={sending}
+      sending={sending || coming}
       onAttach={props.task === true ? undefined : attach}
       onAddFiles={addFiles}
       onRemoveAttachment={removeAttached}

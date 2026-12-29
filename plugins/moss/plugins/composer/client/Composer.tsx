@@ -85,9 +85,13 @@ function groupsOf(sections: readonly MenuSection[]): SlashGroup[] {
 }
 
 /** The effort levels, as the model menu lists them. */
-function effortGroups(model: NonNullable<ComposerProps["model"]>): SlashGroup[] {
+function effortMenu(model: NonNullable<ComposerProps["model"]>) {
   const effort = modelSections({ ...model, models: [], find: "", onFind: () => {}, all: false, onAll: () => {} }).flatMap((x) => x.items).find((i) => i.id === "effort");
-  return effort?.submenu === undefined ? [] : groupsOf(effort.submenu.sections);
+  return effort?.submenu;
+}
+
+function effortGroups(model: NonNullable<ComposerProps["model"]>): SlashGroup[] {
+  return groupsOf(effortMenu(model)?.sections ?? []);
 }
 
 export function Composer(props: ComposerProps) {
@@ -157,7 +161,7 @@ export function Composer(props: ComposerProps) {
   const [allModels, setAllModels] = useOwn(of, false);
   const [find, setFind] = useOwn(of, "");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useOwn<"add" | "model" | "level" | "attached" | "folder" | "environment" | "branch" | "context" | `option:${string}` | null>(of, null, { first: () =>
+  const [menu, setMenu] = useOwn<"add" | "model" | "effort" | "level" | "attached" | "folder" | "environment" | "branch" | "context" | `option:${string}` | null>(of, null, { first: () =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : initialMenu === "environment" && environments ? "environment" : null,
   });
   const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, [setFind, setMenu]);
@@ -170,7 +174,13 @@ export function Composer(props: ComposerProps) {
   const sendable = !sending && canSend(value, attachments.length, maxAttachments, asleep !== undefined);
   const empty = value.trim().length === 0 && attachments.length === 0;
   const [slashDismissed, setSlashDismissed] = useOwn(of, false);
-  const line = slash ? slashLine(value) : undefined;
+  useEffect(() => {
+    if (!props.openSetting) return;
+    setSlashDismissed(slashLine(value) !== undefined);
+    setFind("");
+    setMenu(props.openSetting.menu);
+  }, [props.openSetting, setMenu, setFind, setSlashDismissed]);
+  const line = slash ? slashLine(value, slash.entries) : undefined;
   const slashOpen = slash !== undefined && line !== undefined && !slashDismissed;
   // A line that is no longer a command line forgets an Esc.
   useEffect(() => {
@@ -506,7 +516,8 @@ export function Composer(props: ComposerProps) {
   // The way back in the menu too: the cross goes where there is no room for it.
   const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: LEVEL_WORDS[level!.follows!]?.short ?? levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   const adding = slash?.folders;
-  const openers = { add: addButton, model: modelPill, level: levelPill, attached: attachedPill, folder: folderPill, environment: environmentPill, branch: branchPill, context: contextPill };
+  const effort = menu === "effort" && model ? effortMenu(model) : undefined;
+  const openers = { add: addButton, model: modelPill, effort: modelPill, level: levelPill, attached: attachedPill, folder: folderPill, environment: environmentPill, branch: branchPill, context: contextPill };
   const menuSide = adding || menu === "add" || menu === "attached" || menu === "folder" || menu === "environment" || menu === "branch" || (menu === "level" && controlsInside) ? "start" : "end";
   const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
   const openMenu =
@@ -545,6 +556,8 @@ export function Composer(props: ComposerProps) {
           ],
         }]}
       />
+    ) : effort ? (
+      <ChoiceMenu label={effort.label} side="end" opener={modelPill} onClose={closeMenu} sections={effort.sections} />
     ) : menu === "model" && model ? (
       <ChoiceMenu
         label={S.modelMenu}
