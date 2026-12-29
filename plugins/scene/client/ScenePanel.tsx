@@ -3,7 +3,7 @@ import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // (shared/doc.ts); the panel asks it for the document, sends every change as an operation (shared/ops.ts) and draws what
 // comes back, so the person's edits and the bot's land the same way. The picture is three.js in a canvas (view.ts);
 // the list and the fields beside it work without it, so a machine with no GPU can still edit the scene.
-import { MossIcon, Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, Spot, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
@@ -67,6 +67,9 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const editorsRef = useRef<Editors | undefined>(undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [editTick, setEditTick] = useState(0);
+  const [strokes, setStrokes] = useState(false);
+  // Strokes on a mesh are in this page alone until they are saved: MOSS asks before it closes the panel or quits.
+  useHoldAwake(strokes);
   const [paintAsked, setPaintAsked] = useState(0);
   const [poseOpen, setPoseOpen] = useState(false);
   const dragging = useRef<string | undefined>(undefined);
@@ -131,7 +134,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       }
     }
     viewRef.current = view;
-    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => setEditTick((n) => n + 1), leftSculpt: () => setPaintAsked((n) => n + 1) }, () => viewRef.current?.camera);
+    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => { setEditTick((n) => n + 1); setStrokes(editorsRef.current?.unsaved === true); }, leftSculpt: () => setPaintAsked((n) => n + 1) }, () => viewRef.current?.camera);
     editorsRef.current = editors;
     graph.apply(docRef.current);
     const box = boxRef.current;
@@ -146,6 +149,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       observer?.disconnect();
       editors.dispose();
       editorsRef.current = undefined;
+      setStrokes(false);
       view?.dispose();
       graph.dispose();
       viewRef.current = undefined;
@@ -156,6 +160,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // The document into the graph: a diff, so a model whose path did not change stays as it is.
   useEffect(() => {
     graphRef.current?.apply(doc, dragging.current !== undefined ? { keepTransform: dragging.current } : {});
+    if (graphRef.current !== undefined) editorsRef.current?.keepUnder(graphRef.current.root);
+    setStrokes(editorsRef.current?.unsaved === true);
     if (selected !== null && !doc.nodes.some((n) => n.id === selected)) setSelected(null);
   }, [doc]);
   useEffect(() => { viewRef.current?.select(selected); }, [selected, doc]);

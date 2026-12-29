@@ -1,8 +1,9 @@
-import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ScenePanel } from "../client";
 import { ModelPreview, previewDoc } from "../client/ModelPreview";
+import { Editors } from "../client/sculpt/editors";
 import { emptyDoc, type SceneDoc } from "../shared/doc";
 import { applyOp } from "../shared/ops";
 
@@ -120,6 +121,24 @@ describe("the 3D panel", () => {
       expect(screen.getByRole("tree")).toBeTruthy();
     } finally {
       HTMLCanvasElement.prototype.getContext = original;
+    }
+  });
+
+  test("while a mesh has strokes that aren't saved the panel holds unsaved work, and lets go once there are none", async () => {
+    const own = Object.getOwnPropertyDescriptor(Editors.prototype, "unsaved")!;
+    let unsaved = true;
+    try {
+      Object.defineProperty(Editors.prototype, "unsaved", { configurable: true, get: () => unsaved });
+      const f = fakes();
+      mount(f);
+      await flush();
+      expect(bridgeCalls("holdAwake").at(-1)?.args).toEqual([true]);
+      unsaved = false;
+      fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+      await flush();
+      expect(bridgeCalls("holdAwake").at(-1)?.args).toEqual([false]);
+    } finally {
+      Object.defineProperty(Editors.prototype, "unsaved", own);
     }
   });
 
