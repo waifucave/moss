@@ -73,6 +73,8 @@ final class CodeRoutineForm {
     // MARK: Where, and with what
 
     var groups: [ModelGroup] { ModelGroup.groups((options?.models ?? []).map(\.choice)) }
+    /// What stands for a model that is none of the list: its own name, or the agent's usual one where the routine names none.
+    var unlisted: String { draft.model.isEmpty ? phoneText("Default") : Sealed.visible(draft.model) }
     var efforts: [String] { options?.models.first { $0.id == draft.model }?.efforts ?? [] }
     private var there: String? { draft.computer == linked ? nil : draft.computer }
 

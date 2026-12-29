@@ -100,6 +100,15 @@ final class TerminalModel {
     func paste(_ text: String) { line?.paste(text) }
     func settled() async { await line?.settled() }
 
+    /// The size each terminal's program was told, by its tab.
+    @ObservationIgnored private var told: [String: Size] = [:]
+    /// Tells a terminal's program the size it is drawn at now, where it has another: also when its tab comes back after the phone was turned in front of another one.
+    func tell(_ tab: String, _ size: Size, _ resize: (Size) async throws -> Void) async {
+        guard told[tab] != size else { return }
+        if (try? await resize(size)) != nil { told[tab] = size }
+    }
+    func opened(_ tab: String, _ size: Size) { told[tab] = size }
+
     // MARK: Drawing
 
     static func styled(_ spans: [TerminalBuffer.Span]) -> AttributedString {

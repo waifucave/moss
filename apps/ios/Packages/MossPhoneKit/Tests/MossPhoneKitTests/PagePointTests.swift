@@ -97,6 +97,22 @@ final class PagePointTests: XCTestCase {
         model.stop()
     }
 
+    func testAnAgentThatTakesNoPicturesIsSaidAsThatAndTheChoiceStays() async throws {
+        let c = FakeEngineClient(scenario: .work)
+        await c.setTakesFiles(false)
+        let (conversation, model) = try await watched(c)
+        await conversation.loadComposer()
+        XCTAssertEqual(conversation.offers?.files, false)
+        await model.startPointing()
+        model.choose(.part(2))
+        let added = await model.addPointed()
+        XCTAssertFalse(added)
+        XCTAssertEqual(model.pointNote, "This session’s agent takes no pictures or files.")
+        XCTAssertNotNil(model.chosen)
+        XCTAssertTrue(conversation.staged.isEmpty && conversation.stagedFiles.isEmpty)
+        model.stop()
+    }
+
     func testTheArrowsGoFromPartToPart() async throws {
         let (_, model) = try await watched(FakeEngineClient(scenario: .work))
         await model.startPointing()

@@ -1991,8 +1991,12 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var questionsAnswered: [(session: String, answers: [String: String])] = []
     private var answeredQuestions: Set<String> = []
 
+    /// An agent that takes words alone.
+    private var takesFiles = true
+    func setTakesFiles(_ on: Bool) { takesFiles = on }
     public func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers {
         try await maybeFail()
+        if !takesFiles { return ComposerOffers() }
         switch kind {
         case .bot:
             // A bot gets no model or effort row: the engine's offers for a bot carry neither.

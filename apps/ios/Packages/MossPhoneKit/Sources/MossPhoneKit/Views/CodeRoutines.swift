@@ -255,7 +255,7 @@ private struct ScheduleEditor: View {
         if !groups.isEmpty || !form.draft.model.isEmpty {
             Picker("Model", selection: Binding(get: { group?.base.id ?? form.draft.model }, set: { form.choose(model: $0) })) {
                 ForEach(groups) { Text($0.row).tag($0.base.id) }
-                if group == nil { Text(form.draft.model.isEmpty ? phoneText("Default") : Sealed.visible(form.draft.model)).tag(form.draft.model) }
+                if group == nil { Text(form.unlisted).tag(form.draft.model) }
             }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-model")
         }
         if let group, group.hasModes {

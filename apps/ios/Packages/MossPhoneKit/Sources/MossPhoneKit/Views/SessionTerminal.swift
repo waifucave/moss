@@ -155,9 +155,8 @@ struct SessionTerminal: View {
         .task(id: Fit(size: size, tab: tab.id, here: scene == .active)) {
             guard own(tab), scene == .active, !ended else { return }
             try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled {
-                try? await board.client.terminalAction(board.id, tab: tab.id, .resize(cols: size.cols, rows: size.rows))
-            }
+            guard !Task.isCancelled else { return }
+            await terminal.tell(tab.id, size) { try await board.client.terminalAction(board.id, tab: tab.id, .resize(cols: $0.cols, rows: $0.rows)) }
         }
     }
 
@@ -286,7 +285,9 @@ struct SessionTerminal: View {
         Task {
             defer { busy = false }
             do {
-                let key = try await board.client.openTerminal(row.id, on: row.computer, cols: size.cols, rows: size.rows)
+                let first = size
+                let key = try await board.client.openTerminal(row.id, on: row.computer, cols: first.cols, rows: first.rows)
+                terminal.opened(key, first)
                 let tab = SessionTab(id: key, title: phoneText("Terminal {0}", board.ownTabs.count + 1), running: true, away: false)
                 board.ownTabs.append(tab); select(tab)
                 terminal.typing = true

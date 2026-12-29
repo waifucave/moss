@@ -82,6 +82,12 @@ final class CodeRoutineFormTests: XCTestCase {
         XCTAssertTrue(form.canSave)
     }
 
+    func testARoutineWithNoModelSaysTheAgentsUsualOne() {
+        let client = FakeEngineClient(scenario: .work)
+        XCTAssertEqual(CodeRoutineForm(client, original: page("every 1h")).unlisted, phoneText("Default"))
+        XCTAssertEqual(CodeRoutineForm(client, original: page("every 1h", model: "gone-model")).unlisted, "gone-model")
+    }
+
     func testWhyARoutineIsntKeptIsSaidInThePhonesLanguage() throws {
         let store = try XCTUnwrap(UserDefaults(suiteName: "code-routine-words"))
         defer { store.removePersistentDomain(forName: "code-routine-words") }

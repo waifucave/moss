@@ -79,6 +79,26 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(pasted, ["one\ntwo", "last\n"])
     }
 
+    /// The phone is turned while another terminal is in front: the first one's program hears of it once its tab is back.
+    func testATerminalIsToldItsSizeWhenItsTabComesBack() async {
+        let model = TerminalModel(), upright = TerminalModel.Size(cols: 44, rows: 30), turned = TerminalModel.Size(cols: 96, rows: 14)
+        var told: [String] = []
+        func shows(_ tab: String, _ size: TerminalModel.Size, reached: Bool = true) async {
+            await model.tell(tab, size) { if !reached { throw SessionPanelUnavailable() }; told.append("\(tab) \($0.cols)×\($0.rows)") }
+        }
+        model.opened("one", upright)
+        await shows("one", upright)
+        XCTAssertEqual(told, [], "it was opened at this size")
+        await shows("two", upright)
+        await shows("two", turned)
+        await shows("one", turned)
+        await shows("one", turned)
+        XCTAssertEqual(told, ["two 44×30", "two 96×14", "one 96×14"])
+        await shows("one", upright, reached: false)
+        await shows("one", upright)
+        XCTAssertEqual(told.last, "one 44×30", "one that didn't arrive is told again")
+    }
+
     /// The keyboard is there before the terminal answers, and while the phone looks away for a moment: nothing typed is lost.
     func testWhatIsTypedBeforeTheTerminalAnswersWaitsForIt() async {
         var sent: [String] = []
