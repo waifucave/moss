@@ -211,7 +211,7 @@ private fun PrivateFilesTab(model: SettingsModel) {
     val scope = rememberCoroutineScope()
     val host = model.host
     var draft by remember { mutableStateOf("") }
-    fun add() { val typed = draft; scope.launch { if (host.addPrivate(typed)) draft = "" } }
+    fun add() { val typed = draft; scope.launch { if (host.addPrivate(typed) && draft == typed) draft = "" } }
     HelpHeader(phoneText("Private files"), phoneText("Bots and coding sessions can't read these on this environment. A folder covers everything in it."))
     SettingsGroup {
         if (host.rules.isEmpty()) QuietRow(phoneText("No private files yet."))
