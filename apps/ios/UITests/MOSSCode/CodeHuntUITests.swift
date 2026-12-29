@@ -44,4 +44,33 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertFalse(box("Message").waitForNonExistence(timeout: 2), "the box stays while the other environment is read")
         XCTAssertEqual(box("Message").value as? String, "Read the log")
     }
+
+    func testWordsInASideChatsBoxStandAfterGoingBackToTheList() {
+        launch(["-screen", "session", "-open", "c1", "-scenario", "sideChats"])
+        let waits = app.buttons["side-chat-waits"]
+        XCTAssertTrue(waits.waitForExistence(timeout: 30))
+        waits.tap()
+        let back = app.buttons["side-chats-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 15))
+        back.tap()
+        let other = app.buttons["side-chat-side2"]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        other.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["You: Why does the test wait at all?"].firstMatch.waitForExistence(timeout: 15))
+        // The sheet's box is the last one that says "Message": the session's own is under it.
+        func field() -> XCUIElement {
+            let boxes = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)", "Message",
+                                                                            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue))
+            return boxes.element(boundBy: max(boxes.count - 1, 0))
+        }
+        XCTAssertTrue(field().waitForExistence(timeout: 10))
+        field().tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        field().typeText("and the next one")
+        back.tap()
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        other.tap()
+        XCTAssertTrue(field().waitForExistence(timeout: 10))
+        XCTAssertEqual(field().value as? String, "and the next one")
+    }
 }

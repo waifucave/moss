@@ -22,6 +22,11 @@ final class SideAsk {
 
     init(session: String, about: String?, client: any EngineClient) { self.session = session; self.about = about; self.client = client }
 
+    /// The question's words wait for their session: the sheet they are written in may be swiped away.
+    private var place: String { "ask:" + session }
+    func restore(from sessions: SessionsListModel) { if draft.isEmpty { draft = sessions.unsent[place] ?? "" } }
+    func keep(in sessions: SessionsListModel) { sessions.unsent[place] = draft.isEmpty ? nil : draft }
+
     var canSend: Bool { !going && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Begins the chat with the question. `nil`: there is none, `note` says why, and the words stay.

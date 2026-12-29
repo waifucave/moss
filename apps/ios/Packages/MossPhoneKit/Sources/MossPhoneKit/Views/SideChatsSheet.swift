@@ -10,6 +10,13 @@ struct SideChatsSheet: View {
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     @State private var open: ConversationModel?
+    @State private var openID: String?
+
+    /// What is written in the side chat that is shown waits for it: back to the list, or the sheet away, and it is there again.
+    private func keep() {
+        guard let openID, let open else { return }
+        sessions.unsent[openID] = open.draft.isEmpty ? nil : open.draft
+    }
 
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
@@ -43,7 +50,13 @@ struct SideChatsSheet: View {
         .tint(.primary)
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
         .presentationBackground(Color(uiColor: .systemBackground))
-        .onChange(of: shown?.id, initial: true) { _, id in open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation) }
+        .onChange(of: shown?.id, initial: true) { _, id in
+            keep()
+            open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation)
+            openID = open == nil ? nil : id
+        }
+        .onAppear { ask?.restore(from: sessions) }
+        .onDisappear { keep(); ask?.keep(in: sessions) }
     }
 
     @ViewBuilder private var list: some View {
