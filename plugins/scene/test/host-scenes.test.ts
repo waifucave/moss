@@ -1,7 +1,7 @@
 // The scene store and the host half's working core: keys the store accepts, edits saved and announced one after another,
 // and the oldest scenes pruned when the plugin's one store is full.
 import { describe, expect, test } from "bun:test";
-import { EVENT_CHANGED } from "../shared/contract";
+import { EVENT_CHANGED, UNREADABLE } from "../shared/contract";
 import { storeKey, TOUCHED_KEY } from "../host/store";
 import { fakeScenes, STORE_KEY } from "./host-fakes";
 
@@ -53,6 +53,20 @@ describe("applying operations", () => {
   });
 });
 
+describe("a stored scene this build can't read", () => {
+  test("it is said, never shown as an empty scene, and no change is written over it", async () => {
+    const f = fakeScenes(), scope = { session: "s1" };
+    const newer = { v: 2, rev: 41, next: 9, nodes: [{ id: "n1", bones: 12 }] };
+    await f.api.storage.synced.set(storeKey(scope), newer);
+    await expect(f.scenes.read(scope)).rejects.toThrow(UNREADABLE);
+    for (const op of [add, { op: "clear" }]) expect(await f.scenes.apply(scope, op)).toEqual({ ok: false, error: UNREADABLE });
+    expect(f.store.get(storeKey(scope))).toEqual(newer);
+    expect(f.sent).toHaveLength(0);
+    // Another session's scene is no part of it.
+    expect(await f.scenes.apply({ session: "s2" }, add)).toMatchObject({ ok: true });
+  });
+});
+
 describe("a full store", () => {
   test("the oldest untouched scene goes first, never the one being written; the index forgets it", async () => {
     let t = 1_000;
@@ -67,7 +81,7 @@ describe("a full store", () => {
     f.state.limit = f.size() + 40;
     t = 300_000;
     const r = await f.scenes.apply(c, add);
-    expect(r).toMatchObject({ ok: true, id: "n2" });
+    expect(r).toMatchObject({ ok: true, id: "n2", dropped: 1 });
     expect(f.store.has(storeKey(a))).toBe(false);
     expect(f.store.has(storeKey(b))).toBe(true);
     expect((await f.scenes.read(c)).nodes).toHaveLength(2);

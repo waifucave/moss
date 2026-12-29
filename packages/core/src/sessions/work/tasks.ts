@@ -25,6 +25,8 @@ export interface TaskInfo {
   command?: string;
   /** Stops it; absent, it can't be stopped by itself. */
   stop?: () => Promise<unknown> | unknown;
+  /** A command the engine runs itself (Windows): a new runtime of its agent leaves it running. */
+  engine?: true;
   /** A command whose network is its session's own (the sandbox on Linux): what it serves is reached from that session's
    *  commands alone, never from the person's browser. */
   inside?: boolean;

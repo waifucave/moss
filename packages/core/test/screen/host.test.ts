@@ -292,6 +292,68 @@ describe("two viewers share one capture", () => {
     expect(v.kinds()).toEqual(["config", "key", "key"]);
   });
 
+  /** A moving screen (a frame every 100 ms, the helper's keyframe one frame after it is asked for) and one viewer that answers no picture until `answers`. */
+  async function silentViewer(ms: number, moving = true) {
+    const clock = new FakeClock(), helper = new FakeHelper(), transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => clock.monotonic(), keyframeClock: clock });
+    hosts.push(host);
+    await host.watch({ device: A, display: 1, window: 2 });
+    const v = transport.streams[0]!;
+    helper.video(configFrame());
+    let at = 0, served = helper.ops("keyframe").length;
+    const picture = (key: boolean) => helper.video(frameBytes(key, ++at));
+    const step = async (moves: boolean) => {
+      clock.advance(100);
+      const asked = helper.ops("keyframe").length > served;
+      served = helper.ops("keyframe").length;
+      if (asked || moves) picture(asked);
+      await flush();
+    };
+    picture(true);
+    await flush();
+    for (let t = 0; t < ms; t += 100) await step(moving || t < 1000);
+    /** The pictures the viewer has been sent, by the helper's count. */
+    const sent = () => v.chunks().flatMap((c) => (c.kind === "frame" ? [{ at: c.timestamp, key: c.key }] : []));
+    return { helper, v, step, sent, asks: () => helper.ops("keyframe").length, newest: () => at, answer: () => v.push(encodeScreenAck(sent().at(-1)!.at)) };
+  }
+
+  test("a viewer that answers nothing on a moving screen has a keyframe asked for once each time its window is let go of, not at every picture", async () => {
+    const s = await silentViewer(60_000);
+    expect(s.asks()).toBeGreaterThan(0); // it is sent a new picture every 5 s all the same
+    expect(s.asks()).toBeLessThanOrEqual(12);
+    expect(s.sent().filter((f) => f.key)).toHaveLength(1 + s.asks());
+  });
+
+  test("a viewer whose every answer takes a second has a keyframe asked for around its answers only", async () => {
+    const s = await silentViewer(0);
+    const due: { at: number; answers: number }[] = [];
+    let known = 0, answered = 0;
+    for (let t = 0; t < 30_000; t += 100) {
+      while (due[0] !== undefined && due[0].at <= t) { s.v.push(encodeScreenAck(due.shift()!.answers)); answered++; }
+      for (const f of s.sent().slice(known)) due.push({ at: t + 1000, answers: f.at });
+      known = s.sent().length;
+      await s.step(true);
+    }
+    expect(answered).toBeGreaterThan(40);
+    expect(s.asks()).toBeGreaterThan(20);
+    expect(s.asks()).toBeLessThan(120); // at every picture it was 245
+  });
+
+  for (const moving of [true, false]) test(`a viewer that answers again after 3 s is sent the newest picture at the next one, as a keyframe, and each one after it: ${moving ? "a moving screen" : "a screen that stood still meanwhile"}`, async () => {
+    const s = await silentViewer(3_000, moving);
+    const before = s.sent().length;
+    expect(s.sent().at(-1)!.at).toBeLessThan(s.newest()); // what it shows is old
+    s.answer();
+    await s.step(moving);
+    expect(s.sent().slice(before)).toEqual([{ at: s.newest(), key: true }]);
+    for (let i = 0; i < 20; i++) {
+      s.answer();
+      await s.step(true);
+      expect(s.sent().at(-1)!.at).toBe(s.newest());
+    }
+    expect(s.sent()).toHaveLength(before + 21);
+  });
+
   for (const end of ["stay", "leave", "end"]) test(`a still screen serves requests at 0 and 100 ms at 0 and 500 ms unless interrupted: ${end}`, async () => {
     const clock = new FakeClock(), helper = new FakeHelper(), transport = new FakeTransport();
     const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => clock.monotonic(), keyframeClock: clock });

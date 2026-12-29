@@ -64,6 +64,15 @@ func phoneText(_ english: String, _ arguments: Any...) -> String {
     PhoneWords.current.text(english, arguments)
 }
 
+/// The environment's own sentences that a person meets on a phone: it has them in English alone. Any other line stays as it is said.
+func engineWords(_ said: String) -> String {
+    if let m = said.wholeMatch(of: #/Fill in (.+) first: the steps on (.+)'s page say where it comes from\./#) {
+        return phoneText("Fill in {0} first: the steps on {1}'s page say where it comes from.", String(m.1), String(m.2))
+    }
+    if said == "Type a folder or file, like ~/Private" { return phoneText("Type a folder or file, like ~/Private.") }
+    return phoneText(said)
+}
+
 /// What the environment says beside a model of the two clouds that run Claude: its price there, or that the chosen place doesn't have it. Any other line
 /// stays as it is said.
 func modelWords(_ said: String) -> String {

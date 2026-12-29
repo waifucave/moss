@@ -261,7 +261,20 @@ function reply(socket: Socket, code: number): void {
 }
 
 const MAX_FAILURES = 100;
-const failureKey = (host: string, port: number): string => `${host.replace(/^\[|\]$/g, "").toLowerCase()}:${port}`;
+/** A host and port as one word, an IPv6 address in one spelling: Chromium asks for it in another than a page's address has it. */
+const failureKey = (host: string, port: number): string => {
+  const plain = host.replace(/^\[|\]$/g, "").toLowerCase();
+  return `${(isIP(plain) === 6 ? v6Groups(plain)?.map((g) => g.toString(16)).join(":") : undefined) ?? plain}:${port}`;
+};
+/** The host and port an address goes to, as the filter names it; undefined for what is no address. */
+export function placeOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return failureKey(u.hostname, Number(u.port) || (u.protocol === "https:" || u.protocol === "wss:" ? 443 : 80));
+  } catch {
+    return undefined;
+  }
+}
 /** A connection's error in Chromium's words. No route at all, or a proxy that can't be used, is the proxy setting's. */
 function failureWord(code: string | undefined): string {
   switch (code) {
@@ -272,6 +285,9 @@ function failureWord(code: string | undefined): string {
     default: return "ERR_PROXY_CONNECTION_FAILED";
   }
 }
+
+/** Whose connections a listener serves: what they may reach, asked at each, and those open now to an address that isn't public. */
+interface Reach { policy(): AddressPolicy; local: Set<Socket> }
 
 /** The filtering proxies: SOCKS5 listeners on loopback, three per policy (one per kind of URL), each its own port. */
 export class NetworkFilter {
@@ -288,6 +304,16 @@ export class NetworkFilter {
   private readonly lookup: (host: string) => Promise<string[]>;
   private readonly dial: (port: number, ip: string) => Socket;
   private upstream: UpstreamRoutes | undefined;
+  /** How often the routes were set: a connection that was still being made then is made again on the new ones. */
+  private round = 0;
+  /** The connections still being made on the routes of now: told at once when those change, however long the old way would have taken. */
+  private readonly making = new Set<() => void>();
+  /** The open connections whose way the proxy setting decides (those to public addresses), and those of them made on the routes of before; each with the
+   *  place it goes to (`placeOf`). */
+  private readonly routed = new Map<Socket, string>();
+  private readonly old = new Map<Socket, string>();
+  /** The bots let on the local network, each with listeners of its own: one switched off ends what it holds there, and no other's. */
+  private readonly lan = new Map<string, Reach & { on: boolean }>();
   private closed = false;
   /** Why the last connections didn't come about, by "host:port": Chromium hears only that its proxy couldn't connect. */
   private readonly failures = new Map<string, string>();
@@ -298,21 +324,34 @@ export class NetworkFilter {
     this.upstream = opts.upstream;
   }
 
-  /** The proxy setting's routes from now on (R14): each new connection takes them; open ones keep their path. */
+  /** The proxy setting's routes from now on (R14): for each new connection, and for one still being made. An open one to a public address keeps
+   *  its way until `endOld`. Connections to this computer and the local network never go through the proxy, and stay. */
   setUpstream(routes: UpstreamRoutes | undefined): void {
     this.upstream = routes;
+    this.round++;
+    for (const moved of [...this.making]) moved();
+    for (const [client, place] of this.routed) this.old.set(client, place);
+    this.routed.clear();
+  }
+
+  /** Ends the connections made on the routes of before, except those to a place that is `busy`, and says which places it kept some to: so a page that was there asks its next thing over the new way too (a kept connection
+   *  would otherwise go the old way for as long as the page stands). Chromium sends a request that waits on one of them again: whoever calls this
+   *  says where one is under way that may not be sent twice. */
+  endOld(busy: (place: string) => boolean = () => false): ReadonlySet<string> {
+    const kept = new Set<string>();
+    for (const [client, place] of [...this.old]) {
+      if (kept.has(place) || busy(place)) { kept.add(place); continue; }
+      this.old.delete(client);
+      client.destroy();
+    }
+    return kept;
   }
 
   /** Why a page didn't load. Chromium's own word (`ERR_…`), unless that is only about its proxy, which is this filter: then what the filter knows of the page's
    *  host (no such name, nobody answers there, not allowed), in Chromium's words for the same thing. */
   reasonFor(url: string, said: string): string {
     if (!/^ERR_(?:SOCKS|PROXY|TUNNEL)_/.test(said)) return said;
-    try {
-      const u = new URL(url);
-      return this.failures.get(failureKey(u.hostname, Number(u.port) || (u.protocol === "https:" ? 443 : 80))) ?? said;
-    } catch {
-      return said;
-    }
+    return this.failures.get(placeOf(url) ?? "") ?? said;
   }
 
   private noteFailure(host: string, port: number, why: string): void {
@@ -325,19 +364,38 @@ export class NetworkFilter {
   /** The proxy rules for a policy, as Chromium spells them (a session's `proxyRules`, the headless shell's
    *  `--proxy-server`): `http=socks5://127.0.0.1:<a>;https=socks5://127.0.0.1:<b>;socks=socks5://127.0.0.1:<c>`. The
    *  `socks=` entry is the fallback for every other scheme (WebSockets included), so nothing goes direct. Stable for
-   *  the filter's life: the setting changes the routes behind them, not the rules. */
-  async proxyFor(policy: AddressPolicy): Promise<string> {
-    const [http, https, other] = await Promise.all(URL_KINDS.map((k) => this.listenerFor(policy, k)));
+   *  the filter's life: the setting changes the routes behind them, not the rules. `bot`: a bot let on the local network, until `endLan`. */
+  async proxyFor(policy: AddressPolicy, bot?: string): Promise<string> {
+    const [http, https, other] = await Promise.all(URL_KINDS.map((k) => this.listenerFor(policy, k, bot)));
     return `http=${http};https=${https};socks=${other}`;
   }
 
-  /** One listener, `socks5://127.0.0.1:<port>`: for a policy and a kind of URL. */
-  async listenerFor(policy: AddressPolicy, scheme: UrlKind): Promise<string> {
+  /** A bot is let on the local network no more: what its pages hold open there ends now, and its listeners reach only what any bot's do. */
+  endLan(bot: string): void {
+    const reach = this.lan.get(bot);
+    if (reach === undefined) return;
+    reach.on = false;
+    for (const client of [...reach.local]) client.destroy();
+  }
+
+  /** One listener, `socks5://127.0.0.1:<port>`: for a policy and a kind of URL, and a bot let on the local network its own. */
+  async listenerFor(policy: AddressPolicy, scheme: UrlKind, bot?: string): Promise<string> {
     if (this.closed) throw new Error("the browser's network filter is closed");
-    const key = policy.publicPage ? `page:${scheme}` : `${+policy.loopback}${+policy.privateNetworks}${+policy.linkLocal}:${scheme}`;
+    let reach: Reach = { policy: () => policy, local: new Set() };
+    let key = policy.publicPage ? `page:${scheme}` : `${+policy.loopback}${+policy.privateNetworks}${+policy.linkLocal}:${scheme}`;
+    if (bot !== undefined && policy.privateNetworks) {
+      let own = this.lan.get(bot);
+      if (own === undefined) {
+        const made: Reach & { on: boolean } = { on: true, local: new Set(), policy: () => (made.on ? policy : BOT_POLICY) };
+        this.lan.set(bot, own = made);
+      }
+      own.on = true;
+      reach = own;
+      key += `:${bot}`;
+    }
     let listener = this.listeners.get(key);
     if (listener === undefined) {
-      listener = this.listen(policy, scheme);
+      listener = this.listen(reach, scheme);
       this.listeners.set(key, listener);
       listener.catch(() => this.listeners.delete(key));
     }
@@ -399,8 +457,8 @@ export class NetworkFilter {
     return { found, ips: allowed.filter((ip) => !(classifyAddress(ip) === "loopback" && this.ports.has(port))) };
   }
 
-  private listen(policy: AddressPolicy, scheme: UrlKind): Promise<{ server: Server; port: number }> {
-    const server = createServer((socket) => this.serve(socket, policy, scheme));
+  private listen(reach: Reach, scheme: UrlKind): Promise<{ server: Server; port: number }> {
+    const server = createServer((socket) => this.serve(socket, reach, scheme));
     return new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
@@ -412,7 +470,7 @@ export class NetworkFilter {
     });
   }
 
-  private serve(client: Socket, policy: AddressPolicy, scheme: UrlKind): void {
+  private serve(client: Socket, reach: Reach, scheme: UrlKind): void {
     this.sockets.add(client);
     client.on("error", () => undefined);
     client.on("close", () => this.sockets.delete(client));
@@ -447,7 +505,7 @@ export class NetworkFilter {
         client.removeListener("data", onData);
         client.pause();
         const rest = buf.subarray(parsed.used);
-        void this.join(client, parsed.host, parsed.port, rest, policy, scheme);
+        void this.join(client, parsed.host, parsed.port, rest, reach, scheme);
       }
     };
     const accept = this.opts.acceptPeer;
@@ -472,8 +530,8 @@ export class NetworkFilter {
     );
   }
 
-  private async join(client: Socket, host: string, port: number, rest: Buffer, policy: AddressPolicy, scheme: UrlKind): Promise<void> {
-    const { found, ips } = await this.targets(host, port, policy);
+  private async join(client: Socket, host: string, port: number, rest: Buffer, reach: Reach, scheme: UrlKind): Promise<void> {
+    const { found, ips } = await this.targets(host, port, reach.policy());
     if (ips.length === 0) {
       // A name that doesn't resolve is unreachable; one whose every address is refused is not allowed.
       this.noteFailure(host, port, found ? "ERR_BLOCKED_BY_CLIENT" : "ERR_NAME_NOT_RESOLVED");
@@ -488,12 +546,14 @@ export class NetworkFilter {
     const local = ips.filter((ip) => classifyAddress(ip) !== "public");
     const outer = ips.filter((ip) => classifyAddress(ip) === "public");
     const attempts: { route: Upstream; ips: string[] }[] = [];
+    const round = this.round;
     let routes: Upstream[] = [{ kind: "direct" }];
     if (outer.length > 0 && this.upstream !== undefined) {
       routes = await this.upstream({ scheme, host: host.startsWith("[") ? host.slice(1, -1) : host, port }).catch((e: unknown) => {
         this.opts.log?.(`browser proxy: no route (${e instanceof Error ? e.message : String(e)})`);
         return [] as Upstream[];
       });
+      if (round !== this.round) return this.join(client, host, port, rest, reach, scheme);
     }
     const localAttempt = local.length > 0 ? [{ route: { kind: "direct" } as Upstream, ips: local }] : [];
     const outerAttempts = outer.length > 0 ? routes.map((route) => ({ route, ips: outer })) : [];
@@ -506,14 +566,34 @@ export class NetworkFilter {
       // next. Through a proxy, one address at a time.
       for (const ip of route.kind === "direct" ? [group] : group.map((one) => [one])) {
         if (client.destroyed) return;
-        const upstream = await (route.kind === "direct" ? this.race(ip, port) : this.viaProxy(route, ip[0]!, port)).catch((e: NodeJS.ErrnoException) => {
+        const isLocal = classifyAddress(ip[0]!) !== "public";
+        if (isLocal) {
+          // The bot's local network may have been switched off since its addresses were checked, and may be until it ends.
+          if (!ip.every((one) => addressAllowed(one, reach.policy()))) continue;
+          reach.local.add(client);
+          client.once("close", () => reach.local.delete(client));
+        }
+        const attempt = route.kind === "direct" ? this.race(ip, port) : this.viaProxy(route, ip[0]!, port);
+        const upstream = await (isLocal ? attempt : this.unlessMoved(attempt)).catch((e: NodeJS.ErrnoException) => {
           lastError = e;
           return undefined;
         });
-        if (upstream === undefined) continue;
+        if (upstream === "moved") return this.join(client, host, port, rest, reach, scheme);
+        if (upstream === undefined) {
+          reach.local.delete(client);
+          continue;
+        }
         if (client.destroyed) {
           upstream.destroy();
           return;
+        }
+        if (!isLocal) {
+          if (round !== this.round) {
+            upstream.destroy();
+            return this.join(client, host, port, rest, reach, scheme);
+          }
+          this.routed.set(client, failureKey(host, port));
+          client.on("close", () => { this.routed.delete(client); this.old.delete(client); });
         }
         this.sockets.add(upstream);
         upstream.on("error", () => undefined);
@@ -524,6 +604,7 @@ export class NetworkFilter {
         client.on("close", () => upstream.destroy());
         client.setTimeout(0);
         upstream.setTimeout(0);
+        this.failures.delete(failureKey(host, port)); // it is reached again: an older failure is no reason any more
         reply(client, REPLY.ok);
         if (rest.length > 0) upstream.write(rest);
         upstream.pipe(client);
@@ -537,6 +618,19 @@ export class NetworkFilter {
       reply(client, lastError?.code === "ECONNREFUSED" ? REPLY.refused : attempts.length === 0 ? REPLY.notAllowed : REPLY.unreachable);
       client.end();
     }
+  }
+
+  /** A connection being made, or "moved" as soon as the routes change: then it is of no use any more. */
+  private unlessMoved(attempt: Promise<Socket>): Promise<Socket | "moved"> {
+    return new Promise((resolve, reject) => {
+      const moved = (): void => {
+        this.making.delete(moved);
+        attempt.then((socket) => socket.destroy(), () => undefined);
+        resolve("moved");
+      };
+      this.making.add(moved);
+      attempt.then((socket) => { if (this.making.delete(moved)) resolve(socket); }, (e: unknown) => { if (this.making.delete(moved)) reject(e); });
+    });
   }
 
   /** A tunnel to the checked address `ip:port` through a proxy: the proxy is asked for the address, never the name. */

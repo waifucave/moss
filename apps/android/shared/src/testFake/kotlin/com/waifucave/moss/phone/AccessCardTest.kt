@@ -106,7 +106,7 @@ class AccessCardTest {
         model.load(); model.host.refresh()
         val tab = model.tabs.first { it.id == "opensky" }
         assertEquals("OpenSky", tab.title)
-        assertEquals(listOf("Small window while an agent uses your screen", "Show a pointer in attached apps", "Connect Chrome", "OpenSky for Chrome",
+        assertEquals(listOf("Small window while an agent uses your screen", "Show a pointer in attached apps", "Proxy for MOSS's browser", "Your proxy's address", "Connect Chrome", "OpenSky for Chrome",
             "Your mouse and keyboard", "Your own browser", "Notebook", "Shell"), tab.entries.map { it.title })
         // OpenSky's own rows have its logo, which the environment answers as it does an app's icon.
         for (row in listOf("opensky:connect", "opensky:connect.state")) { model.icons.want("Studio", row); assertNotNull(row, model.icons.icon("Studio", row)) }

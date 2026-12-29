@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, signFeed } from "@waifucave/moss-update-feed";
 import { UpdateGate, UPDATE_RESTART_EXIT_CODE } from "@waifucave/moss-core";
-import { badBinary, beginUpdatedBoot, replaceBinary, bootWasGood, coreTargetOf, healFromOld, isNewer, MAX_FEED_BYTES, oldBinary, pluginsDirOf, superviseTarget, readCapped, rolledBack, runBundledManifest, runVersion, SelfUpdater, SWAP_BACKOFF_MS, versionEnv, type Fetcher } from "../src/self-update";
+import { fetchMoving, badBinary, beginUpdatedBoot, replaceBinary, bootWasGood, coreTargetOf, healFromOld, isNewer, MAX_FEED_BYTES, oldBinary, pluginsDirOf, superviseTarget, readCapped, rolledBack, runBundledManifest, runVersion, SelfUpdater, SWAP_BACKOFF_MS, versionEnv, type Fetcher } from "../src/self-update";
 import { recoverServerPlugins, treeManifestSha256 } from "../src/plugins-install";
 import { realOps, type DurableOps } from "../src/durable";
 
@@ -162,6 +162,33 @@ describe("a server's daemon updating itself", () => {
     expect((await server({ releases: [{ version: "1.2.2", binary: versionScript("1.2.2") }] }).updater.check()).kind).toBe("up to date");
     expect((await server({ releases: [{ version: "1.3.0-beta.1", binary: versionScript("1.3.0-beta.1"), prerelease: true }] }).updater.check()).kind).toBe("up to date");
     expect((await server({ releases: [] }).updater.check()).kind).toBe("up to date");
+  });
+
+  test("a list of releases that doesn't come, is cut off or isn't one is said, never taken for nothing newer; the next look goes on", async () => {
+    const s = server({ releases: [{ version: "1.3.0", binary: versionScript("1.3.0") }] });
+    const good = s.files.get(RELEASES)!;
+    for (const bad of [undefined, enc(new TextDecoder().decode(good).slice(0, 40)), enc("<html>sign in to this network</html>"), enc('{"message":"rate limited"}')]) {
+      if (bad === undefined) s.files.delete(RELEASES); else s.files.set(RELEASES, bad);
+      expect(await s.updater.check()).toMatchObject({ kind: "refused", why: expect.stringContaining("list of releases could not be read") });
+    }
+    s.files.set(RELEASES, good);
+    if (process.platform !== "win32") expect((await s.updater.check()).kind).toBe("ready");
+  });
+
+  test("a download takes as long as it needs while it moves; one that stops is given up", async () => {
+    const pieces = (n: number, waitMs: number, then: "end" | "hang") => new ReadableStream<Uint8Array>({
+      async start(c) {
+        for (let i = 0; i < n; i++) { await Bun.sleep(waitMs); try { c.enqueue(new Uint8Array([i])); } catch { return; } }
+        if (then === "end") c.close();
+      },
+    });
+    const web = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => new Response(r.url.endsWith("/slow") ? pieces(12, 60, "end") : pieces(2, 10, "hang")) });
+    try {
+      expect(await fetchMoving(`${web.url}slow`, { maxBytes: 100 }, 400)).toHaveLength(12);
+      expect(await fetchMoving(`${web.url}stops`, { maxBytes: 100 }, 400)).toBeUndefined();
+    } finally {
+      await web.stop(true);
+    }
   });
 
   posix("the local model's release, the newest in the list and a pre-release, is passed over on either channel", async () => {

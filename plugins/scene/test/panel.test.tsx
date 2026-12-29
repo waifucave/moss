@@ -1,8 +1,10 @@
-import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ScenePanel } from "../client";
 import { ModelPreview, previewDoc } from "../client/ModelPreview";
+import { Editors } from "../client/sculpt/editors";
+import { UNREADABLE } from "../shared/contract";
 import { emptyDoc, type SceneDoc } from "../shared/doc";
 import { applyOp } from "../shared/ops";
 
@@ -76,7 +78,77 @@ function mount(f: ReturnType<typeof fakes>, props: { session?: string; bot?: str
   return render(<TestLayer runtime={runtime}><ScenePanel props={{ app: "moss", ...props }} /></TestLayer>);
 }
 
+const scene = (...ops: unknown[]): SceneDoc => ops.reduce<SceneDoc>((doc, op) => {
+  const r = applyOp(doc, op);
+  if ("error" in r) throw new Error(r.error);
+  return r.doc;
+}, emptyDoc());
+
+describe("a scene as a file", () => {
+  const exported = async (f: ReturnType<typeof fakes>, id: string) => {
+    await f.emit("scene-export", { id, scope: { session: "s1" }, format: "stl", path: "scene.stl" });
+    await waitFor(() => f.calls.find((c) => c.name === "exportDone" && c.args.id === id));
+    return f.calls.find((c) => c.name === "exportDone" && c.args.id === id)!.args;
+  };
+
+  test("a model that couldn't be loaded is named and no file is sent without it; hidden, the rest is saved", async () => {
+    const f = fakes(scene({ op: "add", name: "crate", kind: { type: "primitive", shape: "box" } }, { op: "add", name: "椅子 🪑", kind: { type: "model", path: "home/Mac/gone.obj" } }));
+    mount(f);
+    await waitFor(() => /Couldn't load/.test(notesNow()));
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "椅子 🪑 couldn't be loaded, so the file would be without it. Hide or remove it to save the rest." });
+    expect(f.calls.some((c) => c.name === "exportData")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Hide 椅子 🪑" }));
+    await flush();
+    expect(await exported(f, "x2")).toMatchObject({ id: "x2", ok: true });
+  }, SLOW);
+
+  test("a model still loading is waited for, and is in the file", async () => {
+    const f = fakes(scene({ op: "add", name: "tri", kind: { type: "model", path: "home/Mac/t.obj" } }));
+    mount(f);
+    // Asked at once, before the model's file was read: 84 bytes and 50 for its one triangle.
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: true, bytes: 134 });
+  }, SLOW);
+
+  test("a first read that failed keeps no export back once a change went through", async () => {
+    const f = fakes(), call = f.api.host.call;
+    f.api.host.call = async (name: string, args: unknown) => { if (name === "get") throw new Error("no answer"); return call(name, args); };
+    mount(f);
+    await flush();
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "The 3D plugin didn't answer." });
+    fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+    await flush();
+    expect(await exported(f, "x2")).toEqual({ id: "x2", ok: true, bytes: 684 });
+  }, SLOW);
+
+  test("an empty scene says there is nothing to save", async () => {
+    const f = fakes();
+    mount(f);
+    await flush();
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "The scene is empty, so there is nothing to save." });
+  });
+});
+
 describe("the 3D panel", () => {
+  test("a scene this build can't read is said, not shown as an empty one", async () => {
+    const f = fakes();
+    const call = f.api.host.call;
+    f.api.host.call = async (name: string, args: unknown) => { if (name === "get") throw new Error(UNREADABLE); return call(name, args); };
+    mount(f);
+    await flush();
+    expect(notes()).toContain("can't read this scene");
+  });
+
+  test("a change that made another scene go says so", async () => {
+    const f = fakes();
+    const call = f.api.host.call;
+    f.api.host.call = async (name: string, args: unknown) => { const r = await call(name, args); return (name === "apply" ? { ...(r as object), dropped: 1 } : r) as never; };
+    mount(f);
+    await flush();
+    fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+    await flush();
+    expect(notes()).toContain("was removed");
+  });
+
   test("with no session or bot it says to open a session and calls nothing", async () => {
     const f = fakes();
     mount(f, {});
@@ -120,6 +192,24 @@ describe("the 3D panel", () => {
       expect(screen.getByRole("tree")).toBeTruthy();
     } finally {
       HTMLCanvasElement.prototype.getContext = original;
+    }
+  });
+
+  test("while a mesh has strokes that aren't saved the panel holds unsaved work, and lets go once there are none", async () => {
+    const own = Object.getOwnPropertyDescriptor(Editors.prototype, "unsaved")!;
+    let unsaved = true;
+    try {
+      Object.defineProperty(Editors.prototype, "unsaved", { configurable: true, get: () => unsaved });
+      const f = fakes();
+      mount(f);
+      await flush();
+      expect(bridgeCalls("holdAwake").at(-1)?.args).toEqual([true]);
+      unsaved = false;
+      fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+      await flush();
+      expect(bridgeCalls("holdAwake").at(-1)?.args).toEqual([false]);
+    } finally {
+      Object.defineProperty(Editors.prototype, "unsaved", own);
     }
   });
 
