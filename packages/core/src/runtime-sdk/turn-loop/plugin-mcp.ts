@@ -1390,19 +1390,21 @@ export class PluginMcp {
           const said = err instanceof Error ? err.message : String(err);
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).
-          const waits = /^(?:secret|setting) (\S+) is not set$/.exec(said);
-          if (waits === null) this.#unset.delete(key);
-          else this.#unset.set(key, waits[1]!);
+          // A web server's opener names it in the error's detail; a local program's says it in these words.
+          const named = (err as { detail?: { unset?: unknown } } | null)?.detail?.unset;
+          const unset = typeof named === "string" ? named : /^(?:secret|setting) (\S+) is not set$/.exec(said)?.[1];
+          if (unset === undefined) this.#unset.delete(key);
+          else this.#unset.set(key, unset);
           const signIn = (c.value as HostServerEntry).type === "http" ? this.#o.signInNeeded?.(c.pluginId, this.#nameOf(c)) : undefined;
           // Listed again by itself unless it waits for the user, its plugin was stopped on purpose, or it was stopped.
-          const retryable = waits === null && signIn === undefined && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
+          const retryable = unset === undefined && signIn === undefined && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
           const wait = retryable ? this.#nextRetry(key) : undefined;
           if (!retryable) this.#clearRetry(key);
           const tail = !retryable ? "" : wait !== undefined ? `; trying again in ${Math.round(wait / 1000)} s` : "; it isn't tried again by itself now";
           this.#o.log?.(signIn !== undefined
             ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the person to sign in; it is listed once they have`
-            : waits !== null
-            ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the user to set ${said.replace(/ is not set$/, "")}; it starts once they do`
+            : unset !== undefined
+            ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the user${typeof named === "string" ? `: ${said}` : ` to set ${said.replace(/ is not set$/, "")}`}; it starts once they do`
             : `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its tools couldn't be listed: ${said}${this.#why(c.pluginId)}${tail}`);
           this.#failed.add(key);
           // A stopped plugin's server keeps its last listing, its calls answering why (§5.1); any other failure

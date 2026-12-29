@@ -482,6 +482,8 @@ describe("a service that lets only registered apps in, reached with the person's
     const w = await ready({ secret });
     expect([w.tools(), w.signIns.waits(w.id, "notes"), w.requests, w.service.tokenPosts]).toEqual([undefined, undefined, [], []]);
     expect(w.lines.join("\n")).toContain("App id");
+    // It waits for the person's value, not for a listing MOSS would try again by itself.
+    expect(w.mcp.waitsFor(w.id)).toEqual({ why: "value", name: "appId" });
   }, 60_000);
 
   test("a sign-in service that isn't the one the plugin names gets no secret", async () => {
