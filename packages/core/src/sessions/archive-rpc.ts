@@ -35,23 +35,37 @@ export interface ArchiveDeps {
   store: Pick<SessionStore, "list" | "readRange" | "lastEventTs" | "firstMessage" | "messageCount">;
 }
 
+/** The sessions `keep` lets through that hold every word of `query`, in the list's order: newest first, then by id. One pass over the index. */
+function fitting(store: ArchiveDeps["store"], query: string, keep: (r: SessionRow) => boolean): { r: SessionRow; updatedAt: number }[] {
+  const words = searchWords(query);
+  return store.list()
+    .filter((r) => {
+      if (!keep(r)) return false;
+      if (words.length === 0) return true;
+      const said = [r.title, store.firstMessage(r.sessionId), r.cwd].map((t) => plainWords(t ?? ""));
+      return words.every((w) => said.some((t) => t.includes(w)));
+    })
+    .map((r) => ({ r, updatedAt: updatedAtOf(store, r) }))
+    .sort((a, b) => b.updatedAt - a.updatedAt || (a.r.sessionId < b.r.sessionId ? -1 : a.r.sessionId > b.r.sessionId ? 1 : 0));
+}
+
+const OLD_CODE_MAX = 20;
+/** The newest coding sessions of the previous app that fit `query`, for MOSS Code's search window: its chats are a bot's, which that doesn't show. */
+export function oldCodeSessions(store: ArchiveDeps["store"], query: string): { id: string; title?: string; at: number }[] {
+  return fitting(store, query, (r) => archived(r) && r.mode === "code").slice(0, OLD_CODE_MAX).map(({ r, updatedAt }) => {
+    const { title } = viewOf(store, r, updatedAt);
+    return { id: r.sessionId, ...(title === undefined ? {} : { title }), at: updatedAt };
+  });
+}
+
 export function archiveMethods(deps: ArchiveDeps): Record<string, MethodHandler> {
   const M = SESSIONS_METHODS;
   return {
     [M.archiveList.name]: handler(M.archiveList, async ({ query, cursor, limit }, ctx) => {
       requireUser(ctx, "read the archive");
       const after = cursor === undefined ? undefined : listCursor(cursor);
-      const words = searchWords(query ?? "");
-      const rows = deps.store.list()
-        .filter(archived)
-        .filter((r) => {
-          if (words.length === 0) return true;
-          const said = [r.title, deps.store.firstMessage(r.sessionId), r.cwd].map((t) => plainWords(t ?? ""));
-          return words.every((w) => said.some((t) => t.includes(w)));
-        })
-        .map((r) => ({ r, updatedAt: updatedAtOf(deps.store, r) }))
-        // The list's order: newest first, then by id. A cursor's page starts after the session it names.
-        .sort((a, b) => b.updatedAt - a.updatedAt || (a.r.sessionId < b.r.sessionId ? -1 : a.r.sessionId > b.r.sessionId ? 1 : 0))
+      // A cursor's page starts after the session it names.
+      const rows = fitting(deps.store, query ?? "", archived)
         .filter(({ r, updatedAt }) => after === undefined || updatedAt < after.updatedAt || (updatedAt === after.updatedAt && r.sessionId > after.id));
       const n = isPhoneCaller(ctx.caller) ? Math.min(limit ?? LIST_DEFAULT, 20) : limit ?? LIST_DEFAULT;
       const page = rows.slice(0, n);
