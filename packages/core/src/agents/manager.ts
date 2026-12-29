@@ -2663,7 +2663,7 @@ export class AgentManager {
       e.allRead = false;
       // Its folder's roots, that no thread answered for in time (the reason is in the log): the saved session, if there is one, wasn't touched.
       if (err instanceof ProjectKeysRefusal) throw new ContractError("failed", reattach === undefined ? NOT_STARTED : NOT_OPENED_AGAIN, { waited: true });
-      if (!failedToOpen(err)) throw err;
+      if (!failedToOpen(err, own)) throw err;
       // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
       if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
       // The saved session is kept, and the next message tries it again: the person is told that. Another maker's agent that can't open it then
