@@ -120,6 +120,22 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(words.waitForNonExistence(timeout: 15))
     }
 
+    /// The environment says why it won't turn a plugin on; the plugin's page says the same.
+    func testAPluginThatLacksItsTokenSaysSoWhenItIsTurnedOn() {
+        let app = launch(["-screen", "settings", "-scenario", "connectToken"])
+        HostSettingsChecks.open(app, "settings-tab-plugins", "Plugins")
+        let more = app.buttons["Catalogue and updates"].firstMatch
+        for _ in 0..<8 where !(more.exists && more.isHittable) { app.swipeUp() }
+        more.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'GitHub'")).firstMatch
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        row.tap()
+        let on = app.switches["Enabled"].firstMatch
+        XCTAssertTrue(on.waitForExistence(timeout: 15))
+        on.switches.firstMatch.exists ? on.switches.firstMatch.tap() : on.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fill in Token first'")).firstMatch.waitForExistence(timeout: 10))
+    }
+
     /// Once a bot is asked for it is being made: Cancel and a swipe would only hide that.
     func testABotBeingMadeIsNotCancelledAway() {
         let app = launch(["-screen", "home", "-scenario", "quiet", "-newBot", "-slowCreate"])

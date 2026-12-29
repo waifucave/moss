@@ -141,7 +141,8 @@ struct InstalledPlugin: View {
                 if case .card = try await client.host(request) { notice = phoneText("Check the approval card to continue.") }
                 else { notice = phoneText("Change applied.") }
                 await load()
-            } catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
+            } catch let e as SettingsRefused { notice = Sealed.visible(e.words) }
+            catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
         }
     }
 

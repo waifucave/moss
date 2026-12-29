@@ -272,6 +272,7 @@ struct PluginCatalogueScreen: View {
         Task {
             defer { working = false }
             do { message = try await action(); revision += 1 }
+            catch let e as SettingsRefused { message = Sealed.visible(e.words) }
             catch { message = phoneText("The change wasn’t confirmed. Check the environment before trying again.") }
         }
     }
