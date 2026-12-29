@@ -260,6 +260,18 @@ describe("the built-in browser's proxy", () => {
     origin = "routine";
     expect([await set("browser.proxy", "system"), w.row().mode, asked.length]).toEqual([true, "off", 4]);
   });
+  for (const bot of ["alpha", undefined]) test(`asked for in the chat of ${bot === undefined ? "a coding session" : "a bot"}, an address MOSS can't use is refused in the same sentence as in Settings, with no card and nothing of it said back`, async () => {
+    const w = start("off");
+    const asked: ApprovalRequest[] = [];
+    const tool = settingsTools({
+      list: w.list, ...(bot === undefined ? {} : { bot }), session: "s_one", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+      request: async (r) => { asked.push(r); return true; },
+    }).find((t) => t.name === "SettingsSet")!;
+    for (const [value, said] of [["http://me:hunter2@proxy.test:1", PROXY_SIGN_IN], ["proxy.test:3128", PROXY_ADDRESS]] as const) {
+      expect(await tool.run({ id: "browser.proxyAddress", value })).toEqual({ isError: true, text: `No change made. ${said}` });
+    }
+    expect([w.row(), asked]).toEqual([{ mode: "off", address: "" }, []]);
+  });
   test("the environment it is changed on takes no agent's change that says no yes", async () => {
     const w = start("off");
     const from = (more: { byBot?: boolean; confirmed?: boolean }) => w.list.setHere(w.app, { id: "browser.proxy", value: "system", ...more }).then(() => w.row().mode, (e: Error) => e.message);

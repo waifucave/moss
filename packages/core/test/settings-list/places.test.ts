@@ -52,8 +52,8 @@ const entries = async () => (await buildOwnSettings(full, await readSettingsStat
 const listed = async (): Promise<string[]> => (await entries()).map((e) => e.id);
 
 /** MOSS's own tools over that whole list: what they set, and what they say. */
-const other = (e: { kind: string; value?: unknown; choices?: { value: string | number | boolean }[]; min?: number }): string | number | boolean =>
-  e.choices !== undefined ? e.choices.find((c) => c.value !== e.value)?.value ?? e.choices[0]!.value : e.kind === "toggle" ? e.value !== true : e.kind === "number" ? (e.min ?? 0) + 1 : "another";
+const other = (e: { id: string; kind: string; value?: unknown; choices?: { value: string | number | boolean }[]; min?: number }): string | number | boolean =>
+  e.choices !== undefined ? e.choices.find((c) => c.value !== e.value)?.value ?? e.choices[0]!.value : e.kind === "toggle" ? e.value !== true : e.kind === "number" ? (e.min ?? 0) + 1 : e.id === "browser.proxyAddress" ? "http://proxy.test:1" : "another";
 
 describe("everything the settings list holds can be changed from a chat", () => {
   test("SettingsSet reaches every setting of the list; for one it can't set it says where the person does it, or which tool does", async () => {

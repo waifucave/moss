@@ -47,6 +47,14 @@ export interface OwnSetting {
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
 
+/** Why this text is no proxy's address MOSS can use; undefined for one that is. Never what was typed. */
+export function proxyAddressRefused(typed: string): string | undefined {
+  const address = typed.trim();
+  if (address === "") return undefined;
+  if (address.includes("@")) return PROXY_SIGN_IN;
+  try { parseProxyUrl(address); return undefined; } catch { return PROXY_ADDRESS; }
+}
+
 export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: string }
 
 export type LocalFilesAct = "on" | "paused" | "removed" | "again";
@@ -636,8 +644,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     }, async (value) => {
       const address = (value as string).trim();
       if (address === "") return save({ mode: proxy.mode === "explicit" ? "off" : proxy.mode, address: "" });
-      if (address.includes("@")) throw new ContractError("invalid", PROXY_SIGN_IN);
-      try { parseProxyUrl(address); } catch { throw new ContractError("invalid", PROXY_ADDRESS); }
+      const refused = proxyAddressRefused(address);
+      if (refused !== undefined) throw new ContractError("invalid", refused);
       await save({ mode: "explicit", address });
     });
   }
