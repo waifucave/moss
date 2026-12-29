@@ -140,6 +140,11 @@ export class KeptStore {
     return whole;
   }
 
+  /** Whether a content lies there in its size; undefined when the disk can't say now, which is no word that it is damaged. */
+  async #sized(k: Kept): Promise<boolean | undefined> {
+    try { return (await stat(this.pathOf(k))).size === k.size; } catch (err) { return lost(err) ? false : undefined; }
+  }
+
   /** A record alone doesn't prove we can let the sender discard its copy. Reuse a
    *  previous check only while the same file is still there and unchanged. */
   async #whole(k: Kept): Promise<boolean | undefined> {
@@ -152,7 +157,7 @@ export class KeptStore {
       this.#sound.set(k.sha, stamp);
       return true;
     } catch (err) {
-      return ["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "") ? false : undefined;
+      return lost(err) ? false : undefined;
     }
   }
 
@@ -339,7 +344,7 @@ export class KeptStore {
       else { letGo(line.drop); this.#gone.delete(line.drop); }
     }
     for (const sha of this.#damaged) if (!this.#held(sha)) this.#damaged.delete(sha);
-    for (const k of this.#kept.values()) if (!this.#damaged.has(k.sha) && (await stat(this.pathOf(k)).catch(() => undefined))?.size !== k.size) await this.#spoiled(k.sha);
+    for (const k of this.#kept.values()) if (!this.#damaged.has(k.sha) && await this.#sized(k) === false) await this.#spoiled(k.sha);
     // What came in part from another environment goes on; the rest of that folder is begun again.
     for (const name of await readdir(join(this.#dir, "incoming")).catch(() => [])) if (!name.endsWith(".part")) await rm(join(this.#dir, "incoming", name), { force: true }).catch(() => {});
     // One that was let go of and is still there (the engine ended between the two, or the system held the file): gone now. Only what the record itself let go
@@ -364,6 +369,7 @@ export class KeptStore {
   #log(line: string): void { this.o.log?.(`library files: ${line}`); }
 }
 
+const lost = (err: unknown): boolean => ["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "");
 const said = (err: unknown): string => (err instanceof Error ? (err as { code?: string }).code ?? err.message : String(err));
 
 async function shaOf(path: string): Promise<string> {

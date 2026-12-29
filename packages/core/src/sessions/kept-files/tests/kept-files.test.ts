@@ -1,7 +1,7 @@
 // The library's kept files over several environments, each with a home of its own on this disk; the link between them is a call.
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LibraryLinkCall } from "@waifucave/moss-protocol";
@@ -107,6 +107,23 @@ test("a damaged copy on the main environment is repaired before the sender lets 
   g.off.add("Laptop");
   expect([await text(studio, first), await text(studio, second)]).toEqual(["the plan", "the plan"]);
   expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(1);
+});
+
+test("a content the disk can't look at when the engine starts isn't damaged: it opens once the disk can", async () => {
+  const g = group(["Studio"]);
+  const sent = id(await g.engines.get("Studio")!.take({ from: { path: g.file("plan.txt", "the plan") }, name: "plan.txt", by: "session" }));
+  await g.stop("Studio");
+  // A link that leads to itself in the folder's place: looking behind it is an error, not an absence.
+  const folder = join(lies(g, "Studio", "the plan"), "..");
+  renameSync(folder, `${folder}-aside`);
+  symlinkSync(folder, folder);
+  await g.start("Studio").list();
+  await g.stop("Studio");
+  rmSync(folder);
+  renameSync(`${folder}-aside`, folder);
+  const studio = g.start("Studio");
+  expect(await text(studio, sent)).toBe("the plan");
+  expect(await studio.waiting()).toEqual([]);
 });
 
 test("keeping the same content here again repairs a damaged copy of the same size", async () => {
