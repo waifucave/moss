@@ -5,6 +5,7 @@ import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCRE
 import { AccessLink, peerSession, type AccessConversation } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, accessRowId, type AccessRow } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
+import { OpenCalls, withCardWaits } from "../../src/approvals/card-waits";
 import { BlockedQuestion, BrowserChoice, BusyQuestion, type BlockedWhy, type ScreenAccess } from "../../src/approvals/browser-choice";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
@@ -18,7 +19,7 @@ afterEach(() => { for (const c of closing.splice(0)) c(); });
 const settle = () => Bun.sleep(5);
 
 /** One environment: its own answers, its own broker, its own conversations. */
-function environment(net: FakeLinkNetwork, device: string, o: { conversations?: Record<string, AccessConversation>; features?: readonly string[]; paired?: () => boolean } = {}) {
+function environment(net: FakeLinkNetwork, device: string, o: { conversations?: Record<string, AccessConversation>; features?: readonly string[]; paired?: () => boolean; holds?: (device: string, session: string) => () => void } = {}) {
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
   broker.setBotNames((id) => (id === "alpha" ? "Alpha" : undefined));
   const cards: Card[] = [];
@@ -40,6 +41,7 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
     choice,
     transport: net.endpoint(device), mayCall: () => o.paired?.() ?? true, features: () => o.features ?? [LINK_FEATURE_APP_ACCESS], access,
     conversation: (s) => o.conversations?.[s], nameOf: (d) => NAMES[d], broker: () => broker, tell: (s, t) => told.push([s, t]), waits: (s, app) => waits.push([s, app]),
+    ...(o.holds === undefined ? {} : { holds: o.holds }),
     waitsForUnlock: (s, on) => waits.push([s, on === undefined ? undefined : `unlock ${on}`]),
   });
   closing.push(() => link.close());
@@ -50,9 +52,9 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
   return { broker, access, link, choice, mac, cards, settled, told, waits, answer, rows: () => rows };
 }
 
-function world(o: { conversations?: Record<string, AccessConversation>; studioFeatures?: readonly string[] } = {}) {
+function world(o: { conversations?: Record<string, AccessConversation>; studioFeatures?: readonly string[]; holds?: (device: string, session: string) => () => void } = {}) {
   const net = new FakeLinkNetwork();
-  const studio = environment(net, STUDIO, { conversations: o.conversations ?? { s_alpha: { bot: "alpha", waits: false }, s_routine: { bot: "alpha", waits: false }, s_code: { agent: "MOSS Code", waits: true } } });
+  const studio = environment(net, STUDIO, { conversations: o.conversations ?? { s_alpha: { bot: "alpha", waits: false }, s_routine: { bot: "alpha", waits: false }, s_code: { agent: "MOSS Code", waits: true } }, ...(o.holds === undefined ? {} : { holds: o.holds }) });
   const laptop = environment(net, LAPTOP, o.studioFeatures === undefined ? {} : { features: o.studioFeatures });
   /** A question of OpenSky on Laptop, for a call Studio's session made. */
   const ask = async (session: string, over: Partial<AccessQuestion> = {}) => {
@@ -76,6 +78,46 @@ describe("a bot that works on another environment", () => {
     expect(w.studio.waits).toEqual([["s_alpha", "unlock Laptop"], ["s_alpha", undefined]]);
     expect(w.studio.told).toEqual([["s_alpha", "Laptop is unlocked. Look at it again and go on where you were."]]);
     expect((await world().laptop.link.asker(STUDIO, "s_alpha"))!.there!.lock).toBeUndefined();
+  });
+
+  test("while its card, or the wait for a locked screen, is up here, the calls that conversation has open there are held, and go on however it ends", async () => {
+    const calls = new OpenCalls(), heard: [string, boolean][] = [];
+    /** A script's call of `session` that runs on `device` until it is over. */
+    const running = (id: string, device: string, session: string) => {
+      let over = () => {};
+      const { mcpServers } = withCardWaits({ mcpServers: { there: { type: "sdk", name: "there", instance: { callTool: () => { over = calls.begin(`${device} ${session}`).over; } } } } } as never, () => id, (call, open) => { heard.push([call, open]); }) as unknown as { mcpServers: { there: { instance: { callTool(): void } } } };
+      mcpServers.there.instance.callTool();
+      return () => over();
+    };
+    const taken = () => heard.splice(0).sort();
+    const w = world({ studioFeatures: [LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK], holds: (device, session) => calls.hold(`${device} ${session}`) });
+    const first = running("first", LAPTOP, "s_code"), second = running("second", LAPTOP, "s_code");
+    running("elsewhere", STUDIO, "s_code");
+    running("another's", LAPTOP, "s_alpha");
+    const asked = w.ask("s_code");
+    await settle();
+    expect(taken()).toEqual([["first", true], ["second", true]]);
+    // One of the two is over: it isn't held any longer, and hears nothing of the card's end.
+    second();
+    expect(taken()).toEqual([["second", false]]);
+    await w.studio.answer(w.studio.cards[0]!, "once");
+    expect(await asked).toBe("accept");
+    expect(taken()).toEqual([["first", false]]);
+    // A question that is closed there, unanswered here, and a screen that waits to be unlocked.
+    const other = w.ask("s_code", { id: "com.apple.Notes", name: "Notes" });
+    await settle();
+    expect(taken()).toEqual([["first", true]]);
+    expect(await other).toBe("cancel");
+    w.studio.link.sessionEnded("s_code");
+    expect(taken()).toEqual([["first", false]]);
+    const who = (await w.laptop.link.asker(STUDIO, "s_code"))!;
+    who.there!.lock!(true);
+    await settle();
+    who.there!.lock!(false, "unlocked");
+    await settle();
+    expect(heard.splice(0)).toEqual([["first", true], ["first", false]]);
+    first();
+    expect(taken()).toEqual([]);
   });
 
   test("one card, where its conversation is: it names the app and its environment, and nothing shows where the app is", async () => {
