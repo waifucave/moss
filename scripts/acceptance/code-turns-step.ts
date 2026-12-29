@@ -13,7 +13,7 @@ import { clickTree, deleteSession, fail, openOwnPanel, sleep, toSessionTab, tree
 import { answersTo } from "./fake-anthropic";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
-export const CODE_TURNS_STEP = "stopping a turn in MOSS Code: Escape pressed twice in the middle of its words, Stop pressed twice in the middle of a command, and Stop reached by the keyboard while its card waits each end the turn with nothing said to have failed, and the next message is answered; a reply with a very wide table and a very long line is walked at the three text sizes, its table selected whole; the session opened in a window of its own keeps the words typed in the main one, and closing that window while it works brings back what was typed there, with the turn still running and stoppable; and with New project, a new routine or Tell every session up and words typed, the window's keys leave it and its words";
+export const CODE_TURNS_STEP = "stopping a turn in MOSS Code: Escape pressed twice in the middle of its words, Stop pressed twice in the middle of a command, and Stop reached by the keyboard while its card waits each end the turn with nothing said to have failed, and the next message is answered; a reply with a very wide table and a very long line is walked at the three text sizes, its table selected whole; the session opened in a window of its own keeps the words typed in the main one, and closing that window while it works brings back what was typed there, with the turn still running and stoppable; and with New project, a new routine or Tell every session up and words typed, the window's keys leave it and its words; a selected table and a code block are copied; Search, New session, New tab and the terminal's key from the message box and with its menu open keep the words; and a waiting session deleted while the bell lists it leaves the list";
 
 const BOX = ".cl-composer textarea";
 const STOP = ".cl-composer__stop";
@@ -254,6 +254,104 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     await cdp.click(doc, stop.x, stop.y);
     await idle("the turn ended after Stop in the main window");
     return "the words typed in the main window were in its own window, what was added there was in the main window after that window was closed, and the turn went on and ended on Stop";
+  });
+
+  const MOD = process.platform === "darwin" ? "meta" : "control";
+  /** A key of the window's pressed in the page, with the system's own modifier. */
+  const chord = async (doc: string, key: string, code: string, vk: number, commands?: string[]) => {
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers: MOD === "meta" ? 4 : 2, ...(commands !== undefined && type === "keyDown" ? { commands } : {}) }, doc);
+  };
+
+  await part("copying from the conversation", async () => {
+    await open();
+    const doc = await drawn("the table", ".cl-conv-md__table");
+    await cdp.evaluate(doc, "(() => { window.__walkCopied = ''; document.addEventListener('copy', () => { window.__walkCopied = getSelection().toString(); }, { once: true }); const t = [...document.querySelectorAll('.cl-conv-md__table table')].at(-1); const r = document.createRange(); r.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()");
+    await chord(doc, "c", "KeyC", 67, ["copy"]);
+    await until("the copy command carrying the selected table", 10_000, async () => (String(await cdp.evaluate(doc, "window.__walkCopied")).includes("cell-30-11") ? true : undefined), async () => `the copy carried ${JSON.stringify(String(await cdp.evaluate(doc, "window.__walkCopied")).slice(0, 80))}`);
+    await cdp.evaluate(doc, "getSelection().removeAllRanges()");
+    // The code block's own button: it says Copied whatever happened, so the write itself is asked.
+    await cdp.evaluate(doc, "(() => { window.__walkWrote = 'not asked'; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => { window.__walkWrote = 'written ' + t.length; }, (e) => { window.__walkWrote = 'refused: ' + e; }); return p; }; })()");
+    const at = await until("the code block's Copy", 10_000, () => cdp.centerOf(doc, ".cl-conv-code__bar .cl-conv-copy"));
+    await cdp.click(doc, at.x, at.y);
+    const wrote = await until("what the write answered", 10_000, async () => { const w = String(await cdp.evaluate(doc, "window.__walkWrote")); return w === "not asked" ? undefined : w; });
+    if (!wrote.startsWith("written")) fail(`the code block's Copy says Copied and the clipboard was not written (${wrote.slice(0, 160)})`);
+    return `a selected table goes with the copy command, and a code block's Copy writes the clipboard (${wrote})`;
+  });
+
+  await part("keys from the message box, and with its menu open", async () => {
+    await open();
+    if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
+    const DRAFT = "walk-keys: 書きかけの文";
+    const held = async (what: string) => { await until(`the draft ${what}`, 15_000, async () => ((await read(BOX, "e.value")) === DRAFT ? true : undefined), async () => `the box holds ${JSON.stringify(await read(BOX, "e.value"))}`); };
+    const there = (what: string, selector: string) => until(what, 15_000, () => holding(selector));
+    const gone = (what: string, selector: string) => until(what, 15_000, async () => ((await holding(selector)) === undefined ? true : undefined));
+    const search = async (doc: string) => {
+      await chord(doc, "k", "KeyK", 75);
+      const over = await there("the search", ".cl-search");
+      for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, over);
+      await gone("the search closed by Escape", ".cl-search");
+    };
+    const away = async (key: "n" | "t") => {
+      ctx.pressKey!(key, [MOD]);
+      await there("the New session page", ".cl-new-session, .cv-start__page");
+      await chord(await there("the sidebar", ".cl-sidebar"), "[", "BracketLeft", 219);
+      await there("the session again, by Back", BOX);
+    };
+    await cdp.send("Input.insertText", { text: DRAFT }, await inBox());
+    await search(await inBox());
+    await held("after the search opened and closed from the box");
+    await away("n");
+    await held("after New session and Back");
+    await chord(await inBox(), "j", "KeyJ", 74);
+    await there("the terminal, by its key from the box", ".cl-term, .cl-term__hint");
+    await held("with the terminal open");
+    await chord(await inBox(), "j", "KeyJ", 74);
+    await gone("the terminal put away by the same key", ".cl-term, .cl-term__hint");
+    const level = (await view()).level;
+    const openMenu = async () => {
+      const doc = await drawn("the level pill", ".cl-composer__pill[data-level]");
+      if ((await holding(".cl-composer__pill[data-level][aria-expanded=true]")) !== undefined) return doc;
+      const at = (await cdp.centerOf(doc, ".cl-composer__pill[data-level]")) ?? fail("the level pill has no place");
+      await cdp.click(doc, at.x, at.y);
+      await there("its menu", ".cl-composer__pill[data-level][aria-expanded=true]");
+      return doc;
+    };
+    await search(await openMenu());
+    await held("after the search from an open menu");
+    await openMenu();
+    await away("t");
+    await held("after New tab with a menu open, and Back");
+    if ((await view()).level !== level) fail("a key pressed with the level menu open changed the level");
+    await clearBox();
+    return "from the box and with its level menu open, Search, New session, New tab and the terminal's key each did their own thing and the words stayed";
+  });
+
+  await part("a waiting session deleted while the bell's list is open", async () => {
+    await open();
+    mkdirSync(join(ctx.userHome, "walk-gone"), { recursive: true });
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+    const model = (await rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha")?.model ?? fail("Alpha has no model to give the session");
+    const own = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/walk-gone`, model, prompt: "Say hello." }, 30_000)).session;
+    let deleted = false;
+    try {
+      await until("its first turn over", 90_000, async () => ((await rpc.request<{ session: { status?: string } }>("session.get", { id: own })).session.status === "idle" ? true : undefined));
+      await rpc.request("session.setLevel", { id: own, level: "ask" });
+      await rpc.request("session.send", { id: own, message: { text: `ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: "touch walk-gone.txt", description: "Keep a note" } }])}`, clientMessageId: randomUUID() } }, 30_000);
+      await until("its card", 90_000, async () => (await rpc.request<{ cards: { session?: string }[] }>("card.list", {})).cards.find((c) => c.session === own));
+      const bell = await until("the bell", 30_000, () => holding(".cl-bell__button"));
+      const at = (await cdp.centerOf(bell, ".cl-bell__button")) ?? fail("the bell has no place");
+      await cdp.click(bell, at.x, at.y);
+      const row = `[data-waiting-open="${own}"]`;
+      await until("the waiting session in its list", 15_000, () => holding(row));
+      await deleteSession(ctx, own);
+      deleted = true;
+      await until("its card withdrawn", 30_000, async () => ((await rpc.request<{ cards: { session?: string }[] }>("card.list", {})).cards.every((c) => c.session !== own) ? true : undefined));
+      await until("its row gone from the list", 15_000, async () => ((await holding(row)) === undefined ? true : undefined));
+      await until("the bell no longer saying one waits", 15_000, async () => ((await holding(".cl-bell__button[data-waits]")) === undefined ? true : undefined));
+      return "a session waiting with a card and deleted while the bell's list was open left the list, its card withdrawn and the bell quiet";
+    } finally {
+      if (!deleted) await deleteSession(ctx, own).catch(() => undefined);
+    }
   });
 
   await part("the window's keys with a window up", async () => {
