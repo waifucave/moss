@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { fakeApi, fakeFiles, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { disk } from "../../creative/test/world";
-import { DataEdit } from "../client";
+import { DataEdit, DataView } from "../client";
 import { csv, dataPage, fromTable, fromText, query, records, refreshed } from "../shared/data";
 import { bytesOf, decode } from "../shared/files";
 import { runTool } from "../host/tools";
@@ -162,3 +162,14 @@ test("a person edits an agent's saved page in the Library and sees the table, fi
   press("Undo");
   expect(rows()[1]?.textContent).toContain("Coast");
 });
+
+for (const [ext, text] of [["csv", input], ["json", '[{"Title":"Coast","Copies":12}]']] as const) {
+  test("a kept " + ext + " is readable without a writable file", async () => {
+    let ask = 0;
+    const props = { id: "kept", name: "Books." + ext, extension: ext, onNeed: (_: string, n: number) => { ask = n; } };
+    const view = render(<DataView props={props} />);
+    view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: btoa(text) } }} />);
+    await act(() => settle());
+    expect(view.container.textContent).toContain("Coast");
+  });
+}

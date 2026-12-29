@@ -22,6 +22,12 @@ export function DataPanel({ props }: { props?: PageProps }) { return <Editor {..
 export function DataEdit({ props }: { props: EditProps }) { return <Editor key={props.id} edit={props} />; }
 export function DataOpen({ props }: { props: { path: string } }) { return <Open path={props.path} kind="datapage" title={L.data} />; }
 export function DataView({ props }: { props: ViewProps }) {
+  if (["csv", "json"].includes(extension(props.name))) {
+    return <Preview key={props.id} props={props} parse={bytes => new TextDecoder().decode(bytes)}>{text => {
+      try { return <Report d={fromText({ name: props.name }, String(text))} />; }
+      catch { return <pre>{String(text)}</pre>; }
+    }}</Preview>;
+  }
   return <Preview key={props.id} props={props}>{v => <Report d={dataPage(v)} />}</Preview>;
 }
 

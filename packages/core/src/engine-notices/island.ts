@@ -11,9 +11,6 @@ export const ISLAND_NOTICE_MS = 30_000;
 
 /** The entry's ids: the bundled tree's, under the island's point. */
 export const NOTICE_LINE_ENTRY = { pluginId: BUNDLED_ROOT_PLUGIN, entryId: "engine-notices" } as const;
-/** The one reader: the bundled island itself. A replaced island is another plugin and reads nothing of it. */
-export const NOTICE_LINE_READER = `${BUNDLED_ROOT_PLUGIN}/island`;
-
 /** The island's words for each kind: short, fixed and MOSS's own, under 80 characters, with no name of a computer, folder or file
  *  (the island is always on top and others can see it). The detail is in the window. */
 export const ISLAND_LINES: Readonly<Record<string, string>> = {
@@ -53,7 +50,6 @@ export function noticeLineEntry(o: {
   const now = o.now ?? Date.now;
   return {
     point: "island.line", ...NOTICE_LINE_ENTRY, handler: "core",
-    reader: NOTICE_LINE_READER,
     call: () => noticeLine(o.list(), now()),
     watch: o.watch,
   };

@@ -1,3 +1,5 @@
+import { fieldText } from "../../../../../plugins/moss/plugins/settings/client/local";
+import { voiceSettings } from "../../shared/voice-settings";
 import { listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
@@ -250,7 +252,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
-    { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={switchPlugin} /> },
     { id: "library", title: windowText("moss.bots.library"), help: windowText("moss.bots.filesYourBotsAndSessionsSentAnd"), icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
     { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: windowText("moss.bots.notifications"), render: () => <Pending /> }] : []),
@@ -431,19 +433,21 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   );
 }
 
-const VOICE = "moss/voice";
-const VOICE_PATH = `plugins.${VOICE}.enabled`;
-
-/** The bots' voice: the voice plugin's switch, and whether replies are spoken (each bot's own voice is in its panel). */
-function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIns: SignIns; onSigned: () => void; onSwitch: (on: boolean) => void }) {
-  const plugin = listed.plugins.find((p) => p.id === VOICE);
-  if (listed.door === undefined || plugin === undefined) return <Pending />;
+/** The active voice owns this page. Its public settings come from the same
+ * environment list as the rest of Settings. The listener has a key picker. */
+function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIns: SignIns; onSigned: () => void; onSwitch: (path: string, id: string, on: boolean) => void }) {
+  const plugin = voiceSettings(listed.plugins, listed.oneAtATime ?? []) ?? listed.plugins.find(p => p.id === listed.voiceOwner);
+  if (!listed.door || !plugin) return <Pending />;
+  const path = `plugins.${plugin.id}.enabled`, prefix = `plugin:${plugin.id}.`;
+  const entries = ownEnvironment(listed.door)?.entries.filter(e => e.id.startsWith(prefix) && !e.id.includes("@")) ?? [];
+  // The speaker and live conversation selectors belong to coding sessions.
+  const keys = entries.filter(e => e.id !== prefix + "speaker" && e.id !== prefix + "conversation").map(e => e.id);
   return (
     <>
-      <Row label={windowText("moss.bots.voice")} help={windowText("moss.bots.eachBotSOwnVoiceIsIn")}><Toggle label={windowText("moss.bots.voice")} on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
-      <OwnRow door={listed.door} id={`plugin:${VOICE}.speakReplies`} />
-      <Heard door={listed.door} signIns={signIns} onSigned={onSigned} />
-      <OwnRow door={listed.door} id={`plugin:${VOICE}.language`} />
+      <Row label={plugin.name} help={windowText("moss.bots.eachBotSOwnVoiceIsIn")}><Toggle label={windowText("moss.bots.voice")} on={plugin.enabled} path={path} onChange={on => onSwitch(path, plugin.id, on)} /></Row>
+      {keys.map(id => id === prefix + "listener" && ownEntry(listed.door, id)?.choicesFrom
+        ? <Heard key={id} id={id} door={listed.door!} signIns={signIns} onSigned={onSigned} />
+        : <OwnRow key={id} door={listed.door} id={id} />)}
     </>
   );
 }
@@ -452,8 +456,8 @@ type SignIns = Exclude<SettingsView["signIns"], "waiting"> | undefined;
 
 /** Who writes down what the person says: MOSS Voice's own list (MOSS Code's Voice page draws the same), over the setting's choices in the settings list. One that waits
  *  for his key alone takes it under its line, as the keys' own page does, and is his pick once it is there. */
-function Heard({ door, signIns, onSigned }: { door: NonNullable<Listed["door"]>; signIns: SignIns; onSigned: () => void }) {
-  const entry = ownEntry(door, `plugin:${VOICE}.listener`);
+function Heard({ id, door, signIns, onSigned }: { id: string; door: NonNullable<Listed["door"]>; signIns: SignIns; onSigned: () => void }) {
+  const entry = ownEntry(door, id);
   const computer = ownEnvironment(door)?.computer;
   const list = entry?.choicesFrom;
   const [all, setAll] = useState<Listener[] | undefined>(undefined);
@@ -507,6 +511,7 @@ interface Listed {
   plugins: SettingsValues["plugins"];
   tools: ToolsView | undefined;
   oneAtATime: OneAtATimeView[] | undefined;
+  voiceOwner: string | undefined;
   /** Reads everything again; settles once the settings list is in. */
   reload: () => Promise<void>;
 }
@@ -525,6 +530,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   const [environments, setEnvironments] = useState<ListedEnvironment[]>();
   const [plugins, setPlugins] = useState<SettingsValues["plugins"]>([]);
   const [raw, setRaw] = useState<ToolsAnswer | undefined>(undefined);
+  const [voiceOwner, setVoiceOwner] = useState<string>();
   const [points, setPoints] = useState<OneAtATimeView[] | undefined>(undefined);
   const at = useRef(section);
   at.current = section;
@@ -536,8 +542,19 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   const reload = useCallback(async (): Promise<void> => {
     if (call === undefined) return;
     const mine = ++turn.current;
-    void call("plugin.list", {}).then((r) => { if (mine === turn.current) setPlugins((r as { plugins: Parameters<typeof pluginRow>[0][] }).plugins.map(pluginRow)); }, () => undefined);
-    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en }))); }, () => undefined);
+    void call("plugin.list", {}).then(async r => {
+      if (mine !== turn.current) return;
+      const rows = (r as { plugins: Parameters<typeof pluginRow>[0][] }).plugins;
+      setPlugins(rows.map(pluginRow));
+      // A switched-off declarer no longer has an active point. Keep its switch reachable.
+      const off = rows.filter(p => !p.enabled && p.labels?.includes("Voice"));
+      const owners = await Promise.all(off.map(async p => {
+        const detail = await call("plugin.get", { id: p.id }).catch(() => undefined) as { plugin?: { manifest?: { host?: { declares?: Record<string, unknown> } } } } | undefined;
+        return detail?.plugin?.manifest?.host?.declares?.["moss.voice.modes"] ? p.id : undefined;
+      }));
+      if (mine === turn.current) setVoiceOwner(owners.find(Boolean));
+    }, () => undefined);
+    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: fieldText(p.title) ?? p.point }))); }, () => undefined);
     void readTools().catch(() => undefined);
     await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); },
       () => { if (mine === turn.current) setEnvironments(previous => previous ?? []); });
@@ -552,7 +569,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   })), [call, environments, reload, windowLanguage()]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
   const tools = raw && toolsView(raw, nameOf);
-  return { call, door, plugins, tools, oneAtATime: points, reload, waiting: call !== undefined && environments === undefined };
+  return { call, door, plugins, tools, voiceOwner, oneAtATime: points, reload, waiting: call !== undefined && environments === undefined };
 }
 
 /** A provider reached with the person's MOSS account: they turn it on, or sign in to the account first and it goes on by itself. */

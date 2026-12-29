@@ -228,6 +228,7 @@ import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
+import { phoneSpeakers, planSender, simulatorOffer } from "./plugin-host/offers";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
@@ -4759,24 +4760,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   talks.watch((open, ended) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on, ...(ended !== undefined ? { ended } : {}) }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
-  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () =>
-    (pluginHostForProxy()?.registry.list() ?? []).filter((r) =>
-      topPluginIdOf(r.id) === BUNDLED_ROOT_PLUGIN && grantsInForce(r).includes("user.send")).map((r) => r.id)));
+  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () => {
+    const registry = pluginHostForProxy()?.registry;
+    return registry ? phoneSpeakers(registry) : [];
+  }));
   Object.assign(mossLaneHandlers, phoneSimulatorMethods((id) => {
     const plugin = pluginHostForProxy();
     const view = daemonParts?.bots?.host.get(id);
     if (process.platform !== "darwin" || !plugin ||
         view?.kind !== "coding" || view.computer !== daemonParts?.node?.registry.self().name) return undefined;
-    const panels = plugin.registry.list().filter((r) => r.enabled && RUNNING_STATES.has(r.state) &&
-      r.manifest?.contributes?.ui?.some((part) => part.spot === "panel" && part.key === "preview"));
-    if (panels.length !== 1) return undefined;
-    const pluginId = panels[0]!.id;
-    const call = (handler: "status" | "phoneOpen" | "phoneInput" | "close", args: Record<string, unknown>) =>
+    const offer = simulatorOffer(plugin.registry);
+    if (!offer) return undefined;
+    const { pluginId, handlers } = offer;
+    const call = (handler: string, args: Record<string, unknown>) =>
       plugin.host.invoke({ pluginId, handler, ui: true, args, caller: { kind: "core" }, timeoutMs: 20_000 });
     return {
-      pluginId, hub: plugin.streams, status: () => call("status", {}),
-      input: (owner, input) => call("phoneInput", { owner, input }),
-      open: (owner, udid) => call("phoneOpen", { owner, udid }), close: (owner) => call("close", { owner }),
+      pluginId, hub: plugin.streams, status: () => call(handlers.status, {}),
+      input: (owner, input) => call(handlers.input, { owner, input }),
+      open: (owner, udid) => call(handlers.open, { owner, udid }), close: (owner) => call(handlers.close, { owner }),
     };
   }));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
@@ -5302,6 +5303,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // explicitly, not `opts.supervisor`'s presence as a proxy for it. `contrib` is always available.
     registry: sharedRegistry ?? undefined,
     supervisor: pluginSupervisor,
+    pluginApprovals: pluginsBroker,
     contrib: pluginContrib,
     // Phase 4f Task 2: the SAME HookRegistry instance the engine's `cfg.hooks` facade (above,
     // inside the agentProvider gate) reads from — lets plugin.enable/disable/remove/setConsent
@@ -5887,8 +5889,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }),
         call: (e, method, args, timeoutMs) => usageHost.host.invoke({ pluginId: e.pluginId, handler: e.handler, method, args, caller: { kind: "core" }, timeoutMs }),
       },
-      // A fired plan alarm goes out through the general notify door, as the Usage plugin's own notice.
-      notify: (n) => { notifyService?.send(`${BUNDLED_ROOT_PLUGIN}/usage`, n); },
+      notify: (n) => {
+        const sender = planSender(opened.registry.points());
+        if (sender !== undefined) notifyService?.send(sender, n);
+      },
     });
     // The settings sync waits for both the links and this host: whichever comes up second starts it.
     maybeStartSettingsSync();

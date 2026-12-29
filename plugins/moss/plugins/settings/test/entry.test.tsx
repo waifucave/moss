@@ -77,8 +77,10 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
       await notices.settings.set(key, value);
       return { applied: true };
     },
-    "plugin.list": () => ({ plugins: PLUGINS }),
-    "plugin.get": ({ id }) => ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
+    "plugin.list": () => ({ plugins: [...PLUGINS, summary("moss/notifications", "Desktop", { labels: ["Notifier"] })] }),
+    "plugin.get": ({ id }) => id === "moss/notifications"
+      ? { plugin: { ...detail(summary(id, "Desktop"), []), manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } }
+      : ({ plugin: detail(PLUGINS.find((p) => p.id === id)!, id === "weather-routine" ? ["notify", "network:api.weather.example"] : ["conversation.read", "call:moss"], id === "weather-routine" ? ["api.weather.example"] : []) }),
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
     "plugin.logs": () => ({ lines: ["14:05 started", "14:06 TypeError: scene"] }),
     "plugin.ui": () => ({ plugins: [uiPluginView("moss/base-theme", [{ id: "base", file: "base.css" }], []), uiPluginView("midnight", [{ id: "night", file: "night.css" }], [{ lang: "de", file: "de.json" }])] }),

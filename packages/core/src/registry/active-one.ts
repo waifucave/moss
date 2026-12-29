@@ -10,6 +10,7 @@
 //   plugin removed takes its choices with it (the registry's records forget them).
 // * When the active one stops being a filler (turned off, removed, stopped), the next one takes over and the user is
 //   told once, in words (`ActiveNotices`).
+import { serviceChoice, serviceNames } from "../plugin-host/offers";
 import { CORE_POINTS, oneAtATimeOf, type CorePointInfo } from "@waifucave/moss-plugin-sdk";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -65,6 +66,8 @@ export function oneAtATimePoint(registry: Pick<PluginRegistry, "points">, name: 
 
 /** A one-at-a-time point as it is now, or undefined when `name` isn't one (or isn't declared here). */
 export function activeOne(registry: ActiveRegistry, name: string, catalog: readonly CorePointInfo[] = CORE_POINTS): OneAtATime | undefined {
+  const service = serviceChoice(registry, name);
+  if (service) return service;
   const point = oneAtATimePoint(registry, name, catalog);
   if (point === undefined) return undefined;
   const fillers = registry.entries(name).filter((c) => c.state === "active" && runs(registry, c.pluginId));
@@ -84,7 +87,7 @@ export function activeOne(registry: ActiveRegistry, name: string, catalog: reado
 /** Every one-at-a-time point here now: the core's (the catalog's order), then those plugins declare (the registry's). */
 export function oneAtATimePoints(registry: ActiveRegistry, catalog: readonly CorePointInfo[] = CORE_POINTS): OneAtATime[] {
   const out: OneAtATime[] = [];
-  for (const name of [...catalog.filter((p) => p.oneAtATime === true).map((p) => p.name), ...registry.points().filter((p) => p.active).map((p) => p.name)]) {
+  for (const name of [...serviceNames, ...catalog.filter((p) => p.oneAtATime === true).map((p) => p.name), ...registry.points().filter((p) => p.active).map((p) => p.name)]) {
     if (out.some((o) => o.point.name === name)) continue;
     const one = activeOne(registry, name, catalog);
     if (one !== undefined) out.push(one);
