@@ -62,11 +62,14 @@ private val ON_LIGHT = longArrayOf(0xFF1F1F1F, 0xFFB3261E, 0xFF1E7A34, 0xFF8A610
 private val ON_DARK = longArrayOf(0xFF8C8C8C, 0xFFF28B82, 0xFF81C995, 0xFFFDD663, 0xFF8AB4F8, 0xFFD7AEFB, 0xFF78D9EC, 0xFFE8E8E8,
     0xFFA6A6A6, 0xFFFFA59E, 0xFF9BE0AE, 0xFFFFE28A, 0xFFA9C8FF, 0xFFE4C6FF, 0xFF9BE8F5, 0xFFFFFFFF)
 
+/** One of the six steps of a colour of the 216. */
+private fun cube(step: Int): Int = if (step == 0) 0 else 55 + step * 40
+
 private fun terminalColour(n: Int, dark: Boolean): Color = when {
     n >= Ink.OWN -> Color(0xFF000000 or (n and 0xFFFFFF).toLong())
     n < 16 -> Color((if (dark) ON_DARK else ON_LIGHT)[n])
     n >= 232 -> (8 + (n - 232) * 10).let { Color(it, it, it) }
-    else -> { fun part(v: Int) = if (v == 0) 0 else 55 + v * 40; val x = n - 16; Color(part(x / 36), part(x / 6 % 6), part(x % 6)) }
+    else -> (n - 16).let { x -> Color(cube(x / 36), cube(x / 6 % 6), cube(x % 6)) }
 }
 
 /** The terminal's words with their colours, and the cursor as a block on its place. */

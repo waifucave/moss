@@ -765,6 +765,7 @@
 "Create " = "作成：";
 "Create and switch" = "作成して切り替え";
 "Create pull request" = "プルリクエストを作成";
+"Create routine" = "ルーチンを作成";
 "Created" = "作成";
 "Created #{0}" = "#{0}を作成しました";
 "Created #%@" = "#%1$@を作成しました";
@@ -958,8 +959,10 @@
 "Every minute" = "1分ごと";
 "Every project" = "すべてのプロジェクト";
 "Every provider here has its key." = "すべてのプロバイダーにキーがあります。";
+"Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you, and the runs due meanwhile are skipped." = "毎回この指示で新しいセッションを開始し、前回の結果を伝えます。回答が必要な場合は待機し、その間の実行予定はスキップします。";
 "Every session is on the bar." = "全セッションがバーにあります。";
 "Every step" = "すべての手順";
+"Every week" = "毎週";
 "Every {0}" = "{0}ごと";
 "Every %@" = "%1$@ごと";
 "Every %lld" = "%1$lldごと";
@@ -1974,6 +1977,7 @@
 "Output style" = "回答スタイル";
 "Outputs" = "出力";
 "Overview" = "概要";
+"Own schedule" = "カスタム";
 "PR #{0} · {1}" = "PR #{0}・{1}";
 "PR #%@ · %@" = "PR #%1$@・%2$@";
 "PR #%@ · %lld" = "PR #%1$@・%2$lld";
@@ -2334,6 +2338,7 @@
 "Running · {0}" = "実行中・{0}";
 "Running · %@" = "実行中・%1$@";
 "Running · %lld" = "実行中・%1$lld";
+"Runs" = "頻度";
 "Same as your environment" = "環境と同じ";
 "Same as {0}" = "{0}と同じ";
 "Same as %@" = "%1$@と同じ";
@@ -3148,6 +3153,7 @@
 "Use this folder" = "このフォルダを使う";
 "Use this model" = "このモデルを使う";
 "Use up to 120 characters." = "120文字以内で入力してください。";
+"Used before" = "以前使ったフォルダ";
 "Uses less reasoning for quick, straightforward tasks." = "簡単な作業向けに、考える時間を短くします。";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "難しい作業のために最も深く考えます。時間と費用が増えることがあります。";
 "Using this environment" = "この環境を使用中";
@@ -3236,6 +3242,7 @@
 "What it does" = "作業内容";
 "What it is for" = "用途";
 "What it may do" = "許可されている操作";
+"What it should do" = "作業内容";
 "What its agent says" = "エージェントからの回答";
 "What may this chat do without asking?" = "このチャットで確認なしにできることは？";
 "What may this session do without asking?" = "このセッションで確認なしにできることは？";
@@ -3949,3 +3956,4 @@
 "{0}’s screen" = "{0}の画面";
 "%@’s screen" = "%1$@の画面";
 "%lld’s screen" = "%1$lldの画面";
+"“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart." = "「every 2h」またはcronの5項目（分、時、日、月、曜日）で指定します。間隔は5分以上です。";

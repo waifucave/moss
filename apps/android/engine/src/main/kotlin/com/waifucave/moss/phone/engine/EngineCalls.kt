@@ -310,8 +310,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val details = p("name" to row.name, "schedule" to row.schedule, "instructions" to row.instructions, "root" to row.root,
             "backend" to row.backend, "model" to if (row.id == null) row.model else JsonPrimitive(row.model),
             "effort" to if (row.id == null) row.effort else JsonPrimitive(row.effort))
-        val answer = if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
+        // Why one is refused (a schedule it can't read, a folder that isn't there) is the environment's own sentence.
+        val answer = try {
+            if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
             else call("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to details))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
         check(answer["routine"]["id"].str() != null)
     }
     override suspend fun pauseRoutine(row: CodingRoutine, paused: Boolean) {

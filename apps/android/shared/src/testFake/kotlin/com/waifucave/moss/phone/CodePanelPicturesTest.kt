@@ -269,9 +269,13 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     }
 
     /** A coding routine's form, its name and folder longer than their fields: the name's beginning shows, the folder's end. Both are written on. */
-    @OptIn(ExperimentalRoborazziApi::class)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
-    fun phoneRoutine() {
+    fun phoneRoutine() = routine("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneRoutineLargest() = routine("phone-largest", 2f)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun routine(device: String, scale: Float) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val launch = FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still()
         val fake = launch.client()
@@ -280,7 +284,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         kotlinx.coroutines.runBlocking { fake.code.saveRoutine(com.waifucave.moss.phone.model.CodingRoutine("changes", SampleData.computerName, name, "0 9 * * 1-5", folder, "codex", instructions = "Say it in five lines.")) }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
-                Themed(dark, 1f) { MossCodeApp(fake, launch.launch, dark) }
+                Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) }
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session list actions").fetchSemanticsNodes().isNotEmpty() }
@@ -292,8 +296,15 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-name").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("routine-name").assertTextContains(name)
         compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/code-tools-phone-routine-${if (dark) "dark" else "light"}.png")
-        compose.onNodeWithTag("routine-root").assertTextContains(folder)
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-routine-${if (dark) "dark" else "light"}.png")
+        // The rest of the form: when, where, and the agent with its model.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("advanced-model").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("advanced-runs").performScrollTo().performClick()
+        compose.onNode(hasText("Every week") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("advanced-model").performScrollTo()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-routine-rest-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithTag("routine-root").performScrollTo().assertTextContains(folder)
         compose.onNodeWithTag("routine-root").performScrollTo().performTextReplacement("/Users/me/moss")
         compose.onNodeWithTag("routine-root").assertTextContains("/Users/me/moss")
         compose.onNodeWithTag("routine-name").performScrollTo().performTextReplacement("Open changes")

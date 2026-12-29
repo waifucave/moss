@@ -765,6 +765,7 @@
 "Create " = "Create ";
 "Create and switch" = "Create and switch";
 "Create pull request" = "Create pull request";
+"Create routine" = "Create routine";
 "Created" = "Created";
 "Created #{0}" = "Created #{0}";
 "Created #%@" = "Created #%1$@";
@@ -958,8 +959,10 @@
 "Every minute" = "Every minute";
 "Every project" = "Every project";
 "Every provider here has its key." = "Every provider here has its key.";
+"Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you, and the runs due meanwhile are skipped." = "Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you, and the runs due meanwhile are skipped.";
 "Every session is on the bar." = "Every session is on the bar.";
 "Every step" = "Every step";
+"Every week" = "Every week";
 "Every {0}" = "Every {0}";
 "Every %@" = "Every %1$@";
 "Every %lld" = "Every %1$lld";
@@ -1974,6 +1977,7 @@
 "Output style" = "Output style";
 "Outputs" = "Outputs";
 "Overview" = "Overview";
+"Own schedule" = "Own schedule";
 "PR #{0} · {1}" = "PR #{0} · {1}";
 "PR #%@ · %@" = "PR #%1$@ · %2$@";
 "PR #%@ · %lld" = "PR #%1$@ · %2$lld";
@@ -2334,6 +2338,7 @@
 "Running · {0}" = "Running · {0}";
 "Running · %@" = "Running · %1$@";
 "Running · %lld" = "Running · %1$lld";
+"Runs" = "Runs";
 "Same as your environment" = "Same as your environment";
 "Same as {0}" = "Same as {0}";
 "Same as %@" = "Same as %1$@";
@@ -3148,6 +3153,7 @@
 "Use this folder" = "Use this folder";
 "Use this model" = "Use this model";
 "Use up to 120 characters." = "Use up to 120 characters.";
+"Used before" = "Used before";
 "Uses less reasoning for quick, straightforward tasks." = "Uses less reasoning for quick, straightforward tasks.";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "Uses the most reasoning for difficult tasks. This can take longer and cost more.";
 "Using this environment" = "Using this environment";
@@ -3236,6 +3242,7 @@
 "What it does" = "What it does";
 "What it is for" = "What it is for";
 "What it may do" = "What it may do";
+"What it should do" = "What it should do";
 "What its agent says" = "What its agent says";
 "What may this chat do without asking?" = "What may this chat do without asking?";
 "What may this session do without asking?" = "What may this session do without asking?";
@@ -3949,3 +3956,4 @@
 "{0}’s screen" = "{0}’s screen";
 "%@’s screen" = "%1$@’s screen";
 "%lld’s screen" = "%1$lld’s screen";
+"“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart." = "“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart.";
