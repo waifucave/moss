@@ -209,7 +209,11 @@ describe("plugin.* over the registry", () => {
     const failing = { list: secrets.list.bind(secrets), delete: async () => { throw new Error("the store is locked"); } };
     const m = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home, secrets: failing });
     try {
-      expect((await m["plugin.remove"]!({ id: "tarot" }, CLI).catch((e: Error) => e.message)) as string).toContain("locked");
+      const refused = await m["plugin.remove"]!({ id: "tarot" }, CLI).catch((e: unknown) => e) as { message: string; data?: { said?: string } };
+      expect(refused.message).toContain("locked");
+      // A tool says the sentence without what the store threw.
+      expect(refused.data?.said).toStartWith("tarot is switched off and only partly removed: ");
+      expect(refused.data?.said).not.toContain("locked");
       expect(existsSync(join(home, "plugins", "tarot"))).toBe(true);
       expect(opened.registry.get("tarot")).toBeDefined();
       // Half removed (a "removing" mark): it can't be switched on again with its keys gone; it is removed again instead.

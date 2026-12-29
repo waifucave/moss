@@ -1376,8 +1376,11 @@ test("a setting's change starts again only the servers that name it: serversNami
     hosted: { type: "host" },
     web: { type: "http", url: "https://${setting:region}.example.com", headers: { k: "${secret:WEATHER_KEY}" } },
   } } };
-  expect(serversNamingSetting(manifest, "WEATHER_KEY")).toEqual(["forecast"]);
-  expect(serversNamingSetting(manifest, "region")).toEqual(["region"]);
+  // A web server's address, headers and app count too: nothing else lists one again once its value is in.
+  expect(serversNamingSetting(manifest, "WEATHER_KEY")).toEqual(["forecast", "web"]);
+  expect(serversNamingSetting(manifest, "region")).toEqual(["region", "web"]);
+  const apps = { contributes: { mcpServers: { drive: { type: "http", url: "https://example.org/mcp", oauth: { clientId: "${setting:appId}", clientSecret: "${secret:appSecret}" } } } } };
+  expect(["appId", "appSecret", "other"].map((key) => serversNamingSetting(apps, key))).toEqual([["drive"], ["drive"], []]);
   // A key no server names (a page's own plain setting) starts nothing.
   for (const key of ["order", "WEATHER", "region2", "plugin"]) expect([key, serversNamingSetting(manifest, key)]).toEqual([key, []]);
   expect(serversNamingSetting(undefined, "x")).toEqual([]);

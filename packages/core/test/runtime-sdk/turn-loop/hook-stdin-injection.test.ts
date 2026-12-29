@@ -35,7 +35,7 @@ const temp = (prefix: string) => {
 const NASTY = `it's "eu" $(touch PWNED_OPT) \`touch PWNED_OPT2\` a  b * c\nsecond line; touch PWNED_OPT3`;
 
 async function world() {
-  // A home whose path has a `*` (a MOSS home may hold no space: Bun's options can't carry one, `ensurePluginRunFiles`):
+  // A home whose path has a `*` (one with a space: test/home-names.test.ts):
   // every path the hooks get must stay one word, unglobbed. A plugin folder with spaces is tried below (a dev folder).
   const home = temp("moss-hook*inj-");
   const userHome = join(home, "user");
