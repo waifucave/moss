@@ -6,6 +6,7 @@
 //   * **Always**: the local model answers, and the chat says so. **Never**: as Wait, unasked.
 //   * **Waiting** is done by the session host, not by a running turn: the turn ends `held`, its message goes back in line, and the session's start gate
 //     (`mayStart`) stays shut until the connection is back or the local model may answer. A restart finds the message in line as it left it.
+//   * **Without the local model** (turned off, not in this build, too little memory) there is nothing to ask: the message waits just the same.
 //   * **The connection back** closes the card, forgets the answer and lets everything go on, on the person's own model.
 //
 // It looks for the connection only while something waits for it or an answer stands (`link.ts` says how).
@@ -61,7 +62,7 @@ export class Offline {
   /** The sessions whose message waits, and where each one's model is reached now (the person may pick another meanwhile). */
   readonly #held = new Map<string, { endpoint: () => string | undefined; /** A routine's turn: what he decided for his chats says nothing of it. */ routine?: true }>();
   readonly #whenBack = new Set<() => void>();
-  #looking = false;
+  #looking: Promise<void> | undefined;
   #closed = false;
 
   constructor(d: OfflineDeps) { this.#d = d; }
@@ -77,7 +78,7 @@ export class Offline {
     const at = this.#begin(o.endpoint());
     if (this.#allowed(at)) return "local";
     this.#held.set(o.session, { endpoint: o.endpoint });
-    if (this.#d.setting() === "ask" && at.answer === undefined && (at.card === undefined || (o.asks && at.card.session !== o.session))) this.#ask(at, o.session);
+    if (this.#d.canAnswer() && this.#d.setting() === "ask" && at.answer === undefined && (at.card === undefined || (o.asks && at.card.session !== o.session))) this.#ask(at, o.session);
     return "wait";
   }
 
@@ -103,6 +104,13 @@ export class Offline {
       return undefined;
     }
     return { warning: WAITING_NOTE, text: WAITING_TEXT };
+  }
+
+  /** He presses Send now on a message that waits, or writes another: the connection is looked for at once. Why it still waits, or nothing when it doesn't. */
+  async tryNow(session: string): Promise<string | undefined> {
+    if (!this.#held.has(session)) return undefined;
+    await this.look();
+    return this.#held.has(session) ? WAITING_TEXT : undefined;
   }
 
   /** Calls `fn` once, when the connection is back. */
@@ -157,34 +165,33 @@ export class Offline {
   #heWaits(): boolean { return [...this.#held].some(([s, h]) => this.#his(s, h)); }
 
   /** One look: is the connection back, does anything still wait, has the setting changed? */
-  async look(): Promise<void> {
+  look(): Promise<void> {
+    return (this.#looking ??= this.#lookOnce().finally(() => { this.#looking = undefined; }));
+  }
+
+  async #lookOnce(): Promise<void> {
     const at = this.#outage;
-    if (at === undefined || this.#looking || this.#closed) return;
-    this.#looking = true;
-    try {
-      if (!(await this.none(at.endpoint))) {
-        if (this.#outage !== at || this.#closed) return;
-        this.#d.log?.("the internet is back");
-        clearInterval(at.timer);
-        this.#outage = undefined;
-        rmSync(this.#file(), { force: true });
-        if (at.card !== undefined) this.#d.withdraw(at.card.id);
-        const back = [...this.#whenBack];
-        this.#whenBack.clear();
-        this.#release(true);
-        for (const fn of back) fn();
-        return;
-      }
-      let gone = false;
-      const routines = this.#d.canAnswer() && this.#d.routines?.() === true;
-      for (const [s, h] of [...this.#held]) if (!this.#d.stillWaits(s) || !needsInternet(h.endpoint()) || (h.routine === true && routines)) { this.#held.delete(s); gone = true; }
-      const setting = this.#d.setting();
-      if (at.card !== undefined && (setting !== "ask" || !this.#d.canAnswer() || !this.#heWaits())) { const { id } = at.card; delete at.card; this.#d.withdraw(id); }
-      if (this.#allowed(at) && this.#heWaits()) this.#release();
-      else if (gone) this.#d.resume();
-    } finally {
-      this.#looking = false;
+    if (at === undefined || this.#closed) return;
+    if (!(await this.none(at.endpoint))) {
+      if (this.#outage !== at || this.#closed) return;
+      this.#d.log?.("the internet is back");
+      clearInterval(at.timer);
+      this.#outage = undefined;
+      rmSync(this.#file(), { force: true });
+      if (at.card !== undefined) this.#d.withdraw(at.card.id);
+      const back = [...this.#whenBack];
+      this.#whenBack.clear();
+      this.#release(true);
+      for (const fn of back) fn();
+      return;
     }
+    let gone = false;
+    const routines = this.#d.canAnswer() && this.#d.routines?.() === true;
+    for (const [s, h] of [...this.#held]) if (!this.#d.stillWaits(s) || !needsInternet(h.endpoint()) || (h.routine === true && routines)) { this.#held.delete(s); gone = true; }
+    const setting = this.#d.setting();
+    if (at.card !== undefined && (setting !== "ask" || !this.#d.canAnswer() || !this.#heWaits())) { const { id } = at.card; delete at.card; this.#d.withdraw(id); }
+    if (this.#allowed(at) && this.#heWaits()) this.#release();
+    else if (gone) this.#d.resume();
   }
 
   #file(): string { return join(this.#d.home, "run", "no-internet.json"); }

@@ -97,7 +97,7 @@ class LocalAwareDriver implements SessionDriver {
       }
       return this.#onLocal(input, ctl);
     }
-    if (local === undefined || model.startsWith("winter-test/")) return this.#run(this.#own, this.#caughtUp(input), ctl);
+    if (model.startsWith("winter-test/")) return this.#run(this.#own, this.#caughtUp(input), ctl);
     const endpoint = this.#d.endpointOf(model);
     if (this.#d.offline.likely() && await this.#d.offline.none(endpoint)) return this.#withoutInternet(local, input, ctl);
     if (ctl.signal.aborted) return { reason: "interrupted" };
@@ -106,7 +106,7 @@ class LocalAwareDriver implements SessionDriver {
 
   /** A turn on the bot's own model, watched for its first sign of life: the local model takes over only when there was
    *  none (no text, no tool call), the provider gave no answer at all, and its host can't be reached. */
-  async #ownTurn(local: LocalModelPresence, endpoint: string | undefined, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
+  async #ownTurn(local: LocalModelPresence | undefined, endpoint: string | undefined, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     let answered = false;
     let left = false;
     let looking: Promise<void> | undefined;
@@ -155,16 +155,17 @@ class LocalAwareDriver implements SessionDriver {
     return this.#d.offline.none(endpoint);
   }
 
-  #withoutInternet(local: LocalModelPresence, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> | TurnEnd {
+  /** Without the local model there is nothing to ask: the message waits. */
+  #withoutInternet(local: LocalModelPresence | undefined, input: TurnInput, ctl: TurnControl): Promise<TurnEnd> | TurnEnd {
     const session = this.#ctx.sessionId;
     const endpoint = () => this.#d.endpointOf(this.#ctx.current().model);
     if (input.from === "routine") {
-      if (this.#d.routinesLocally()) return this.#answerLocally(local, input, ctl);
+      if (local !== undefined && this.#d.routinesLocally()) return this.#answerLocally(local, input, ctl);
       // A run that lost its connection goes on once it is back, and what came to the bot's conversation waits there. (One due without a connection never begins.)
       const held = this.#d.offline.hold(session, endpoint);
-      if (held === "local") return this.#answerLocally(local, input, ctl);
+      if (held === "local" && local !== undefined) return this.#answerLocally(local, input, ctl);
       if (held === "wait") return { reason: "interrupted", held: true };
-    } else if (this.#d.offline.decide({ session, endpoint, asks: input.from === "user" }) === "local") return this.#answerLocally(local, input, ctl);
+    } else if (this.#d.offline.decide({ session, endpoint, asks: input.from === "user" }) === "local" && local !== undefined) return this.#answerLocally(local, input, ctl);
     ctl.record({ type: "continuity_warning", threadId: session, warning: WAITING_NOTE, text: WAITING_TEXT });
     this.#d.tell?.({ warning: WAITING_NOTE, title: "No internet", said: "What you write is sent when the connection is back." });
     return { reason: "interrupted", held: true };

@@ -211,6 +211,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     await waitFor(() => ends(w, id).some((e) => e.reason === "end_turn"), "the message sent");
   }, 60_000);
 
+  test("no internet and no local model: the message waits in the session instead of failing, and runs once the connection is back", async () => {
+    let away = true;
+    const w = make(spawn, { defaultModel: () => "winter-test/echo", offline: () => (away ? "wait" : undefined) });
+    const id = await start(w, "hello");
+    await waitFor(() => ends(w, id).length === 1, "the first turn");
+    expect(ends(w, id)[0]).toMatchObject({ reason: "interrupted", held: true });
+    expect(said(w, id).map((e) => e!["warning"])).toEqual(["waiting_for_internet"]);
+    away = false;
+    w.host.resume();
+    await waitFor(() => ends(w, id).some((e) => e.reason === "end_turn"), "the message answered");
+  }, 60_000);
+
   test("without the local model a session with no default model is refused with the plain reason, as before", async () => {
     const w = make(spawn, { defaultModel: () => localModel()?.model ?? "" });
     const id = await start(w, "hello").catch((err: Error) => err);
