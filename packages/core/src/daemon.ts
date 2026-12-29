@@ -470,7 +470,7 @@ import { partPicture, pictureNow } from "./plugin-host/part-pictures";
 import { CONNECTOR_PICTURES } from "./registry/connector-pictures";
 import { CONNECTOR_ROW } from "./registry/ok-words";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, lastSaid, type SuggestDeps } from "./registry/suggest";
-import { underWish } from "./approvals/wanted-by";
+import { conversationWish, underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth, modelsCovered } from "./runtime-sdk/plugin-auth";
 import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
@@ -6078,7 +6078,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Always somebody: the person didn't add it.
       return v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
     };
-    const wishOf = (session: string, wish: { why: string; about?: string[] }) => { const bot = suggestHost()?.get(session)?.bot; return { by: wisher(session), session, ...(bot === undefined ? {} : { bot }), ...wish }; };
+    const wishOf = (session: string, wish: { why: string; about?: string[] }) => conversationWish(suggestHost(), session, wisher(session), wish);
     suggestions = new Suggestions({
       connectPart: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => partConnects!.card(plugin)); },
       setUp: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => setUpCards.card(plugin)); },

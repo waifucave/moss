@@ -27,6 +27,12 @@ export function beganByOther(host: { userWaits(id: string): boolean; turnOrigin(
   return origin === undefined ? host.waiting(session) > 0 : origin !== "user";
 }
 
+/** What a conversation proposes itself: its card names it, and one no message of the person's began isn't theirs. */
+export function conversationWish(host: (Parameters<typeof beganByOther>[0] & { get(id: string): { bot?: string } | undefined }) | undefined, session: string, by: string, wish: Pick<Wish, "why" | "about">): Wish {
+  const bot = host?.get(session)?.bot;
+  return { by, session, ...(bot === undefined ? {} : { bot }), ...(host !== undefined && beganByOther(host, session) ? { wantedByOther: true as const } : {}), ...wish };
+}
+
 export const WANTED_BY = "Wanted by";
 /** The request saying who wanted it: a row of its own in `reason`, which every screen shows at first look (the rest of a card can sit behind
  *  "Show everything"). A card with a reason already gets the row among its other rows. */

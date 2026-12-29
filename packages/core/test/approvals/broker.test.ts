@@ -16,7 +16,7 @@ import { MossFence } from "../../src/fence/fence";
 import { EngineCardRouter } from "../../src/surfaces/card-router";
 import { routeBrokerCards } from "../../src/surfaces/routing";
 import { brokerCardOpener } from "../../src/devices/rpc";
-import { beganByOther, underWish } from "../../src/approvals/wanted-by";
+import { beganByOther, conversationWish, underWish } from "../../src/approvals/wanted-by";
 import { cardMetaOf } from "../../src/contracts/approval-broker";
 import { noInternetCard } from "../../src/local-model/card";
 import { connectCard } from "../../src/registry/ok-cards";
@@ -552,6 +552,15 @@ describe("a card about MOSS says when somebody else than the person wanted it, a
     expect(await cards((b) => void underWish({ by: "The routine Morning", wantedByOther: true }, () => b.request(connector)))).toEqual(theirs);
     expect(await cards((b) => void underWish({ by: "The bot Luna", asked: true }, () => b.request(connector)))).toEqual(persons);
     expect(await cards((b) => void b.request(connector))).toEqual(persons);
+  });
+
+  test("a plugin a bot proposes: its own in a routine or a report, also where the card names no conversation; the person's when their message is what it works on", async () => {
+    const host = (turn: string | undefined, theirMessageWaits = false) => ({ get: () => ({ bot: "luna" }), userWaits: () => theirMessageWaits, turnOrigin: () => turn, waiting: () => 0 });
+    const proposed = (h: ReturnType<typeof host>) => cards((b) => void underWish(conversationWish(h, "b_luna", "The bot Luna", { why: "It reads the calendar" }), () => b.request(connector)));
+    expect(connector.session).toBeUndefined();
+    for (const turn of ["routine", "bot", "task-notification"]) expect([turn, await proposed(host(turn))]).toEqual([turn, theirs]);
+    expect(await proposed(host("user"))).toEqual(persons);
+    expect(await proposed(host("routine", true))).toEqual(persons);
   });
 
   test("who began what a session does now: the turn that runs or waits, and never one with a message of the person's in it", () => {
