@@ -4204,7 +4204,7 @@ if (import.meta.main) {
         process.exit(run.code);
       }
       if (sub === "new") emit(pcli.runPluginNew(rest));
-      const CHANGES = ["install", "wrap", "enable", "disable", "remove", "update", "pin", "unpin", "restart", "index", "info"];
+      const CHANGES: readonly string[] = pcli.MOSS_PLUGIN_VERBS;
       if (sub === "list" || sub === "dev" || sub === "logs" || (sub !== undefined && CHANGES.includes(sub))) {
         // The running daemon, as the CLI: never one this command starts.
         if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: NOT_RUNNING });
