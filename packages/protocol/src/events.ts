@@ -147,7 +147,7 @@ export const UserMessageEvent = Base.extend({
   files: z.array(UserMessageFileRef).min(1).max(USER_MESSAGE_FILES_MAX).optional(),
   /** The person's answer or skip of a bot's open question, sent to the bot as this message: the question's `callId`. The window draws the
    *  bubble from that question's own record (the choice, or skipped), never by reading the message's words back. */
-  answersQuestion: z.string().min(1).max(200).optional(),
+  answersQuestion: utf16(200, 1).optional(),
 });
 
 const ThreadBase = Base.extend({ threadId: z.string().min(1) });
@@ -200,7 +200,7 @@ export const ReplyFile = z.object({
   kind: z.enum(["picture", "file"]),
   state: z.enum(["ok", "missing", "refused", "too_large", "unchecked"]),
   reason: utf16(200, 1).optional(),
-  preview: z.string().min(1).max(REPLY_PREVIEW_B64_MAX_LENGTH).optional(),
+  preview: utf16(REPLY_PREVIEW_B64_MAX_LENGTH, 1).optional(),
   /** The library's copy of it as it was when it was sent; none on a message from before, or of one it couldn't take. */
   file: KeptFileId.optional(),
   title: utf16(REPLY_FILE_TITLE_MAX, 1).optional(),

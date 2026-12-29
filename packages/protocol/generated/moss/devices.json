@@ -44,13 +44,13 @@
               },
               "token": {
                 "type": "string",
-                "minLength": 64,
-                "maxLength": 4096
+                "maxLength": 4096,
+                "minLength": 64
               },
               "publicKey": {
                 "type": "string",
-                "minLength": 43,
-                "maxLength": 43
+                "maxLength": 43,
+                "minLength": 43
               },
               "at": {
                 "type": "integer",
@@ -59,8 +59,8 @@
               },
               "signature": {
                 "type": "string",
-                "minLength": 86,
-                "maxLength": 86
+                "maxLength": 86,
+                "minLength": 86
               }
             },
             "required": [
@@ -107,13 +107,13 @@
           },
           "kid": {
             "type": "string",
-            "minLength": 22,
-            "maxLength": 22
+            "maxLength": 22,
+            "minLength": 22
           },
           "key": {
             "type": "string",
-            "minLength": 43,
-            "maxLength": 43
+            "maxLength": 43,
+            "minLength": 43
           }
         },
         "required": [

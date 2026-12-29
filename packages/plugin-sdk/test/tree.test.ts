@@ -40,6 +40,21 @@ const LUNA = {
   "plugins/tarot-panel/client/index.tsx": "export function TarotPanel() { return null; }",
 };
 
+describe("a theme or locale file in another format", () => {
+  const said = async (files: Record<string, string | object>) => (await validateTree(folder({ ...LUNA, ...files }), { folderName: "luna" })).issues.map((i) => `${i.file} ${i.code} ${i.path}: ${i.message}`);
+
+  test("a newer one needs a newer MOSS, as a newer manifest does", async () => {
+    expect(await said({ "tab/theme.json": { ...THEME, theme: 2 } })).toEqual(["tab/theme.json needs_newer_moss /theme: theme format 2 needs a newer MOSS (this one reads format 1)"]);
+    expect(await said({ "locales/fr.json": { locale: 3, lang: "fr", strings: {} } })).toEqual(["locales/fr.json needs_newer_moss /locale: locale format 3 needs a newer MOSS (this one reads format 1)"]);
+  });
+
+  test("one with no format, or one that isn't a format, is told which it must be", async () => {
+    expect(await said({ "tab/theme.json": { name: "Luna", tokens: {} } })).toEqual(["tab/theme.json file_format /theme: `theme` must be 1"]);
+    expect(await said({ "tab/theme.json": { ...THEME, theme: "1" } })).toEqual(["tab/theme.json file_format /theme: `theme` must be 1"]);
+    expect(await said({ "locales/fr.json": { locale: 0, lang: "fr", strings: {} } })).toEqual(["locales/fr.json file_format /locale: `locale` must be 1"]);
+  });
+});
+
 describe("a bot plugin with a child", () => {
   test("validates: the bot's tab look as data, the panel in a child of its own", async () => {
     const r = await validateTree(folder(LUNA), { folderName: "luna" });

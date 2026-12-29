@@ -19,7 +19,8 @@ export function stop(): void {
 /** /rain-alert <place>: runs as the user, from the composer's slash menu. */
 export async function rainAlert(args: { place?: unknown }): Promise<{ text: string }> {
   if (api === undefined) return { text: "Weather isn't started yet." };
-  const place = typeof args?.place === "string" ? args.place.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  // At most 60 characters, as the command's `args` say, counted as characters: cutting by `.length` would halve an emoji.
+  const place = typeof args?.place === "string" ? [...args.place.replace(/\s+/g, " ").trim()].slice(0, 60).join("") : "";
   if (place === "") return { text: "Say where: /rain-alert <place>." };
   // `notify` is there only for a plugin whose OK card granted it (its `notify` capability).
   if (api.notify === undefined) return { text: "No alert: this plugin can't send notifications here." };
