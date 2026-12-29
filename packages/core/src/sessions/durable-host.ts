@@ -68,7 +68,7 @@ import { MOVES_KEPT, type Moved } from "./named-files";
 import { SUBAGENT_ENDED_EVENT } from "./subagent-ended";
 import { EARLIER_SHOWN_BASE, EARLIER_SHOWN_SPAN, onlyOpening } from "./earlier-shown";
 export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionChat, SessionPlanning, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
@@ -79,7 +79,7 @@ import {
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
-import { compareStamps, type Clock } from "../contracts/clock";
+import { compareStamps, type Clock, type TimerHandle } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { awayError } from "../links/away";
 import { CUT_QUESTION_TAIL, engineCutQuestion } from "./cut-questions";
@@ -105,7 +105,7 @@ import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-li
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
-import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
+import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionFolder, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { copiedFields } from "./copied-fields";
 import { COMMANDS_MAX, cutCommandsNote, isKeptCommand, type KeptCommand } from "./cut-commands";
 import { ExchangeDepths } from "./exchange-depth";
@@ -1235,9 +1235,19 @@ function readMeta(path: string): SessionMeta | "newer" | undefined {
   return meta;
 }
 
+/** Why the drive can't read a file that is there; undefined when it can, or none is there. */
+function unreadable(path: string): string | undefined {
+  try { readFileSync(path); return undefined; } catch (err) { return (err as NodeJS.ErrnoException).code === "ENOENT" ? undefined : errorText(err); }
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+/** The names in a folder of sessions, so a test can fail one. */
+export const sessionsDisk = { names: (dir: string): string[] => readdirSync(dir) };
+/** How long until the folders the drive couldn't list are looked at again. */
+const LIST_AGAIN_MS = 30_000;
 
 export class DurableSessionHost implements SessionHost {
   readonly #home: string;
@@ -1263,7 +1273,18 @@ export class DurableSessionHost implements SessionHost {
   /** The sessions whose log couldn't be read at the start (the drive refused it): their files are left as they are, and nothing takes their place. */
   readonly #unread = new Set<string>();
 
-  #checkFormat(id: string): void {
+  /** The folders of sessions that couldn't be listed yet: which sessions are in them isn't known, so none is opened or copied into them before they are.
+   *  Listed again when one is asked for, and every `LIST_AGAIN_MS`. */
+  readonly #unlisted = new Set<string>();
+  #listAgain: TimerHandle | undefined;
+
+  /** `bot`: the session's, whose folder its files are in. */
+  #checkFormat(id: string, bot: string | undefined): void {
+    const folder = sessionFolder(this.#home, bot);
+    if (!this.#sessions.has(id) && this.#unlisted.has(folder)) {
+      this.#restoreUnlisted();
+      if (this.#unlisted.has(folder)) throw new ContractError("conflict", `the folder of session ${id} can't be read now; its files are left as they are`);
+    }
     if (this.#unread.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} couldn't be read when this MOSS started; its files are left as they are`);
     if (this.#newer.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} needs a newer MOSS`);
   }
@@ -1353,7 +1374,7 @@ export class DurableSessionHost implements SessionHost {
   /** Opens a new session, or reattaches a restored one (the same id, kind, bot and parent) with this driver. */
   open(spec: SessionSpec, driver: SessionDriver): SessionView {
     const id = spec.id ?? mintSessionId(spec.kind, { home: this.#home });
-    this.#checkFormat(id);
+    this.#checkFormat(id, spec.bot);
     let existing = this.#sessions.get(id);
     if (!existing && existsSync(sessionLogPath(this.#home, spec.bot, id))) {
       // A log whose meta was lost or unreadable: it is this session's, so it is picked up, never written over.
@@ -1405,7 +1426,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   #newMeta(spec: SessionSpec, id: string): SessionMeta {
-    this.#checkFormat(id);
+    this.#checkFormat(id, spec.bot);
     const now = this.#clock.now();
     const meta: SessionMeta = { meta: SESSION_META_VERSION, id, kind: spec.kind, startedAt: now, ...specPatchOf(spec) };
     if (spec.bot !== undefined) meta.bot = spec.bot;
@@ -2626,6 +2647,7 @@ export class DurableSessionHost implements SessionHost {
     this.#offIcons();
     this.#offProjects();
     this.#closed = true;
+    if (this.#listAgain !== undefined) this.#clock.clearTimeout(this.#listAgain);
     for (const s of this.#sessions.values()) { this.#stopOwedRetry(s); this.#unreact(s); }
     // The record of links waiting for its write is written now: nothing kept is lost across a clean stop.
     this.graph.flush();
@@ -3223,7 +3245,7 @@ export class DurableSessionHost implements SessionHost {
    *  are kept as a restart would read them, so a takeover runs what waits and catches the open turn up. A known
    *  session's runner follows `view`. */
   ingest(view: SessionView, records: SessionRecord[], opts: { from: string; late: boolean; arriving?: true }): void {
-    this.#checkFormat(view.id);
+    this.#checkFormat(view.id, view.bot);
     let s = this.#sessions.get(view.id);
     this.#checkCopiedView(view, opts.arriving === true || s?.meta.kept !== undefined);
     if (s !== undefined && (s.meta.kind !== view.kind || s.meta.bot !== view.bot || s.meta.parent !== view.parent)) {
@@ -3574,7 +3596,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: NonNullable<SessionView["chat"]>["version"] } = {}): void {
     const s = this.#must(id);
     if (s.meta.private === true) throw new ContractError("refused", "A private chat has no side chats, copies or other versions.");
-    this.#checkFormat(as);
+    this.#checkFormat(as, s.meta.bot);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
     const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, under: _r, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, commands: _c, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
@@ -4786,14 +4808,42 @@ export class DurableSessionHost implements SessionHost {
     this.#out(s, () => running.folds.release(item.seq));
   }
 
-  #restore(): void {
+  /** The sessions of the folders that couldn't be listed, where they can be now. */
+  #restoreUnlisted(): void {
+    const had = new Set(this.#sessions.keys());
+    try { this.#restore(new Set(this.#unlisted)); } catch (err) { this.#warn(`the sessions' folders can't be listed now: ${errorText(err)}`); }
+    this.#listLater();
+    this.#recountCards();
+    for (const s of [...this.#sessions.values()]) if (!had.has(s.meta.id)) this.#emitView(s);
+  }
+
+  #listLater(): void {
+    if (this.#unlisted.size === 0 || this.#listAgain !== undefined || this.#closed) return;
+    this.#listAgain = this.#clock.setTimeout(() => {
+      this.#listAgain = undefined;
+      if (!this.#closed && this.#unlisted.size > 0) this.#restoreUnlisted();
+    }, LIST_AGAIN_MS);
+  }
+
+  /** `only`: these folders alone, none of the others read again. */
+  #restore(only?: ReadonlySet<string>): void {
     const root = transcriptsDir(this.#home);
     if (!existsSync(root)) return;
-    for (const folder of readdirSync(root, { withFileTypes: true })) {
+    const folders = readdirSync(root, { withFileTypes: true });
+    // (One that went meanwhile, with its bot, holds nothing.)
+    for (const at of this.#unlisted) if (!folders.some((f) => f.isDirectory() && join(root, f.name) === at)) this.#unlisted.delete(at);
+    for (const folder of folders) {
       if (!folder.isDirectory()) continue;
+      const at = join(root, folder.name);
+      if (only?.has(at) === false) continue;
       let files: string[];
-      try { files = readdirSync(join(root, folder.name)); }
-      catch (err) { this.#warn(`skipped ${join(root, folder.name)}: ${errorText(err)}`); continue; }
+      try { files = sessionsDisk.names(at); }
+      catch (err) {
+        if (!this.#unlisted.has(at)) this.#warn(`${at} can't be listed now: ${errorText(err)}; its sessions are left as they are, and read once it can be`);
+        this.#unlisted.add(at);
+        continue;
+      }
+      this.#unlisted.delete(at);
       for (const file of files) {
         if (!file.endsWith(".meta.json")) continue;
         const path = join(root, folder.name, file);
@@ -4804,7 +4854,10 @@ export class DurableSessionHost implements SessionHost {
           continue;
         }
         if (!meta) {
-          this.#warn(`skipped ${path}: not a session's meta`);
+          // (One the drive can't read now may be a session's all the same: nothing takes its place.)
+          const why = unreadable(path);
+          if (why !== undefined) this.#unread.add(file.slice(0, -".meta.json".length));
+          this.#warn(`skipped ${path}: ${why ?? "not a session's meta"}`);
           continue;
         }
         if (sessionMetaPath(this.#home, meta.bot, meta.id) !== path) {
@@ -4818,13 +4871,14 @@ export class DurableSessionHost implements SessionHost {
         }
         if (meta.private === true) { this.#leftPrivate.push({ id: meta.id, ...(meta.bot === undefined ? {} : { bot: meta.bot }), kind: meta.kind }); continue; }
         // One conversation that can't be read never keeps the others, or the engine, from starting.
-        try { this.#restoreOne(meta); }
+        try { this.#restoreOne(meta); this.#unread.delete(file.slice(0, -".meta.json".length)); }
         catch (err) {
           this.#warn(`session ${meta.id}: its conversation couldn't be read: ${errorText(err)}; it is left as it is`);
           if (!this.#sessions.has(meta.id)) this.#unread.add(file.slice(0, -".meta.json".length));
         }
       }
     }
+    this.#listLater();
     // A finish writes only the lead's meta. Reconcile after all folders are loaded,
     // before delivering any reports a restart found in an old member's log.
     for (const s of this.#sessions.values()) {
