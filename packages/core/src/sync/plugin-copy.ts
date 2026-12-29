@@ -14,7 +14,7 @@
 // hash against the synced record before anything lands; the plugin lands `found`, behind that computer's own OK card
 // (or counted OK'd when the record carries the person's OK for that tree, `synced-list.ts`). An update to a tree the
 // record carries an OK for is copied the same way and replaces the old tree only after the same check.
-import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import { TopPluginId, TreeHash } from "@waifucave/moss-protocol";
@@ -22,6 +22,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { PluginRecord } from "../contracts/plugin-registry";
+import { writeFileInPiecesSync } from "../file-pieces";
 import { INSTALL_MAX_BYTES, INSTALL_MAX_FILES } from "../registry/install-folder";
 import { safeArchivePath } from "../registry/indexes/unpack";
 import { treeEntries } from "../registry/tree";
@@ -168,7 +169,7 @@ export function linkCopier(o: {
       if (data.length !== f.size || createHash("sha256").update(data).digest("hex") !== f.sha256) throw new ContractError("invalid", `${path} changed while it was copied`);
       const to = join(root, ...path.split("/"));
       mkdirSync(join(to, ".."), { recursive: true });
-      writeFileSync(to, data, { flag: "wx" });
+      writeFileInPiecesSync(to, data, { flag: "wx" });
       chmodSync(to, f.executable === true ? 0o755 : 0o644);
     }
     return root;

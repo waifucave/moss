@@ -23,9 +23,10 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
-  BUNDLED_MANIFEST_FILE, BUNDLED_PIECE, bundledPluginIds, bundledReadWidth, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
+  BUNDLED_MANIFEST_FILE, bundledPluginIds, bundledReadWidth, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
   type BundledManifest, type BundledRead,
 } from "../bundled-plugins-dir";
+import { FILE_PIECE, writeFileInPiecesSync } from "../file-pieces";
 import { lateSteps, type LateSteps, type Step } from "../late-steps";
 import { inPlaced, parsePlacedList, PLACED_FILE } from "./placed";
 import { buildPluginForShipping, hostShipTarget, type StagedFolder } from "./ship";
@@ -147,7 +148,7 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
         const file = join(tmp, ...rel.split("/"));
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
         // A file that is executable in the bundled tree (a helper app's binary) stays executable for its owner.
-        writeFileSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
+        writeFileInPiecesSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
         t.written.files++;
         t.written.bytes += bytes.length;
         t.verified.push(rel);
@@ -210,7 +211,7 @@ async function reuseBundled(o: { root: string; manifest: BundledManifest; out: s
 /** Another try of the same staging has published its copy (or took over the copy's place): this one ends, and its tmp folder goes. */
 class Superseded extends Error {}
 
-/** One step of at most `BUNDLED_PIECE` bytes that has been away this long counts as one that doesn't come back: the staging is
+/** One step of at most `FILE_PIECE` bytes that has been away this long counts as one that doesn't come back: the staging is
  *  begun again beside it, in a tmp folder of its own. A slow disk brings its pieces back long before. */
 export const STAGE_AGAIN_MS = 60_000;
 /** The first try and two more. After them the staging goes on waiting for any of the three, and the log goes on saying for what. */
@@ -229,14 +230,15 @@ interface Tries {
 
 type StageAsync = { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void; stopping?: () => boolean };
 
-/** Writes a verified file; a large one in pieces (`BUNDLED_PIECE`). */
+/** Writes a verified file; a large one in pieces: in one call it waits for the disk on Windows (file-pieces.ts), 20 s and more where
+ *  something else reads it. */
 async function writeStaged(file: string, rel: string, bytes: Uint8Array, mode: number, step: Step): Promise<void> {
-  if (bytes.length <= BUNDLED_PIECE) return step(`write ${rel} (${bytes.length} bytes)`, () => writeFile(file, bytes, { mode }));
+  if (bytes.length <= FILE_PIECE) return step(`write ${rel} (${bytes.length} bytes)`, () => writeFile(file, bytes, { mode }));
   const handle = await step(`make ${rel}`, () => open(file, "w", mode));
   try {
     for (let at = 0; at < bytes.length;) {
       const from = at;
-      const { bytesWritten } = await step(`write ${rel} (from byte ${from} of ${bytes.length})`, () => handle.write(bytes, from, Math.min(BUNDLED_PIECE, bytes.length - from), from));
+      const { bytesWritten } = await step(`write ${rel} (from byte ${from} of ${bytes.length})`, () => handle.write(bytes, from, Math.min(FILE_PIECE, bytes.length - from), from));
       if (bytesWritten === 0) throw new Error(`${rel}: nothing more was written after ${from} of ${bytes.length} bytes`);
       at += bytesWritten;
     }

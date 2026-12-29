@@ -12,13 +12,14 @@
 // * The id is the manifest's `id`, else the source folder's name, and the folder is named by it. An id that's already
 //   installed here is refused (removing it first is the user's own act), and so is one from MOSS's bundled plugins.
 import { homesOf } from "./outside-homes";
-import { chmodSync, closeSync, constants, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 import { MANIFEST_FILE, parseJsonc } from "@waifucave/moss-plugin-sdk";
 import { manifestPathIn } from "../old-names";
 import { TopPluginId, type PluginProvenance } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { writeFileInPiecesSync } from "../file-pieces";
 import { markExecutable } from "./exec-mark";
 import { treeEntries, TreeProblem } from "./tree";
 import { validatePluginFolder } from "./validate";
@@ -153,7 +154,7 @@ export function copyTreeInto(root: string, dest: string, budget = INSTALL_MAX_BY
     bytes += data.length;
     const to = join(dest, ...e.path.split("/"));
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, data, { flag: "wx" });
+    writeFileInPiecesSync(to, data, { flag: "wx" });
     chmodSync(to, e.executable ? 0o755 : 0o644);
     if (e.executable) markExecutable(to);
   }

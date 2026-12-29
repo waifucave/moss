@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { lstat as lstatAsync, open as openAsync, readdir as readdirAsync } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { FILE_PIECE } from "./file-pieces";
 import { plainStep, type Step } from "./late-steps";
 
 /** One file of the bundled tree, as measured at build time. */
@@ -180,10 +181,6 @@ export function readBundledFile(root: string, rel: string, manifest: BundledMani
   }
 }
 
-/** A large file is read and written in pieces of this size, so that on a slow disk each piece comes back in its turn: one step that
- *  stays away then says something about that step, not about the file's size. */
-export const BUNDLED_PIECE = 8 * 1024 * 1024;
-
 /** `readBundledFile` with node:fs/promises: the same checks in the same order and the same refusal texts, without
  *  holding the event loop for each file's I/O. Each wait on the disk goes through `step` under the file's name. */
 export async function readBundledFileAsync(root: string, rel: string, manifest: BundledManifest = bundledManifest(), step: Step = plainStep): Promise<BundledRead> {
@@ -211,7 +208,7 @@ export async function readBundledFileAsync(root: string, rel: string, manifest: 
     let at = 0;
     while (at < bytes.length) {
       const from = at;
-      const { bytesRead } = await step(`read ${rel} (from byte ${from} of ${bytes.length})`, () => handle.read(bytes, from, Math.min(BUNDLED_PIECE, bytes.length - from), from));
+      const { bytesRead } = await step(`read ${rel} (from byte ${from} of ${bytes.length})`, () => handle.read(bytes, from, Math.min(FILE_PIECE, bytes.length - from), from));
       if (bytesRead === 0) return { ok: false, refusal: `${rel}: shorter than the manifest's ${entry.size} bytes` };
       at += bytesRead;
     }

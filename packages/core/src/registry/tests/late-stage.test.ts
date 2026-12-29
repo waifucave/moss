@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { measureBundledTree } from "../../bundled-plugins-dir";
 import { stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
 
-// The bundled plugins' staging on a disk that is late: on Windows one write of a large file stood for 22 s while something else read the
-// disk, the log said nothing, and a start that would have ended read as one that never does.
+// The bundled plugins' staging on a disk that is late: on Windows the one write of a 99 MB program stood for 22 s while something else
+// read the disk, the log said nothing, and a start that would have ended read as one that never does.
 const homes: string[] = [];
-/** More than two of the pieces a large file is copied in (`BUNDLED_PIECE`). */
+/** More than two of the pieces a large file is copied in (`FILE_PIECE`). */
 const LARGE = 17 * 1024 * 1024;
 afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
 
@@ -23,7 +23,7 @@ function home(): string {
   return h;
 }
 
-interface Came { ended: "never ended" | { staged?: string[]; refused?: string[]; digests?: number; error?: string }; ms: number; holds: number; lines: string[]; copy: Record<string, string>; source: Record<string, string>; copyLater: Record<string, string>; run: string[] }
+interface Came { ended: "never ended" | { staged?: string[]; refused?: string[]; digests?: number; error?: string }; ms: number; holds: number; largest: number; lines: string[]; copy: Record<string, string>; source: Record<string, string>; copyLater: Record<string, string>; run: string[] }
 async function held(h: string, args: string[], env: Record<string, string> = {}): Promise<Came> {
   const p = Bun.spawn([process.execPath, join(import.meta.dir, "held-stage.ts"), h, ...args], { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
@@ -78,6 +78,15 @@ describe("a staging whose disk answers", () => {
     for (let i = 0; i < 100 && readdirSync(join(h, "run")).length > 1; i++) await Bun.sleep(20);
     expect(readdirSync(join(h, "run"))).toEqual(["bundled-plugins"]);
   });
+
+  test("a large file is never written in one call: on Windows such a call waits for the disk, 20 s and more where something else reads it", async () => {
+    const h = home();
+    writeFileSync(join(h, "plugins", "good", "tool.bin"), new Uint8Array(LARGE).fill(7));
+    const r = await held(h, ["nothing", "0"]);
+    expect(r.ended).toEqual({ staged: ["good", "other"], refused: [], digests: 9 });
+    expect(r.copy).toEqual(r.source);
+    expect(r.largest).toBe(8 * 1024 * 1024);
+  }, 30_000);
 
   test("a file larger than a piece is copied whole, with its mode", async () => {
     const h = home(), out = stagedBundledDir(h), big = join(h, "plugins", "good", "tool.bin");

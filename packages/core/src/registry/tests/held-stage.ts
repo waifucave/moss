@@ -2,7 +2,7 @@
 // reading holds one. The call is replaced on the module before the staging's own modules load (sync-clock.ts says why that holds),
 // so what runs is the staging as it is. Prints one JSON object: what came of it.
 //
-//   bun held-stage.ts <home> <what is held> <how long in ms, or "never"> [again after ms]
+//   bun held-stage.ts <home> <what is held, or "nothing"> <how long in ms, or "never"> [again after ms]
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, sep } from "node:path";
@@ -23,6 +23,17 @@ const hold = (name: string, end: string): void => {
 if (held === "write") hold("writeFile", "/good/data/f1.txt");
 else if (held === "read") hold("open", "/plugins/good/data/f1.txt");
 else if (held === "recheck") hold("open", "/bundled-plugins/good/data/f1.txt");
+/** The most bytes one write call was given. */
+let largest = 0;
+const saw = (data: unknown, length?: unknown): void => { largest = Math.max(largest, typeof length === "number" ? length : (data as Uint8Array).byteLength); };
+const [write, open] = [files.writeFile!, files.open!];
+files.writeFile = (...a) => { saw(a[1]); return write(...a); };
+files.open = async (...a) => {
+  const h = await open(...a) as { write(...b: unknown[]): Promise<unknown> };
+  const real = h.write.bind(h);
+  h.write = (...b) => { saw(b[0], b[2]); return real(...b); };
+  return h;
+};
 
 const { stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir, BundledStageStopped } = await import("../bundled-stage");
 const { measureBundledTree } = await import("../../bundled-plugins-dir");
@@ -52,5 +63,5 @@ const copy = tree(out);
 // The held call comes back after all: nothing of the staged copy changes for it, and what it was making goes.
 release();
 await Bun.sleep(500);
-console.log(JSON.stringify({ ended, ms, holds, lines: linesThen, copy, source: tree(root), copyLater: tree(out), run: existsSync(join(home, "run")) ? readdirSync(join(home, "run")).sort() : [] }));
+console.log(JSON.stringify({ ended, ms, holds, largest, lines: linesThen, copy, source: tree(root), copyLater: tree(out), run: existsSync(join(home, "run")) ? readdirSync(join(home, "run")).sort() : [] }));
 process.exit(0);
