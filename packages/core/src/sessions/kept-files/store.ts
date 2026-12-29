@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { KEPT_FILE_MAX, KeptFileId } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
+import { fsWriteIo } from "../../file-writes";
 import { during } from "../../loop-watch";
 
 /** The largest file the library takes, and what it leaves free on the disk. */
@@ -356,9 +357,17 @@ export class KeptStore {
     for (const k of left.values()) if (!this.#held(k.sha) && !(await this.#clear(k))) cleared = false;
     if (understood && cleared && lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
       const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
-      await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
-      await rename(`${file}.new`, file);
-      this.#needsNewline = false;
+      // On the drive before it takes the old one's place, so a power cut leaves one of the two whole. Where that can't be, the long one stays.
+      try {
+        await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
+        await fsWriteIo.flush!(`${file}.new`, "file");
+        await rename(`${file}.new`, file);
+        this.#needsNewline = false;
+        await fsWriteIo.flush!(this.#dir, "folder").catch((err: unknown) => this.#log(`the record's folder wasn't flushed: ${said(err)}`));
+      } catch (err) {
+        this.#log(`the record wasn't made shorter: ${said(err)}`);
+        await rm(`${file}.new`, { force: true }).catch(() => {});
+      }
     }
     // One whose copy the engine's end cut off: made again while the original is what it was at the sending. An original that isn't there now can be on
     // a disk or an environment that isn't connected yet: it is looked for again at the next start, for a month.
