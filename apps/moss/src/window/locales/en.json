@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.bots.editor.noPreview": "No preview for this file.",
     "moss.bots.editor.changed": "The file changed on disk.",
     "moss.bots.editor.keepBoth": "The file changed on disk. Save your changes as a copy to keep both versions.",
     "moss.bots.editor.name": "File name",
@@ -17,6 +18,7 @@
     "moss.bots.waitingForTheEngineSBots": "Loading bots.",
     "moss.bots.loadingYourBots": "Loading your bots…",
     "moss.bots.makeABotWithToStart": "Make a bot with + to start.",
+    "moss.bots.pluginUpdateFailed": "Could not check or update the plugin.",
     "moss.bots.screen": "Screen",
     "moss.bots.closeTheScreen": "Close the screen",
     "moss.bots.close": "Close",

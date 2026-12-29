@@ -16,6 +16,7 @@
 //   happens here, where the app is.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { whileCardWaits } from "./card-waits";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import { ACCESS_VERSION, AGENT_WAIT_MS, accessRowId, cardName, type AccessAnswer, type AccessAsker } from "./app-access";
 import { APP_ACCESS_OWN_BROWSER } from "@waifucave/moss-protocol";
@@ -188,12 +189,12 @@ export class BrowserChoice {
   }
 
   #wait(open: Open): Promise<AccessAnswer> {
-    return new Promise((resolve) => {
+    return whileCardWaits(() => new Promise((resolve) => {
       const done = (a: AccessAnswer) => { clearTimeout(timer); open.waiting.delete(done); resolve(a); };
       const timer = setTimeout(() => { open.tell = true; done("cancel"); }, this.#o.agentWaitMs ?? AGENT_WAIT_MS);
       (timer as { unref?: () => void }).unref?.();
       open.waiting.add(done);
-    });
+    }));
   }
 
   /** The person's answer on the card another environment showed. */

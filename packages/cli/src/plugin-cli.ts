@@ -4,28 +4,14 @@
 // round trip (I/O via an injected `door` when the daemon answers, the adapter directly otherwise),
 // returning a plain outcome object main.ts renders and exits on.
 //
-// DOOR VS. ADAPTER: `moss plugin install <p>[@<m>] [--scope ...]` "goes through the daemon when
-// it is live, and the SDK adapter otherwise" (this task's own brief) — every route below takes an
-// optional `PluginDoor`; when absent, it builds a `PluginManagerOptions` straight off the adapter
-// and calls the SAME Contract B functions the daemon's own RPC handlers call
-// (`ipc/server.ts`'s `pluginManagerOptionsFor`, mirrored here so the two paths can never disagree
-// on where `user`/`project`/`local` write).
-//
-// "install from a folder" (spec §5.2, `plugins/lifecycle.ts`'s own header: "install means
-// addMarketplace + installPlugin"): a bare filesystem path (no `@marketplace`) is registered as a
-// directory marketplace and its one plugin installed, in one CLI command — over the adapter
-// directly when there's no daemon (`installPluginFromDirectory`), or via TWO door calls
-// (`pluginMarketplaceAdd` then `pluginInstall`) when there is one: the daemon has no "read this
-// marketplace's manifest before it's registered" RPC, and does not need one — `readMarketplaceNames`
-// below runs on the CLI's OWN filesystem, the same machine the folder lives on, whether or not a
-// daemon answers the RPC that finishes the job.
+// Only the engine can show an install card. A local folder is read here to find its single
+// plugin, then registered as a marketplace and installed over the same door as a named spec.
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import {
   directoryMarketplacePluginNames,
-  installPluginFromDirectory,
   PluginManagerError,
-  addMarketplace, installPlugin, listMarketplaces, listPlugins, removeMarketplace,
+  addMarketplace, listMarketplaces, listPlugins, removeMarketplace,
   setPluginEnabledScoped, uninstallPlugin, updateMarketplace, updatePlugin,
   sdkPluginsRoot, sdkSettingsPath, localScopeKeyFor, projectScopeRootFor,
   type PluginManagerOptions, type PluginManagerScope,
@@ -51,7 +37,7 @@ export interface PluginDoor {
 export interface PluginRouteDeps {
   cwd: string;
   mossHome: string;
-  /** `undefined` when no daemon answered — every route falls back to a direct, in-process call
+  /** `undefined` when no daemon answered — every route except installation falls back to a direct, in-process call
    *  through the adapter, the SAME Contract B functions the daemon's own RPC handlers call. */
   door?: PluginDoor;
 }
@@ -88,9 +74,7 @@ export function pluginManagerOptionsFor(mossHome: string, cwd: string | undefine
   };
 }
 
-/** A directory marketplace's own plugin names, read straight off the CLI's local filesystem
- *  (`directoryMarketplacePluginNames`, `@waifucave/moss-core`) — used by BOTH the no-daemon and
- *  daemon "install from a folder" paths, so a bare-path install always resolves the same plugin. */
+/** Read a directory marketplace before registering it. */
 function readMarketplacePluginNames(dir: string): string[] | { error: string } {
   try {
     return directoryMarketplacePluginNames(dir);
@@ -122,31 +106,27 @@ export async function runPluginInstallRoute(deps: PluginRouteDeps, specOrPath: s
   const scopeResult = ensurePluginScope(scopeRaw);
   if (scopeResult.kind !== "ok") return { ok: false, message: scopeResult.message };
   const { scope } = scopeResult;
-  const via = deps.door ? "daemon" as const : "local" as const;
+  const via = "daemon" as const;
+  const unavailable = { ok: false as const, message: Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+    ? "MOSS を開いて、インストールを承認してください。" : "Open MOSS to approve the installation." };
 
   try {
     if (looksLikeDirectory(specOrPath)) {
       const dir = isAbsolute(specOrPath) ? specOrPath : resolve(specOrPath);
-      if (!deps.door) {
-        const plugin = await installPluginFromDirectory(pluginManagerOptionsFor(deps.mossHome, cwd), dir, scope);
-        return { ok: true, plugin, via };
-      }
       const names = readMarketplacePluginNames(dir);
       if (!Array.isArray(names)) return { ok: false, message: names.error };
       if (names.length !== 1) {
         return { ok: false, message: `${dir}: this folder lists ${names.length} plugin(s) — add it as a marketplace first (moss plugin claude marketplace add ${dir}) and install "<plugin>@<marketplace>" explicitly` };
       }
+      if (!deps.door) return unavailable;
       const mktRes = await deps.door.pluginMarketplaceAdd(dir);
       const spec = `${names[0]}@${mktRes.marketplace.name}`;
       const installRes = await deps.door.pluginInstall(spec, scope, cwd);
       return { ok: true, plugin: installRes.plugin, via };
     }
-    if (deps.door) {
-      const res = await deps.door.pluginInstall(specOrPath, scope, cwd);
-      return { ok: true, plugin: res.plugin, via };
-    }
-    const res = await installPlugin(pluginManagerOptionsFor(deps.mossHome, cwd), specOrPath, scope);
-    return { ok: true, plugin: res, via };
+    if (!deps.door) return unavailable;
+    const res = await deps.door.pluginInstall(specOrPath, scope, cwd);
+    return { ok: true, plugin: res.plugin, via };
   } catch (err) {
     return { ok: false, message: (err as Error).message };
   }

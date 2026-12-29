@@ -1,6 +1,6 @@
 // What a bot gave a tool, against what the tool says it takes (its `inputSchema`): a missing, extra or wrongly typed value is said, never
-// dropped, so that no call does something else than was asked and answers as if it had. Two spellings that mean what was asked are taken: a
-// null for a value left out, and an object or a list written as JSON text. The editors' tools use it before anything is done (each `mcp.ts`).
+// dropped, so that no call does something else than was asked and answers as if it had. Spellings that mean what was asked are taken: a
+// null, or an empty text for a choice, for a value left out, a number written as text, and an object or a list written as JSON text. The editors' tools use it before anything is done (each `mcp.ts`).
 
 interface Schema {
   type?: string | readonly string[];
@@ -32,7 +32,8 @@ class Wrong extends Error {}
 function fits(v: unknown, s: Schema, at: string): unknown {
   if (s.anyOf !== undefined) {
     const whys: string[] = [];
-    for (const one of s.anyOf) {
+    // What takes the value as it stands goes first: the text "3" where a text is taken is that text.
+    for (const one of [...s.anyOf].sort((a, b) => Number(typesOf(b).some((t) => is(v, t))) - Number(typesOf(a).some((t) => is(v, t))))) {
       try {
         return fits(v, one, at);
       } catch (e) {
@@ -53,6 +54,7 @@ function fits(v: unknown, s: Schema, at: string): unknown {
       // Said below as the text it is.
     }
   }
+  if (typeof value === "string" && !types.includes("string") && (types.includes("number") || types.includes("integer")) && /^\s*[+-]?\d+(\.\d+)?\s*$/.test(value)) value = Number(value);
   if (s.enum !== undefined && !s.enum.includes(value)) throw new Wrong(`\`${at}\` must be one of ${s.enum.map((x) => String(x)).join(", ")}, not ${shown(v)}`);
   if (types.length > 0 && !types.some((t) => is(value, t))) throw new Wrong(`\`${at}\` must be ${types.map((t) => A[t] ?? t).join(" or ")}, not ${shown(v)}`);
   // A number over the most a tool takes is held to that most by the tool itself.
@@ -77,6 +79,7 @@ function members(v: Record<string, unknown>, s: Schema, at: string): Record<stri
     }
     // A null for something that can be left out is that, unless null has a meaning of its own there.
     if (x === undefined || (x === null && s.required?.includes(k) !== true && !typesOf(p).includes("null") && p.anyOf?.some((o) => typesOf(o).includes("null")) !== true)) continue;
+    if (x === "" && p.enum !== undefined && !p.enum.includes("") && s.required?.includes(k) !== true) continue;
     out[k] = fits(x, p, name(k));
   }
   for (const k of s.required ?? []) if (out[k] === undefined) throw new Wrong(`it needs \`${name(k)}\``);

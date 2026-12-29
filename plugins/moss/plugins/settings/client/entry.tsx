@@ -10,7 +10,7 @@ import { windowText } from "./window-text";
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { errorWords, readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { desktopNotifier, errorWords, readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { filesOf, watchCopying, type LibrarySpace } from "./copying";
@@ -273,6 +273,14 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     const at = id.lastIndexOf("#");
     return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
+  // Which plugin the notice switches are saved in: asked with the page's read. A press made meanwhile waits for the answer, and one
+  // after a failed read asks again.
+  const notifier = useRef<Promise<string | undefined> | undefined>(undefined);
+  const askNotifier = async (plugins: Loaded["plugins"]): Promise<string | undefined> => {
+    const active = await core!.call("point.active.list", {})
+      .then(r => r.points.find((p: OneAtATimeView) => p.point === "desktop.notifier")?.active?.pluginId, () => undefined);
+    return active ?? desktopNotifier(plugins, async id => (await core!.call("plugin.get", { id })).plugin.manifest);
+  };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
   // value as it was and must not put it back on the screen (the stored value is the press's already; window row 13).
@@ -421,13 +429,13 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   useEffect(() => {
     let live = true;
     pressedSince.current.clear();
-    if (core) load(core).then((l) => live && setLoaded(l), () => undefined);
+    const loading = core && load(core);
+    loading?.then((l) => live && setLoaded(l), () => undefined);
     api.computers?.list?.().then((c) => live && setComputers(c), () => undefined);
     api.devices?.list().then((d) => live && setDevices(d), () => undefined);
     // The switches edit the notifier's own fields, just like the Plugins page.
-    const notices = core?.call("plugin.settings.get", { id: "moss/notifications" })
-      .then(({ settings }: { settings: { key: string; value?: unknown }[] }) => settings)
-      .catch(() => []);
+    notifier.current = section !== "notifications" ? undefined : loading?.then(({ plugins }) => askNotifier(plugins)).catch(() => undefined);
+    const notices = notifier.current?.then(async (id) => (id && live ? (await core!.call("plugin.settings.get", { id })).settings : [])).catch(() => []);
     void Promise.all(APPEARANCE_KEYS.map(async (field) => {
       const key = settingKey("appearance", field);
       return [key, await api.settings.get(key)] as const;
@@ -454,7 +462,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     return () => {
       live = false;
     };
-  }, [api, core, revision]);
+  }, [api, core, revision, section === "notifications"]);
 
   const added = useSpotEntries("settings.section");
   // While Settings is open the window isn't loaded anew for a plugin that is installed or turned on: the page, what is typed in it and the
@@ -541,7 +549,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       pressedSince.current.add(settingKey(head, key));
       void Promise.resolve().then(async () => {
         if (head === "appearance") return api.settings.set(settingKey(head, key), value);
-        const result = await core?.call("plugin.settings.set", { id: "moss/notifications", key, value });
+        const id = await notifier.current ?? await askNotifier((await load(core!)).plugins);
+        const result = id ? await core?.call("plugin.settings.set", { id, key, value }) : undefined;
         if (!result?.applied) throw new Error("Notification setting was not saved");
       }).then(
         () => endSave(path, true),
@@ -712,7 +721,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: toolsView(toolsRaw, (bot) => bots.find((b) => b.id === bot)?.name ?? botNameOf(bot)) } : {})}
       {...(core ? { onSetAvailability: (server: string, tool: string | undefined, availability: ToolAvailability) => toolsCall("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }), onSetTool: (server: string, tool: string | readonly string[] | undefined, permission: ToolPermission) => toolsCall("tool.setPermission", toolChange(server, tool, permission)), onTakeBackRule: (server: string, tool: string, bot: string | undefined) => toolsCall("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }) } : {})}
-      {...(oneRaw !== undefined ? { oneAtATime: oneRaw.points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en })) } : {})}
+      {...(oneRaw !== undefined ? { oneAtATime: oneRaw.points.map((p) => ({ ...p, title: fieldText(p.title) ?? p.point })) } : {})}
       {...(core ? { onPickActive: (point: string, entry: { pluginId: string; entryId: string }) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("point.active.set", { point, entry }).then(() => setOneRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.plugins))) } : {})}
     />
   );

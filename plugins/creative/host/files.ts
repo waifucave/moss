@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { IN_A_PANEL, LastSaved, type Changed } from "../../office/shared/last-saved";
 import { LARGE, OPEN_MAX, pathKey, READ_PIECE, type CreativeApp } from "../shared/apps";
 import { writeFailure } from "../shared/files";
+import { GONE_LINE } from "../../office/shared/save";
 
 export { writeFailure };
 
@@ -62,7 +63,8 @@ export const lastSaved = new LastSaved(pathKey);
 /** What the file at `path` holds, by its hash; read a piece at a time, so its size is no matter. */
 async function hashAt(files: FileCalls, path: string): Promise<string> {
   const st = await files.stat(path);
-  if (st === null || st.type !== "file") throw new Error(`${path} isn't a file`);
+  if (st === null) throw new Error(GONE_LINE);
+  if (st.type !== "file") throw new Error(`${path} isn't a file`);
   const hash = createHash("sha256");
   for (let at = 0; at < st.size; ) {
     const part = await files.readBytes(path, { offset: at, length: Math.min(READ_PIECE, st.size - at) });

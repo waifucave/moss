@@ -218,9 +218,22 @@ describe("the Plugins page", () => {
     await until(() => !!r.container.querySelector("[data-plugin=whiteboard]"));
     const plugin = r.container.querySelector("[data-plugin=whiteboard]")!;
     expect(plugin.querySelector("h2")?.textContent).toBe("Whiteboard and data page");
+    expect(plugin.querySelector("[data-labels]")?.textContent).toContain("Tools");
     for (const t of ["WhiteboardRead", "WhiteboardEdit", "WhiteboardExport", "DataPageRead", "DataPageEdit"]) {
       expect(plugin.querySelector(`[data-tool="${t}"] [data-setting=availability] [aria-checked=true]`)?.getAttribute("data-value")).toBe("on-demand");
     }
+  });
+
+  test("a newer plugin is listed without applying it, then updated on a click", async () => {
+    const { e } = await setup();
+    const r = render(h(PluginsPage, {}));
+    await until(() => !!r.container.querySelector("[data-plugin=weather-notes]"));
+    await until(() => !!r.container.querySelector("[data-update=weather-notes]"));
+    expect(callsOf(e, "plugin.update")).toEqual([{ list: true }]);
+    expect(r.container.querySelector("[data-update=weather-notes]")?.textContent).toContain("1.1.0");
+    await click(r.container.querySelector("[data-update=weather-notes] .cl-plugin-index__install")!);
+    await until(() => callsOf(e, "plugin.update").length === 2);
+    expect(callsOf(e, "plugin.update")[1]).toEqual({ id: "weather-notes", card: true });
   });
 
   test("a connector's tools stand in two groups, a whole group is set with one press, and one that isn't connected says when they show", async () => {

@@ -36,6 +36,7 @@ import { ReplyLibrary } from "./openui/Block";
 import { library } from "./openui/library";
 import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
+import { SpeechTurns } from "./openui/block-context";
 import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
 import { liveKindOfSecret } from "../src/live";
 import type { MemberLive, MessageSpotProps } from "./context";
@@ -672,6 +673,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
+     <SpeechTurns.Provider value={api.turns}>
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
@@ -803,6 +805,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
       </div>
      </TurnLiveContext.Provider>
      </SettingsFeed.Provider>
+     </SpeechTurns.Provider>
      </ReplyLibrary.Provider>
     </SpotHints.Provider>
   );

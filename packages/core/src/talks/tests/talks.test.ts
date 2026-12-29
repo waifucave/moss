@@ -47,7 +47,10 @@ test("phone talks use only the opening connection's audio and stop on disconnect
     const choose = phoneTalkMethods(w.talks, () => hub, () => [second, VOICE]);
     expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
     w.may.add(second);
-    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: false });
+    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
+    const chosen = await choose["talk.phoneOpen"]!(first, { session: "s1" }) as { id: string };
+    expect(w.talks.list()[0]?.plugin).toBe(second);
+    await choose["talk.phoneEnd"]!(first, { id: chosen.id });
     otherProvider(); w.may.delete(second);
     const talk = await methods["talk.phoneOpen"]!(first, { session: "s1" }) as { id: string; rate: number };
     const { id } = talk;
