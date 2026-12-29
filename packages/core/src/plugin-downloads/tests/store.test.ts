@@ -211,6 +211,29 @@ describe("a fetch", () => {
     expect(s.status("office", "later", dl).state).toBe("ready");
   });
 
+  test("a connection that breaks goes on where it ended, not from the first byte; a server that only gives the whole file is taken from the beginning", async () => {
+    for (const parts of [true, false]) {
+      const home = homeOf();
+      const asked: (string | undefined)[] = [], got: number[] = [];
+      const cut = Math.floor(EDITOR.byteLength / 3);
+      const breaking = async (_url: string, init: RequestInit): Promise<Response> => {
+        const range = new Headers(init.headers).get("range") ?? undefined;
+        asked.push(range);
+        const from = parts ? Number(/^bytes=(\d+)-$/.exec(range ?? "")?.[1] ?? 0) : 0;
+        // Each of the first two answers says its whole length and ends a third further on.
+        const end = asked.length > 2 ? EDITOR.byteLength : Math.min(from + cut, EDITOR.byteLength);
+        return new Response(new ReadableStream({ start(c) { c.enqueue(EDITOR.slice(from, end)); c.close(); } }), {
+          status: from > 0 ? 206 : 200, headers: { "content-length": String(EDITOR.byteLength - from), ...(from > 0 ? { "content-range": `bytes ${from}-${EDITOR.byteLength - 1}/${EDITOR.byteLength}` } : {}) },
+        });
+      };
+      const s = new PluginDownloads({ home, platform: breaking, sleep: async () => { got.push((s.status("office", "editor", decl("/editor.zip", EDITOR)) as { got?: number }).got ?? -1); } });
+      expect(await s.fetch("office", "editor", decl("/editor.zip", EDITOR))).toEqual({ base: "/_x/office/editor/" });
+      expect(asked).toEqual([undefined, `bytes=${cut}-`, `bytes=${parts ? cut * 2 : cut}-`]);
+      expect(got).toEqual([cut, parts ? cut * 2 : cut]);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("a new version removes the older one of that name; removing the plugin removes its folder", async () => {
     const home = homeOf();
     const s = store(home);

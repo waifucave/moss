@@ -100,7 +100,7 @@ describe("an adapter from a registry that is briefly unwell", () => {
 });
 
 describe("the same rule elsewhere", () => {
-  test("a plugin's own archive: a break or a 503 begins it again from the first byte, another size is refused at once", async () => {
+  test("a plugin's own archive: a break or a 503 is asked again, from the first byte where the server gives only the whole, another size is refused at once", async () => {
     const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
     files.set("/a.zip", bytes);
     const get = async (turns: Said[], size = bytes.byteLength) => {
