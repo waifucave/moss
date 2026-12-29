@@ -1897,8 +1897,8 @@ export class MossEngine {
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
       if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
-      // Why a proxy's address isn't taken: the engine's own sentence, which never repeats what was typed.
-      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: err.message.slice(0, 300) };
+      // Why a proxy's address isn't taken, or the model can't be fetched again: the engine's own sentence, which never repeats what was typed.
+      if (method === "settings.set" && (params.id === "browser.proxyAddress" || params.id === "model.localFiles") && err instanceof Error) return { ok: false, why: err.message.slice(0, 300) };
       return { ok: false };
     }
   }

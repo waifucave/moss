@@ -40,7 +40,7 @@ export interface ListedSetting {
   hereLine?: string;
 }
 /** One of a list's choices (protocol `SettingChoice`): a few words beside its title, a sentence about it, why it can't be chosen now, what holds unchosen. */
-export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }
+export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; confirm?: true }
 export interface ListedEnvironment { computer: string; device?: string; self: boolean; online?: boolean; older?: true; entries: ListedSetting[] }
 export type SettingInput = string | number | boolean | null;
 /** One project: its folder, the instruction file that counts there, and the names of its notes. */
@@ -78,7 +78,8 @@ export interface SetUpDoor {
 /** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
-  set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
+  /** `confirmed`: a choice that asks first, and was given its yes. */
+  set(computer: string, id: string, value: SettingInput, confirmed?: true): Promise<string | undefined>;
   choices(computer: string, list: string): Promise<ListedChoice[]>;
   /** An app's icon for its row, a small PNG in base64; none where the environment has none, is off or older. */
   icon?(computer: string, id: string): Promise<string | undefined>;
@@ -120,7 +121,7 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
   const secrets = (r: unknown): SavedSecretRow[] => (r as { secrets: SavedSecretRow[] }).secrets;
   return {
     environments: o.environments,
-    set: (computer, id, value) => change("settings.set", { computer, id, value }),
+    set: (computer, id, value, confirmed) => change("settings.set", { computer, id, value, ...(confirmed === true ? { confirmed } : {}) }),
     choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[] }).choices.map((c) => ({ ...c, value: String(c.value) })),
     icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
