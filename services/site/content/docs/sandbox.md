@@ -9,7 +9,15 @@ Bots have two [approval levels](/docs/approvals/). At **Ask if risky**, harmless
 
 ## Coding sessions
 
-MOSS Code keeps all five session levels. At **Read only** and **Ask before every action**, its coding agent runs commands in a sandbox. At **Ask before risky actions**, **Ask before risky actions, edits allowed** and **Fully automatic**, its commands run without a sandbox. A [chat](/docs/moss-code/#chats) keeps its sandbox at every level.
+MOSS Code keeps all five session levels. Each applies to the coding agent’s commands. A [chat](/docs/moss-code/#chats) keeps its sandbox at every level.
+
+| Coding session level | Commands |
+| :- | :- |
+| **Read only** | In a sandbox, and only commands that read |
+| **Ask before every action** | In a sandbox |
+| **Ask before risky actions** | No sandbox. Harmless commands run immediately and a reviewer checks the rest. |
+| **Ask before risky actions, edits allowed** | The same |
+| **Fully automatic** | No sandbox. Commands run without asking. |
 
 The following restrictions apply to sandboxed coding sessions.
 
@@ -29,7 +37,7 @@ A sandboxed coding session works in its working folder and temporary folder, sub
 
 Whatever folder you give it:
 
-- **The network.** On macOS and Linux, a command reaches no network, and no socket on your environment either: not MOSS's own, not an SSH agent's, not Docker's. On Windows, a network filter keyed to the restricted account blocks its connections, except to your own environment's loopback address (127.0.0.1 and ::1): a command there can reach a program running on this environment, yours included, and nothing else.
+- **The network.** On macOS and Linux, a command reaches no network, and no socket on your environment either: not MOSS's own, not an SSH agent's, not Docker's. On Windows, a network filter keyed to the restricted account blocks its connections, except to your own environment's loopback address (127.0.0.1 and ::1): a command there can reach a program running on this environment, yours included, and nothing else. Programs on your environment, including other bots' commands, can reach it too. No folder or saved rule opens the network to a sandboxed command.
 - **MOSS's own settings**: approval levels, saved rules, keys, the device list, plugins and their data.
 - **Your secret places**, read or written: `~/.ssh`, `~/.gnupg`, `~/.aws` and other cloud sign-ins, `~/.netrc`, `~/.docker/config.json`, package registries' tokens, `gh`'s sign-in, and coding agents' own sign-in files.
 - **Places that would run something later**, outside the sandbox: where your system starts programs at login, shell startup files, folders on your `PATH`, and the `hooks` folder and the `config` of a repository that was already there. Git itself (init, commit, branch) works in a writable folder; what needs the network, such as a push, doesn't.
