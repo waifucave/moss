@@ -1,5 +1,7 @@
 import { Level, levelAbove, type SettingValue, type SettingsEntry } from "@waifucave/moss-protocol";
 export const isProxy = (id: string): boolean => id === "browser.proxy" || id === "browser.proxyAddress";
+/** A bot's "Local network" row, whichever bot. */
+export const isBotLan = (id: string): boolean => /^bot:[^.]+\.lan$/.test(id);
 /** Settings a bot changes only in a turn the person's own message started, because they asked: never from a routine, an agent's report
  *  or a message of anyone else's. */
 export const PERSONS_TURN_ONLY: ReadonlySet<string> = new Set(["bots.agentsPerBot", "bots.helperLimit", "browser.proxy", "browser.proxyAddress"]);
@@ -34,3 +36,8 @@ export const changePolicy = {
   "session.delete": "owner",
   "home.erase": "owner",
 } as const;
+
+/** Whether an agent's change of this row waits for the person's own yes, whichever tool makes it: asked where the agent runs, and refused without that
+ *  yes on the environment it is changed on (`service.ts`). */
+export const needsTheirYes = (e: Pick<SettingsEntry, "value" | "id">, v: SettingValue): boolean =>
+  isProxy(e.id) ? changePolicy["browser.proxy"](e, v) : isBotLan(e.id) && changePolicy["bot.lan"](e, v);

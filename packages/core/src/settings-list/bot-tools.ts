@@ -1,7 +1,7 @@
 import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
-import { changePolicy, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
+import { changePolicy, isBotLan, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
 import { proxyAddressRefused } from "./entries";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-words";
@@ -196,7 +196,6 @@ const page = (rows: unknown[], offset: number) => ({ rows: rows.slice(offset, of
 const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
 /** A setting's choices where they are few, with a search already: it is then set without being read first. */
 const few = <T>(choices: readonly T[] | undefined) => (choices === undefined || choices.length > 8 ? {} : { choices });
-const isBotLan = (id: string): boolean => /^bot:[^.]+\.lan$/.test(id);
 const NOT_HERE = "That can't be done on this environment now.";
 /** Why nothing changed, each cause in its own words: a no of the person's is never taken for a wrong id. */
 const unchanged = (why: string) => ({ text: `No change made. ${why}`, isError: true });

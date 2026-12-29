@@ -317,6 +317,16 @@ test("a bot's local network is a switch of its own; an agent that turns it on as
   expect([on, (await row())!.value]).toEqual([true, true]);
   expect((await set.run({ id: "bot:pip.lan", value: false })).isError).toBe(false);
   expect([on, asked.map((r) => (r.fields.title as { text: string }).text)]).toEqual([false, ["Let this bot reach your local network?", "Let this bot reach your local network?"]]);
+  // The environment takes no agent's change that says no yes, whichever tool sent it and from whichever environment; switching it off, and the person's own press, need none.
+  const at = (p: { value: boolean; byBot?: true; confirmed?: true }, peer = false) => (peer ? w.list.peerSet({ id: "bot:pip.lan", ...p }, "b".repeat(32)) : w.list.setHere(w.app, { id: "bot:pip.lan", ...p })).then(() => on, (e: Error) => e.message);
+  const REFUSED = "Pip: local network changes only with the person's yes on a card.";
+  for (const peer of [false, true]) {
+    expect([await at({ value: true, byBot: true }, peer), on]).toEqual([REFUSED, false]);
+    expect(await at({ value: true, byBot: true, confirmed: true }, peer)).toBe(true);
+    expect(await at({ value: false, byBot: true }, peer)).toBe(false);
+    expect(await at({ value: true }, peer)).toBe(true);
+    await at({ value: false });
+  }
 });
 
 test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {

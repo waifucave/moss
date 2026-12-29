@@ -19,7 +19,7 @@ import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
 import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
-import { changePolicy, isProxy } from "./change-policy";
+import { changePolicy, needsTheirYes } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
@@ -305,7 +305,7 @@ export class SettingsList {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
     }
     // Asked where the agent runs. One from before that card says no yes, and gets none here.
-    if (p.byBot && !p.confirmed && isProxy(e.id) && changePolicy["browser.proxy"](e, p.value)) {
+    if (p.byBot && !p.confirmed && needsTheirYes(e, p.value)) {
       throw new ContractError("refused", `${e.title} changes only with the person's yes on a card.`);
     }
     const chosen = e.choices?.find((x) => x.value === p.value);
