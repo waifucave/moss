@@ -38,7 +38,8 @@ async function accessToken(config: FcmConfig, now: number, timeout: number): Pro
   return cached.access;
 }
 
-export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | undefined, now: number): Promise<SendOutcome> {
+/** `still`: whether the phone is still there to be sent to, asked before a second send: it may have been removed while the first was on its way. */
+export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | undefined, now: number, still: () => boolean = () => true): Promise<SendOutcome> {
   const config = fcmConfig(env);
   if (!config || !sealed) return { ok: false, gone: false, status: 0, reason: "not_configured" };
   const timeout = pushTimeoutMs(env);
@@ -47,6 +48,7 @@ export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | unde
   // An access token Google no longer takes is replaced once; nothing else is tried again here.
   for (const again of [false, true]) {
     const access = await accessToken(config, now, timeout);
+    if (again && !still()) return { ok: false, gone: false, status: 0, reason: "removed" };
     const response = await fetch("https://fcm.googleapis.com/v1/projects/" + config.project_id + "/messages:send", {
       method: "POST", signal: AbortSignal.timeout(timeout), redirect: "manual",
       headers: { authorization: "Bearer " + access, "content-type": "application/json" },
