@@ -38,6 +38,8 @@ export function planSave(app: OfficeApp, doc: DocInfo): SavePlan {
   return { action: "write", target: t, format: ext };
 }
 
+/** A save to the document's own file, which isn't there any more: never written back unasked, whoever took it away. */
+export const GONE_LINE = "The file isn't there any more: it was moved or deleted while it was open here. Use Save as to keep your work in a new file";
 /** The line a save says when the editor couldn't keep part of what the document holds (see shared/save-guard.ts). */
 export const SAVE_REFUSED_LINE = "This document has content the editor can't keep: use Save as";
 

@@ -73,6 +73,11 @@
     "moss.screen-view.said.pictures": "{n} pictures a second",
     "moss.screen-view.said.lan": "Same network",
     "moss.screen-view.said.direct": "Direct",
-    "moss.screen-view.said.throughRelay": "Through a relay"
+    "moss.screen-view.said.throughRelay": "Through a relay",
+    "moss.screen-view.said.video": "it sends video again",
+    "moss.screen-view.said.pasteFiles": "Files aren't pasted between the two screens.",
+    "moss.screen-view.said.pastePictures": "Pictures aren't pasted while the connection goes through a relay.",
+    "moss.screen-view.said.pasteLarge": "Not pasted: that is more than 8 MB.",
+    "moss.screen-view.said.pasteLargeRelay": "Not pasted: that is more than 256 KB, the most through a relay."
   }
 }

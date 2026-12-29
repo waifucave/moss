@@ -1,4 +1,4 @@
-// The 3D plugin's host half (moss/scene). It keeps each scope's scene document in the synced store, applies operations
+// The 3D plugin's host half (moss/scene). It keeps each scope's scene document (store.ts), applies operations
 // through the pure `applyOp` (the person's, from the panel, and a bot's, from the `scene` MCP server's tools), announces
 // every applied change to the open panels so they redraw, and puts the requests only an open panel can answer (a
 // snapshot, an export) to it. See shared/contract.ts for the panel's side.
@@ -32,6 +32,7 @@ let scenes: Scenes | undefined;
 
 export async function start(a: HostPluginApi): Promise<void> {
   scenes = new Scenes(a as unknown as SceneApi);
+  await scenes.store.start();
 }
 
 export async function stop(): Promise<void> {

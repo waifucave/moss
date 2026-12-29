@@ -1860,19 +1860,19 @@ secrets/private-file.ts | rmSync | 5 | NOT YET JUDGED (LS)
 secrets/private-file.ts | statSync | 3 | NOT YET JUDGED (LS)
 secrets/private-file.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 secrets/secret-service-state.ts | existsSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | accessSync | 1 | kept sync: whether settings.json or the trust list was made read-only, once per save
+sessions/atomic-file.ts | accessSync | 2 | kept sync: whether a file was made read-only, once per save and per cut save finished
 sessions/atomic-file.ts | closeSync | 7 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | existsSync | 3 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | existsSync | 4 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | fchmodSync | 1 | kept sync: the old file's permissions on its new text before the first byte, once per save
 sessions/atomic-file.ts | ftruncateSync | 1 | kept sync: a file written into itself is cut to its new length, once per save
 sessions/atomic-file.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | openSync | 5 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | readFileSync | 4 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | readFileSync | 5 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | readdirSync | 2 | kept sync: what a cut save left beside settings.json or the trust list, once per save and start
 sessions/atomic-file.ts | readlinkSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
-sessions/atomic-file.ts | realpathSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
-sessions/atomic-file.ts | rmSync | 6 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | statSync | 2 | kept sync: the mode of settings.json or the trust list, once per save
+sessions/atomic-file.ts | realpathSync | 2 | kept sync: where a file is linked, and its folder by its real name for the note of its save, once per save
+sessions/atomic-file.ts | rmSync | 10 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | statSync | 5 | kept sync: the mode of a saved file, whether a noted one is a folder now, and the age of its note
 sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | writeSync | 4 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)

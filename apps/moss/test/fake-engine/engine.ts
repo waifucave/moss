@@ -868,10 +868,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "session.detach":
         c.attached.delete(String(params.id));
         return { ok: true };
+      case "plugin.ui":
+        return { plugins: [] };
+      case "plugin.update":
+        return params.list === true ? { updated: [], offered: [{ id: "weather-notes", from: "1.0.0", to: "1.1.0", why: "New version" }] }
+          : { updated: [{ id: params.id, from: "1.0.0", to: "1.1.0" }] };
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...(o.connector?.plugins ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "wrapped", enabled: true, state: "running", labels: ["Tools"] })), ...(o.connector?.unconnected ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "bundled", parent: "moss", enabled: true, state: "running" })), ...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...(cloud === "cloud-google" ? [{ id: "moss/model-vertex-anthropic", name: "Claude on Google Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }] : []), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+        return { plugins: [{ id: "moss/notifications", parent: "moss", name: "Desktop", enabled: true, state: "running", source: "bundled", labels: ["Notifier"] }, ...(o.connector?.plugins ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "wrapped", enabled: true, state: "running", labels: ["Tools"] })), ...(o.connector?.unconnected ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "bundled", parent: "moss", enabled: true, state: "running" })), ...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...(cloud === "cloud-google" ? [{ id: "moss/model-vertex-anthropic", name: "Claude on Google Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }] : []), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", labels: p.id.startsWith("moss/model-") ? ["Model"] : p.id === "fish-audio" || p.id === "moss/voice" ? ["Voice", "Translation"] : ["Tools"] })), ...(readme ? [] : [
           { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
           { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
@@ -954,6 +959,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.connector.list":
         return { connectors: [], ...(connecting === undefined ? {} : { parts: setUpServices(connecting === "connected") }) };
       case "plugin.get": {
+        if (params.id === "moss/notifications") return { plugin: { manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } };
         const own = setUpServices(connecting === "connected").find((p) => p.plugin === params.id);
         return own === undefined ? {} : { plugin: { id: own.plugin, name: own.name, enabled: own.on, manifest: manifestOf(own.id) } };
       }

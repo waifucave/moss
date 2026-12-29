@@ -1,8 +1,11 @@
 // The scene store and the host half's working core: keys the store accepts, edits saved and announced one after another,
-// and the oldest scenes pruned when the plugin's one store is full.
-import { describe, expect, test } from "bun:test";
+// and every scene kept in the plugin's data folder.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EVENT_CHANGED, UNREADABLE } from "../shared/contract";
-import { storeKey, TOUCHED_KEY } from "../host/store";
+import { storeKey } from "../host/store";
 import { fakeScenes, STORE_KEY } from "./host-fakes";
 
 const add = { op: "add", kind: { type: "primitive", shape: "box" } };
@@ -67,58 +70,80 @@ describe("a stored scene this build can't read", () => {
   });
 });
 
-describe("a full store", () => {
-  test("the oldest untouched scene goes first, never the one being written; the index forgets it", async () => {
+describe("where scenes are kept", () => {
+  const folders: string[] = [];
+  const folder = () => { const d = mkdtempSync(join(tmpdir(), "moss-scenes-")); folders.push(d); return d; };
+  afterEach(() => { for (const d of folders.splice(0)) rmSync(d, { recursive: true, force: true }); });
+  const fileOf = (d: string, scope: Parameters<typeof storeKey>[0]) => join(d, "scenes", `${storeKey(scope)}.json`);
+  const nodes = async (f: ReturnType<typeof fakeScenes>, scope: Parameters<typeof storeKey>[0]) => (await f.scenes.read(scope)).nodes.length;
+  const [a, b, c] = [{ session: "a" }, { session: "b" }, { bot: "c" }];
+
+  test("a full synced store costs no scene: the ones left alone longest leave it, each still opens, and the newest are carried", async () => {
     let t = 1_000;
-    const f = fakeScenes({ now: () => t });
-    const [a, b, c] = [{ session: "a" }, { session: "b" }, { session: "c" }];
-    await f.scenes.apply(a, add);
-    t = 100_000;
-    await f.scenes.apply(b, add);
-    t = 200_000;
-    await f.scenes.apply(c, add);
-    expect(f.store.get(TOUCHED_KEY)).toEqual({ [storeKey(a)]: 1_000, [storeKey(b)]: 100_000, [storeKey(c)]: 200_000 });
+    const f = fakeScenes({ now: () => t, dataFolder: folder() });
+    for (const s of [a, b, c]) { await f.scenes.apply(s, add); t += 100_000; }
     f.state.limit = f.size() + 40;
-    t = 300_000;
-    const r = await f.scenes.apply(c, add);
-    expect(r).toMatchObject({ ok: true, id: "n2", dropped: 1 });
-    expect(f.store.has(storeKey(a))).toBe(false);
-    expect(f.store.has(storeKey(b))).toBe(true);
-    expect((await f.scenes.read(c)).nodes).toHaveLength(2);
-    expect(f.store.get(TOUCHED_KEY)).toEqual({ [storeKey(b)]: 100_000, [storeKey(c)]: 300_000 });
+    expect(await f.scenes.apply(c, add)).toMatchObject({ ok: true, id: "n2" });
+    expect([f.store.has(storeKey(a)), f.store.has(storeKey(b)), f.store.has(storeKey(c))]).toEqual([false, true, true]);
+    f.state.limit = 60;
+    for (let i = 0; i < 5; i++) expect(await f.scenes.apply(b, add)).toMatchObject({ ok: true });
+    expect([await nodes(f, a), await nodes(f, b), await nodes(f, c)]).toEqual([1, 6, 2]);
   });
 
-  test("a scene the index doesn't know counts as the oldest", async () => {
-    let t = 50_000;
-    const f = fakeScenes({ now: () => t });
-    const [a, c] = [{ session: "a" }, { session: "c" }];
+  test("scenes of the old store are written to files at the start, one this build can't read too, none leaves the store for it", async () => {
+    const d = folder(), old = fakeScenes(), newer = { v: 2, rev: 41, next: 9, nodes: [{ id: "n1", bones: 12 }] };
+    for (const s of [a, a, b]) await old.scenes.apply(s, add);
+    const f = fakeScenes({ dataFolder: d });
+    for (const [k, v] of old.store) f.store.set(k, v);
+    f.store.set(storeKey(c), newer);
+    await f.scenes.store.start();
+    expect([a, b, c].map((s) => JSON.parse(readFileSync(fileOf(d, s), "utf8")))).toEqual([a, b, c].map((s) => f.store.get(storeKey(s))));
+    f.store.clear();
+    expect([await nodes(f, a), await nodes(f, b)]).toEqual([2, 1]);
+    await expect(f.scenes.read(c)).rejects.toThrow(UNREADABLE);
+    expect(await f.scenes.apply(c, add)).toEqual({ ok: false, error: UNREADABLE });
+    expect(JSON.parse(readFileSync(fileOf(d, c), "utf8"))).toEqual(newer);
+  });
+
+  test("a scene changed on another environment is taken over and written here; an older copy of one is not", async () => {
+    const f = fakeScenes({ dataFolder: folder() });
+    await f.scenes.store.start();
     await f.scenes.apply(a, add);
-    await f.scenes.apply(c, add);
-    await f.api.storage.synced.set("scene.s.stray-0000000000", { v: 1, rev: 1, next: 1, nodes: [], pad: "x".repeat(600) });
-    f.state.limit = f.size() + 10;
-    t = 120_000;
-    expect(await f.scenes.apply(c, add)).toMatchObject({ ok: true });
-    expect(f.store.has("scene.s.stray-0000000000")).toBe(false);
-    expect(f.store.has(storeKey(a))).toBe(true);
+    const older = f.store.get(storeKey(a));
+    await f.scenes.apply(a, add);
+    f.store.set(storeKey(a), older);
+    expect(await nodes(f, a)).toBe(2);
+    const far = fakeScenes();
+    for (let i = 0; i < 4; i++) await far.scenes.apply(a, add);
+    f.store.set(storeKey(a), far.store.get(storeKey(a)));
+    for (const w of f.watchers) w(storeKey(a));
+    expect(await nodes(f, a)).toBe(4);
+    await f.scenes.apply(b, add);
+    f.store.delete(storeKey(a));
+    expect(await nodes(f, a)).toBe(4);
   });
 
-  test("when nothing else can be removed the refusal says the store is full and nothing was announced", async () => {
-    const f = fakeScenes({ limit: 50 });
-    const r = await f.scenes.apply({ session: "s1" }, add);
-    expect(r).toMatchObject({ ok: false });
-    expect(r.ok ? "" : r.error).toMatch(/the 3D store is full/);
-    expect(f.sent).toHaveLength(0);
-    expect(f.store.size).toBe(0);
+  test("a damaged file is no empty scene, and a folder that can't be written says so and changes nothing", async () => {
+    const d = folder(), f = fakeScenes({ dataFolder: d });
+    mkdirSync(join(d, "scenes"));
+    writeFileSync(fileOf(d, a), '{"v":1,"rev":3,"no');
+    await expect(f.scenes.read(a)).rejects.toThrow(UNREADABLE);
+    expect(await f.scenes.apply(a, add)).toMatchObject({ ok: false });
+    expect(readFileSync(fileOf(d, a), "utf8")).toBe('{"v":1,"rev":3,"no');
+    const file = join(d, "a file"), g = fakeScenes({ dataFolder: file });
+    writeFileSync(file, "x");
+    expect(await g.scenes.apply(b, add)).toMatchObject({ ok: false });
+    expect([g.sent, g.store.size]).toEqual([[], 0]);
   });
 
-  test("a save that fails for another reason is not pruned for", async () => {
+  test("without a data folder a full store refuses the change and removes no scene", async () => {
     const f = fakeScenes();
-    await f.scenes.apply({ session: "a" }, add);
-    const orig = f.api.storage.synced.set;
+    await f.scenes.apply(a, add);
+    f.state.limit = f.size() + 10;
+    const r = await f.scenes.apply(b, add);
+    expect(r.ok ? "" : r.error).toContain("No scene was removed");
+    expect([f.store.has(storeKey(a)), f.sent.length]).toEqual([true, 1]);
     f.api.storage.synced.set = async () => { throw new Error("disk trouble"); };
-    const r = await f.scenes.apply({ session: "b" }, add);
-    expect(r).toEqual({ ok: false, error: "disk trouble" });
-    f.api.storage.synced.set = orig;
-    expect(f.store.has(storeKey({ session: "a" }))).toBe(true);
+    expect(await f.scenes.apply(b, add)).toEqual({ ok: false, error: "disk trouble" });
   });
 });

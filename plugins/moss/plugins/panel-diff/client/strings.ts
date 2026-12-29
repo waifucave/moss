@@ -32,6 +32,11 @@ export const S = {
   more: (count: number) => t("moss.panel-diff.more", { count }),
   get rest() { return t("moss.panel-diff.rest"); },
   get target() { return t("moss.panel-diff.target"); },
+  /** The engine's reason for an empty comparison: the ones it says in a fixed sentence are said in the window's language. */
+  notice: (said: string) => {
+    const known = (["moss.panel-diff.noGit", "moss.panel-diff.noRepository"] as const).find((k) => en.strings[k] === said);
+    return known === undefined ? said : t(known);
+  },
   get none() { return t("moss.panel-diff.none"); },
   get reading() { return t("moss.panel-diff.reading"); },
   get tooLong() { return t("moss.panel-diff.tooLong"); },

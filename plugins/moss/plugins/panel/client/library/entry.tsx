@@ -93,6 +93,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [sort, setSort] = useKept<LibrarySort>(`${keptAt}.sort`, "newest");
   const [look, setLook] = useKept<LibraryLook>(`${keptAt}.look`, "grid");
   const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
+  const [editingId, setEditingId] = useState<string>();
   const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
   const [shown, setShown] = useState<{ id: string; is: LibraryShown } | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -117,7 +118,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [saving, setSaving] = useState<number | undefined>(undefined);
   const [save, setSave] = useState<number | undefined>(undefined);
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
-  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
+  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setEditingId(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
   const words = query.trim();
   const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : from === "sessions" || from === "own" ? { from } : { by: from.slice(3) }), ...(bot === null ? {} : { bot }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, bot, sort]);
   const of = JSON.stringify(ask);
@@ -212,11 +213,15 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
 
   const extension = selected === undefined ? "" : extOf(selected.name);
   const opens = (e: { fields: Record<string, unknown> }) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension);
-  const editor = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  // Ordinary media and data imports have a plain preview. Opening one
+  // must not start a project or convert the file until Edit is pressed.
+  const plain = /^(png|jpg|jpeg|webp|gif|bmp|tif|tiff|tga|mp4|m4v|mov|mkv|webm|avi|wav|mp3|m4a|aac|flac|ogg|aif|aiff|csv|json|db|sqlite|sqlite3|fcproj|ecproj)$/.test(extension);
+  const available = host.openEditor || selected?.own?.path === undefined ? undefined : editors.find(opens)?.ref;
+  const editor = plain && editingId !== selected?.id ? undefined : available;
   const at = selected === undefined || selected.off === true || editor !== undefined ? undefined : `${selected.id} ${selected.at}`;
   /** A viewer that reads the file's text (Markdown's), and one that takes its bytes. */
   const reads = viewers.find((e) => opens(e) && e.fields.text === true);
-  const viewer = viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
+  const viewer = plain ? undefined : viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
   useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); setDeleting(undefined); }, [at, selected?.id]);
   /** A viewer's next piece (`file.view`): only of the file picked now. */
   const newest = useRef(at);
@@ -321,6 +326,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         setSelected(undefined); setProblem(undefined);
         setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(fieldText(e?.fields.title) ?? "file"), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
       })}
+      {...(available && !edited && selected && !selected.off ? { onEdit: () => setEditingId(selected.id) } : {})}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
       {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: leaving, onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
       {...(space === undefined ? {} : { space })}

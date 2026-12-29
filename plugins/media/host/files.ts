@@ -5,6 +5,7 @@ import { checkedBytes } from "../../../vendor/craft/edit";
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { hashOf, IN_A_PANEL, LastSaved, type Changed } from "../../office/shared/last-saved";
 import { OPEN_MAX, READ_PIECE } from "../shared/apps";
+import { GONE_LINE } from "../../office/shared/save";
 
 export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd" | "move">;
 
@@ -46,6 +47,7 @@ export function writeFailure(err: unknown, path = ""): Error {
 export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL, was?: string): Promise<void> {
   try {
     await writeLarge(files, path, was === undefined ? bytes : checkedBytes(bytes, async () => {
+      if ((await files.stat(path)) === null) throw new Error(GONE_LINE);
       if (hashOf(await readWhole(files, path)) !== was) throw new Error("The file changed while saving. Save a copy to keep both versions.");
     }));
   } catch (e) {

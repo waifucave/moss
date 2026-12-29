@@ -19,7 +19,7 @@ export function isOwnChangeCard(card: { kind: string; origin?: string; change?: 
   return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
 }
 
-/** Whether the notifier's `needsYou` switch is on (`moss/notifications`). Off means no notification; with no answer
+/** Whether the notifier's `needsYou` switch is on. Off means no notification; with no answer
  *  from the engine the notification shows, so a card is never left unseen because a read failed. */
 export async function needsYouSwitch(
   read: () => Promise<{ settings?: { key: string; value?: unknown }[] } | undefined>,

@@ -9,7 +9,7 @@ pub const DECLINED: &str = "declined at the computer";
 pub const FAILED_TO_START: &str = "the desktop couldn't start sharing its screen";
 /// The desktop closed the session while it was being watched (its own stop button, or the session ended).
 pub const CLOSED: &str = "the desktop stopped sharing its screen";
-/// A desktop with no RemoteDesktop portal (wlroots: Sway, Hyprland): watching only. Said on the control stream at the first input.
+/// A desktop with no RemoteDesktop portal (wlroots: Sway, Hyprland): watching only. Said as the watch starts.
 pub const NO_CONTROL: &str = "control isn't offered on this desktop";
 /// No libpipewire-0.3 on the system.
 pub const NO_PIPEWIRE: &str = "this desktop has no PipeWire, so it can't be watched";

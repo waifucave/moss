@@ -3,6 +3,7 @@
 // non-zero on any error. `--upgrade` first rewrites files in an older format to the newest one (§5.1 "Formats").
 import { resolve } from "node:path";
 import { registry } from "@waifucave/moss-core";
+import { t, usage } from "./words";
 
 export interface ValidateRun {
   code: number;
@@ -16,9 +17,9 @@ export function parseValidateArgs(args: readonly string[]): { folder?: string; j
   for (const a of args) {
     if (a === "--json") json = true;
     else if (a === "--upgrade") upgrade = true;
-    else if (a.startsWith("-")) return { json, upgrade, error: `unknown option ${a}` };
+    else if (a.startsWith("-")) return { json, upgrade, error: t("cli.unknownOption", { flag: a }) };
     else if (folder === undefined) folder = a;
-    else return { json, upgrade, error: "one folder at a time" };
+    else return { json, upgrade, error: t("cli.plugin.oneFolder") };
   }
   return { ...(folder === undefined ? {} : { folder }), json, upgrade };
 }
@@ -27,7 +28,7 @@ const osName = (): "macos" | "windows" | "linux" => (process.platform === "darwi
 
 export async function runPluginValidate(args: readonly string[], cwd = process.cwd()): Promise<ValidateRun> {
   const p = parseValidateArgs(args);
-  if (p.error) return { code: 2, output: `${p.error}\nusage: moss plugin validate [<folder>] [--json] [--upgrade]` };
+  if (p.error) return { code: 2, output: `${p.error}\n${usage("moss plugin validate [<folder>] [--json] [--upgrade]")}` };
   const folder = resolve(cwd, p.folder ?? ".");
   const upgraded = p.upgrade ? registry.upgradePluginFolder(folder) : [];
   const v = await registry.validatePluginFolder(folder, { os: osName() });
@@ -35,9 +36,9 @@ export async function runPluginValidate(args: readonly string[], cwd = process.c
   const code = v.ok && !failedUpgrade ? 0 : 1;
   if (p.json) return { code, output: JSON.stringify(p.upgrade ? { ...v, upgraded } : v, null, 2) };
   const head = upgraded.map((u) =>
-    u.status === "upgraded" ? `upgraded ${u.file}: ${u.format} format ${u.from} to ${u.to}`
-      : u.status === "newer" ? `${u.file}: ${u.format} format ${u.from} needs a newer MOSS`
-        : `${u.file}: ${u.format} format ${u.from} is one this MOSS never shipped`);
-  if (p.upgrade && upgraded.length === 0) head.push("every file is in its format's newest version");
+    u.status === "upgraded" ? t("cli.plugin.formatUp", { file: u.file, format: u.format, from: String(u.from), to: String(u.to) })
+      : u.status === "newer" ? t("cli.plugin.formatNewer", { file: u.file, format: u.format, from: String(u.from) })
+        : t("cli.plugin.formatOdd", { file: u.file, format: u.format, from: String(u.from) }));
+  if (p.upgrade && upgraded.length === 0) head.push(t("cli.plugin.formatNewest"));
   return { code, output: [...head, ...(head.length > 0 ? [""] : []), registry.renderValidation(v)].join("\n") };
 }

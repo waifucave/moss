@@ -28,7 +28,8 @@ const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser
 export const CONTRIBUTION_LABEL_ORDER = [
   "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "Island tab", "App page", "Background", "Pill target", "Settings section",
   "Editor section", "Status line", "File preview", "Message look", "Message action", "Tool result look", "Commands", "Hooks",
-  "Trigger", "Notifier", "Relay", "Companion", "Computer", "Translation",
+  "Trigger", "Notifier", "Relay", "Companion", "Computer", "Voice", "Avatar pack", "Avatar renderer", "Island line",
+  "Usage source", "Open files", "Show files", "Edit files", "Translation",
 ] as const;
 
 const nonEmpty = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !== null && typeof v === "object" ? Object.keys(v).length > 0 : v !== undefined && v !== null && v !== false);
@@ -54,6 +55,11 @@ export function contributionLabels(manifests: readonly unknown[]): string[] {
     if (nonEmpty(c.relays)) found.add("Relay");
     if (nonEmpty(c.companions)) found.add("Companion");
     if (nonEmpty(c.computerProviders) || nonEmpty(c.computer)) found.add("Computer");
+    if (nonEmpty(c["moss.voice.providers"]) || nonEmpty(c["moss.voice.modes"]) || nonEmpty(c["moss.voice.conversations"])) found.add("Voice");
+    if (nonEmpty(c["moss.character.packs"])) found.add("Avatar pack");
+    if (nonEmpty(c["moss.character.renderer"])) found.add("Avatar renderer");
+    if (nonEmpty(c["island.line"])) found.add("Island line");
+    if (nonEmpty(c["usage.sources"])) found.add("Usage source");
     if (nonEmpty(c.locales)) found.add("Translation");
     if (Array.isArray(c.ui)) {
       for (const e of c.ui) {

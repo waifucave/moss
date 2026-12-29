@@ -2,15 +2,16 @@
 // nobody caught is a piece of this source with a stack under it, which tells a person at a terminal nothing.
 
 import { CORE_VERSION } from "@waifucave/moss-core";
+import { t } from "./words";
 
-export const NOT_RUNNING = "MOSS isn't running on this environment: start it, then try again";
-export const TOKEN_UNREADABLE = "this terminal can't reach MOSS: its token isn't readable";
+export const NOT_RUNNING = t("cli.failure.notRunning");
+export const TOKEN_UNREADABLE = t("cli.failure.token");
 
 /** An engine that is there and says nothing: stopped, or busy past the wait. */
-export const NO_ANSWER = "MOSS did not answer in time";
+export const NO_ANSWER = t("cli.failure.noAnswer");
 
 /** The engine stopped, or let this command go, while the command was following it. */
-export const LOST = "MOSS closed the connection";
+export const LOST = t("cli.failure.lost");
 
 /** The version of the engine this command said hello to last. */
 let engineVersion: string | undefined;
@@ -22,8 +23,8 @@ export function heardHello(hello: unknown): void {
 /** An answer this command can't read: the engine is of another version (an update that hasn't restarted it, or an older command). */
 export class OtherVersion extends Error {
   constructor(engine = engineVersion, own: string = CORE_VERSION) {
-    super(engine === own ? `This command can't read MOSS's answer, though both are version ${own}`
-      : `This command can't read MOSS's answer: MOSS is another version (${engine ?? "not known"}) than this command (${own}). Restart MOSS, or update it, then try again`);
+    super(engine === own ? t("cli.failure.unreadable", { version: own })
+      : t("cli.failure.otherVersion", { engine: engine ?? t("cli.failure.unknownVersion"), own }));
   }
 }
 
@@ -45,7 +46,7 @@ export function nobodyListens(err: unknown): boolean {
 export function failureText(err: unknown): string {
   if (err instanceof TypeError || err instanceof ReferenceError) return err.stack ?? err.message;
   const said = err instanceof Error ? err.message : String(err);
-  return said.replace(/ \(code -?\d+\)$/, "") || "MOSS could not complete the request.";
+  return said.replace(/ \(code -?\d+\)$/, "") || t("cli.failure.other");
 }
 
 /** From here on an error no command caught ends it with its sentence and exit code 1. */

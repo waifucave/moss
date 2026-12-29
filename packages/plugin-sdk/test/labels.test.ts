@@ -4,6 +4,16 @@ import { CONTRIBUTION_LABEL_ORDER, contributionLabels } from "../src";
 const m = (contributes: Record<string, unknown>) => ({ manifest: 1, name: "X", contributes });
 
 describe("the labels a plugin shows for what it brings", () => {
+  test("a contribution on another plugin's point names what it brings", () => {
+    for (const [point, label] of Object.entries({
+      "moss.voice.providers": "Voice", "moss.voice.modes": "Voice", "moss.voice.conversations": "Voice",
+      "moss.character.packs": "Avatar pack", "moss.character.renderer": "Avatar renderer",
+      "island.line": "Island line", "usage.sources": "Usage source",
+    })) {
+      expect(contributionLabels([m({ [point]: [{ id: "sample" }], locales: [{}] })])).toEqual([label, "Translation"]);
+      expect(contributionLabels([m({ [point]: [] })])).toEqual([]);
+    }
+  });
   test("each contribution gives its label, in the one order", () => {
     expect(contributionLabels([m({ bot: { name: "Luna" }, mcpServers: { s: { type: "host" } }, skills: ["skills/*"], themes: [{ id: "t", file: "t.json" }] })])).toEqual(["Bot", "Tools", "Skills", "Theme"]);
     expect(contributionLabels([m({ ui: [{ spot: "island.tab", id: "a", component: "A" }, { spot: "sidebar.app", id: "b", component: "B" }, { spot: "settings.section", id: "s", component: "S" }] })]))

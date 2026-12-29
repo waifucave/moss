@@ -116,6 +116,11 @@ async function dataTool(ctx: Context, write: boolean, a: DataArgs): Promise<Tool
   }
   const { rows, ...figures } = query(page);
   const offset = a.offset ?? 0;
-  const note = page.source?.behind ? "The newest rows may be missing: another program has this database open and keeps its latest changes in a file beside it. Tell the person." : undefined;
-  return result({ ...(note ? { note } : {}), path: a.path, inPanel: !!channel, source: page.source, columns: page.columns, view: settings, ...figures, offset, rows: rows.slice(offset, offset + (a.limit ?? 100)) });
+  const { behind, encoding } = page.source ?? {};
+  const notes = [
+    ...(encoding ? ["The CSV isn't UTF-8: it was read as Shift_JIS (as Excel saves it in Japan)."] : []),
+    ...(behind === true ? ["The newest rows may be missing: this database has a file beside it with changes that aren't read (another program may have it open). Tell the person."] : []),
+    ...(behind === "unknown" ? ["If another program has this database open, its newest rows may be missing: it couldn't be checked."] : []),
+  ];
+  return result({ ...(notes.length ? { note: notes.join(" ") } : {}), path: a.path, inPanel: !!channel, source: page.source, columns: page.columns, view: settings, ...figures, offset, rows: rows.slice(offset, offset + (a.limit ?? 100)) });
 }
