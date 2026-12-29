@@ -38,7 +38,7 @@
 //       `projects/` subtrees (what a winter child writes) the same size/mtime signature, and no
 //       `dist/winter` process survives this file; the POSITIVE half — the transcript lives under
 //       the TEMP home — is (d)'s
-import { running } from "../helpers/process-state";
+import { childrenByName, staysSince } from "../helpers/process-state";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -150,25 +150,6 @@ const projectsSignature = (home: string): string => walkHome(join(home, "project
 const mossSurvivors = (home: string): string[] =>
   Bun.spawnSync(["ps", "-axww", "-o", "pid=,command="]).stdout.toString().split("\n")
     .map((l) => l.trim()).filter((l) => l.includes(home) && Number.parseInt(l, 10) !== process.pid);
-/** The child processes of THIS test process (compared before and after an action: an embedded session adds a
- *  Worker, never a process). */
-const mossChildren = (): string[] =>
-  Bun.spawnSync(["pgrep", "-P", String(process.pid)]).stdout.toString().trim().split("\n").filter(Boolean);
-/** Those that run, by name, so that a red row says which it found. One that has ended is none: on Linux the engine keeps its children's orphans, and an ended
- *  one (bubblewrap's inner process) stays listed without running (helpers/process-state.ts). */
-const childrenByName = (): Map<string, string> => new Map(
-  Bun.spawnSync(["ps", "-axww", "-o", "pid=,ppid=,command="]).stdout.toString().split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
-    .filter((m): m is RegExpExecArray => m !== null && m[2] === String(process.pid) && !m[3]!.startsWith("ps -axww") && running(Number(m[1]))).map((m) => [m[1]!, m[3]!]));
-
-/** The processes that are there since `before` and stay, by name. A session that were a process would stay as long as it is open; the runtime's one look
- *  at bubblewrap when the first chat loads (`bwrap --help` and its bind probe, Linux) is over in milliseconds. */
-const staysSince = async (before: ReadonlyMap<string, string>): Promise<string[]> => {
-  let there: string[] = [];
-  for (const until = Date.now() + 5_000; ; await Bun.sleep(50)) {
-    there = [...childrenByName()].filter(([pid]) => !before.has(pid)).map(([, command]) => command);
-    if (there.length === 0 || Date.now() > until) return there;
-  }
-};
 
 /** WS-23: the daemon's embedded-session host — where a chat session's Worker is observed. */
 type EmbeddedHost = RunningDaemon["embedded"];
@@ -233,7 +214,7 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     const stopping = daemon?.stop();
     daemon = undefined;
     await stopping;
-    for (const pid of mossChildren()) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
+    for (const pid of childrenByName().keys()) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -431,7 +412,7 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     // backend id). The next `send` through the daemon is what resumes it.
     const { sid: sender } = await createChat("echo");
     { const s = daemon!.moss.get(sender)!; const t1 = Date.now(); while (s.init === undefined && Date.now() - t1 < 10_000) await Bun.sleep(20); }
-    const before = mossChildren();
+    const before = childrenByName();
     const workersBefore = daemon!.embedded.live();
     const outcome = await daemon!.runtimeSdk!.sdk.messaging.send({
       from: buildSessionAddress(backendOf(sender)),
@@ -442,7 +423,7 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     expect(outcome.status).toBe("unavailable");
     expect(driver.state).toBe("resumable");
     expect(driver.heldDeliveries).toEqual([]);
-    expect(mossChildren()).toEqual(before);
+    expect(await staysSince(before)).toEqual([]);
     expect(daemon!.embedded.live()).toEqual(workersBefore);   // nor a Worker
   }, 40_000);
 

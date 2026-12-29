@@ -59,16 +59,26 @@ export interface DiskFile {
   mtimeMs: number;
 }
 
-/** The regular files in a memory folder, never through a link; at most `max` (more is `over: true`). A folder that
- *  isn't there is empty. */
-export function listMemory(base: string, root: string, max: number): { files: DiskFile[]; over: boolean } {
+/** Reads a folder's names, and where it really is (a test's own can refuse, as a disk does). */
+export const memoryDisk = { names: (dir: string): string[] => readdirSync(dir), real: (path: string): string => realpathSync(path) };
+
+/** The regular files in a memory folder, never through a link; at most `max` (more is `over: true`). `unread`: the
+ *  folders that the disk couldn't list now, as their files' keys begin ("" for the whole memory, also where it isn't
+ *  there at all, something else is in its place or the disk can't say where it is): nothing is known of what they hold,
+ *  so nothing in them counts as removed. A folder in it that isn't there is empty. */
+export function listMemory(base: string, root: string, max: number): { files: DiskFile[]; over: boolean; unread: string[] } {
   const files: DiskFile[] = [];
+  const unread: string[] = [];
   let over = false;
   const walk = (dir: string, prefix: string[], depth: number): void => {
     let names: string[];
     try {
-      names = readdirSync(dir);
-    } catch {
+      names = memoryDisk.names(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      const p = prefix.length === 0 ? undefined : memoryPath(prefix.join("/"));
+      if (p === undefined) unread.push("");
+      else if (!("refused" in p)) unread.push(`${p.key}/`);
       return;
     }
     for (const name of names.sort()) {
@@ -91,7 +101,8 @@ export function listMemory(base: string, root: string, max: number): { files: Di
     }
   };
   if (realRoot(base, root) !== undefined) walk(root, [], 0);
-  return { files, over };
+  else unread.push("");
+  return { files, over, unread };
 }
 
 /** A memory file's bytes, read without following a link; undefined when it's gone, a link, not a file, or bigger than
@@ -265,12 +276,24 @@ function realRoot(base: string, root: string): string | undefined {
     if (!st || st.isSymbolicLink() || !st.isDirectory()) return undefined;
   }
   try {
-    const real = realpathSync(at);
+    const real = memoryDisk.real(at);
     const baseReal = realpathSync(base);
     return relative(baseReal, real) === rel ? real : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Whether something is at the memory folder's place, or on the way to it: false only for a plain "not there". */
+export function memoryThere(base: string, root: string): boolean {
+  let at = base;
+  for (const part of relative(base, root).split(sep)) {
+    at = join(at, part);
+    const st = lstatSync(at, { throwIfNoEntry: false });
+    if (st === undefined) return false;
+    if (st.isSymbolicLink() || !st.isDirectory()) return true;
+  }
+  return true;
 }
 
 function sameRealFolder(path: string, real: string): boolean {

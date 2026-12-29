@@ -30,7 +30,7 @@ async function until<T>(what: string, f: () => T | undefined | false, ms = 10_00
 const as: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as Caller;
 
 /** One engine: its client, the tasks it holds and a session that keeps what it is told. `home` again: a restart. */
-async function engine(server: CurrentServer, o: { home?: string; kind?: string; session?: boolean; now?: () => number } = {}) {
+async function engine(server: CurrentServer, o: { home?: string; kind?: string; session?: boolean; unread?: boolean; now?: () => number } = {}) {
   const home = o.home ?? realpathSync(mkdtempSync(join(tmpdir(), "moss-connector-tasks-")));
   if (o.home === undefined) ends.push(() => rmSync(home, { recursive: true, force: true }));
   const entry = { point: "mcpServers", pluginId: "notes-tools", ref: "mcpServers/notes", entryId: "notes", state: "active", value: { type: "http", name: "notes", url: server.url } };
@@ -38,9 +38,11 @@ async function engine(server: CurrentServer, o: { home?: string; kind?: string; 
   const lines: string[] = [], told: Record<string, any>[] = [], events: Record<string, any>[] = [], running = new Map<string, any>(), ended: string[] = [], pages: string[] = [];
   const cards: { req: any; answered: (d: any) => void }[] = [];
   const open = new Map<string, any>();
+  let whenBack: (() => void) | undefined;
   let alive = o.session !== false, here = true, up = true;
   const watchers = new Set<(v: { id: string; status: string }) => void>();
   const host = {
+    ...(o.unread === true ? { unsure: () => !alive, whenRead: (_id: string, then: () => void) => { whenBack = then; } } : {}),
     get: (id: string) => (alive && id === "b_alpha" ? { id, kind: o.kind ?? "bot", bot: "alpha", status: "idle" } : undefined), list: () => (alive ? [{ id: "b_alpha" }] : []),
     deliver: async (_id: string, input: Record<string, any>) => { if (!told.some((t) => t.deliveryId === input.deliveryId)) told.push(input); return { disposition: "turn", seq: 1 }; },
     recordCore: (_id: string, e: Record<string, any>) => { events.push(e); if (e.type === "question_asked") open.set(e.callId, e); else open.delete(e.callId); },
@@ -61,7 +63,7 @@ async function engine(server: CurrentServer, o: { home?: string; kind?: string; 
   ends.push(close);
   await client.refresh();
   return {
-    introduced, home, file, tasks, mcp: client, lines, told, events, running, ended, pages, cards, open, close, gone: () => { alive = false; }, away: (v: boolean) => { here = !v; }, down: (v: boolean) => { up = !v; }, stopped: () => watchers.forEach((fn) => fn({ id: "b_alpha", status: "stopped" })),
+    introduced, home, file, tasks, mcp: client, lines, told, events, running, ended, pages, cards, open, close, gone: () => { alive = false; }, back: () => { alive = true; whenBack?.(); }, away: (v: boolean) => { here = !v; }, down: (v: boolean) => { up = !v; }, stopped: () => watchers.forEach((fn) => fn({ id: "b_alpha", status: "stopped" })),
     tools: () => client.servers("bot")[0]?.tools.map((t) => t.name),
     call: async (tool: string, input: Record<string, unknown> = {}) => (await client.call({ server: "notes-tools-notes", tool, input, as, session: "b_alpha" } as never)).content.map((c) => (c as { text?: string }).text).join("\n"),
     kept: () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { v: number; tasks: Record<string, unknown>[] } : { v: 1, tasks: [] }),
@@ -169,6 +171,22 @@ describe("a call the server answers with a task", () => {
     e.down(false);
     const before = looks();
     await until("looked at again", () => looks() > before);
+  });
+
+  test("a session that can't be read after a restart: the work goes on there and stays in the file, and its end is told once the session is back", async () => {
+    const s = serve();
+    const first = await engine(s);
+    await first.call("slow");
+    first.close();
+    const second = await engine(s, { home: first.home, session: false, unread: true });
+    second.tasks.restore();
+    await Bun.sleep(100);
+    expect([s.cancelled, second.kept().tasks.length, second.running.size]).toEqual([[], 1, 0]);
+    second.back();
+    expect(second.running.size).toBe(1);
+    s.tasks.set(only(s), { status: "completed", result: { content: [{ type: "text", text: "Done meanwhile." }] } });
+    expect((await until("the end", () => second.told[0])).text).toBe("Notes: Done meanwhile.");
+    await until("let go", () => second.kept().tasks.length === 0);
   });
 
   test("a session deleted meanwhile: the server is asked to stop, and nothing is kept", async () => {

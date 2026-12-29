@@ -2,14 +2,15 @@
 // accounts can read than the one it was in, with nothing left behind by a save that was cut, and a save that landed is not called failed.
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fsp from "node:fs/promises";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { saveAnswerInProject } from "../src/agent/saved-answers";
 import { TrustStore } from "../src/agent/trust";
 import { authorityRevision } from "../src/authority-revision";
-import { bootstrapMossDir } from "../src/moss-dir";
-import { saveJsonFile } from "../src/sessions/atomic-file";
+import { bootstrapMossDir, bootstrapMossDirLater } from "../src/moss-dir";
+import { cutSaveNotes, finishCutSavesLater, saveJsonFile } from "../src/sessions/atomic-file";
 import { addLocalDir, loadSettings, saveSettings, setProviderModel } from "../src/settings";
 import { settingsSource } from "../src/sync/settings";
 
@@ -206,19 +207,21 @@ test.skipIf(process.platform === "win32")("where a file is replaced whole, its n
 });
 
 /** The power goes half way through the write into the file itself: nothing after it happens, so the old text isn't put back either. */
-function powerCut(save: () => void): void {
+function powerCut(save: () => void, message = "the power went"): void {
   const real = fs.writeSync;
   let gone = false;
   const spy = spyOn(fs, "writeSync").mockImplementation(((fd: number, data: Uint8Array, at: number, length: number, position?: number) => {
     if (gone) throw new Error("the power went");
     if (position === undefined) return real(fd, data, at, length);
     gone = true;
-    real(fd, data, at, Math.floor(length / 2), position);
+    real(fd, data, at, length - 6, position);
     throw new Error("the power went");
   }) as typeof fs.writeSync);
-  try { expect(save).toThrow("the power went"); } finally { spy.mockRestore(); }
+  try { expect(save).toThrow(message); } finally { spy.mockRestore(); }
 }
 const home = (): string => { const at = dir(); bootstrapMossDir(at); return at; };
+/** What the engine's start runs, unwaited, for the notes of projects' files. */
+const started = (at: string): Promise<void> => finishCutSavesLater(cutSaveNotes(at));
 /** The notes of unfinished saves a home holds. */
 const notes = (at: string): string[] => [at, join(at, "run", "cut-saves")].flatMap((f) => (existsSync(f) ? readdirSync(f) : [])).filter((n) => n.includes(".next-"));
 const folders = (path: string): string[] => JSON.parse(readFileSync(path, "utf8")).permissions.additionalDirectories as string[];
@@ -233,11 +236,11 @@ test("a settings file cut half way through being written into itself is finished
   expect([JSON.parse(readFileSync(path, "utf8")), notes(at)]).toEqual([next, []]);
 });
 
-test("a project's settings cut half way are finished at the next start, with what they forbid", () => {
+test("a project's settings cut half way are finished at the next start, with what they forbid", async () => {
   const at = home(), p = project();
   writeFileSync(p.path, `${JSON.stringify({ permissions: { deny: ["Bash(rm:*)"], additionalDirectories: ["/kept"] } }, null, 2)}\n`);
   powerCut(() => addLocalDir(p.at, "/more", at));
-  bootstrapMossDir(at);
+  await started(at);
   expect([JSON.parse(readFileSync(p.path, "utf8")).permissions.deny, folders(p.path), notes(at)]).toEqual([["Bash(rm:*)"], ["/kept", "/more"], []]);
   expect(readdirSync(join(p.at, ".moss"))).toEqual(["settings.local.json"]);
 });
@@ -249,12 +252,12 @@ test("the next save finishes a cut one before it reads the file", () => {
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more", "/third"], []]);
 });
 
-test("a file the person has written since a cut save stays as they wrote it", () => {
+test("a file the person has written since a cut save stays as they wrote it", async () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
   const theirs = `${JSON.stringify({ permissions: { additionalDirectories: ["/mine"] } })}\n`;
   writeFileSync(p.path, theirs);
-  bootstrapMossDir(at);
+  await started(at);
   expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([theirs, []]);
 });
 
@@ -287,34 +290,44 @@ function ofARunningProgram(at: string): void {
   }
 }
 
-test("a note is judged by what it says, whatever its age and whoever has its program's number now", () => {
+test("a save long over is finished, though its program's number is in use again", async () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
   ofARunningProgram(at);
-  bootstrapMossDir(at);
+  age(at, 60_000);
+  await started(at);
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
-test("a note whose file's folder isn't there yet is kept, and the save finished once it is", () => {
+test("a save another program is making now is left to it", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  ofARunningProgram(at);
+  const cut = readFileSync(p.path, "utf8");
+  await started(at);
+  expect([readFileSync(p.path, "utf8"), notes(at).length]).toEqual([cut, 1]);
+});
+
+test("a note whose file's folder isn't there yet is kept, and the save finished once it is", async () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
   // The disk the project is on is not mounted yet.
   renameSync(p.at, `${p.at}.away`);
-  bootstrapMossDir(at);
+  await started(at);
   expect(notes(at)).toHaveLength(1);
   renameSync(`${p.at}.away`, p.at);
-  bootstrapMossDir(at);
+  await started(at);
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
-test("a file edited by hand since a cut save stays as it is, JSON or not, and the log says so", () => {
+test("a file edited by hand since a cut save stays as it is, JSON or not, and the log says so", async () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
   const theirs = '{ "permissions": { /* mine, not finished */\n';
   writeFileSync(p.path, theirs);
   const said = spyOn(console, "error").mockImplementation(() => {});
   try {
-    bootstrapMossDir(at);
+    await started(at);
     expect(said.mock.calls.flat().join(" ")).toContain(p.path);
   } finally {
     said.mockRestore();
@@ -341,14 +354,14 @@ test("a synced setting applied after a cut save finishes it first, so nothing of
   expect([after.onlyInTheCutSave, after.titles.enabled, notes(at)]).toEqual(["x".repeat(120), false, []]);
 });
 
-test("a file removed since a cut save is not made again, nor written over when one like it is made later", () => {
+test("a file removed since a cut save is not made again, nor written over when one like it is made later", async () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
   rmSync(p.path);
-  bootstrapMossDir(at);
+  await started(at);
   expect([existsSync(p.path), notes(at)]).toEqual([false, []]);
   writeFileSync(p.path, p.before);
-  bootstrapMossDir(at);
+  await started(at);
   expect(readFileSync(p.path, "utf8")).toBe(p.before);
 });
 
@@ -364,4 +377,138 @@ test("a save the power cut with its blocks written out of order is finished, the
   writeFileSync(path, Buffer.concat([before.subarray(0, 1024), after.subarray(1024)]));
   bootstrapMossDir(at);
   expect([JSON.parse(readFileSync(path, "utf8")), notes(at)]).toEqual([next, []]);
+});
+
+const real = fs.writeSync;
+/** The notes made `ms` old. */
+function age(at: string, ms: number): void {
+  const then = new Date(Date.now() - ms);
+  for (const folder of [at, join(at, "run", "cut-saves")]) {
+    for (const n of existsSync(folder) ? readdirSync(folder) : []) if (n.includes(".next-")) utimesSync(join(folder, n), then, then);
+  }
+}
+const MONTH = 31 * 24 * 3_600_000;
+
+test("a rule taken out by hand stays out, though the note of the save that added it is still there", async () => {
+  const at = home(), p = project();
+  // A stop just after the write, or a note Windows won't let go of.
+  const real = fs.rmSync;
+  const spy = spyOn(fs, "rmSync").mockImplementation(((path: string, o?: fs.RmOptions) => {
+    if (path.includes(".next-") && !path.endsWith(".part")) throw Object.assign(new Error("held"), { code: "EBUSY" });
+    return real(path, o);
+  }) as typeof fs.rmSync);
+  try { addLocalDir(p.at, "/more", at); } finally { spy.mockRestore(); }
+  expect(notes(at)).toHaveLength(1);
+  writeFileSync(p.path, p.before);
+  await started(at);
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
+});
+
+test("a file left with zeros where the new text never arrived is finished", () => {
+  const next = { schemaVersion: 3, kept: "n".repeat(3000) };
+  const old = Buffer.from(`${JSON.stringify({ schemaVersion: 3, kept: "o" }, null, 2)}\n`);
+  const after = Buffer.from(`${JSON.stringify(next, null, 2)}\n`);
+  const zeros = (n: number): Buffer => Buffer.alloc(n);
+  for (const left of [Buffer.concat([old, zeros(after.length - old.length)]), zeros(after.length), Buffer.concat([after.subarray(0, 700), zeros(after.length - 700)])]) {
+    const at = home(), path = join(at, "settings.json");
+    writeFileSync(path, old);
+    powerCut(() => saveJsonFile(path, next, { platform: "linux" }));
+    writeFileSync(path, left);
+    bootstrapMossDir(at);
+    expect([readFileSync(path).equals(after), notes(at)]).toEqual([true, []]);
+  }
+});
+
+test("a note a month old is forgotten where its file can't be reached, and finished where it can", async () => {
+  const at = home(), gone = project(), here = project();
+  powerCut(() => addLocalDir(gone.at, "/more", at));
+  powerCut(() => addLocalDir(here.at, "/more", at));
+  renameSync(gone.at, `${gone.at}.away`);
+  age(at, MONTH);
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try { await started(at); } finally { said.mockRestore(); }
+  expect([folders(here.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("a project on a drive that no longer answers is left for later, and holds nothing up", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const cut = readFileSync(p.path, "utf8");
+  const real = fsp.stat;
+  const spy = spyOn(fsp, "stat").mockImplementation(((path: string) => (path === join(realpathSync(p.at), ".moss") ? new Promise(() => {}) : real(path))) as typeof fsp.stat);
+  try {
+    await finishCutSavesLater(cutSaveNotes(at), 50);
+    expect([readFileSync(p.path, "utf8"), notes(at).length]).toEqual([cut, 1]);
+  } finally {
+    spy.mockRestore();
+  }
+  await finishCutSavesLater(cutSaveNotes(at), 50);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("a save looks at the note of its own file alone, never at another project's", () => {
+  const at = home(), other = project(), p = project();
+  powerCut(() => addLocalDir(other.at, "/more", at));
+  const cut = readFileSync(other.path, "utf8");
+  addLocalDir(p.at, "/more", at);
+  expect([folders(p.path), readFileSync(other.path, "utf8"), notes(at).length]).toEqual([["/kept", "/more"], cut, 1]);
+});
+
+test("a note whose file is a folder now is said once and dropped", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  rmSync(p.path);
+  mkdirSync(p.path);
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await started(at);
+    await started(at);
+    expect(said.mock.calls.flat().filter((line) => String(line).includes(p.path))).toHaveLength(1);
+  } finally {
+    said.mockRestore();
+  }
+  expect(notes(at)).toEqual([]);
+});
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a note whose file can't be written is kept and said once, and the save finished once it can", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const cut = readFileSync(p.path, "utf8");
+  chmodSync(p.path, 0o400);
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await started(at);
+    await started(at);
+    expect(said.mock.calls.flat().filter((line) => String(line).includes(p.path))).toHaveLength(1);
+  } finally {
+    said.mockRestore();
+  }
+  expect([readFileSync(p.path, "utf8"), notes(at).length]).toEqual([cut, 1]);
+  chmodSync(p.path, 0o600);
+  await started(at);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("where a write fails and the old text can't be put back, the person is told it will be finished", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at), "will be finished when MOSS next starts or saves it");
+  expect(notes(at)).toHaveLength(1);
+});
+
+test("the engine's start finishes a project's cut save", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  await bootstrapMossDirLater(at);
+  for (let i = 0; i < 400 && notes(at).length > 0; i++) await Bun.sleep(5);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("where nothing of the new text got in and the old can't be written again, no save is promised", () => {
+  const at = home(), p = project();
+  const spy = spyOn(fs, "writeSync").mockImplementation(((...args: [number, Uint8Array, number, number, number?]) => {
+    if (args[4] !== undefined) throw new Error("the drive refuses writes");
+    return real(...args);
+  }) as typeof fs.writeSync);
+  try { expect(() => addLocalDir(p.at, "/more", at)).toThrow(/^the drive refuses writes$/); } finally { spy.mockRestore(); }
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
 });
