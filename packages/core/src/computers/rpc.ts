@@ -101,7 +101,7 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     [M.computerList.name]: handler(M.computerList, () => ({ computers: registry.list() })),
 
     // This computer's live-folder mount, for the Settings row (per computer, never synced).
-    [M.computersMountStatus.name]: handler(M.computersMountStatus, () => mountStatusSource.current?.get() ?? { status: "unsupported" as const, detail: "Live folders aren't set up on this computer." }),
+    [M.computersMountStatus.name]: handler(M.computersMountStatus, () => mountStatusSource.current?.get() ?? { status: "unsupported" as const, detail: "Live folders aren't set up on this environment." }),
 
     [M.computerGet.name]: handler(M.computerGet, (p) => ({ computer: must(p.name) })),
 

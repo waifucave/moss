@@ -91,7 +91,7 @@ export class PreviewHost {
     } catch (err) {
       // The engine refuses a download that is for another computer ("baguette is not for this computer (it is for darwin-arm64; ...)"):
       // off a Mac that is a plain fact, not an error to show.
-      if (/is not for this computer/i.test(err instanceof Error ? err.message : String(err))) return { kind: "mac-only" };
+      if (/is not for this (?:computer|environment)/i.test(err instanceof Error ? err.message : String(err))) return { kind: "mac-only" };
       throw err;
     }
     if (d.state === "ready") return { kind: "ready" };
@@ -392,7 +392,7 @@ export class PreviewHost {
     const udid = isObject(a) && typeof a.udid === "string" && UDID_RE.test(a.udid) ? a.udid : undefined;
     if (udid === undefined) return { kind: "failed", message: "that isn't a simulator's id" };
     const tool = await this.#tool();
-    if (tool.kind === "mac-only") return { kind: "failed", message: "Device preview works on a Mac with Xcode's iOS Simulator; it is not available on this computer." };
+    if (tool.kind === "mac-only") return { kind: "failed", message: "Device preview works on a Mac with Xcode's iOS Simulator; it is not available on this environment." };
     if (tool.kind !== "ready") return { kind: "needs-tool", state: tool.state, size: tool.size, ...(tool.error !== undefined ? { error: tool.error } : {}) };
     await this.#close();
     let handle: StreamHandle;

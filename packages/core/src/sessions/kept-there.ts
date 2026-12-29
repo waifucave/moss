@@ -231,7 +231,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
   if (typeof id === "string" && lives.left !== true && lives.first === undefined && (lives.bot === true ? o.host.get(id)?.kind !== "bot" || o.host.runsNowHere?.(id) === false : (lives.chats === true ? o.host.get(id) === undefined : !AGENTS.has(o.host.get(id)?.kind)) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
-  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
+  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on an environment.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
   const run = o.method(method);
   // (Still starting: asked again until it is up, `AnyPlace.ask`; an older one takes it as one that can't be reached yet.)
@@ -375,7 +375,7 @@ export class KeptTold {
   #soon = false;
   #closed = false;
 
-  constructor(private readonly o: { host: ToldHost; /** The person's other computers whose link is up. */ up(): readonly string[]; tell(computer: string, sessions: ToldSession[]): Promise<unknown>; log?(line: string): void }) {
+  constructor(private readonly o: { host: ToldHost; /** The person's other environments whose link is up. */ up(): readonly string[]; tell(computer: string, sessions: ToldSession[]): Promise<unknown>; log?(line: string): void }) {
     this.#off = o.host.watch((v) => {
       if (this.#closed || o.host.handed(v.id) === undefined) return;
       const now = JSON.stringify(o.host.told(v.id));

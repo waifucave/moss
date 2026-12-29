@@ -150,11 +150,11 @@ describe("the MOSS Editor panel", () => {
     expect(bridgeCalls("holdAwake").length).toBe(before);
   });
 
-  test("a session on another computer shows the line and no frame", async () => {
+  test("a session on another environment shows the line and no frame", async () => {
     const f = fakes({ kind: "elsewhere", computer: "Studio PC" }, { computer: "Studio PC", root: "home/Studio PC/proj" });
     mount(f);
     await flush();
-    expect(screen.getByRole("status").textContent).toBe("MOSS Editor runs on the computer the session is on; open it on Studio PC");
+    expect(screen.getByRole("status").textContent).toBe("MOSS Editor runs in the same environment as the session. Open it on Studio PC");
     expect(screen.getByRole("status").textContent).toBe(elsewhereLine("Studio PC"));
     expect(document.querySelector("iframe")).toBeNull();
     // Nothing beats for a panel that has no server.
@@ -185,7 +185,7 @@ describe("the MOSS Editor panel", () => {
     const f1 = fakes({ kind: "unsupported", system: "darwin-x64" });
     mount(f1);
     await flush();
-    expect(screen.getByRole("status").textContent).toContain("no build for this computer's system (darwin-x64)");
+    expect(screen.getByRole("status").textContent).toContain("no build for this environment's system (darwin-x64)");
     cleanup();
     let tries = 0;
     const f2 = fakes(() => (++tries === 1 ? { kind: "failed", message: "it did not start" } : READY));

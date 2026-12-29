@@ -43,8 +43,8 @@ test("the rules: a download program names a download the manifest has, server na
 test("the OK card says it runs a program as you outside MOSS's sandbox, and that its panel shows its own servers' pages", () => {
   const lines = outsideServersOkLines([{ name: "web", program: "download:server/bin/code-server" }]);
   expect(lines).toEqual([
-    "Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer: bin/code-server from its download server (its server \"web\"). It has your own access: your files, your network and your sign-ins.",
-    "Its panel shows pages its own servers serve on this computer.",
+    "Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this environment: bin/code-server from its download server (its server \"web\"). It has your own access: your files, your network and your sign-ins.",
+    "Its panel shows pages its own servers serve on this environment.",
   ]);
   expect(outsideServersOkLines([])).toEqual([]);
 });
@@ -56,7 +56,7 @@ test("a server run from a download meant for another platform isn't named on the
   expect(lines.filter((l) => l.startsWith("Careful"))).toHaveLength(2);
   expect(lines.join("\n")).toContain('its server "a-linux"');
   expect(lines.join("\n")).not.toContain('its server "a-mac"');
-  expect(lines.at(-1)).toBe("Its panel shows pages its own servers serve on this computer.");
+  expect(lines.at(-1)).toBe("Its panel shows pages its own servers serve on this environment.");
   expect(outsideServersOkLines([servers[1]!], here)).toEqual([]);
   expect(outsideServersOkLines(servers)).toHaveLength(4);
 });
@@ -81,8 +81,8 @@ test("a plugin that declares only servers: the validator reports them and its OK
   expect(errorCodes(r)).toEqual([]);
   expect(r.top.outside).toEqual({ programs: [], read: [], servers: [{ name: "web", program: "download:server/bin/code-server" }], spawns: [] });
   const ok = describeOk(r.top);
-  expect(ok).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer: bin/code-server from its download server (its server \"web\"). It has your own access: your files, your network and your sign-ins.");
-  expect(ok).toContain("Its panel shows pages its own servers serve on this computer.");
+  expect(ok).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this environment: bin/code-server from its download server (its server \"web\"). It has your own access: your files, your network and your sign-ins.");
+  expect(ok).toContain("Its panel shows pages its own servers serve on this environment.");
 });
 
 test("the validator refuses a server's unknown download, a taken name and a program of no form; a download program in programs is checked the same way", async () => {
@@ -199,7 +199,7 @@ test("a server whose program is also listed is merged the same way and keeps its
   expect(lines[0]).toStartWith("Careful: it downloads");
   expect(lines[0]).toContain('keeps it running as its server "web" on this environment');
   expect(lines[0]).toContain("whatever arguments it chooses");
-  expect(ok).toContain("Its panel shows pages its own servers serve on this computer.");
+  expect(ok).toContain("Its panel shows pages its own servers serve on this environment.");
   expect(naming(ok, "Baguette")).toHaveLength(1);
 });
 

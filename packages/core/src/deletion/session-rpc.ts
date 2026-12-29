@@ -214,7 +214,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       const placed = deps.placed === undefined || kept !== undefined ? [] : await placedOf(deps.home, deps.host.goesWith(p.id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }) })), deps.placed.self());
       const others = deps.host.goesWith(p.id).some((s) => s.backend !== undefined && !keptByMoss.has(s.backend));
       if (main && v.bot !== undefined && deps.bots?.botsRunHere !== undefined && !deps.bots.botsRunHere().includes(v.bot)) {
-        throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
+        throw new ContractError("refused", `${v.bot}'s conversation runs on another environment: delete it there, where the copy the others follow is kept`);
       }
       if (!main && deps.computer !== undefined && v.computer !== undefined && v.computer !== deps.computer()) {
         if ((v.kind !== "coding" && v.kind !== "agent") || deps.there === undefined || deps.host.runsElsewhere?.(p.id) !== true) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);

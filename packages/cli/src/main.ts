@@ -345,7 +345,7 @@ async function runBotsChat(): Promise<number> {
   try {
     const up = await reachEngine();
     const token = up === "no-app" ? undefined : await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-    if (!token) { console.error("MOSS isn't running on this computer. Open MOSS, then run moss again."); return 1; }
+    if (!token) { console.error("MOSS isn't running on this environment. Open MOSS, then run moss again."); return 1; }
     const [{ runChat }, { openCliConnection }] = await Promise.all([import("./chat/run"), import("./v1-connection")]);
     return await runChat({ connect: (closed) => openCliConnection(socketPath(), token, "moss-chat", closed), out: (line) => console.log(line), env: process.env });
   } catch (err) {

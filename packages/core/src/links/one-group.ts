@@ -111,7 +111,7 @@ export class OneGroup {
         }
         await this.#settle();
         this.#tell(peer);
-      }).then(() => this.#makePair(peer)).catch((e: unknown) => this.#log(`a computer linked: ${errText(e)}`));
+      }).then(() => this.#makePair(peer)).catch((e: unknown) => this.#log(`an environment linked: ${errText(e)}`));
     };
     this.#offs.push(t.watch((v) => {
       // A phone is on or off here: the others hear when it was seen (once an hour: `#tell`).
@@ -631,7 +631,7 @@ export class OneGroup {
     const kept = reg.partFrom(gone.map((d) => d.id));
     kept.catch(() => undefined); // (waited for below)
     reg.setPhoneRows([]);
-    this.#log(how === "left" ? "this computer left the person's devices" : "this computer was removed from the person's devices");
+    this.#log(how === "left" ? "this environment left the person's devices" : "this environment was removed from the person's devices");
     await this.#o.onAlone?.(how, computers);
     this.#changed.emit();
     await kept;

@@ -305,7 +305,7 @@ export class ModelFiles {
         if (m === undefined) continue;
         // A copy the disk shares with the app's where it can (macOS): no room, no time.
         await copyFile(join(m.dir, f.name), part, constants.COPYFILE_FICLONE);
-        this.#o.log?.(`${f.name} is taken over from an app of this computer`);
+        this.#o.log?.(`${f.name} is taken over from an app of this environment`);
         break;
       }
     }

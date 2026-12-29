@@ -6010,7 +6010,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       suggestions?.partEnded(id, end);
       if (end === "not-allowed" && card !== undefined) void mossServer?.coreEvent({ type: "plugin_card_note", card, change: "connector-sign-in", note: "macOS doesn't allow it yet. Connect it again, or switch it on for MOSS Connect in System Settings › Privacy & Security." });
     });
-    const setUpHere = () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this computer");
+    const setUpHere = () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this environment");
     const setUpCards = new SetUpCards({ registry: opened.registry, broker: pluginsBroker, computer: setUpHere });
     setUpCards.onEnd((id, { yes, here, session }) => {
       suggestions?.setUpAnswered(id, yes, here ? undefined : setUpHere());
@@ -8421,7 +8421,7 @@ function startCloudJoin(links: DeviceLinks, dir: string): void {
   const files = readCloudJoinFiles(dir);
   if (files === null) return;
   void joinCloudComputerUntilPaired({ pairing: links.pairing, ticket: files.join, dir, log: (line) => console.error(`[cloud-join] ${line}`) }).catch((err: unknown) => {
-    console.error(`[cloud-join] this environment did not pair with its main computer: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[cloud-join] this environment did not pair with its main environment: ${err instanceof Error ? err.message : String(err)}`);
   });
 }
 

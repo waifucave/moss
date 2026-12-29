@@ -462,7 +462,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // whether it is still there.
     [M.sessionReplyFileOpen.name]: handler(M.sessionReplyFileOpen, async (p, ctx) => {
       const caller = requireUser(ctx, "open a file");
-      if (!isLocal(caller)) throw new ContractError("refused", "a reply's file is opened from the app on this computer");
+      if (!isLocal(caller)) throw new ContractError("refused", "a reply's file is opened from the app on this environment");
       if (reachable(p.id).kind === "coding" || ("seq" in p && isKept(p.id, p.seq, p.n))) return openNamed(namedDeps(true), p.id, "path" in p ? { path: p.path } : { seq: p.seq, n: p.n }, p.action);
       if ("path" in p) throw new ContractError("refused", "only a coding session's file is opened by its path");
       return openReplyFile(replyDoorDeps(), p.id, p.seq, p.n, p.action);

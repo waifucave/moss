@@ -642,7 +642,7 @@ export class MemorySync {
         const read = readMemoryFile(this.#o.home, root, f.rel, this.#limits.fileBytes, { exact: true });
         const p = read ? conflictPath(f.rel, `${this.#o.self.slice(0, 8)} ${new Date(this.#o.now()).toISOString().slice(0, 10)} ${sha256Hex(read.data).slice(0, 8)}`) : undefined;
         if (!read || !p) continue;
-        this.#warn(`${bot}:fold:${f.rel}`, `${bot}'s ${f.rel} and ${keep.rel} are one name to other computers: ${f.rel} is kept as ${p.rel}`);
+        this.#warn(`${bot}:fold:${f.rel}`, `${bot}'s ${f.rel} and ${keep.rel} are one name to other environments: ${f.rel} is kept as ${p.rel}`);
         this.#placeCopy(bot, p, read.data);
         removeMemoryFile(this.#o.home, root, f.rel.split("/"), { exact: true });
         // The copy is on disk now, though it wasn't when the folder was listed: it isn't a removal.
