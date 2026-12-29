@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { MossSessionEvent, SessionEvent } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { sessionsMethods } from "../../bots/rpc";
 import { isContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { DurableSessionHost } from "../durable-host";
@@ -83,6 +84,30 @@ async function forked() {
 }
 
 describe("a fork: the main's log wins, and the other environment's records go after it, late", () => {
+  test("reconnecting from a set-aside message keeps its displayed seq when the copy came back offline", async () => {
+    const { laptop, studio, shared, laptopHome, clock } = await forked();
+    const id = "b_alpha", view = studio.get(id)!;
+    const aside = laptop.setAside(id, shared, { from: "studio-device" });
+    const shown = laptop.shownEarlier(id).find((r) => r.type === "input" && r.input.from === "user")!;
+    studio.appendLate(id, aside, { from: "laptop-device", computer: "Laptop" });
+    await flush();
+    laptop.ingest(view, studio.history(id, { afterSeq: shared - 1 }), { from: "studio-device", late: false });
+    await flush();
+    const methods = sessionsMethods({ home: laptopHome, computer: "Laptop", clock, host: laptop, localDevice: "laptop-device", bots: { awaitingConversation: () => false } as never });
+    const messages = new Map<number, string>([[shown.seq, "two"]]);
+    const follows = new Map<string, () => void>();
+    await methods["session.attach"]!({ id, since: shown.seq }, { caller: { kind: "user", client: "app" }, stream: {
+      follows, send: (event) => {
+        const e = event as { type: string; seq: number; text: string };
+        if (e.type === "user_message") messages.set(e.seq, e.text);
+      },
+    } });
+    follows.get(id)!();
+    expect([...messages.values()]).toEqual(["two", "three"]);
+    await laptop.close();
+    await studio.close();
+  });
+
   test("A10, A11 against B10: set aside, cut back, followed; the main appends them late behind a note; nothing runs; a resend adds nothing", async () => {
     const { laptop, studio, studioDriver, shared, laptopHome, clock } = await forked();
     const view = studio.get("b_alpha")!;
