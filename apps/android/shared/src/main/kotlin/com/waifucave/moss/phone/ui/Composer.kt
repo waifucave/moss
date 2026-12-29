@@ -95,6 +95,25 @@ object ComposerRules {
 private fun hasCamera(context: android.content.Context): Boolean =
     context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
 
+private const val CAMERA_REFUSED = "Allow the camera in Settings to take a picture."
+private const val NO_CAMERA_APP = "No app on this phone takes pictures."
+
+/** A refused or missing camera, with the way to the app's own settings where that helps. */
+@Composable
+private fun NoPicture(why: String, close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = close, title = { Text(phoneText("Camera")) }, text = { Text(phoneText(why)) },
+        confirmButton = {
+            if (why == CAMERA_REFUSED) TextButton(onClick = {
+                close()
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text(phoneText("Open Settings")) }
+            else TextButton(onClick = close) { Text("OK") }
+        },
+        dismissButton = if (why == CAMERA_REFUSED) ({ TextButton(onClick = close) { Text(phoneText("Not now")) } }) else null)
+}
+
 /** One input slot keeps focus while the coding controls move below it. */
 @Composable
 fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
@@ -413,19 +432,22 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         taking = null
         if (photo != null) scope.launch { try { if (taken) model.addPhoto(android.net.Uri.fromFile(photo), HandedReader(context)) } finally { photo.delete() } }
     }
+    // Why no picture could be taken, said once: the panel is closed by the time the answer comes.
+    var noPicture by remember { mutableStateOf<String?>(null) }
     fun openCamera() {
         val name = TakenPhoto.name()
         taking = name
-        try { takePicture.launch(TakenPhoto.uri(context, name)) } catch (_: android.content.ActivityNotFoundException) { taking = null }
+        try { takePicture.launch(TakenPhoto.uri(context, name)) } catch (_: android.content.ActivityNotFoundException) { taking = null; noPicture = NO_CAMERA_APP }
     }
     // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
     // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) openCamera() }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) openCamera() else noPicture = CAMERA_REFUSED }
     fun takePhoto() {
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera()
         else askCamera.launch(android.Manifest.permission.CAMERA)
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it, false) }
+    noPicture?.let { why -> NoPicture(why) { noPicture = null } }
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
