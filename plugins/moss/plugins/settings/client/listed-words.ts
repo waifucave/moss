@@ -19,6 +19,20 @@ export function label(text: string): string {
   return key === undefined ? text : windowText(key);
 }
 
+/** The local model's download says how far it is, so its lines hold numbers: each is known by its fixed parts. */
+const DOWNLOAD = (["downloadHere", "downloadComing", "downloadGoesOn", "downloadPaused", "downloadOff", "downloadGet", "downloadNoRoom", "downloadCantSave"] as const).map((part) => {
+  const key = `moss.settings.list.${part}` as const, names: string[] = [];
+  const parts = en.strings[key].split(/\{(\w+)\}/).map((text, i) => (i % 2 === 1 ? (names.push(text), "(.+)") : text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  return { key, names, says: new RegExp(`^${parts.join("")}$`) };
+});
+function downloadLabel(text: string): string {
+  for (const { key, names, says } of DOWNLOAD) {
+    const m = says.exec(text);
+    if (m !== null) return windowText(key, Object.fromEntries(names.map((n, i) => [n, m[i + 1]!])));
+  }
+  return label(text);
+}
+
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
   const cloud = id.startsWith("plugin:moss/model-bedrock.") || id.startsWith("plugin:moss/model-vertex-anthropic.");
@@ -32,7 +46,7 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
   return {
     ...entry, title,
     ...(help ? { help: noticeWords && noticeWords !== en.strings["moss.settings.list.noticesHelp"] ? noticeWords : label(help) } : {}),
-    ...(fixedChoices && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: label(c.title) })) } : {}),
+    ...(fixedChoices && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "model.localFiles" ? downloadLabel(c.title) : label(c.title) })) } : {}),
   };
 }
 

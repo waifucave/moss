@@ -876,6 +876,8 @@
 "Down" = "下";
 "Down arrow" = "下矢印";
 "Download" = "ダウンロード";
+"Download again" = "もう一度ダウンロード";
+"Download now" = "今すぐダウンロード";
 "Download the local model ({0}) on {1}?" = "{1}にローカルモデル（{0}）をダウンロードしますか？";
 "Download the local model (%@) on %@?" = "%2$@にローカルモデル（%1$@）をダウンロードしますか？";
 "Download the local model (%@) on %lld?" = "%2$lldにローカルモデル（%1$@）をダウンロードしますか？";
@@ -1132,6 +1134,7 @@
 "Getting ready to move to %lld" = "%1$lldへの移動を準備中";
 "Getting your language ready" = "言語を準備中";
 "GitHub" = "GitHub";
+"GitHub can't be reached now. MOSS tries again by itself." = "現在GitHubに接続できません。自動で再試行します。";
 "GitHub repositories" = "GitHubリポジトリ";
 "Give back" = "操作を返す";
 "Give this session another name" = "セッションの名前を変更";
@@ -1288,6 +1291,7 @@
 "It may have been moved, or your environment can’t be reached." = "移動されたか、環境に接続できない可能性があります。";
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
+"It waits for a connection that isn't paid by the amount." = "従量制ではない接続になるまで待っています。";
 "It wasn't deleted. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't removed. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't saved. Try again." = "保存できませんでした。もう一度お試しください。";
@@ -1769,6 +1773,7 @@
 "Not moved." = "移動しませんでした。";
 "Not now" = "今はしない";
 "Not offered" = "提供なし";
+"Not on this environment" = "この環境にはありません";
 "Not paired" = "未ペアリング";
 "Not priced" = "料金不明";
 "Not reachable now" = "現在接続できません";
@@ -2659,6 +2664,7 @@
 "Starts as a copy of your conversation. {0} tells you only what matters." = "会話のコピーから始めます。大事なことだけ{0}が伝えます。";
 "Starts as a copy of your conversation. %@ tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$@が伝えます。";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$lldが伝えます。";
+"Starts by itself in a few minutes" = "数分後に自動で始まります";
 "Starts things by itself" = "自分で作業を始める";
 "Starts with the words above alone. {0} tells you only what matters." = "上の内容だけで始めます。大事なことだけ{0}が伝えます。";
 "Starts with the words above alone. %@ tells you only what matters." = "上の内容だけで始めます。大事なことだけ%1$@が伝えます。";
@@ -2804,6 +2810,7 @@
 "The approval lapsed; the command didn't run." = "承認の期限が切れたため、コマンドは実行されませんでした。";
 "The apps your bots ask to use show up here." = "ボットが使用を求めたアプリがここに表示されます。";
 "The bar holds 4 sessions. Remove one to add another." = "バーに置けるセッションは4件までです。追加するには1件外してください。";
+"The battery is low. It waits for the charger." = "バッテリー残量が少ないため、充電器の接続を待っています。";
 "The bot is made on {0} and its conversation opens here." = "{0}でボットを作成し、ここで会話を開きます。";
 "The bot is made on %@ and its conversation opens here." = "%1$@でボットを作成し、ここで会話を開きます。";
 "The bot is made on %lld and its conversation opens here." = "%1$lldでボットを作成し、ここで会話を開きます。";
@@ -3258,6 +3265,7 @@
 "What" = "内容";
 "What Always would keep" = "「常に許可」で保存するルール";
 "What a bot or a session with no model of its own runs on." = "モデルを個別に指定していないボットやセッションが使います。";
+"What arrived isn't the right file, so it was thrown away." = "届いたファイルが正しくなかったため、削除しました。";
 "What bots and agents on this environment may do without asking you." = "この環境のボットとエージェントが確認なしでできる操作です。";
 "What each tool may do" = "ツールごとの権限";
 "What it did" = "実行履歴";

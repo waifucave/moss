@@ -876,6 +876,8 @@
 "Down" = "Down";
 "Down arrow" = "Down arrow";
 "Download" = "Download";
+"Download again" = "Download again";
+"Download now" = "Download now";
 "Download the local model ({0}) on {1}?" = "Download the local model ({0}) on {1}?";
 "Download the local model (%@) on %@?" = "Download the local model (%1$@) on %2$@?";
 "Download the local model (%@) on %lld?" = "Download the local model (%1$@) on %2$lld?";
@@ -1132,6 +1134,7 @@
 "Getting ready to move to %lld" = "Getting ready to move to %1$lld";
 "Getting your language ready" = "Getting your language ready";
 "GitHub" = "GitHub";
+"GitHub can't be reached now. MOSS tries again by itself." = "GitHub can't be reached now. MOSS tries again by itself.";
 "GitHub repositories" = "GitHub repositories";
 "Give back" = "Give back";
 "Give this session another name" = "Give this session another name";
@@ -1288,6 +1291,7 @@
 "It may have been moved, or your environment can’t be reached." = "It may have been moved, or your environment can’t be reached.";
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
+"It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";
 "It wasn't deleted. Try again." = "It wasn't deleted. Try again.";
 "It wasn't removed. Try again." = "It wasn't removed. Try again.";
 "It wasn't saved. Try again." = "It wasn't saved. Try again.";
@@ -1769,6 +1773,7 @@
 "Not moved." = "Not moved.";
 "Not now" = "Not now";
 "Not offered" = "Not offered";
+"Not on this environment" = "Not on this environment";
 "Not paired" = "Not paired";
 "Not priced" = "Not priced";
 "Not reachable now" = "Not reachable now";
@@ -2659,6 +2664,7 @@
 "Starts as a copy of your conversation. {0} tells you only what matters." = "Starts as a copy of your conversation. {0} tells you only what matters.";
 "Starts as a copy of your conversation. %@ tells you only what matters." = "Starts as a copy of your conversation. %1$@ tells you only what matters.";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "Starts as a copy of your conversation. %1$lld tells you only what matters.";
+"Starts by itself in a few minutes" = "Starts by itself in a few minutes";
 "Starts things by itself" = "Starts things by itself";
 "Starts with the words above alone. {0} tells you only what matters." = "Starts with the words above alone. {0} tells you only what matters.";
 "Starts with the words above alone. %@ tells you only what matters." = "Starts with the words above alone. %1$@ tells you only what matters.";
@@ -2804,6 +2810,7 @@
 "The approval lapsed; the command didn't run." = "The approval lapsed; the command didn't run.";
 "The apps your bots ask to use show up here." = "The apps your bots ask to use show up here.";
 "The bar holds 4 sessions. Remove one to add another." = "The bar holds 4 sessions. Remove one to add another.";
+"The battery is low. It waits for the charger." = "The battery is low. It waits for the charger.";
 "The bot is made on {0} and its conversation opens here." = "The bot is made on {0} and its conversation opens here.";
 "The bot is made on %@ and its conversation opens here." = "The bot is made on %1$@ and its conversation opens here.";
 "The bot is made on %lld and its conversation opens here." = "The bot is made on %1$lld and its conversation opens here.";
@@ -3258,6 +3265,7 @@
 "What" = "What";
 "What Always would keep" = "What Always would keep";
 "What a bot or a session with no model of its own runs on." = "What a bot or a session with no model of its own runs on.";
+"What arrived isn't the right file, so it was thrown away." = "What arrived isn't the right file, so it was thrown away.";
 "What bots and agents on this environment may do without asking you." = "What bots and agents on this environment may do without asking you.";
 "What each tool may do" = "What each tool may do";
 "What it did" = "What it did";
