@@ -25,7 +25,7 @@
       { "spot": "file.view", "id": "view-whiteboard", "extensions": ["whiteboard"], "component": "WhiteboardView" },
       { "spot": "panel", "id": "datapage", "key": "datapage", "title": "Data page", "icon": "assets/datapage.svg", "component": "DataPanel" },
       { "spot": "file.open", "id": "open-data", "title": "Data page", "extensions": ["datapage", "csv", "json", "sqlite", "sqlite3", "db"], "component": "DataOpen" },
-      { "spot": "file.edit", "id": "edit-data", "title": "Data page", "extensions": ["datapage"], "makes": "datapage", "component": "DataEdit" },
+      { "spot": "file.edit", "id": "edit-data", "title": "Data page", "extensions": ["datapage", "csv", "json", "sqlite", "sqlite3", "db"], "makes": "datapage", "component": "DataEdit" },
       { "spot": "file.view", "id": "view-data", "extensions": ["datapage"], "component": "DataView" }
     ]
   }

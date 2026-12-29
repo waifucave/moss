@@ -1337,6 +1337,8 @@ export class MossEngine {
         this.listed.host = true;
         this.hostHeard(e);
         return;
+      case "plugin_ui_changed":
+      case "plugin_removed":
       case "plugin_changed":
       case "plugin_point_changed":
         // A plugin on, off or changed may change who fills the voice point or which command holds the key, and which

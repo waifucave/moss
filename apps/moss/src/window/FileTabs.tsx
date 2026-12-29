@@ -2,12 +2,12 @@ import { windowText } from "./window-text";
 // Files in the window's top bar: a file pressed in a conversation opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
 import { shortName } from "./fileName";
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { kitText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { fileSign } from "./fileSign";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
-import { editing } from "./editor/Deck";
+import { Catalogue, editing } from "./editor/Deck";
 import { FileView } from "./SideStrip";
 import type { Attachment, ShownFile } from "../shared/view";
 
@@ -111,6 +111,7 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
 /** The file in front, as large as the page. */
 export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell and the strip's button. */ corner?: ReactNode; /** The cards of other bots that wait. */ strip?: ReactNode }) {
   const [failed, setFailed] = useState<string>();
+  const catalog = useContext(Catalogue);
   const file = shownFile(open), { bot, seq, n } = file;
   const act = bridge().openShown !== undefined ? (action: "open" | "reveal") => bridge().openShown!(file, action)
     : seq !== undefined && n !== undefined && bridge().openReplyFile !== undefined ? (action: "open" | "reveal") => bridge().openReplyFile!(bot, seq, n, action) : undefined;
@@ -119,8 +120,8 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {!editing(open) && <FileView key={open.key} bare bot={open.bot} file={open.file} />}
-      {editing(open) || act === undefined ? null : <div className="file-page__does">
+      {!editing(open, catalog) && <FileView key={open.key} bare bot={open.bot} file={open.file} />}
+      {editing(open, catalog) || act === undefined ? null : <div className="file-page__does">
         <button type="button" className="round-button" aria-label={windowText("moss.bots.openInItsOwnApp")} title={windowText("moss.bots.openInItsOwnApp")} onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
         <button type="button" className="round-button" aria-label={windowText("moss.bots.showInFolder")} title={windowText("moss.bots.showInFolder")} onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
         {failed !== undefined ? <p role="alert">{failed}</p> : null}

@@ -659,6 +659,7 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  editorCatalogue?(): Promise<import("./editors").EditorCatalogue>;
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
@@ -874,7 +875,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
-  editorOpen: "none", editorClose: "none",
+  editorCatalogue: "none", editorOpen: "none", editorClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",

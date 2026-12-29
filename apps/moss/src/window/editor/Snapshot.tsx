@@ -1,20 +1,14 @@
 import { useLayoutEffect, useState, type ComponentType } from "react";
-import { DocumentsView, SheetsView, SlidesView } from "../../../../../plugins/office/client";
-import { DesignView, PhotoView, VectorView, PdfView } from "../../../../../plugins/creative/client";
-import { WhiteboardView, DataView } from "../../../../../plugins/whiteboard/client";
 import type { ViewPiece, ViewProps } from "../../../../../vendor/craft/view";
 import { extensionOf, type EditorInfo } from "../../shared/editors";
 import { windowText } from "../../shared/window-words";
 
-const views: Record<string, ComponentType<{ props: ViewProps }>> = {
-  DocumentsView, SheetsView, SlidesView, DesignView, PhotoView, VectorView, PdfView, WhiteboardView, DataView,
-};
+export type Viewer = ComponentType<{ props: ViewProps }>;
 
 // Kept files use the same read-only views as Code. Give those the piece they ask for, never a writable path.
-export function Snapshot({ info }: { info: EditorInfo }) {
+export function Snapshot({ info, View }: { info: EditorInfo; View?: Viewer }) {
   const [piece, setPiece] = useState<ViewPiece>();
   const [failed, setFailed] = useState(false);
-  const View = views[info.component.replace(/Edit$/, "View")];
   const extension = extensionOf(info.name);
   useLayoutEffect(() => {
     if (!info.preview) return;

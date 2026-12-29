@@ -1,41 +1,65 @@
-// The same Make entries as Code's Library, plus file types that Code opens from its Files panel.
-import office from "../../../../plugins/office/moss.json" with { type: "json" };
-import creative from "../../../../plugins/creative/moss.json" with { type: "json" };
-import boards from "../../../../plugins/whiteboard/moss.json" with { type: "json" };
-import media from "../../../../plugins/media/moss.json" with { type: "json" };
-import { APPS } from "../../../../plugins/creative/shared/apps";
-
-export interface Editor {
+// Only the active entries of plugin.ui reach the Library. The page sees this
+// catalogue, never the plugins' disk roots or an editor's file grants.
+interface FilePart {
   plugin: string;
   ref: string;
   component: string;
+  isolated?: boolean;
+}
+export interface Editor extends FilePart {
+  spot: string;
   fields: { title: string; extensions: string[]; makes?: string };
 }
+export interface EditorCatalogue {
+  editors: Editor[];
+  viewers: (FilePart & { fields: { extensions: string[] } })[];
+}
 
-export const editors: Editor[] = [office, creative, boards, media].flatMap(({ id, contributes }) =>
-  contributes.ui.flatMap((entry): Editor[] => {
-    const video = id === "media" && entry.spot === "file.open";
-    if ((!video && entry.spot !== "file.edit") || !("extensions" in entry) || !entry.extensions) return [];
-    const component = video ? (entry.id === "open-video" ? "VideoEdit" : "MotionEdit") : entry.component;
-    if (!component || !entry.title) return [];
-    const extensions = component === "PhotoEdit" ? [...APPS.find(a => a.id === "photocraft")!.opens]
-      : component === "DataEdit" ? boards.contributes.ui.find(e => e.id === "open-data")!.extensions! : entry.extensions;
-    return [{ plugin: id, ref: id + "#" + entry.id, component,
-      fields: { title: entry.title, extensions, ...("makes" in entry && entry.makes ? { makes: entry.makes } : {}) } }];
-  }));
+type Offer = { pluginId: string; capabilities?: readonly string[]; isolated?: boolean; ui: readonly Record<string, unknown>[] };
 
-// Leave native image, text and media previews alone. For packaged formats use the plugin's own file.view.
-export const viewers = [office, creative, boards].flatMap(manifest => manifest.contributes.ui.flatMap(entry =>
-  entry.spot === "file.view" && "extensions" in entry && entry.extensions
-    ? [{ ref: manifest.id + "#" + entry.id, fields: { extensions: entry.extensions.filter(e => e !== "svg") } }]
-    : []));
+export function editorCatalogue(plugins: readonly Offer[], language = "en"): EditorCatalogue {
+  const editors: EditorCatalogue["editors"] = [], openers: Editor[] = [], viewers: EditorCatalogue["viewers"] = [];
+  for (const { pluginId: plugin, capabilities, isolated, ui } of plugins) {
+    if (!capabilities?.includes("files")) continue;
+    for (const entry of ui) {
+      const { id, spot, component, title, makes } = entry;
+      if (entry.hide || typeof id !== "string" || typeof component !== "string" || !Array.isArray(entry.extensions)) continue;
+      const extensions = entry.extensions.filter((e): e is string => typeof e === "string");
+      if (!extensions.length) continue;
+      const part = { plugin, ref: plugin + "#" + id, component, isolated };
+      if (spot === "file.view") {
+        // Leave native SVG previews in place.
+        viewers.push({ ...part, fields: { extensions: extensions.filter(e => e !== "svg") } });
+      } else if (spot === "file.edit" || spot === "file.open") {
+        const names = title as Record<string, string> | undefined;
+        const text = typeof title === "string" ? title : names?.[language] ?? names?.[language.split("-")[0]!] ?? names?.en;
+        if (!text) continue;
+        const fields = { title: text, extensions, ...(spot === "file.edit" && typeof makes === "string" ? { makes } : {}) };
+        const editor = { ...part, fields, spot };
+        (spot === "file.edit" ? editors : openers).push(editor);
+      }
+    }
+  }
+  // Prefer editing in place over asking the plugin to open its own panel.
+  for (const opener of openers) {
+    const extensions = opener.fields.extensions.filter(ext => !editors.some(e => e.fields.extensions.includes(ext)));
+    if (extensions.length) editors.push({ ...opener, fields: { ...opener.fields, extensions } });
+  }
+  return { editors, viewers };
+}
 
-export const extensionOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
-export const editorOf = (name: string) => editors.find(e => e.fields.extensions.includes(extensionOf(name)));
+export const extensionOf = (name: string) => /\.([a-z0-9+_-]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+export const findEditor = (editors: readonly Editor[], name: string) => editors.find(e => e.fields.extensions.includes(extensionOf(name)));
 
 export interface EditorInfo {
   id: string;
   component: string;
+  viewer?: string;
+  entryId: string;
+  locale: import("@waifucave/moss-plugin-sdk/ui/bridge").StringTable;
+  module: string;
+  css: string[];
+  spot: string;
   plugin: string;
   name: string;
   path?: string;

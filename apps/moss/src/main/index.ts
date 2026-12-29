@@ -7,7 +7,7 @@ import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`. Its fixed top page never mounts a plugin.
-// Built-in editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
+// Installed editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
@@ -1255,6 +1255,7 @@ function wireBridge(): void {
     return page === undefined ? undefined : pages.add(page);
   });
   editors.wire();
+  handle("moss:editor-catalogue", () => editors.catalogue(lastLanguage ?? "en"));
   handle("moss:editor-open", (_w, a) => editors.open(a.file, a.mode, lastLanguage ?? "en"));
   on("moss:editor-close", (_w, a) => { if (typeof a.src === "string") editors.drop(a.src); });
   handle("moss:file-look", async (_w, a) => {

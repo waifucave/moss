@@ -258,7 +258,15 @@
         "id": "edit-photo",
         "title": "Photo",
         "extensions": [
-          "psd"
+          "psd",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "gif"
         ],
         "component": "PhotoEdit"
       },

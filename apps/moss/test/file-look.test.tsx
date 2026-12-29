@@ -12,7 +12,8 @@ afterEach(cleanup);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 
 test("two same-named chat files keep separate editors across tab switches and release only the closed one", async () => {
-  const { EditorDeck } = await import("../src/window/editor/Deck");
+  const { sample } = await import("./editor-sample");
+  const { EditorDeck, Catalogue } = await import("../src/window/editor/Deck");
   const { sentFile, useFileTabs } = await import("../src/window/FileTabs");
   let tabs!: ReturnType<typeof useFileTabs>;
   const asked: number[] = [], closed: string[] = [];
@@ -20,7 +21,7 @@ test("two same-named chat files keep separate editors across tab switches and re
     editorOpen: async (file: ShownFile) => { asked.push(file.seq!); return "moss-editor://document-" + file.seq + "/"; },
     editorClose: (src: string) => closed.push(src),
   };
-  function Host() { tabs = useFileTabs(); return h(EditorDeck, { tabs }); }
+  function Host() { tabs = useFileTabs(); return h(Catalogue.Provider, { value: sample }, h(EditorDeck, { tabs })); }
   const r = render(h(Host));
   const file = (seq: number) => sentFile("maple", { name: "Budget.xlsx", kind: "file", n: 1, seq });
   await act(async () => tabs.open(file(2)));

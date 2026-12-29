@@ -1,5 +1,18 @@
 import { expect, test } from "bun:test";
-import { editors, editorOf, viewers } from "../src/shared/editors";
+import { editorCatalogue, findEditor } from "../src/shared/editors";
+import { sample } from "./editor-sample";
+const { editors, viewers } = sample;
+const editorOf = (name: string) => findEditor(editors, name);
+
+test("an installed editor and viewer declare their own components and extensions", () => {
+  const ui = [{ spot: "file.edit", id: "make", title: "Map", component: "Draw", extensions: ["atlas"], makes: "atlas" },
+    { spot: "file.view", id: "look", component: "Map", extensions: ["atlas"] }];
+  const catalog = editorCatalogue([{ pluginId: "maps", ui, capabilities: ["files"] }, { pluginId: "empty", ui: [], capabilities: ["files"] }]);
+  expect(catalog.editors.map(e => e.ref)).toEqual(["maps#make"]);
+  expect(findEditor(catalog.editors, "World.atlas")?.component).toBe("Draw");
+  expect(catalog.viewers.map(e => e.ref)).toEqual(["maps#look"]);
+  expect(editorCatalogue([{ pluginId: "reader", ui, capabilities: [] }])).toEqual({ editors: [], viewers: [] });
+});
 
 test("the bots' Library offers the same seven new file kinds as Code", () => {
   expect(editors.flatMap(e => e.fields.makes ?? []).sort()).toEqual(["datapage", "docx", "figcraft", "pptx", "svg", "whiteboard", "xlsx"]);
