@@ -215,3 +215,14 @@ for (const [ext, text] of [["csv", input], ["json", '[{"Title":"Coast","Copies":
     expect(view.container.textContent).toContain("Coast");
   });
 }
+
+test("a kept Japanese Excel CSV shows Shift_JIS headings and rows", async () => {
+  const data = Buffer.from([0x95,0x69,0x96,0xbc,0x2c,0x90,0x94,0x97,0xca,10,0x82,0xe8,0x82,0xf1,0x82,0xb2,0x2c,51,10]);
+  let ask = 0;
+  const props = { id: "kept", name: "Fruit.csv", extension: "csv", onNeed: (_: string, n: number) => { ask = n; } };
+  const view = render(<DataView props={props} />);
+  view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: data.toString("base64") } }} />);
+  await act(() => settle());
+  expect(view.container.textContent).toContain("品名");
+  expect(view.container.textContent).toContain("りんご");
+});
