@@ -288,7 +288,7 @@ test("a folder that takes too long to read has no point, and the next message do
 test("a lock left by a reading that was stopped is no obstacle", async () => {
   const s = setup();
   await s.points.keep("s_1", s.dir, "Hello");
-  writeFileSync(join(s.dir, "..", "..", "moss", "run", "points", "s_1", "index.lock"), "");
+  writeFileSync(join(s.dir, "..", "..", "moss", "run", "points", "s_1", "index-timed.lock"), "");
   await s.points.keep("s_1", s.dir, "Again");
   expect((await s.points.list("s_1", s.dir))!.map((p) => p.text)).toEqual(["Again", "Hello"]);
 });
@@ -433,6 +433,53 @@ test("a link git ignores, where a file's folder was, stays with what it leads to
   expect([lstatSync(join(s.dir, "d")).isSymbolicLink(), s.read("kept/there.txt")]).toEqual([true, "mine\n"]);
 });
 
+test.skipIf(process.platform === "win32")("a disk that is full at the last step isn't said to have done nothing, and the agent hears of the files", async () => {
+  // (Not on Windows: git's stand-in is a shell script.)
+  const s = setup(), bin = join(s.userHome, "bin"), path = process.env.PATH!;
+  await s.points.keep("s_1", s.dir, "Work");
+  s.write("a.txt", "A\n");
+  s.write("new", "new\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" update-index "*) echo "fatal: Out of diskspace" >&2; exit 128 ;; esac\nexec "${Bun.which("git", { PATH: path })}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${path}`;
+  try { await expect(s.points.back("s_1", s.dir, point!.id, look.now)).rejects.toThrow("The disk is full, so not every file could be put back."); }
+  finally { process.env.PATH = path; }
+  expect([s.back, s.read("a.txt"), s.read("new")]).toEqual([["s_1"], "one\ntwo\n", undefined]);
+});
+
+test("a session begun before the index's time was kept reads its folder anew, and its earlier points still go back", async () => {
+  const s = setup();
+  await s.points.keep("s_1", s.dir, "One");
+  const at = join(s.points.deps.home, "run", "points", "s_1");
+  renameSync(join(at, "index-timed"), join(at, "index"));
+  s.write("a.txt", "two\n");
+  await s.points.keep("s_1", s.dir, "Two");
+  expect(existsSync(join(at, "index"))).toBe(false);
+  const point = (await s.points.list("s_1", s.dir))!.at(-1)!, look = await s.points.look("s_1", s.dir, point.id);
+  await s.points.back("s_1", s.dir, point.id, look.now);
+  expect(s.read("a.txt")).toBe("one\ntwo\n");
+});
+
+test("on a disk that tells letters apart, an ignored link stays when one of the same name in other letters goes", async () => {
+  const s = setup();
+  s.write("D/x.txt", "x\n");
+  if (existsSync(join(s.dir, "d"))) return expect(existsSync(join(s.dir, "d", "x.txt"))).toBe(true);
+  await s.points.keep("s_1", s.dir, "Move it");
+  rmSync(join(s.dir, "D"), { recursive: true });
+  s.write("kept/there.txt", "mine\n");
+  s.write(".gitignore", "kept/\n/D\n");
+  symlinkSync("kept", join(s.dir, "D"));
+  symlinkSync("kept", join(s.dir, "d"));
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([[".gitignore", "changes"], ["d", "goes"]]);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect(lstatSync(join(s.dir, "D")).isSymbolicLink()).toBe(true);
+});
+
+// (Not on Windows: there a folder that is read only still takes new files.)
 test.skipIf(process.platform === "win32")("where not every file can be written, it says so and where the files as they were are", async () => {
   const s = setup();
   s.write("d/a", "a\n");
@@ -471,6 +518,50 @@ test("a new repository inside, a file that can't be read and git's own warning o
   expect([s.read("a.txt"), s.read("inner/f"), s.read("closed")]).toEqual(["one\ntwo\n", "f\n", "closed\n"]);
 });
 
+test("where only some of the repository's files are checked out, a new file beside the others is kept and goes back too; the others stay out", async () => {
+  const s = setup();
+  s.write("in/x", "x\n");
+  s.write("out/y", "y\n");
+  git(s.dir, "add", "-A"); git(s.dir, "commit", "-q", "-m", "more"); git(s.dir, "sparse-checkout", "set", "in");
+  s.write("out/new", "new\n");
+  await s.points.keep("s_1", s.dir, "Go on");
+  s.write("out/new", "changed\n");
+  s.write("in/x", "changed\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([["in/x", "changes"], ["out/new", "changes"]]);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect([s.read("in/x"), s.read("out/new"), s.read("out/y")]).toEqual(["x\n", "new\n", undefined]);
+});
+
+// (Not on Windows: its files have no such mark.)
+test.skipIf(process.platform === "win32")("a file only the person may open comes back so, changed or gone meanwhile, also from a point after the one that read it", async () => {
+  const s = setup();
+  for (const f of ["changed.env", "gone.env"]) { s.write(f, "PLACE=garden\n"); chmodSync(join(s.dir, f), 0o600); }
+  await s.points.keep("s_1", s.dir, "One");
+  await s.points.keep("s_1", s.dir, "Two");
+  s.write("changed.env", "PLACE=pond\n");
+  rmSync(join(s.dir, "gone.env"));
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  for (const f of ["changed.env", "gone.env"]) expect([s.read(f), statSync(join(s.dir, f)).mode & 0o777]).toEqual(["PLACE=garden\n", 0o600]);
+});
+
+// (Not on Windows: git's stand-in is a shell script.)
+test.skipIf(process.platform === "win32")("with a git from before 2.31, which says an option it doesn't know as if it were an answer", async () => {
+  const s = setup(), bin = join(s.userHome, "bin"), path = process.env.PATH!;
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" --path-format=absolute "*) echo "--path-format=absolute" ;; esac\nexec "${Bun.which("git", { PATH: path })}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    mkdirSync(join(s.dir, "part"));
+    await s.points.keep("s_1", join(s.dir, "part"), "Go on");
+    expect((await s.points.list("s_1", join(s.dir, "part")))?.map((p) => p.text)).toEqual(["Go on"]);
+  } finally { process.env.PATH = path; }
+});
+
+// (Not on Windows: no name there holds a colon.)
 test.skipIf(process.platform === "win32")("a folder with a colon in its name goes back as any other", async () => {
   const s = setup(), dir = join(s.userHome, "A:B");
   renameSync(s.dir, dir);

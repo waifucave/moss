@@ -725,6 +725,20 @@ describe("the composer entry", () => {
     expect(screen.getByText("An agent works in that folder.")).toBeTruthy();
   });
 
+  test("a folder on a commit alone: the pill says so, and its menu makes a branch from here", async () => {
+    const { core } = await mount({ ...CODING, branch: undefined, repository: "acme/moss" } as SessionView, { calls: {
+      "session.context": () => null, "session.branches": () => ({ branches: [{ name: "main" }] }), "session.switchBranch": ({ branch }: { branch: string }) => ({ branch }),
+    } as never });
+    fireEvent.click(screen.getByRole("button", { name: "No branch" }));
+    await act(() => settle());
+    expect(screen.queryByRole("menuitem", { name: "Copy branch name" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Switch branch" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "keep-it" } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "New branch keep-it" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params)).toEqual([{ id: "code-1", branch: "keep-it", create: true }]);
+  });
+
   describe("the slash menu", () => {
     const ECHO: SlashCommand = { name: "echo.say", pluginId: "echo", pluginName: "Echo", description: "Says it back", args: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, scope: "both", own: false };
     const MINE: SlashCommand = { name: "alpha.wave", pluginId: "alpha", pluginName: "Alpha", description: "Waves", own: true };
