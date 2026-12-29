@@ -433,10 +433,12 @@ const installs = new InstallGate({
   changed: () => updateRow.changed(),
   stopApp: () => leaveApp(),
   daemonGone: () => noEngine(),
-  engineDown: async () => (updateConsent.given || unsavedPanels().length === 0) && await noEngine(1_000),
+  engineDown: () => noEngine(1_000),
+  unsavedHere: () => !updateConsent.given && unsavedPanels().length > 0,
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   began: (version) => attempts.began(version),
+  notBegun: (version) => attempts.notBegun(version),
   // The app's side is down and no install came: start again (the pair comes back with it), or end a Quit with an error.
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
@@ -1532,7 +1534,7 @@ async function ready(): Promise<void> {
       log,
       onReady: (version) => {
         // Once for a version: each check says a downloaded one again, and it may wait for days.
-        if (installs.ready !== version) say(attempts.failed(version) > 0 ? "failed" : "ready", version);
+        if (installs.ready !== version) say(attempts.cameToNothing(version) ? "failed" : "ready", version);
         updateNews.downloaded(version);
         void installs.downloaded(version);
       },

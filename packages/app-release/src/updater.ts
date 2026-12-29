@@ -115,7 +115,9 @@ export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: stri
         let signature: string | undefined;
         try {
           signature = (await within(target.request({ ...options, path: `${options.path!.split("?")[0]}${SIGNATURE_SUFFIX}` }, token), token, answerMs)) ?? undefined;
-        } catch {
+        } catch (err) {
+          // Refused either way. A server that can't be reached is said as that, not as a release without its signature.
+          if (isOfflineError(err)) throw err;
           signature = undefined;
         }
         const bytes = new TextEncoder().encode(text ?? "");
@@ -302,9 +304,13 @@ export interface InstallGateDeps {
   mayTry?(version: string): boolean;
   /** An install of this version starts now. */
   began?(version: string): void;
-  /** Whether no engine runs (nothing answers, its process has ended) and nothing of the person's is unsaved here: then nothing can be cut off, and
-   *  the update may be the one that mends an engine which doesn't start. Asked only after it couldn't be asked for a while. */
+  /** Whether no engine runs (nothing answers, its process has ended): then no work of its can be cut off, and the update may be the one that mends
+   *  an engine which doesn't start. Asked only after it couldn't be asked for a while. */
   engineDown?(): Promise<boolean>;
+  /** Whether something of the person's is unsaved in this app, which an engine that is down can't say. */
+  unsavedHere?(): boolean;
+  /** The engine didn't finish stopping, so this install never began: the wait before the next try stays, but it isn't told as a failed install. */
+  notBegun?(version: string): void;
 }
 
 /** When a downloaded update installs: at the person's press or their Quit, and by itself at the daemon's first idle moment (`away`). */
@@ -349,7 +355,10 @@ export class InstallGate {
   /** An update finished downloading: ask now, then every `pollMs`, until an idle moment installs it. */
   downloaded(version: string): Promise<void> {
     if (this.#stopped || this.#installing) return Promise.resolve();
-    if (this.#ready !== version) this.#generation++;
+    if (this.#ready !== version) {
+      this.#generation++;
+      this.#unpress();
+    }
     this.#ready = version;
     if (!this.#pressed) this.#stands({ kind: "ready" });
     this.#stopPolling ??= this.d.every(this.pollMs, () => void this.check());
@@ -366,13 +375,14 @@ export class InstallGate {
   }
 
   /** A newer release than the downloaded one is being fetched, and its download takes the older one's place on the disk: there is nothing to
-   *  install until it is here. A press holds for the newer one. */
+   *  install until it is here. A press was for the version it named: the newer one is offered afresh. */
   newer(version: string): void {
     if (this.#ready === undefined || this.#ready === version || this.#installing) return;
     this.d.log(`updater: ${version} takes the place of ${this.#ready}`);
     this.#ready = undefined;
     this.#generation++;
-    this.#stands(this.#pressed ? { kind: "waiting", busy: [] } : { kind: "none" });
+    this.#unpress();
+    this.#stands({ kind: "none" });
   }
 
   /** Nothing is offered any more (the release was taken back, or the person changed the channel): there is nothing to install. */
@@ -430,6 +440,17 @@ export class InstallGate {
         const down = this.#unanswered >= (this.#pressed ? NO_ANSWER_PRESSED_POLLS : NO_ANSWER_POLLS) && await this.d.engineDown?.().catch(() => false) === true;
         if (stale()) return;
         if (!down) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
+        if (this.d.unsavedHere?.() === true) {
+          // By itself it never goes over that; after a press it is the one question, as when the engine names it.
+          if (!this.#pressed || this.d.unsavedMayGo === undefined) return;
+          asked = await this.d.unsavedMayGo();
+          if (stale()) return;
+          if (!asked) {
+            this.#unpress();
+            this.#stands({ kind: "ready" });
+            return this.d.log("updater: the person kept the app open; the update waits");
+          }
+        }
         this.d.log("updater: no engine runs, so nothing can be cut off");
         await this.#install(true, false);
         return;
@@ -467,7 +488,10 @@ export class InstallGate {
     this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);
     this.d.stopApp();
-    if (!(await this.d.daemonGone().catch(() => false))) return this.d.recover(relaunch, "the engine didn't finish stopping");
+    if (!(await this.d.daemonGone().catch(() => false))) {
+      this.d.notBegun?.(this.#ready!);
+      return this.d.recover(relaunch, "the engine didn't finish stopping");
+    }
     let started = false;
     try {
       started = this.d.install(relaunch);

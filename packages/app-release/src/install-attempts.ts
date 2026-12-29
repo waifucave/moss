@@ -8,7 +8,7 @@ import { join } from "node:path";
 /** How long after an install that came to nothing the app waits before it tries the same version again by itself: the first time, then each time. */
 export const TRY_AGAIN_MS = 60 * 60_000, TRY_AGAIN_LATER_MS = 24 * 60 * 60_000;
 
-interface Attempt { from: string; to: string; tries: number; at: number }
+interface Attempt { from: string; to: string; tries: number; at: number; /** The engine didn't stop, so nothing was installed. */ notBegun?: true }
 
 export class InstallAttempts {
   constructor(private readonly home: string, private readonly program: "moss" | "code", private readonly current: string,
@@ -35,7 +35,22 @@ export class InstallAttempts {
 
   /** An install of `version` starts now. Never throws. */
   began(version: string): void {
-    const text = `${JSON.stringify({ from: this.current, to: version, tries: this.failed(version) + 1, at: this.now() } satisfies Attempt)}\n`;
+    this.#write({ from: this.current, to: version, tries: this.failed(version) + 1, at: this.now() });
+  }
+
+  /** The one that just began never came to its install. */
+  notBegun(version: string): void {
+    const a = this.#read();
+    if (a !== undefined && a.from === this.current && a.to === version) this.#write({ ...a, notBegun: true });
+  }
+
+  /** Whether the last install of `version` was started and came to nothing: what the person is told. */
+  cameToNothing(version: string): boolean {
+    return this.failed(version) > 0 && this.#read()?.notBegun !== true;
+  }
+
+  #write(attempt: Attempt): void {
+    const text = `${JSON.stringify(attempt)}\n`;
     try {
       mkdirSync(this.home, { recursive: true });
       writeFileSync(`${this.#path}.tmp`, text, { mode: 0o600 });

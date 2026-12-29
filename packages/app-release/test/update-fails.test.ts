@@ -35,6 +35,18 @@ describe("an install that came to nothing", () => {
     expect(start("1.0.0").failed("1.1.0")).toBe(0);
   });
 
+  test("an engine that was slow to stop isn't told as a failed install, and still isn't tried again at once", async () => {
+    const attempts = new InstallAttempts(home(), "moss", "1.0.0");
+    const g = new InstallGate({
+      status: async () => ({ idle: true, busy: [] }), apply: async () => "now", exiting: async () => true, stopApp: () => {}, daemonGone: async () => false,
+      install: () => true, recover: () => {}, after: () => {}, every: () => () => {}, log: () => {},
+      began: (v) => attempts.began(v), notBegun: (v) => attempts.notBegun(v),
+    });
+    await g.downloaded("1.1.0");
+    expect([attempts.cameToNothing("1.1.0"), attempts.mayTry("1.1.0")]).toEqual([false, false]);
+    attempts.began("1.1.0");
+    expect(attempts.cameToNothing("1.1.0")).toBe(true);
+  });
   test("restarts the app once, not for ever: each start finds the same download and an idle engine", async () => {
     const h = home();
     let installs = 0, starts = 0;
@@ -70,12 +82,13 @@ describe("an install that came to nothing", () => {
 });
 
 describe("an engine that doesn't start", () => {
-  function gate(down: () => boolean) {
+  function gate(down: () => boolean, unsaved?: { yes: boolean }) {
     const did: string[] = [], ticks = new Map<number, () => void>();
     const g = new InstallGate({
       status: async () => undefined, apply: async () => { did.push("apply"); return undefined; }, exiting: async () => { did.push("exiting"); return false; },
       stopApp: () => {}, daemonGone: async () => true, install: (relaunch) => { did.push(relaunch ? "install, then start" : "install"); return true; }, recover: () => {},
       after: () => {}, every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; }, log: () => {}, engineDown: async () => down(),
+      ...(unsaved ? { unsavedHere: () => true, unsavedMayGo: async () => { did.push("asks"); return unsaved.yes; } } : {}),
     });
     const poll = async (ms: number, times: number) => { for (let i = 0; i < times; i++) { ticks.get(ms)?.(); await settle(); } };
     return { g, did, poll };
@@ -93,6 +106,22 @@ describe("an engine that doesn't start", () => {
     await pressed.poll(PRESSED_POLL_MS, 4);
     expect(pressed.did).toEqual(["install, then start"]);
   });
+  test("with unsaved work in the app a press asks the one question, and by itself it never goes over it", async () => {
+    const alone = gate(() => true, { yes: true });
+    await alone.g.downloaded("1.1.0");
+    await alone.poll(IDLE_POLL_MS, 12);
+    expect(alone.did).toEqual([]);
+    const no = gate(() => true, { yes: false });
+    await no.g.downloaded("1.1.0");
+    await no.g.press();
+    await no.poll(PRESSED_POLL_MS, 6);
+    expect([no.did, no.g.stand.kind]).toEqual([["asks"], "ready"]);
+    const yes = gate(() => true, { yes: true });
+    await yes.g.downloaded("1.1.0");
+    await yes.g.press();
+    await yes.poll(PRESSED_POLL_MS, 6);
+    expect(yes.did).toEqual(["asks", "install, then start"]);
+  });
   test("one that runs and only doesn't answer is never installed over", async () => {
     const h = gate(() => false);
     await h.g.downloaded("1.1.0");
@@ -103,32 +132,47 @@ describe("an engine that doesn't start", () => {
   });
 });
 
-test("a newer release found while one waits: the older download is gone, so nothing installs until the newer one is here; a press holds for it", async () => {
-  let busy = true;
-  const did: string[] = [], tick = new Map<number, () => void>(), stands: string[] = [];
-  const g = new InstallGate({
-    status: async () => ({ idle: !busy, busy: busy ? ["turns:1"] : [] }), apply: async () => "now", exiting: async () => true, stopApp: () => {}, daemonGone: async () => true,
-    install: () => { did.push(`install ${g.ready}`); return true; }, recover: () => {}, after: () => {}, log: () => {}, changed: (s) => { stands.push(s.kind); },
-    every: (ms, fn) => { tick.set(ms, fn); return () => { tick.delete(ms); }; },
+describe("a newer release found while one waits: the older download is gone", () => {
+  function gate() {
+    const now = { busy: true }, did: string[] = [], ticks = new Map<number, () => void>();
+    const g = new InstallGate({
+      status: async () => ({ idle: !now.busy, busy: now.busy ? ["turns:1"] : [] }), apply: async () => "now", exiting: async () => true, stopApp: () => {}, daemonGone: async () => true,
+      install: () => { did.push(`install ${g.ready}`); return true; }, recover: () => {}, after: () => {}, log: () => {}, away: () => false,
+      every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; },
+    });
+    const poll = async () => { for (const fn of [...ticks.values()]) fn(); await settle(); };
+    return { g, now, did, poll };
+  }
+  test("nothing is offered until the newer one is here, and an old press never installs it", async () => {
+    const h = gate();
+    await h.g.downloaded("1.1.0");
+    h.g.newer("1.1.0");
+    expect(h.g.ready).toBe("1.1.0");
+    await h.g.press();
+    expect(h.g.stand.kind).toBe("waiting");
+    h.g.newer("1.2.0");
+    expect(h.g.stand.kind).toBe("none");
+    h.now.busy = false;
+    await h.poll();
+    await h.g.press();
+    await h.g.downloaded("1.2.0");
+    await h.poll();
+    expect([h.did, h.g.stand.kind]).toEqual([[], "ready"]);
+    await h.g.press();
+    expect(h.did).toEqual(["install 1.2.0"]);
   });
-  await g.downloaded("1.1.0");
-  g.newer("1.1.0");
-  expect(g.ready).toBe("1.1.0");
-  g.newer("1.2.0");
-  expect(g.stand.kind).toBe("none");
-  busy = false;
-  await g.press();
-  tick.get(IDLE_POLL_MS)?.();
-  await settle();
-  expect(did).toEqual([]);
-  busy = true;
-  await g.downloaded("1.2.0");
-  await g.press();
-  g.newer("1.3.0");
-  expect(g.stand).toEqual({ kind: "waiting", busy: [] });
-  busy = false;
-  await g.downloaded("1.3.0");
-  expect(did).toEqual(["install 1.3.0"]);
+  test("its download fails and the person goes back to stable: nothing waits, and a later release is offered, not installed", async () => {
+    const h = gate();
+    await h.g.downloaded("1.1.0");
+    await h.g.press();
+    h.g.newer("1.2.0");
+    h.g.gone();
+    expect(h.g.stand.kind).toBe("none");
+    h.now.busy = false;
+    await h.g.downloaded("1.3.0");
+    await h.poll();
+    expect([h.did, h.g.stand.kind]).toEqual([[], "ready"]);
+  });
 });
 
 describe("the update server", () => {
@@ -138,6 +182,11 @@ describe("the update server", () => {
     const err = await executor.request({ path: "/waifucave/moss/releases.atom" }, { cancel: () => { cancelled = true; } }).then(() => undefined, (e: unknown) => e);
     expect(isOfflineError(err)).toBe(true);
     expect(cancelled).toBe(true);
+  });
+  test("one that hangs on the signature alone can't be reached either; the update file isn't handed on", async () => {
+    const executor = verifyingExecutor({ request: (o: { path?: string | null }, _token: unknown) => o.path!.endsWith(".sig") ? new Promise<string>(() => {}) : Promise.resolve("version: 9.9.9\n") }, undefined, "", 20);
+    const got = await executor.request({ path: "/waifucave/moss/releases/download/v9.9.9/latest-mac.yml" }, {}).then((text) => ({ text }), (err: unknown) => ({ err }));
+    expect("err" in got && isOfflineError(got.err)).toBe(true);
   });
   test("one that is down, or a download cut short, is the server's fault, not a missing update", () => {
     for (const m of ["Unable to find latest version on GitHub: HttpError: 503 Service Unavailable", "HttpError: 429", "net::ERR_CONNECTION_CLOSED", "net::ERR_CONTENT_LENGTH_MISMATCH"]) expect(isOfflineError(new Error(m))).toBe(true);
