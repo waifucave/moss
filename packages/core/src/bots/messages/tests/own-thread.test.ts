@@ -272,6 +272,22 @@ describe("a bot's own thread", () => {
     await t.close();
   });
 
+  test("a stop between two paced bubbles keeps only what the person already saw", async () => {
+    const t = await talk({ follow: true });
+    await t.tell("how was the trip?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const sending = t.side.host.say(LUNA, { text: "First.\n\nSecond.\n\nThird." });
+    await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
+    const seen = t.live.filter((e) => e.type === "reply_bubble").map((e) => String(e["text"])).join("");
+    expect(seen.trim()).toBe("First.");
+    const onReconnect = t.side.host.replySoFar(LUNA);
+    await t.side.host.interrupt(LUNA);
+    await sending;
+    await t.turnOver(1);
+    expect([onReconnect.trim(), said(t).at(-1)?.trim()]).toEqual(["First.", "bot: First."]);
+    await t.close();
+  });
+
   test("a message that was begun and refused leaves nothing, and the next one starts afresh", async () => {
     const t = await talk({ follow: true });
     await t.tell("hello");

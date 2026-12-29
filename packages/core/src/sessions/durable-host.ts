@@ -5201,10 +5201,11 @@ export class DurableSessionHost implements SessionHost {
     });
     let shown = 0;
     for (const line of text.trimStart().split(/(?<=\n)/)) {
-      const first = reply.shown === "", piece = reply.push(line);
+      const first = reply.shown === "", piece = reply.push(line, true);
       if (piece === undefined) continue;
       if (!first) await wait(piece.length);
       if (gone()) return;
+      reply.release();
       running.times?.bubble(s.followers);
       this.#emitLive(s, { type: "reply_bubble", text: piece, first, ...(first && s.answering !== undefined ? { replyTo: s.answering } : {}) });
       shown += piece.length;
