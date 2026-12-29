@@ -615,3 +615,13 @@ test("beside a list that isn't complete what he typed can be taken; one that is 
     cleanup();
   }
 });
+
+test("a named list can offer a reset independently of typed choices", async () => {
+  const voice = entry("model.default", { title: "Voice", kind: "choice", choicesFrom: "plugin:moss/voice.voice", value: "clara", belongs: "person" });
+  const { of } = mount("models", { entries: [voice], answers: { "settings.choices": () => ({ choices: [{ value: "clara", title: "Clara" }], reset: true }) } });
+  await settle();
+  fireEvent.click(document.querySelector<HTMLButtonElement>("[data-pick-open]")!);
+  fireEvent.click(screen.getByRole("button", { name: "Use default" }));
+  await settle();
+  expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: null }]);
+});

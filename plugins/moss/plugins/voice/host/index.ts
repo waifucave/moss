@@ -939,7 +939,7 @@ export const ui = {
   },
   /** The choices of a bot's `voice` setting: what the provider it speaks with lists, and the one it has though it isn't listed. Another can be typed where the
    *  provider has more than it lists, or can't say now. */
-  async voiceChoices(args: unknown): Promise<(Choice | { more: true })[]> {
+  async voiceChoices(args: unknown): Promise<(Choice | { more: true } | { reset: true })[]> {
     const bot = named((args as { bot?: unknown } | null)?.bot);
     if (bot === undefined) return [{ more: true }];
     const a = need();
@@ -958,7 +958,7 @@ export const ui = {
     });
     const shown = listed.slice(0, 200);
     return [
-      ...(entry === undefined || entry.value.ownVoice === true ? [{ value: "", title: "The provider's own" }] : []),
+      ...(entry === undefined || entry.value.ownVoice === true ? [{ reset: true as const }] : []),
       ...(has !== undefined && !shown.some((c) => c.value === has) ? [{ value: has, title: has.slice(0, 200) }] : []), ...shown,
       // Asked for one language it leaves others out, whatever it says.
       ...(said?.more === false && language === undefined && listed.length === shown.length ? [] : [{ more: true as const }]),

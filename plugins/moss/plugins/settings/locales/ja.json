@@ -161,6 +161,8 @@
     "moss.settings.notSet": "未設定",
     "moss.settings.pickFind": "検索：{what}",
     "moss.settings.pickNone": "該当する項目がありません。",
+    "moss.settings.pickDefault": "デフォルト",
+    "moss.settings.pickReset": "デフォルトに戻す",
     "moss.settings.pickTyped": "「{what}」を使う",
     "moss.settings.pickMore": "他に{n}件あります。入力して検索できます。",
     "moss.settings.modelsFind": "モデルを検索",

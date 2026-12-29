@@ -101,6 +101,7 @@
     "moss.bots.setTypeToReplace": "Set; type to replace",
     "moss.bots.notSet": "Not set",
     "moss.bots.set": "Set",
+    "moss.bots.resetChoice": "Use default",
     "moss.bots.typeAnother": "Type another",
     "moss.bots.startsThingsByItself": "Starts things by itself",
     "moss.bots.whatItDid": "What it did",

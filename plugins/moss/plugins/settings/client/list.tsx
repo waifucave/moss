@@ -47,10 +47,11 @@ export function Sure({ label, name, yes = S.removeForGood, onYes }: { label: str
 export const PICK_SHOWN = 12;
 
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
-function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string) => void; children: (now: string, change: ReactNode) => ReactNode }) {
+function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string | null) => void; children: (now: string, change: ReactNode) => ReactNode }) {
   const [read, setAll] = useState<ListedChoice[] | undefined>(undefined);
   /** The list isn't all there is: what is typed may be taken as it stands. */
   const [more, setMore] = useState(false);
+  const [reset, setReset] = useState(false);
   // The entry's own choices, or the list it names.
   const all: ListedChoice[] | undefined = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
   const [open, setOpen] = useState(false);
@@ -60,13 +61,15 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   usePressBeside(open, list, shut);
   // Read again with the list: a provider added a moment ago brings its models.
   useEffect(() => {
+    setReset(false);
+    setMore(false);
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices); setMore(c.more === true); } }, () => { if (live) setAll([]); });
+    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices); setMore(c.more === true); setReset(c.reset === true); } }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
-  const now = value === "" ? all?.find((c) => c.now === true)?.title ?? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? (entry.choicesFrom === "models" ? value.slice(value.indexOf("/") + 1) : value);
+  const now = value === "" ? all?.find((c) => c.now === true)?.title ?? (reset ? S.pickDefault : S.notSet) : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? (entry.choicesFrom === "models" ? value.slice(value.indexOf("/") + 1) : value);
   const own = query.trim(), typed = more && own !== "" && !(all ?? []).some((c) => c.value === own || c.title === own) ? own : undefined;
   // Two models may share a name (a dated one and its newest): then each says its id too.
   const titles = new Map<string, number>();
@@ -84,7 +87,8 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
       ))}
       {open ? (
         <div className="cl-settings__pick" ref={list} data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
-          {(all ?? []).length === 0 && !more ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
+          {reset && value !== "" && <button type="button" className="cl-settings__pick-option" data-pick-reset disabled={busy} onClick={() => { setOpen(false); onPick(null); }}>{S.pickReset}</button>}
+          {(all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
             <>
               <label className="cl-settings__search">
                 <IconSearch />
