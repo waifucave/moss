@@ -4,6 +4,8 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ConnectionState
 import com.waifucave.moss.phone.model.EngineEvent
 import com.waifucave.moss.phone.vm.HostDraftStore
@@ -93,7 +95,7 @@ class DraftsGoTest {
         testScheduler.runCurrent(); testScheduler.runCurrent()
         val chat = bar.conversation(sessions.known(id)!!)
         chat.draft = "only between us"
-        chat.quote = "and this"
+        chat.replyTo(ChatMessage("said", MessageRole.agent, "and this", SampleData.now))
         assertEquals("", store.draft("default", id))
         assertNull(store.quote("default", id))
     }
