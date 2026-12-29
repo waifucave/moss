@@ -131,7 +131,8 @@ struct NewBotSheet: View {
             .navigationTitle("New bot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                // Once asked for, the bot is being made: neither Cancel nor a swipe would stop it.
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(model.creating) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { Task { if let b = await model.create() { onCreated(b) } } }.disabled(!model.canCreate)
                 }
@@ -139,6 +140,7 @@ struct NewBotSheet: View {
             .task { await model.load(); nameFocused = true }
         }
         .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(model.creating)
     }
 }
 
