@@ -21,13 +21,13 @@
       ${If} ${FileExists} "$PROFILE\.moss\bin\daemon\moss-core.exe"
         StrCpy $2 '削除するには、Windows キー + R を押して次を入力し、Windows の確認で「はい」を選んでください。$\r$\n$\r$\n"$PROFILE\.moss\bin\daemon\moss-core.exe" sandbox uninstall'
       ${EndIf}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "ボットのコマンドのために Windows に作った保護領域を削除できませんでした。残っているもの: 名前が moss-sb- で始まるアカウント、タスク MOSS Sandbox Reset と MOSS Sandbox Reap、フォルダー $PROGRAMFILES64\MOSS Sandbox$\r$\n$\r$\n$2$\r$\n$\r$\nボット、セッション、設定はそのまま残ります。" /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "ボットのコマンドのために Windows に作った保護領域を削除できませんでした。残っているもの: 名前が moss-sb- で始まるアカウント、タスク MOSS Sandbox Reset と MOSS Sandbox Reap、フォルダー $PROGRAMFILES64\MOSS Sandbox。$\r$\n$\r$\n$2$\r$\n$\r$\nボット、セッション、設定はそのまま残ります。" /SD IDOK
     ${Else}
       StrCpy $2 "To remove it, install MOSS again, remove it, and answer Yes when Windows asks."
       ${If} ${FileExists} "$PROFILE\.moss\bin\daemon\moss-core.exe"
         StrCpy $2 'To remove it, press Windows+R, enter this, and answer Yes when Windows asks:$\r$\n$\r$\n"$PROFILE\.moss\bin\daemon\moss-core.exe" sandbox uninstall'
       ${EndIf}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "The protected area MOSS made in Windows for bots' commands couldn't be removed. Still there: the accounts whose names begin with moss-sb-, the tasks MOSS Sandbox Reset and MOSS Sandbox Reap, and the folder $PROGRAMFILES64\MOSS Sandbox$\r$\n$\r$\n$2$\r$\n$\r$\nYour bots, sessions and settings stay." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "The protected area MOSS made in Windows for bots' commands couldn't be removed. Still there: the accounts whose names begin with moss-sb-, the tasks MOSS Sandbox Reset and MOSS Sandbox Reap, and the folder $PROGRAMFILES64\MOSS Sandbox.$\r$\n$\r$\n$2$\r$\n$\r$\nYour bots, sessions and settings stay." /SD IDOK
     ${EndIf}
   ${EndIf}
 !macroend
