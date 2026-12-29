@@ -2,7 +2,7 @@
 // beside the target, flushed to the drive, then renamed over it, and the folder flushed, so a crash or a power cut
 // leaves either the old file or the new one, never half of one. Owner: lane D.
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { queuedText } from "../file-writes";
 import { syncDir, syncFile } from "./durable-io";
@@ -31,6 +31,20 @@ export function writeJsonAtomic(path: string, value: unknown, opts: { mode?: num
     throw err;
   }
   syncDir(dirname(path));
+}
+
+/** `writeJsonAtomic` for a file the person may edit (settings.json, a trust list): where they linked it elsewhere, the file it leads to is
+ *  replaced and the link stays, and the file keeps its permissions. */
+export function replaceJsonFile(path: string, value: unknown): void {
+  let target = path;
+  let mode: number | undefined;
+  try {
+    target = realpathSync(path);
+    mode = statSync(target).mode & 0o777;
+  } catch { /* not there yet */ }
+  writeJsonAtomic(target, value);
+  // (After the rename: the mode a new file is created with is cut by the umask.)
+  if (mode !== undefined) chmodSync(target, mode);
 }
 
 /** Removes a file and flushes its folder, so the removal survives a power cut. */

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
+import { replaceJsonFile } from "./sessions/atomic-file";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
 import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
@@ -2064,7 +2065,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // like every other write this function makes.
     if (persistMigration) {
       backupPreWs20Once(path, raw);
-      writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+      replaceJsonFile(path, migrated);
     }
     return parsed.data;
   }
@@ -2078,7 +2079,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.parse(migrated);
-  if (persistMigration) writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+  if (persistMigration) replaceJsonFile(path, migrated);
   return result;
 }
 
@@ -2191,7 +2192,7 @@ export function writeStoredSettings(path: string, merged: Record<string, unknown
   // Validate again after merging, before any write.
   const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
-  writeFileSync(path, JSON.stringify(merged, null, 2) + "\n");
+  replaceJsonFile(path, merged);
   advanceAuthorityRevision(path);
 }
 
@@ -3489,6 +3490,6 @@ export function addLocalDir(projectDir: string, dir: string): void {
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];
   if (!obj.permissions.additionalDirectories.includes(dir)) obj.permissions.additionalDirectories.push(dir);
-  writeFileSync(path, JSON.stringify(obj, null, 2) + "\n");
+  replaceJsonFile(path, obj);
   ensureGlobalGitignore(MOSS_PERSONAL_IGNORES);
 }
