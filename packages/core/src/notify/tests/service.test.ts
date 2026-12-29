@@ -44,6 +44,10 @@ function world(o: { granted?: string[]; name?: string } = {}) {
     host: () => ({
       invoke: (async (req: InvokeRequest) => {
         invoked.push(req);
+        if (req.method === "clear") {
+          app.push({ method: "clear", params: {} });
+          return undefined;
+        }
         if (hold) await new Promise<void>((r) => (release = r));
         // The bundled notifier shows it through the door, as its host half does.
         const u = req.args as NotifierUpdate;
@@ -179,6 +183,22 @@ test("no buttons: app.notify carries an id, words, a session to open, urgent and
   expect(p.safeParse({ id: "a", title: "t", silent: true }).success).toBe(true);
   expect(p.safeParse({ id: "a", title: "t", actions: [{ text: "Approve" }] }).success).toBe(false);
   expect(p.safeParse({ id: "a", title: "t", reply: true }).success).toBe(false);
+});
+
+test("answering while the notifier is busy clears the banner last and drops only that bot's waiting update", async () => {
+  for (const waiting of ["luna", "nova"]) {
+    const w = world();
+    w.hold(true);
+    w.service.core({ kind: "card", bot: "luna", session: "b_luna", sessionKind: "bot" });
+    w.service.core({ kind: "question", bot: waiting, session: `b_${waiting}`, sessionKind: "bot" });
+    w.service.answered("luna");
+    w.hold(false);
+    await w.settle();
+    const events = w.app.map((e) => e.method);
+    expect(events).toEqual(waiting === "luna" ? ["app.notify", "clear"] : ["app.notify", "clear", "app.notify"]);
+    expect(w.invoked.filter((r) => r.method === "notify").map((r) => (r.args as NotifierUpdate).bot)).toEqual(waiting === "luna" ? ["luna"] : ["luna", "nova"]);
+    w.service.close();
+  }
 });
 
 test("a notifier gets one update at a time; a newer one replaces the one waiting", async () => {

@@ -86,6 +86,37 @@ test("what a trigger brings while an earlier one still waits becomes one entry w
   await again.b.shutdown();
 });
 
+test("two messages at the same clock reading both reach a routine when the first is already taken", async () => {
+  const w = await world(), engine = w.b.side.routines!;
+  await w.says("Tell me when Anna writes.");
+  const made = await engine.create(w.main.slice(2), { name: "Anna", instructions: "Read the news.", trigger: { type: "post", fields: { from: "Anna" } }, thread: "main" });
+  await w.ends("I will.");
+  for (const text of ["First train", "Second train"]) {
+    await engine.fire(made.id, "post", { pluginId: "moss/post" }, text);
+    await w.settle();
+  }
+  await w.ends();
+  expect(w.woken().map((i) => i.text)).toEqual([expect.stringContaining("First train"), expect.stringContaining("Second train")]);
+  await w.b.shutdown();
+});
+
+test("two reminders due together each arrive once after a bot rename", async () => {
+  const w = await world();
+  await w.says("Remind me of both.");
+  for (const name of ["Mail", "Train"]) await w.call("CreateRoutine", { name, instructions: name, schedule: "in 1h", thread: "main" });
+  await w.ends("I will.");
+  const { session } = await w.b.bots.fork(w.main, { title: "Check times", text: "Check train times." });
+  await w.b.bots.editBot(w.main.slice(2), { name: "Nova Two" });
+  await w.passes(HOUR);
+  await w.ends();
+  expect(w.woken().map((i) => i.name).sort()).toEqual(["Mail", "Train"]);
+  w.b.drivers.for(session).end({ text: "REPORT: At eight." });
+  await w.settle();
+  const reports = w.b.host.history(w.main).flatMap((r) => r.type === "input" && r.input.from === "task-notification" ? [r.input] : []);
+  expect(reports).toMatchObject([{ agent: session, text: "At eight." }]);
+  await w.b.shutdown();
+});
+
 test("the one entry has a ceiling: the latest stay, and it says how many earlier ones were left out", async () => {
   const w = await world(), engine = w.b.side.routines!;
   await w.says("Tell me when Anna writes.");

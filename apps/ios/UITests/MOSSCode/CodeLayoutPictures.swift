@@ -166,22 +166,28 @@ final class CodeLayoutPictures: XCTestCase {
         try focus()
         try capture("layout-open", when: app.buttons["composer-permission"])
         app.buttons["session-more"].tap()
-        try capture("layout-session-menu", when: item("Copy session ID"))
+        try capture("layout-session-menu", when: item("Organize"))
+        item("Organize").tap()
+        try ready(item("Copy session ID"))
     }
 
     /// A chat's menu: no changes to a project in it.
     func testChat() throws {
         try launch("session", session: "chat1", scenario: "chats")
         app.buttons["session-more"].tap()
-        try capture("chats-menu", when: item("Copy session ID"))
+        try capture("chats-menu", when: item("Organize"))
         XCTAssertTrue(item("Files").exists)
         XCTAssertFalse(item("Changes").exists)
+        item("Organize").tap()
+        try ready(item("Copy session ID"))
     }
 
     /// A chat goes to another environment, and one whose environment is off goes on with a copy.
     func testMove() throws {
         try launch("session", session: "chat1b", scenario: "chatVersions")
         app.buttons["session-more"].tap()
+        try ready(item("Organize"))
+        item("Organize").tap()
         try ready(item("Move"))
         item("Move").tap()
         try capture("chats-move", when: identified("move-to-Laptop"))
@@ -487,12 +493,21 @@ final class CodeLayoutPictures: XCTestCase {
     private func listMenu(_ name: String, _ path: [String], last: String) throws {
         try launch("sessions", scenario: "threeHosts")
         app.buttons["sessions-more"].tap()
-        for step in path {
-            try ready(app.buttons[step].firstMatch)
-            Thread.sleep(forTimeInterval: 0.8)
-            app.buttons[step].firstMatch.tap()
+        for step in path { try pressStill(app.buttons[step].firstMatch) }
+        // A button alone is asked for: a look through everything on the page, with two menus over it, took longer than a busy Mac gives it.
+        try capture("list-menu-" + name, when: app.buttons[last].firstMatch)
+    }
+    /// Presses an entry once its menu has come to rest: where it stands is read until it stays the same.
+    private func pressStill(_ entry: XCUIElement) throws {
+        try ready(entry)
+        var at = entry.frame
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.4)
+            let now = entry.frame
+            if now == at, !now.isEmpty { break }
+            at = now
         }
-        try capture("list-menu-" + name, when: item(last))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
     }
 
     func testListMenuLargest() throws {

@@ -384,6 +384,8 @@ export async function libraryExport(d: LibraryDeps, args: Record<string, unknown
   const frame = await readyLibrary(d);
   const r = await ask(d, frame, { op: "lib-export", id, ext: f.ext }, undefined, 150_000);
   if (r.bytes === undefined || !looksLikeExport(f.ext, r.bytes)) refuse(`the editor's file isn't a .${f.ext} file, so nothing was written`);
+  // The export takes a while: a file made there meanwhile is not written over either.
+  if ((await d.files.stat(path)) !== null) refuse(exportExists(baseName(path)));
   await writeDocument(d.files, path, r.bytes!);
   return `Exported photo ${id} to ${path} (${r.bytes!.length} bytes, .${f.ext}). The library's photo and the file it came from are unchanged.`;
 }
@@ -395,6 +397,7 @@ export async function libraryBackup(d: LibraryDeps, args: Record<string, unknown
   const frame = await readyLibrary(d);
   const r = await ask(d, frame, { op: "lib-backup" }, undefined, 150_000);
   if (r.bytes === undefined || magicOf(r.bytes) !== "zip") refuse("the editor's backup isn't a zip file, so nothing was written");
+  if ((await d.files.stat(path)) !== null) refuse(`${baseName(path)} already exists: a backup is written to a new file. Choose another name.`);
   await writeDocument(d.files, path, r.bytes!);
   return `Backed up the library to ${path} (${r.bytes!.length} bytes).`;
 }

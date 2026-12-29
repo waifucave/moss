@@ -1,9 +1,11 @@
 // The panel's DesktopApi on the plugin API's files: the person's folder opened and saved in place, only project file names
 // written, exports into a folder inside the project, big files through the channel, and the copies kept in the plugin's data.
 import vm from "node:vm";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
@@ -56,6 +58,14 @@ describe("opening a project", () => {
     const parts = files.readCalls.filter((c) => c.path.includes("bbbb"));
     expect(parts.length).toBe(3);
     for (const p of parts) expect(p.length).toBeLessThanOrEqual(READ_PART);
+  });
+
+  test("a movie exported into the project's folder doesn't keep the project from opening", async () => {
+    files.tree.set("grant:g1/export/dance.mp4", new Uint8Array(4 * 1024 * 1024));
+    const { list } = files;
+    files.list = async (path) => (await list(path)).map((e) => (e.path.endsWith("dance.mp4") ? { ...e, size: 600 * 2 ** 20 } : e));
+    const opened = await desktop.openProject();
+    expect(opened!.files.map(([p]) => p).sort()).toEqual([assetName("a"), "meshes/a.json", "mochi-project.json", "notes.txt"]);
   });
 
   test("the cap's refusal says too large", async () => {
@@ -139,9 +149,50 @@ describe("saving a project", () => {
     expect(written.every((v, i) => v === big[i])).toBe(true);
   });
 
+  test("a project with a 40 MB picture is saved: no write is past what one call carries", async () => {
+    const big = new Uint8Array(40 * 1024 * 1024).fill(9);
+    await desktop.openProject();
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], [assetName("d"), big]], "k");
+    expect(files.tree.get(`grant:g1/${assetName("d")}`)!.length).toBe(big.length);
+  });
+
   test("a file the host half is asked to write must be inside a folder the person picked", async () => {
     await expect(desktop["o"].channel.request("writeFile", { path: "/etc/x" }, { bytes: bytes("x") })).rejects.toThrow(/inside a folder the person picked/);
     await expect(desktop["o"].channel.request("writeFile", { path: "grant:g1/../x" }, { bytes: bytes("x") })).rejects.toThrow(/inside a folder the person picked/);
+  });
+});
+
+describe("a folder that holds another project", () => {
+  const project: [string, Uint8Array][] = [["mochi-project.json", bytes("new")], ["meshes/n.json", bytes("n")]];
+  const asked: { text: string; button: string; careful?: true }[] = [];
+  /** Presses yes on a pick's question, and `over` on the one about the project that is there. */
+  const panel = (over: boolean) => new MossDesktop({ files, channel: channelFor(hub).channel, press: async (ask, go) => { asked.push(ask); return ask.careful && !over ? undefined : go(); } });
+  beforeEach(() => { asked.length = 0; });
+
+  test("nothing is written into it until the person says so", async () => {
+    const before = [...files.tree].map(([p, b]) => [p, text(b)]);
+    const d = panel(false);
+    expect(await d.pickFolder("project")).toBeNull();
+    expect(asked.at(-1)).toEqual({ text: "“Hana” already holds a Mochi Maker project. Save over it? That project is lost.", button: "Save over it", careful: true });
+    files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+    expect(await d.saveProject(null, "New", project, "k")).toBeNull();
+    expect([...files.tree].map(([p, b]) => [p, text(b)])).toEqual(before);
+  });
+
+  test("saved over, it is the new project alone; the person's other files stay", async () => {
+    const d = panel(true), dir = await d.pickFolder("project");
+    expect(await d.saveProject(dir, "New", project, "k")).toEqual({ dir: "Hana", name: "Hana" });
+    expect([...files.tree.keys()].sort()).toEqual(["grant:g1/meshes/n.json", "grant:g1/mochi-project.json", "grant:g1/notes.txt"]);
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("new");
+  });
+
+  test("an empty folder, and the folder this project was opened from, are not asked about", async () => {
+    files.picks.folder.push({ token: "grant:e1", name: "空 🗂" }, { token: "grant:g1", name: "Hana" });
+    const d = panel(false);
+    await d.openProject();
+    expect(await d.pickFolder("project")).toBe("空 🗂");
+    expect(await d.pickFolder("project")).toBe("Hana");
+    expect(asked.some((a) => a.careful)).toBe(false);
   });
 });
 
@@ -241,7 +292,68 @@ describe("recent projects, autosave and recovery", () => {
     expect(again.files.length).toBe(4);
   });
 
+  test("two folders of one name in two panels stay two: the recent list never moves an open project to the other folder", async () => {
+    await desktop.openProject();
+    const other = new MossDesktop({ files, channel: channelFor(hub).channel });
+    files.tree.set("grant:h2/mochi-project.json", bytes("the other Hana"));
+    files.picks.folder.push({ token: "grant:h2", name: "Hana" });
+    await other.openProject();
+    // The list is read as the File menu opens: it names the folder opened last, in the other panel.
+    expect((await desktop.recent())[0]).toMatch(/^Hana \(/);
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("mine")]], "k");
+    expect(text(files.tree.get("grant:h2/mochi-project.json"))).toBe("the other Hana");
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("mine");
+  });
+
+  test("a recovered copy is saved to its own folder in a panel that never opened it; where the folder isn't known, one is asked for", async () => {
+    await desktop.openProject();
+    await desktop.autosave("p1", "Hana", "Hana", [["mochi-project.json", bytes("unsaved")]]);
+    await desktop.autosave("p2", "Loose", null, [["mochi-project.json", bytes("loose")]]);
+    make();
+    const kept = await desktop.recovery();
+    expect(kept.map((m) => [m.key, m.dir]).sort()).toEqual([["p1", "Hana"], ["p2", null]]);
+    await desktop.saveProject("Hana", "Hana", await desktop.readAutosave("p1", kept.find((m) => m.key === "p1")!.time), "p1");
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("unsaved");
+    files.picks.folder.push({ token: "grant:n1", name: "New" });
+    expect(await desktop.saveProject("Unknown", "x", [["mochi-project.json", bytes("{}")]], "p2")).toEqual({ dir: "New", name: "New" });
+  });
+
+  test("a newest copy cut short does not hide the whole one before it", async () => {
+    await desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes("whole")]]);
+    const [whole] = await desktop.recovery();
+    mkdirSync(join(hub.dataFolder, "autosave", "p1", String(whole!.time + 60_000), "project"), { recursive: true });
+    expect((await desktop.recovery()).map((m) => [m.key, m.time])).toEqual([["p1", whole!.time]]);
+  });
+
+  test("copies cut short by a crash push no whole one out", async () => {
+    for (const n of ["a", "b", "c"]) await desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes(n)]]);
+    const kept = () => readdirSync(join(hub.dataFolder, "autosave", "p1")).map(Number).sort((a, b) => a - b), whole = kept();
+    for (let i = 1; i <= 4; i++) mkdirSync(join(hub.dataFolder, "autosave", "p1", String(whole.at(-1)! + i), "project"), { recursive: true });
+    await desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes("d")]]);
+    expect(kept()).toHaveLength(4);
+    expect(kept().slice(0, 3)).toEqual(whole);
+  });
+
+  test("a file that shrinks while it is read is said, in the window's language", async () => {
+    files.tree.set(`grant:g1/${assetName("f")}`, new Uint8Array(WHOLE_READ + 10));
+    const { readBytes } = files;
+    files.readBytes = async (path, o) => { const b = await readBytes(path, o); return o?.offset ? b.subarray(0, 3) : b; };
+    setWindowStrings(jaTable);
+    try { await expect(desktop.openProject()).rejects.toThrow("は読み込み中に変更されました。"); } finally { setWindowStrings(EMPTY_STRINGS); }
+  });
+
+  test("a copy that can't be written whole leaves nothing, and the whole ones stay", async () => {
+    await desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes("whole")]]);
+    // A name longer than a file's may be fails on the disk, after the first file is there.
+    const cut = desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes("cut")], [`meshes/${"x".repeat(400)}.json`, bytes("x")]]);
+    await expect(cut).rejects.toThrow();
+    expect(readdirSync(join(hub.dataFolder, "autosave", "p1"))).toHaveLength(1);
+    const [m] = await desktop.recovery();
+    expect(text((await desktop.readAutosave("p1", m!.time))[0]![1])).toBe("whole");
+  });
+
   test("autosave and recovery keep copies in the plugin's data", async () => {
+    await desktop.openProject();
     await desktop.autosave("p1", "Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/a.json", bytes("m")]]);
     const listed = await desktop.recovery();
     expect(listed.map((m) => [m.key, m.name, m.dir])).toEqual([["p1", "Hana", "Hana"]]);

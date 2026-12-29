@@ -199,6 +199,53 @@ describe("switching a branch", () => {
     expect(readFileSync(join(dir, "local.env"), "utf8")).toBe("mine\n");
   });
 
+  test("commits made on no branch aren't left behind: a branch is named for them first; where a branch or a tag has them it switches", async () => {
+    const dir = repository("alone");
+    git(dir, "switch", "-q", "--detach");
+    expect(await switchBranch(dir, "main")).toEqual({ branch: "main" });
+    git(dir, "switch", "-q", "--detach");
+    commit(dir, "a.txt", "mine\n", "mine");
+    await expect(switchBranch(dir, "main")).rejects.toThrow("The commits made here are on no branch: to keep them, make a new branch here first, then switch.");
+    expect([git(dir, "branch", "--show-current"), readFileSync(join(dir, "a.txt"), "utf8")]).toEqual(["", "mine\n"]);
+    git(dir, "tag", "kept");
+    expect(await switchBranch(dir, "main")).toEqual({ branch: "main" });
+    git(dir, "switch", "-q", "--detach", "kept");
+    git(dir, "tag", "-d", "kept");
+    expect(await switchBranch(dir, "mine", true)).toEqual({ branch: "mine" });
+    expect(await switchBranch(dir, "main")).toEqual({ branch: "main" });
+    expect(git(dir, "log", "--format=%s", "mine")).toBe("mine\nfirst");
+  });
+
+  test("a program the repository runs after a switch fails: it has switched, and says so", async () => {
+    const dir = repository("hook");
+    git(dir, "branch", "next");
+    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(dir, ".git", "hooks", "post-checkout"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+    expect(await switchBranch(dir, "next")).toEqual({ branch: "next" });
+    expect(git(dir, "branch", "--show-current")).toBe("next");
+  });
+
+  test("a new branch git can't keep beside one there is, is refused with that one's name", async () => {
+    const dir = repository("beside");
+    git(dir, "branch", "fix");
+    git(dir, "branch", "try/one");
+    await expect(switchBranch(dir, "fix/cart", true)).rejects.toThrow("There is a branch called fix, and git can't keep fix/cart beside it. Choose another name.");
+    await expect(switchBranch(dir, "try", true)).rejects.toThrow("There is a branch called try/one, and git can't keep try beside it. Choose another name.");
+    expect(git(dir, "branch", "--show-current")).toBe("main");
+  });
+
+  test.skipIf(process.platform === "win32")("git that stops in the middle of a switch isn't said to have changed nothing", async () => {
+    const dir = repository("halfway");
+    git(dir, "switch", "-qc", "next");
+    for (const f of ["b.txt", "c.bin", "d.txt"]) writeFileSync(join(dir, f), `${f}\n`);
+    writeFileSync(join(dir, ".gitattributes"), "*.bin filter=away\n");
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "more"); git(dir, "switch", "-q", "main");
+    git(dir, "config", "filter.away.smudge", "false"); git(dir, "config", "filter.away.required", "true");
+    const said = await switchBranch(dir, "next").catch((err: Error) => err.message), left = git(dir, "status", "--porcelain");
+    expect(git(dir, "branch", "--show-current")).toBe("main");
+    expect(said).toBe(left === "" ? "git didn't switch to next. Nothing changed." : "git stopped on the way to next, which it didn't reach. Look at this folder's changes before you go on.");
+  });
+
   test("a branch another folder has open, one that isn't there and a name git doesn't take are refused in plain words", async () => {
     const { dir } = clone();
     git(dir, "worktree", "add", "-q", join(temp("other"), "w"), "main");

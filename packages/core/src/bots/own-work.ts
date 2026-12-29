@@ -152,8 +152,8 @@ export class OwnWork {
   #state: State;
   /** The bot whose look (or what came of it) is under way: never two at once. */
   #busy: string | undefined;
-  /** Ends the wait for what came of a look, when its bot is gone. */
-  #letGo: { bot: string; end(): void } | undefined;
+  /** Stop waiting when the bot goes away or the engine stops. */
+  readonly #letGo = new Map<string, () => void>();
   #started = false;
   /** Each bot as it was last taken: whether its switch was on. */
   readonly #known = new Map<string, boolean>();
@@ -176,6 +176,7 @@ export class OwnWork {
   stop(): void {
     this.#started = false;
     this.#known.clear();
+    for (const end of this.#letGo.values()) end();
     for (const id of Object.keys(this.#state.bots)) { this.#d.times.dropTime(`look:${id}`); this.#d.times.dropTime(`begin:${id}`); }
   }
 
@@ -201,7 +202,7 @@ export class OwnWork {
     for (const id of Object.keys(this.#state.bots)) this.#keepOwed(id);
   }
   gone(id: string): void {
-    if (this.#letGo?.bot === id) this.#letGo.end();
+    this.#letGo.get(id)?.();
     this.#known.delete(id);
     this.#d.times.dropTime(`look:${id}`); this.#d.times.dropTime(`begin:${id}`);
     if (this.#state.bots[id] !== undefined) { delete this.#state.bots[id]; this.#save(); }
@@ -239,6 +240,7 @@ export class OwnWork {
       this.#keepOwed(id);
       return "owed";
     }
+    if (!ownWorkOn(this.#record(id))) return "no";
     await this.#begin(id);
     return "began";
   }
@@ -389,7 +391,9 @@ export class OwnWork {
     this.#busy = id;
     const model = bots.modelOf(id);
     let may = false;
-    try { may = await this.#d.canReach(id) && !(await this.#planNearlyUsed(id, model)); } finally { if (!may) this.#busy = undefined; }
+    try {
+      may = await this.#d.canReach(id) && !(await this.#planNearlyUsed(id, model)) && ownWorkOn(this.#record(id));
+    } finally { if (!may) this.#busy = undefined; }
     if (!may) return;
     const it: KeptLook = { at: now, outcome: "running" };
     kept.looks.push(it);
@@ -402,8 +406,8 @@ export class OwnWork {
       it.outcome = "failed";
       this.#warn(`${id}'s look didn't run: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      this.#busy = undefined;
-      it.endedAt = clock.now();
+      if (this.#busy === id) this.#busy = undefined;
+      if (it.outcome !== "running") it.endedAt = clock.now();
       this.#save();
     }
   }
@@ -440,30 +444,55 @@ export class OwnWork {
     const { host, clock } = this.#d;
     // (A plan its agents would spend, though its own model doesn't.)
     const full = [...new Set((await this.#plans()).filter((w) => w.usedPercent >= PLAN_NEARLY_USED).map((w) => w.source))];
+    // A look already in progress may finish after the person switched initiative off.
+    if (!ownWorkOn(this.#record(id))) { it.outcome = "stopped"; return; }
     let seq: number | undefined, took = false, from = host.length(main);
     const seen: SessionRecord[] = [];
-    let ceiling: ReturnType<Clock["setTimeout"]> | undefined, late = false;
+    let ceiling: ReturnType<Clock["setTimeout"]> | undefined;
     let end!: (e: TurnEnd | undefined) => void;
     const over = new Promise<TurnEnd | undefined>((r) => { end = r; });
     const read = (r: SessionRecord): void => {
       if (seq === undefined) return;
+      // Stop moves an input queued behind compaction to a note for some future turn.
+      // It no longer starts a turn of its own, so there may never be a turn end for it.
+      if (r.type === "input" && r.requeues === seq && r.disposition === "note") end(undefined);
       if (r.type === "input" && r.seq === seq && r.disposition === "folded") took = true;
       if (r.type === "turn_started") { const b = r as { takes?: unknown; inputSeq?: unknown }; took ||= Array.isArray(b.takes) ? b.takes.includes(seq) : b.inputSeq === seq; }
       if (r.type === "turn_ended" && took && r.end.held !== true) end(r.end);
       if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) end(undefined);
     };
-    const off = host.subscribe(main, (r) => { seen.push(r); read(r); });
+    const off = host.subscribe(main, (r) => { if (seq === undefined) seen.push(r); else read(r); });
+    const release = () => end(undefined);
+    this.#letGo.set(id, release);
+    const close = () => {
+      off();
+      if (this.#letGo.get(id) === release) this.#letGo.delete(id);
+      if (ceiling !== undefined) clock.clearTimeout(ceiling);
+    };
+    const record = (result: TurnEnd | undefined) => {
+      it.outcome = result?.reason === "end_turn" ? "did" : result?.reason === "stopped" ? "stopped" : "failed";
+      if (this.#main(id) !== main) return;
+      const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
+      if (said.length > 0) it.said = begins(said.join(" "));
+    };
+    let following = false;
     try {
       from = host.length(main);
       ({ seq } = await host.deliver(main, { from: "routine", routine: OWN_LOOK, name: "Something to do", sideThread: found.session, text: doText(found.text, full), notify: true, own: "look", at: clock.now(), deliveryId: `own-look:${found.session}` } as DeliveredInput));
       for (const r of seen) read(r);
-      this.#letGo = { bot: id, end: () => end(undefined) };
-      ceiling = clock.setTimeout(() => { late = true; end(undefined); }, DOING_MS);
-      const ended = await over;
-      it.outcome = ended?.reason === "end_turn" || late ? "did" : "failed";
-      const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
-      if (said.length > 0) it.said = begins(said.join(" "));
-    } finally { off(); this.#letGo = undefined; if (ceiling !== undefined) clock.clearTimeout(ceiling); }
+      const limit = new Promise<"limit">((resolve) => { ceiling = clock.setTimeout(() => resolve("limit"), DOING_MS); });
+      const ended = await Promise.race([over, limit]);
+      if (ended === "limit" && took && host.turnOrigin(main) !== undefined) {
+        // Release the scheduler now. Only an actual turn still at work keeps
+        // a listener for its eventual outcome, never an input left in line.
+        following = true;
+        void over.then((result) => {
+          record(result);
+          it.endedAt = clock.now();
+          this.#save();
+        }).catch(() => this.#warn(`${id}'s late result couldn't be recorded`)).finally(close);
+      } else record(ended === "limit" ? undefined : ended);
+    } finally { if (!following) close(); }
   }
 
   /** The plan it runs on is nearly used up: no look, and the person is told once for each window. */

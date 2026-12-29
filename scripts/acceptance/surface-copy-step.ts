@@ -152,7 +152,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The 
     let looked = false;
     // At its ordinary level a coding session writes without asking; at "Ask always" its write raises a card.
     await rpc.request("session.setLevel", { id: asking, level: "ask" });
-    await ctx.inspectTurn(asking, "ACCEPTANCE-WRITE: write the file", 200_000, async () => {
+    const turned = await ctx.inspectTurn(asking, "ACCEPTANCE-WRITE: write the file", 200_000, async () => {
     const card = (await rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => (c.kind === "tool" || c.kind === "agent-permission") && c.session === asking);
     if (card === undefined || looked) return;
     looked = true;
@@ -210,7 +210,8 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The 
     await rpc.request("session.setLevel", { id: asking, level: null });
     // The turn's end pressed it where it was drawn, on the copy (`inspectTurn` presses each card as a person does).
     if (!looked || fixtureCard === undefined) fail("the session's turn raised no card for the copy island");
-    if (!ctx.appLog().includes(`sealed: answer accepted for ${fixtureCard}`)) fail("the card on the copy island was not answered by a press");
+    // (With a background host the press is in its log, not the window's: the turn says where the card was pressed.)
+    if (!ctx.appLog().includes(`sealed: answer accepted for ${fixtureCard}`) && !turned.cards.some((x) => x.includes("pressed on the island"))) fail(`the card on the copy island was not answered by a press: ${turned.cards.join("; ")}`);
     fixtureCard = undefined;
     const holdState = heldCard?.state() ?? "not held";
     await heldCard?.stop();

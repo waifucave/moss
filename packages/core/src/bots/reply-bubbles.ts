@@ -33,6 +33,7 @@ export class ReplyBubbles {
   /** What was let go: how much of `raw`, and the text with its breaks. */
   #sent = 0;
   #shown = "";
+  #visible = "";
   #breaks: number[] = [];
   /** The line everything before which is read, and the block it stands in. */
   #line = 0;
@@ -49,15 +50,19 @@ export class ReplyBubbles {
   constructor(private readonly o: { now(): number }) {}
 
   /** The whole bubbles of the answer being written, as one text; empty when there are none yet. */
-  get shown(): string { return this.#shown; }
+  get shown(): string { return this.#visible; }
+
+  /** A paced bubble is only visible after the pause before it. */
+  release(): void { this.#visible = this.#shown; }
 
   /** More of the answer. What can be shown now, when something can: it follows what was. */
-  push(delta: string): string | undefined {
+  push(delta: string, hold = false): string | undefined {
     if (this.#raw === "") { delta = delta.replace(/^\s+/, ""); this.#since = this.o.now(); }
     this.#raw += delta;
     const had = this.#shown.length;
     this.#read();
     this.#part();
+    if (!hold) this.release();
     return this.#shown.length > had ? this.#shown.slice(had) : undefined;
   }
 
@@ -72,7 +77,7 @@ export class ReplyBubbles {
   }
 
   reset(): void {
-    this.#raw = ""; this.#sent = 0; this.#shown = ""; this.#breaks = [];
+    this.#raw = ""; this.#sent = 0; this.#shown = ""; this.#visible = ""; this.#breaks = [];
     this.#line = 0; this.#kind = undefined; this.#blank = false; this.#fence = undefined; this.#begins(0);
   }
 

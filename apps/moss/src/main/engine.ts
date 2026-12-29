@@ -1232,6 +1232,19 @@ export class MossEngine {
         this.heardBots.add(b.id);
         break;
       }
+      // A bot's conversation the person deleted: it opens again under the same id, empty, before the engine answers the next
+      // request, so what is shown of it is read again. A reconnect follows the new one from its start.
+      case "session_removed": {
+        const id = typeof e.id === "string" ? e.id : "", bot = this.sessionBot.get(id);
+        if (bot === undefined) return;
+        this.deliveries.delete(id);
+        this.rebases.delete(id);
+        this.coming.delete(bot);
+        this.steps.delete(bot);
+        if (this.attached === id) this.attachedSeq = undefined;
+        for (const l of this.resetListeners) l(bot);
+        break;
+      }
       case "bot_record_removed":
         if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
         break;
@@ -1892,6 +1905,8 @@ export class MossEngine {
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
       if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
+      // Why a proxy's address isn't taken: the engine's own sentence, which never repeats what was typed.
+      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: err.message.slice(0, 300) };
       return { ok: false };
     }
   }
@@ -2091,9 +2106,22 @@ export class MossEngine {
     return (await this.read("account", "plugin.auth.signOut", { id: pluginId, index, card: true })) !== undefined;
   }
 
-  private async botToolType(bot: string) {
+  private async botLan(bot: string, listed?: Promise<ListedSettings | undefined>): Promise<{ computer: string; on: boolean } | undefined> {
+    for (const env of (await (listed ?? this.ask<ListedSettings>("settings.list", {})))?.computers ?? []) {
+      const e = env.entries?.find((x) => x.id === `bot:${bot}.lan`);
+      if (typeof e?.value === "boolean" && e.change === "yes") return { computer: env.computer, on: e.value };
+    }
+    return undefined;
+  }
+
+  async setBotLan(bot: string, on: boolean): Promise<boolean> {
+    const row = await this.botLan(bot);
+    return row !== undefined && (await this.act("settings.set", { computer: row.computer, id: `bot:${bot}.lan`, value: on }, windowText("moss.bots.actions.lanChange"))).ok;
+  }
+
+  private async botToolType(bot: string, listed?: Promise<ListedSettings | undefined>) {
     const id = `bot:${bot}.toolType`;
-    const list = await this.ask<ListedSettings>("settings.list", {});
+    const list = await (listed ?? this.ask<ListedSettings>("settings.list", {}));
     for (const env of list?.computers ?? []) {
       const e = env.entries?.find((x) => x.id === id);
       if (!e?.choices?.length || typeof e.value !== "string") continue;
@@ -2113,13 +2141,14 @@ export class MossEngine {
    *  answer never goes back into the list: it may have been taken before a `bot_record_removed` or `bot_record_changed`
    *  that came first, and would bring back a bot just archived (the archive row's flake) or an old name. */
   async botRecord(id: string): Promise<BotRecordRow | { waiting: true }> {
-    const [r, toolType] = await Promise.all([this.read<{ bots: BotRecordView[] }>("bots", "bot.records"), this.botToolType(id)]);
+    const listed = this.ask<ListedSettings>("settings.list", {});
+    const [r, toolType, lan] = await Promise.all([this.read<{ bots: BotRecordView[] }>("bots", "bot.records"), this.botToolType(id, listed), this.botLan(id, listed)]);
     // A read that failed or timed out (an engine busy for longer than the read's 10 s) is no reason to show nothing: the
     // record the events keep is there (the editor row's flake).
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
     const isDefault = b.madeBy?.kind === "default" || (b.madeBy?.kind === "move" && b.madeBy.plugin === "alpha");
-    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.ownWork !== undefined ? { ownWork: b.ownWork } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(lan ? { lan: lan.on } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.ownWork !== undefined ? { ownWork: b.ownWork } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {
