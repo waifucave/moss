@@ -64,6 +64,26 @@ class MemoryHost implements SessionHostForSync {
     return this.sessions.get(id)?.records.length ?? 0;
   }
 
+  /** As lane D's host: a record is told of once the drive holds it. `hold` keeps the drive busy with what is written from then on; what
+   *  waited is held by the drive once `free` is called. */
+  #drive: { told: Map<string, number>; free: PromiseWithResolvers<void> } | undefined;
+  hold(): void {
+    this.#drive = { told: new Map([...this.sessions].map(([id, s]) => [id, s.records.length])), free: Promise.withResolvers<void>() };
+  }
+  /** The drive holds the first `n` by now. */
+  holds(id: string, n: number): void { this.#drive?.told.set(id, n); }
+  free(): void {
+    this.#drive?.free.resolve();
+    this.#drive = undefined;
+  }
+  length(id: string): number {
+    return this.#drive === undefined ? this.head(id) : this.#drive.told.get(id) ?? 0;
+  }
+  async settled(_id: string): Promise<boolean> {
+    await this.#drive?.free.promise;
+    return true;
+  }
+
   /** As lane D's host: a record at a held seq is skipped when it's the same, a different one is a fork (`conflict`),
    *  checked whole before anything is written. */
   ingest(view: SessionView, records: SessionRecord[], opts: { from: string; late: boolean }): void {
@@ -158,6 +178,7 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
   const c = await makeLinkCluster(names, { clock });
   stops.push(() => c.close());
   const hosts = new Map<string, MemoryHost>();
+  const syncs = new Map<string, SessionRecordSync>();
   const start = (n: string) => {
     const d = c.devices.get(n)!;
     const host = new MemoryHost();
@@ -168,11 +189,12 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
       ...(opts.holder ? { holder: opts.holder } : {}),
       lateRetryMs: 50, log: (l: string) => void syncLogs.push(`${n} ${l}`),
     });
+    syncs.set(n, sync);
     stops.push(() => sync.close());
   };
   // `later`: its links are there before its sessions are, as an engine starts; the test starts them (`start`).
   for (const n of names) if (!opts.later?.includes(n)) start(n);
-  return { c, hosts, start, h: (n: string) => hosts.get(n)! };
+  return { c, hosts, start, h: (n: string) => hosts.get(n)!, sync: (n: string) => syncs.get(n)! };
 }
 
 describe("sessions' records across environments", () => {
@@ -285,6 +307,39 @@ describe("sessions' records across environments", () => {
     fill(studio, 40, "large");
     await waitFor(() => w.h("Laptop").head("b_alpha") === 41, 20_000);
     expect(w.h("Laptop").bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  }, 30_000);
+
+  for (const way of ["a catch-up brings", "its own push brings"]) test(`a record written while the pages of the ones before it are on their way arrives once: ${way} it`, async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const [studio, laptop] = [w.h("Studio"), w.h("Laptop")];
+    const at = w.c.devices.get("Studio")!.id;
+    await w.c.devices.get("Laptop")!.transport.connect(at);
+    studio.open(view("Studio"));
+    studio.record("b_alpha", { type: "turn_started", origin: "user" });
+    await waitFor(() => laptop.head("b_alpha") === 1);
+    await w.sync("Laptop").catchUpFrom(at);
+    // The laptop's drive takes its time: the first page is there, and its answer waits.
+    laptop.hold();
+    fill(studio, 20, "large");
+    await waitFor(() => laptop.head("b_alpha") > 1);
+    expect(laptop.head("b_alpha")).toBeLessThan(21);
+    const next = { type: "driver", event: { type: "assistant_message", text: "written meanwhile" } } as SessionRecordBody;
+    if (way === "its own push brings") {
+      laptop.holds("b_alpha", 6);
+      studio.record("b_alpha", next);
+      await Bun.sleep(300);
+    } else {
+      studio.sessions.get("b_alpha")!.records.push({ ...next, seq: 21, sessionId: "b_alpha", ts: Date.now(), epoch: 1 } as SessionRecord);
+      await w.sync("Laptop").catchUpFrom(at);
+      expect(laptop.head("b_alpha")).toBe(22);
+    }
+    laptop.free();
+    await waitFor(() => laptop.head("b_alpha") >= 22);
+    await Bun.sleep(300);
+    expect(laptop.asides).toEqual([]);
+    expect(studio.lateRuns).toEqual([]);
+    expect(studio.head("b_alpha")).toBe(22);
+    expect(laptop.bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
   }, 30_000);
 
   for (const where of ["Studio", "Laptop"]) test(`a conversation that can't be read on the ${where} keeps none of the others from syncing`, async () => {
