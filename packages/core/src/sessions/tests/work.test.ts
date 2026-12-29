@@ -430,6 +430,17 @@ describe("making a pull request", () => {
     pulls.close();
   });
 
+  test("into a branch that is only on GitHub, with the commits it doesn't have", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "main:dev");
+    git(dir, "fetch", "-q", "origin");
+    const s = ghStandIn({ nodes: () => [node({ number: 9, title: "Say twenty" })] });
+    const pulls = new PullRequests({ gh: s.gh, changed: () => {} });
+    expect(await createPr(dir, { base: "dev" }, { gh: s.gh, pulls })).toMatchObject({ number: 9, title: "Say twenty" });
+    expect(s.made().map((c) => c.args.slice(6, 10))).toEqual([["--base", "dev", "--title", "Say twenty"]]);
+    pulls.close();
+  });
+
   test("several commits take the session's title and are listed; the caller's own words win", async () => {
     const { dir } = clone();
     commit(dir, "b.txt", "b\n", "Add b");
