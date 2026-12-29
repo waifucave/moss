@@ -1,3 +1,4 @@
+import { t, usage } from "./words";
 // The person's deletions from their own terminal (the deletion lane): `moss account delete`, `moss session delete <id>`,
 // `moss bot delete <name|id>`. Each says what goes and what stays, asks the person to type DELETE, and only then sends the
 // engine's method with `confirm: true`. The engine checks the caller too: a terminal inside a bot's or an agent's session
@@ -19,9 +20,9 @@ export interface DeleteCliEnv {
 export const DELETE_WORD = "DELETE";
 
 export const DELETE_USAGE = [
-  "usage: moss account delete            delete your waifucave account (this environment's sign-in and the devices it added go too)",
-  "       moss session delete <session>  delete a session or a bot's conversation on this environment",
-  "       moss bot delete <name|id>      delete a bot for good (archive it in the app to keep it)",
+  usage(`moss account delete            ${t("cli.delete.accountHelp")}`),
+  `       moss session delete <session>  ${t("cli.delete.sessionHelp")}`,
+  `       moss bot delete <name|id>      ${t("cli.delete.botHelp")}`,
 ].join("\n");
 
 interface Plan {
@@ -37,7 +38,7 @@ interface Plan {
 interface BotNamed { id: string; name: string; archived: boolean }
 
 const plain = (s: string): string => stripVTControlCharacters(s).replace(/\p{Cc}|\p{Bidi_Control}/gu, " ").trim();
-const inWords = (b: BotNamed): string => `${b.name} (${b.id}${b.archived ? ", archived" : ""})`;
+const inWords = (b: BotNamed): string => t(b.archived ? "cli.delete.namedArchived" : "cli.delete.named", { name: b.name, id: b.id });
 
 /** The bots there are to delete, the archived ones too, by the names the lists show. */
 async function botsHere(request: DeleteRequest): Promise<BotNamed[]> {
@@ -57,11 +58,11 @@ function botNamed(bots: readonly BotNamed[], wanted: string): { bot: BotNamed; a
   const byId = bots.find((b) => b.id === wanted);
   if (byId !== undefined) {
     const others = named.filter((b) => b.id !== byId.id);
-    return { bot: byId, ...(others.length > 0 ? { also: `Not meant: ${others.map(inWords).join(", ")}.` } : {}) };
+    return { bot: byId, ...(others.length > 0 ? { also: t("cli.delete.notMeant", { bots: others.map(inWords).join(", ") }) } : {}) };
   }
   if (named.length === 1) return { bot: named[0]! };
-  if (named.length > 1) return `${named.length} bots are named ${plain(wanted)}: give the id of the one you mean (${named.map((b) => `${b.id}${b.archived ? ", archived" : ""}`).join("; ")})`;
-  return `there is no bot ${plain(wanted).slice(0, 80)} to delete (a bot a plugin brings goes with its plugin)${bots.length > 0 ? `. The bots here: ${bots.slice(0, 20).map(inWords).join(", ")}` : ""}`;
+  if (named.length > 1) return t("cli.delete.sameName", { count: named.length, name: plain(wanted), ids: named.map((b) => (b.archived ? t("cli.delete.idArchived", { id: b.id }) : b.id)).join("; ") });
+  return `${t("cli.delete.noBot", { name: plain(wanted).slice(0, 80) })}${bots.length > 0 ? t("cli.delete.botsHere", { bots: bots.slice(0, 20).map(inWords).join(", ") }) : ""}`;
 }
 
 function planOf(argv: readonly string[]): Plan | string {
@@ -69,24 +70,24 @@ function planOf(argv: readonly string[]): Plan | string {
   if (verb !== "delete" || argv.length !== (area === "account" ? 2 : 3)) return DELETE_USAGE;
   if (area === "account") {
     return {
-      method: "account.delete", params: {}, what: "your waifucave account",
-      goes: "at waifucave: your sign-in, your devices' list, your phones' push addresses, your environments' webhook keys and waiting webhooks, your account's connection records; here: your sign-in and the devices only your account added",
-      stays: "your conversations, bots, memory, settings and files, and devices you paired by code; your other environments sign out when they next reach waifucave",
+      method: "account.delete", params: {}, what: t("cli.delete.account"),
+      goes: t("cli.delete.accountGoes"),
+      stays: t("cli.delete.accountStays"),
     };
   }
   if ((area === "session" || area === "bot") && (id === undefined || id === "")) return DELETE_USAGE;
   if (area === "session") {
     return {
-      method: "session.delete", params: { id }, what: `the session ${id}`,
-      goes: "its messages, the files staged for it or sent to it, its outputs, its side chats, the side threads and agents it started, its runtime state and logs",
-      stays: "files it wrote in your folders, and what an agent of another maker keeps in its own files; a bot's conversation starts again, empty",
+      method: "session.delete", params: { id }, what: t("cli.delete.session", { id: id! }),
+      goes: t("cli.delete.sessionGoes"),
+      stays: t("cli.delete.sessionStays"),
     };
   }
   if (area === "bot") {
     return {
-      method: "bot.delete", params: { id }, what: `the bot ${id}`,
-      goes: "its instructions and settings, its conversation and side threads, its memory, scratch files, agents' transcripts, routines, your changes to it, and the rules you saved for it",
-      stays: "files it wrote in your folders, other bots, and what an agent of another maker keeps in its own files",
+      method: "bot.delete", params: { id }, what: t("cli.delete.bot", { bot: id! }),
+      goes: t("cli.delete.botGoes"),
+      stays: t("cli.delete.botStays"),
     };
   }
   return DELETE_USAGE;
@@ -99,7 +100,7 @@ export async function runDelete(argv: readonly string[], env: DeleteCliEnv): Pro
     return 2;
   }
   if (!env.interactive) {
-    env.err(`run this in your own terminal: it asks you to type ${DELETE_WORD}`);
+    env.err(t("cli.delete.terminal", { word: DELETE_WORD }));
     return 1;
   }
   if (plan.method === "bot.delete") {
@@ -108,28 +109,28 @@ export async function runDelete(argv: readonly string[], env: DeleteCliEnv): Pro
     catch (err) { env.err(failureText(err)); return 1; }
     if (typeof found === "string") { env.err(found); return 1; }
     plan.params = { id: found.bot.id };
-    plan.what = `the bot ${inWords(found.bot)}`;
+    plan.what = t("cli.delete.bot", { bot: inWords(found.bot) });
     if (found.also !== undefined) plan.also = found.also;
   }
-  env.out(`This deletes ${plan.what} for good. It can't be undone.`);
+  env.out(t("cli.delete.warn", { what: plan.what }));
   if (plan.also !== undefined) env.out(plan.also);
-  env.out(`Deleted: ${plan.goes}.`);
-  env.out(`Stays: ${plan.stays}.`);
-  env.out(`Type ${DELETE_WORD} to delete, anything else to stop:`);
+  env.out(t("cli.delete.goes", { goes: plan.goes }));
+  env.out(t("cli.delete.stays", { stays: plan.stays }));
+  env.out(t("cli.delete.type", { word: DELETE_WORD }));
   if ((await env.readLine())?.trim() !== DELETE_WORD) {
-    env.out("Nothing was deleted.");
+    env.out(t("cli.delete.none"));
     return 1;
   }
   try {
     const r = (await env.request(plan.method, { ...plan.params, confirm: true, ...(plan.method === "account.delete" ? { typed: DELETE_WORD } : {}) })) as { applied?: boolean; pending?: string[]; later?: string[] };
-    if (r.applied !== true) { env.err("Deletion was not confirmed by MOSS."); return 1; }
+    if (r.applied !== true) { env.err(t("cli.delete.unconfirmed")); return 1; }
     const pending = r.pending ?? [];
-    for (const c of r.later ?? []) env.out(`What its agents kept on ${c} is still there: MOSS deletes it once ${c} can be reached.`);
-    env.out(pending.length > 0 ? `Deleted. waifucave is still confirming: ${pending.join(", ")}; it keeps trying until each one does.` : "Deleted.");
+    for (const c of r.later ?? []) env.out(t("cli.delete.later", { name: c }));
+    env.out(pending.length > 0 ? t("cli.delete.pending", { names: pending.join(", ") }) : t("cli.delete.done"));
     return 0;
   } catch (err) {
     // What isn't an id at all is refused by its form alone, before the engine looks for it.
-    env.err(err instanceof Error && err.message === "invalid params for session.delete" ? `there is no session ${plain(String(plan.params.id)).slice(0, 80)}` : err instanceof Error ? err.message : "the deletion failed");
+    env.err(err instanceof Error && err.message === "invalid params for session.delete" ? t("cli.delete.noSession", { id: plain(String(plan.params.id)).slice(0, 80) }) : err instanceof Error ? err.message : t("cli.delete.failed"));
     return 1;
   }
 }
