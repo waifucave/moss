@@ -18,7 +18,8 @@
 //   to or taken from a hello that was signed without it, fails the proof. A value that isn't one of the two, or any app on a
 //   device that is not a phone, refuses the pairing. It is taken here and nowhere else, and never changes after.
 //   joiner → host  ["reveal", {nonce}], the nonce `commit` committed to; both show the words only after it
-//   host after approval, then the joining app automatically (terminals still confirm): ["confirm", {pairSig, admit?}]
+//   host after approval, then the joining app or terminal automatically: ["confirm", {pairSig, admit?}]; a phone sends its
+//   own at once, and may still send ["cancel"] while the host's person hasn't answered
 // Each device adds the other once both confirms have crossed. The words and the pair secret cover both nonces
 // (identity/sas.ts).
 //
@@ -429,12 +430,17 @@ export class PairingService {
           if (isContractError(err, "failed")) { this.#fail(p, err.message); p.conn?.close(CLOSE_NORMAL, "pairing failed"); }
           throw err;
         }
+        // The other device cancelled, or the code ran out, while the group was being made.
+        if ((p.status as PairingStatus) === "failed" || (p.status as PairingStatus) === "cancelled") throw new ContractError("refused", p.error ?? "the pairing ended");
       }
       this.#o.registry.admits(p.peer!.record.id);
       admit = p.groupKey.sign(admitStatement(p.group!, toBase64Url(p.peer!.groupKey), p.t!));
     }
     p.ownConfirm = { pairSig: own(pairSig), ...(admit ? { admit } : {}) };
-    await this.#send(p, ["confirm", { pairSig, ...(admit ? { admit } : {}) }]);
+    await this.#send(p, ["confirm", { pairSig, ...(admit ? { admit } : {}) }]).catch((err: unknown) => {
+      this.#fail(p, "the other device went away");
+      throw err;
+    });
     this.#emit(p);
     if (p.peerConfirm) await this.#finish(p);
   }
@@ -442,6 +448,15 @@ export class PairingService {
   async cancel(pairingId: string): Promise<void> {
     const p = this.#pending.get(pairingId);
     if (!p) return;
+    // Both sides have confirmed: it is being written down on both, and ending it here alone would leave it paired on the other.
+    if (p.ownConfirm && p.peerConfirm && p.status === "confirmed") {
+      for (let i = 0; i < 200 && (p.status as PairingStatus) === "confirmed"; i++) await new Promise<void>((r) => setTimeout(r, 50));
+      return;
+    }
+    return this.#end(p);
+  }
+
+  async #end(p: Pending): Promise<void> {
     if (p.status !== "paired") {
       await this.#send(p, ["cancel"]).catch(() => undefined);
       p.status = "cancelled";
@@ -461,7 +476,7 @@ export class PairingService {
 
   async close(): Promise<void> {
     this.#off();
-    for (const p of [...this.#pending.values()]) await this.cancel(p.id);
+    for (const p of [...this.#pending.values()]) await this.#end(p);
   }
 
   // ---- the host's side ----
@@ -741,9 +756,24 @@ export class PairingService {
       }
       // This loop runs on its own (nobody awaits it): a pairing that could not be written down ends failed here, never as an
       // unhandled rejection. The confirm that awaits the same `p.done` is told why.
-      if (p.ownConfirm) await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down"));
-      return;
+      if (p.ownConfirm) return void (await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down")));
+      return this.#untilAnswered(p);
     }
+  }
+
+  /** The other device has confirmed and the person here hasn't answered yet: its cancel, or its going away, ends the pairing, and the
+   *  card for it with it. Once this side has confirmed too the pairing is decided, for both, and a cancel that comes after changes nothing. */
+  async #untilAnswered(p: Pending): Promise<void> {
+    let why = "the other device went away";
+    try {
+      const m = await this.#next(p, p.expiresAt - this.#o.clock.now() + STEP_TIMEOUT_MS);
+      why = m[0] === "cancel" ? "the other device cancelled" : "protocol";
+    } catch {
+      // Gone, or silent past the code's life.
+    }
+    if (p.ownConfirm) return;
+    this.#fail(p, why);
+    p.conn?.close(why === "protocol" ? CLOSE_PROTOCOL : CLOSE_NORMAL, why);
   }
 
   /** A phone has its side of a pairing a moment before this computer has written its own down, and the phone's other app may ask in that

@@ -566,6 +566,76 @@ async fn refusals_at_pairing() {
     engine.stop().await;
 }
 
+/// Starts a pairing up to its words with the phone's part sent and the computer's add card up, unanswered.
+async fn waiting_for_the_card(engine: &mut Engine, core: &Arc<PhoneCore>) -> (String, Arc<moss_phone_core::pairing::Pairing>, tokio::task::JoinHandle<Result<moss_phone_core::PairedComputer, CoreError>>) {
+    let begun = engine.ok(json!({ "cmd": "begin" })).await;
+    let id = begun["pairingId"].as_str().unwrap().to_string();
+    let pairing = core.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect("the phone reached the words");
+    engine.ok(json!({ "cmd": "words", "pairingId": id })).await;
+    let joining = pairing.clone();
+    let side = tokio::spawn(async move { joining.confirm().await });
+    (id, pairing, side)
+}
+
+/// Whether the computer lists the phone, once what it was doing is over: asked until two answers a moment apart agree.
+async fn lists(engine: &mut Engine, id: &str) -> bool {
+    let mut last = None;
+    loop {
+        let now = engine.ok(json!({ "cmd": "devices" })).await.to_string().contains(id);
+        if last == Some(now) {
+            return now;
+        }
+        last = Some(now);
+        tokio::time::sleep(Duration::from_millis(700)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pairing_stopped_on_the_phone_while_the_computer_asks() {
+    if !enabled() {
+        return;
+    }
+    let mut engine = Engine::start().await;
+
+    // Before the card is answered: it is withdrawn, and neither side has the other.
+    let storage = Arc::new(MemStorage::default());
+    let core = phone(storage.clone());
+    let (_, pairing, side) = waiting_for_the_card(&mut engine, &core).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(engine.ok(json!({ "cmd": "addCards" })).await, json!(1));
+    pairing.reject().await;
+    let ended = tokio::time::timeout(Duration::from_secs(10), side).await.expect("the wait ends").unwrap();
+    assert!(matches!(ended, Err(CoreError::Closed { .. })), "{ended:?}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(engine.ok(json!({ "cmd": "addCards" })).await, json!(0), "the card is withdrawn");
+    assert!(!lists(&mut engine, &core.identity().device_id).await);
+    assert!(core.paired_computers().unwrap().is_empty());
+    assert!(!storage.0.lock().unwrap().keys().any(|k| k.starts_with("pair-") || k.starts_with("group-key")));
+
+    // At the same moment as the yes there: whichever came first, both sides say the same.
+    for after in [0u64, 2, 5, 10, 20, 40, 80] {
+        let storage = Arc::new(MemStorage::default());
+        let core = phone(storage.clone());
+        let (id, pairing, side) = waiting_for_the_card(&mut engine, &core).await;
+        let words = pairing.words();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            pairing.reject().await;
+        };
+        // The computer's own answer may be that the pairing is over: that is one of the two outcomes.
+        let _ = tokio::join!(engine.cmd(json!({ "cmd": "confirm", "pairingId": id, "words": words, "approve": true })), stop);
+        let ended = tokio::time::timeout(Duration::from_secs(15), side).await.expect("the wait ends").unwrap();
+        let listed = lists(&mut engine, &core.identity().device_id).await;
+        println!("stopped {after} ms after the yes: paired on the phone {}, on the computer {listed}", ended.is_ok());
+        assert_eq!(ended.is_ok(), listed, "stopped {after} ms after the yes: {ended:?}");
+        assert_eq!(core.paired_computers().unwrap().len(), usize::from(listed));
+        if !listed {
+            assert!(!storage.0.lock().unwrap().keys().any(|k| k.starts_with("pair-")));
+        }
+    }
+    engine.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn unpaired_the_phone_pairs_the_same_computer_again_as_a_new_device() {
     if !enabled() {
