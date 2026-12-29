@@ -620,7 +620,7 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public var didntRun: Bool { once == true && pausedWhy != nil }
     /// "New York time", where its hours are another zone's; every so often is the same everywhere.
     public var zoneWords: String? {
-        guard let zone, once != true, schedule?.hasPrefix("every ") != true else { return nil }
+        guard let zone, zone != TimeZone.autoupdatingCurrent.identifier, schedule?.hasPrefix("every ") != true else { return nil }
         return phoneText("{0} time", Sealed.visible(zone.split(separator: "/").last.map(String.init) ?? zone).replacingOccurrences(of: "_", with: " "))
     }
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.
