@@ -396,6 +396,7 @@ jobs:
         run: |
           # An answer to app.ping later than a real engine waits, by itself: a slow runner, or a hang of ours.
           grep -h "SLOW PING\|has not answered app.ping\|didn't answer app.ping" "$RUNNER_TEMP"/engine*.log | sed 's/^/::warning::/' || true
+          grep -h "did not give the web program time" "$RUNNER_TEMP"/engine*.log | sed 's/^/::warning::The browser row was not tried to the end: /' || true
           echo "--- engine"; cat "$RUNNER_TEMP/engine.log" || true
           echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" 2>/dev/null || true
 
