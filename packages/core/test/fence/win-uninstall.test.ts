@@ -159,21 +159,24 @@ describe("whose it is", () => {
     expect(shutFoldersNeeded({ shut: [], stopped: true, others: 1 })).toBe(false);
   });
   test("the launcher's notes go when nothing is noted in them; with a note, or a file that isn't the launcher's, they stay", async () => {
-    const store = (name: string, note: boolean): string => {
+    const store = (name: string, note?: string): string => {
       const d = launcherStore(join(root, name));
       mkdirSync(d, { recursive: true });
       const db = new Database(join(d, "state.db"));
-      db.exec("PRAGMA journal_mode = WAL; CREATE TABLE brokers (pid INTEGER); CREATE TABLE holders (path TEXT)");
-      if (note) db.exec("INSERT INTO holders VALUES ('C:\\work')");
+      db.exec("PRAGMA journal_mode = WAL; CREATE TABLE brokers (pid INTEGER); CREATE TABLE kept (canonical_path TEXT)");
+      if (note !== undefined) db.query("INSERT INTO kept VALUES (?)").run(note);
       db.close();
       writeFileSync(join(d, ".acl-init.lock"), "");
       return d;
     };
-    const empty = store("empty", false), used = store("used", true), more = store("more", false);
+    const empty = store("empty"), used = store("used", `\\\\?\\${root}`), more = store("more"), gone = store("gone", `\\\\?\\${join(root, "removed-app")}`);
     writeFileSync(join(more, "other.txt"), "x");
     expect(await removeLauncherStore(empty)).toBeUndefined();
     expect(existsSync(empty)).toBe(false);
-    expect(await removeLauncherStore(used)).toBe("something is noted in it");
+    // A note on a folder that was removed since holds nothing.
+    expect(await removeLauncherStore(gone)).toBeUndefined();
+    expect(existsSync(gone)).toBe(false);
+    expect(await removeLauncherStore(used)).toBe("something is noted in it (kept)");
     expect(readdirSync(used)).toContain("state.db");
     expect(await removeLauncherStore(more)).toBe("there are other files in it");
     expect(readdirSync(more)).toEqual(["other.txt"]);

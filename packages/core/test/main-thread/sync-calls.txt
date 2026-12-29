@@ -1031,6 +1031,7 @@ fence/win-tool-env.ts | programAnswer | 2 | kept sync: `readPersonEnv`, the pers
 fence/win-tool-env.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/win-uninstall.ts | appendFileSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 fence/win-uninstall.ts | existsSync | 3 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
+fence/win-uninstall.ts | lstatSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 fence/win-uninstall.ts | mkdirSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 fence/win-uninstall.ts | readdirSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 fence/win-uninstall.ts | rmSync | 2 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)

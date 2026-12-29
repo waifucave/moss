@@ -9,7 +9,7 @@
 // Only this person's own setup is touched, by the names and records MOSS made it under, never by a pattern: another Windows user's setup on
 // this computer keeps its accounts and what both share. A setup that couldn't be taken away keeps its protected copy: it is what finishes the job
 // later, with the same command from the engine's copy in the person's home.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { heldWait } from "../platform/rename-retry";
 import { copyIfDifferent, ELEVATION_DECLINED, FIRST_RUN_FILES, OPTIONAL_COPY, SID_SHAPE, type FirstRunPlan } from "./win-first-run";
@@ -109,7 +109,14 @@ export function removeEmptyFolders(folders: readonly string[]): string[] {
   return left;
 }
 
-/** A person's notes of the launcher deleted when they hold nothing any more (every table empty); why not, or undefined when they are gone. */
+/** Whether what a note names is gone (the launcher can't clear such a note itself). Anything it can't tell counts as there. */
+function noteIsStale(path: unknown): boolean {
+  if (typeof path !== "string" || path === "") return false;
+  try { lstatSync(path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "")); return false; } catch (e) { return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""); }
+}
+
+/** A person's notes of the launcher deleted when they hold nothing any more: every table empty, but for notes on a file or folder that is gone. Answers why
+ *  not, or undefined when they are gone. */
 export async function removeLauncherStore(folder: string): Promise<string | undefined> {
   const file = P.join(folder, "state.db");
   try {
@@ -118,7 +125,8 @@ export async function removeLauncherStore(folder: string): Promise<string | unde
       const db = new Database(file, { readwrite: true, create: false });
       try {
         for (const { name } of db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]) {
-          if (db.query(`SELECT 1 FROM "${name.replaceAll('"', '""')}" LIMIT 1`).get() !== null) return "something is noted in it";
+          const rows = db.query(`SELECT * FROM "${name.replaceAll('"', '""')}"`).all() as { canonical_path?: unknown }[];
+          if (rows.some((r) => !noteIsStale(r.canonical_path))) return `something is noted in it (${name})`;
         }
       } finally { db.close(true); }
     }
