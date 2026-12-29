@@ -155,7 +155,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
             signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), ...(p.body !== undefined ? { body: p.body } : {}) });
           result = "HTTP " + r.status + "\n" + masked(await bodyOf(r), value);
         }
-        await store.set(used(n), String(Date.now()), { synced: false });
+        // What was asked for is done: a note of when that can't be kept never makes it a failure (a bot would do it again).
+        await store.set(used(n), String(Date.now()), { synced: false }).catch(() => undefined);
         return ok(result);
       } catch { return failed; }
     },

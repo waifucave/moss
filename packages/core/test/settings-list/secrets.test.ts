@@ -135,3 +135,12 @@ test("a secret the person entered that couldn't be saved is not told as nothing 
   expect(said.text).not.toContain("entered nothing");
   expect(said.text).not.toContain("test-value-1");
 });
+
+test("a secret put to use is told as used, also when the note of its last use couldn't be kept", async () => {
+  const m = mishaps();
+  await m.enter("calendar", "test-value-1");
+  m.failing.add("chat-used:");
+  expect(await m.call({ action: "command", name: "calendar", command: "calendar sync", variable: "KEY" })).toEqual({ isError: false, text: "Exit 0\ndone\n" });
+  expect(m.runs).toBe(1);
+  expect((await m.call({ action: "provider", name: "calendar", provider: "example" })).text).toContain("Provider signed in.");
+});
