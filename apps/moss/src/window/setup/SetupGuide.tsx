@@ -277,8 +277,9 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
       const st = "waiting" in s ? props.setup : s;
       setModels(ready);
       setSetup(st);
-      const only = st?.providers.length === 1 ? st.providers[0] : undefined;
-      const first = st?.default?.model ?? (only ? st?.recommended?.[only]?.model : undefined) ?? "";
+      // This suggestion stays in the picker until Next. Skip doesn't write a model.
+      const suggested = st?.providers.map(id => st.recommended?.[id]?.model).find(tag => ready.some(m => m.id === tag));
+      const first = st?.default?.model ?? suggested ?? "";
       setValue(ready.some(m => m.id === first) ? first : "");
       if (props.previous?.row.id === first) pick(props.previous.picked);
     }).catch(again);

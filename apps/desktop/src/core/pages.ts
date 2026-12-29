@@ -458,9 +458,8 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const named = (id: string) => models.find((m) => m.id === id);
     const current = named(setup.default?.model ?? "")?.id;
     if (current && setup.providers.length > 1) page.status.textContent = t("welcome.model-picked", { model: current });
-    const only = setup.providers.length === 1 ? setup.providers[0] : undefined;
-    const recommended = only ? setup.recommended?.[only]?.model : undefined;
-    let chosen = current ?? named(recommended ?? "")?.id ?? "";
+    const recommended = setup.providers.map(id => setup.recommended?.[id]?.model).find(tag => tag && named(tag));
+    let chosen = current ?? recommended ?? "";
     let picked: string | undefined;
     const next = button(t("welcome.next"), async () => {
       if (!chosen) return;
