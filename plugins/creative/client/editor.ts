@@ -928,6 +928,10 @@ export class FigEditor extends BaseEditor {
 
   confirmSaved(id: string): void {
     (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:saved`, { detail: { id } }));
+    // That file holds what an earlier save couldn't write as well.
+    this.#unwritten = undefined;
+    this.dirty = this.#eventDirty;
+    this.tell();
   }
 
   #raw(): FigApi | undefined {
@@ -1097,16 +1101,16 @@ export class FigEditor extends BaseEditor {
 
   /** The document's bytes: `file.saveAs { data: true }` answers the .figcraft as base64 data (a path fails in a browser), and
    *  `file.export { format }` an export; the answer's byte count and the file's own beginning must agree with the format. */
-  protected async produce(format: string, _name: string, own: boolean, aside?: true): Promise<Uint8Array> {
+  protected async produce(format: string, _name: string, _own: boolean, aside?: true): Promise<Uint8Array> {
     const doc = this.app.copies.includes(format), saves = doc && aside !== true;
     if (!doc && !this.app.exports.includes(format)) throw new Error(`${this.app.title} doesn't write .${format} files`);
     this.#own++;
-    if (saves && (own || this.dirty)) this.#unwritten = this.bound;
+    if (saves && this.dirty) this.#unwritten = this.bound;
     try {
       const res = await this.#ask((api) => {
         if (!doc) return api.execute("file.export", { format });
         const file = api.execute("file.saveAs", { data: true });
-        // This route hands the file over without calling the document saved. It is asked for in one breath with it: a change comes before both or after both.
+        // This route hands the file over without calling the document saved. Both are in the queue that the editor empties in one frame: a change comes before both or after both.
         if (saves) void api.execute("file.markSaved", {}).catch(() => undefined);
         return file;
       }, 60_000, doc ? "file.saveAs" : "file.export") as { pending?: unknown; bytes?: unknown; format?: unknown; data?: unknown } | null;

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { DIFFERENT_DOCUMENT } from "../client/identity";
 import { SVG_NOTE } from "../shared/save";
 import { commandKey } from "../../../vendor/craft/host-theme";
-import { FakePdf, FakeVector, live, pdfFile, photoFile, rawFile, svgFile, textOf, world, zipFile, type World } from "./world";
+import { FakeFig, FakePdf, FakePhoto, FakeVector, live, pdfFile, photoFile, rawFile, svgFile, textOf, world, zipFile, type World } from "./world";
 
 /** An answer without its first line, which names the document. */
 const answerOf = (text: string): string => text.slice(text.indexOf("\n") + 1);
@@ -684,5 +684,41 @@ describe("what is changed while a save is being written is in no file, and stays
     expect((await w.ctl.save(true)).saved).toBe(true);
     await w.editor.refresh();
     expect([w.editor.dirty, w.ctl.view.dirty]).toEqual([false, false]);
+  });
+
+  test("a design that couldn't be written, then saved with the person's own keys in the editor, is saved", async () => {
+    const path = "home/S/A.figcraft", w = await world("figcraft", { [path]: zipFile("A") }), craft = w.craft as FakeFig;
+    await w.tool("CreativeOpen", { path, app: "design" });
+    craft.edit("+one");
+    await w.editor.refresh();
+    w.fs.full = true;
+    expect((await w.ctl.save(true)).saved).toBe(false);
+    w.fs.full = false;
+    const id = craft.pressSave();
+    for (let i = 0; i < 50 && !craft.confirmed.includes(id); i++) await tick(5);
+    await tick();
+    await w.editor.refresh();
+    expect([textOf(w.fs.store.get(path))!.includes("+one"), w.editor.dirty, w.ctl.view.dirty]).toEqual([true, false, false]);
+  });
+
+  for (const [id, ext, mk, tool] of [["pdfcraft", "pdf", pdfFile, "pdf"], ["photocraft", "psd", (t: string) => photoFile("psd", t), "photo"]] as const) test(`${id}: the editor's own Save while a file is being written is in no file either`, async () => {
+    const path = `home/S/A.${ext}`, w = await world(id, { [path]: mk("A") }), craft = w.craft as FakePdf | FakePhoto;
+    await w.tool("CreativeOpen", { path, app: tool });
+    craft.edit("+one");
+    await w.editor.refresh();
+    const end = w.fs.writeEnd;
+    w.fs.writeEnd = async (...a: Parameters<typeof end>) => {
+      w.fs.writeEnd = end;
+      craft.edit("+two");
+      if (craft instanceof FakePhoto) craft.pressSave();
+      else await craft.request("ui.command", { id: "file.save" });
+      return end(...a);
+    };
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    await w.editor.refresh();
+    expect([textOf(w.fs.store.get(path))!.includes("+two"), w.ctl.view.dirty]).toEqual([false, true]);
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    await w.editor.refresh();
+    expect([textOf(w.fs.store.get(path))!.includes("+two"), w.ctl.view.dirty]).toEqual([true, false]);
   });
 });
