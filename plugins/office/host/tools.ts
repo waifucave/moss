@@ -192,13 +192,16 @@ async function shownPanel(d: Served, app: OfficeApp, what: string, path?: string
   return d.headless !== undefined && !showing(frame) ? refuse(NO_PANEL(app, what)) : readyFrame(d, app, frame);
 }
 
+/** Whether a file is at `path`; one that can't be asked about counts as there, so nothing unseen is written over unasked. */
+const there = (d: ToolDeps, path: string): Promise<boolean> => d.files.stat(path).then((s) => s !== null, () => true);
+
 /** A copy is never written over a file a panel has open, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
     const f = await holderOf(d, app, path);
     if (f !== undefined) refuse(`Not saved: ${baseName(path)} is open in ${panelOf(d, app, f)}, and a copy is never written over an open file. Give another path.`);
   }
-  if (!replace && (await d.files.stat(path).catch(() => null)) !== null) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
+  if (!replace && (await there(d, path))) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
 }
 
 const NO_PANEL = (app: OfficeApp, what: string): string => `${what} needs the ${app.title} panel showing (its editor draws it); without the panel only OfficeOpen, OfficeCommands, OfficeInspect (the document), OfficeExecute and OfficeSave work, through the command-line program.`;
@@ -461,6 +464,8 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
     const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
     if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
     if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
+    // Making the file takes a while: what came to `path` meanwhile is not written over either.
+    await mayWrite(d, path, replace);
     try {
       await writeDocument(d.files, path, got.bytes!, d.me);
       // The file at this path is something else now: what was kept of a document read from it doesn't apply.

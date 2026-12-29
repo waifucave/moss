@@ -75,6 +75,20 @@ describe("the media tools", () => {
     expect(s.motion.panels).toEqual([]);
   });
 
+  test("a file that came to the path while the export was made is not written over; one that can't be asked about isn't either", async () => {
+    for (const [tool, args, bytes] of [["MediaExport", { format: "gif", path: "home/S/切り抜き 🎬.gif" }, gif], ["MediaSave", { path: "home/S/copy.fcproj" }, PROJECT]] as const) {
+      const files = fakeFiles(), frames = new Frames();
+      await panel(frames, { answer: (m) => { if (m.op !== "export" && m.op !== "copy") return undefined; files.store.set(args.path, new Uint8Array([7])); return bytes; } });
+      const r = await runTool(deps(frames, files), tool, args);
+      expect([r.isError, textOf(r)]).toEqual([true, expect.stringContaining("is already there and isn't the open project")]);
+      expect([...files.store.get(args.path)!]).toEqual([7]);
+    }
+    const files = fakeFiles(), frames = new Frames(), p = await panel(frames, { answer: () => gif });
+    files.stat = async () => { throw new Error("the environment isn't reachable"); };
+    expect((await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/a.gif" })).isError).toBe(true);
+    expect([files.store.size, p.asked.some((m) => m.op === "export")]).toEqual([0, false]);
+  });
+
   test("no panel open, no editor in this copy of MOSS, still starting, not showing: each said plainly", async () => {
     const none = await runTool(deps(new Frames()), "MediaCommands", {});
     expect(none.isError).toBe(true);
