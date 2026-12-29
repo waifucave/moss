@@ -56,7 +56,9 @@ internal fun DemoPhone(app: PhoneApp, dark: Boolean = isSystemInDarkTheme(), pac
         Column(Modifier.fillMaxSize().background(MossTheme.colors.background)) {
             DemoLine(leave)
             Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
-                if (app == PhoneApp.moss) MossApp(engine, launch, dark) else MossCodeApp(engine, launch, dark)
+                CompositionLocalProvider(LocalDemoExamples provides remember { DemoExamples() }) {
+                    if (app == PhoneApp.moss) MossApp(engine, launch, dark) else MossCodeApp(engine, launch, dark)
+                }
             }
         }
     }

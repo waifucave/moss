@@ -1,0 +1,66 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+
+/** These switches last for a single visit. They never schedule anything. */
+internal class DemoExamples {
+    var fares by mutableStateOf(true)
+    var morning by mutableStateOf(true)
+}
+internal val LocalDemoExamples = staticCompositionLocalOf<DemoExamples?> { null }
+
+@Composable
+internal fun DemoExamplePage(examples: DemoExamples, routine: Boolean, nav: @Composable () -> Unit) {
+    val c = MossTheme.colors
+    PlacePage(if (routine) phoneText("Routines") else phoneText("Plugins"), nav) { pad ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(20.dp)) {
+            Text(if (routine) "Poppy" else phoneText("Installed plugins"), style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(12.dp))
+            val enabled = !routine || examples.fares
+            val on = if (routine) examples.fares && examples.morning else examples.fares
+            RowsCard {
+                Row(Modifier.fillMaxWidth().testTag(if (routine) "demo-morning" else "demo-fares")
+                    .toggleable(value = on, enabled = enabled, role = Role.Switch) { if (routine) examples.morning = it else examples.fares = it }
+                    .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(if (routine) phoneText("Check the morning trains to the coast") else phoneText("Train fares"), style = MossType.body, color = c.text)
+                        Text(if (routine) phoneText("Every day at 8:00") else phoneText("Lets Poppy check train prices."), style = MossType.footnote, color = c.quiet)
+                    }
+                    Switch(checked = on, enabled = enabled, onCheckedChange = null)
+                }
+            }
+            Text(when {
+                !routine -> phoneText("Changes here last until you leave the demo.")
+                !enabled -> phoneText("Turn on Train fares in Plugins to use this routine.")
+                else -> phoneText("Demo only. No checks run and no reminders are sent.")
+            }, style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+@Composable
+internal fun DemoConnection(done: () -> Unit, title: String = phoneText("Screen"),
+    words: String = phoneText("Pair this phone with your own environment to see and control its screen. The demo has no live screen.")) {
+    BackHandler(onBack = done)
+    Box(Modifier.fillMaxSize().background(MossTheme.colors.background)) {
+        PlacePage(title, { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { done() } }) { pad ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad), verticalArrangement = Arrangement.Center) {
+                EmptyLine(words)
+                Spacer(Modifier.height(16.dp))
+                EmptyLine(phoneText("Leave the demo and tap Get started to pair."))
+            }
+        }
+    }
+}

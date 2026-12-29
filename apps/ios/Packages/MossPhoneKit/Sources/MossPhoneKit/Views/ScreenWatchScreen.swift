@@ -32,6 +32,7 @@ struct ScreenNotHad: View {
 
 /// A computer's screen, a page of its own: the main display at once. Another one is chosen there.
 public struct ScreenDisplaysScreen: View {
+    @Environment(\.demoExamples) private var examples
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
     @Environment(\.dismiss) private var dismiss
@@ -44,7 +45,8 @@ public struct ScreenDisplaysScreen: View {
     }
 
     public var body: some View {
-        if let watching {
+        if examples != nil { DemoConnection() }
+        else if let watching {
             ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) },
                               // The displays may be others by now: it begins again from the start.
                               again: { self.watching = nil }, leave: leave)

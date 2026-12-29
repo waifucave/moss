@@ -234,13 +234,23 @@ final class ShopPictures: XCTestCase {
         if code {
             app.buttons["Environments"].firstMatch.tap()
             let screen = app.buttons["environment-screen"].firstMatch
-            XCTAssertTrue(screen.waitForExistence(timeout: 20)); screen.tap(); try picture("demo-screen-light")
+            XCTAssertTrue(screen.waitForExistence(timeout: 20)); screen.tap()
+            XCTAssertTrue(says("The demo has no live screen"))
+            XCTAssertFalse(app.buttons["screen-again"].exists)
+            try picture("demo-screen-light")
+            app.buttons["screen-done"].firstMatch.tap()
         } else {
-            app.buttons["bot-voice"].firstMatch.tap(); try picture("demo-talk-light")
+            app.buttons["bot-voice"].firstMatch.tap()
+            XCTAssertTrue(says("Voice conversations need a paired environment"))
+            try picture("demo-talk-light")
+            app.buttons["screen-done"].firstMatch.tap()
             for place in ["plugins", "computer", "agents", "screen"] {
                 launch(); enter()
                 app.buttons["More"].firstMatch.tap()
-                app.buttons["place-" + place].firstMatch.tap(); try picture("demo-place-\(place)-light")
+                app.buttons["place-" + place].firstMatch.tap()
+                if place == "plugins" { XCTAssertTrue(says("Train fares")) }
+                if place == "screen" { XCTAssertTrue(says("With a paired environment")) }
+                try picture("demo-place-\(place)-light")
             }
         }
         XCTAssertEqual(app.state, .runningForeground)

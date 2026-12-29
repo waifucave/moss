@@ -67,6 +67,9 @@ fun SettingsScreen(
     /** The plugin whose page it opens at: a yes to "Set up GitHub?" leads there. */
     plugin: String? = null,
 ) {
+    val examples = LocalDemoExamples.current
+    if (examples != null && only == "plugins" && nav != null) return DemoExamplePage(examples, false, nav)
+    if (examples != null && bot != null) return DemoConnection(onBack, bot.name, phoneText("Your bot’s settings and memory live on your paired environment."))
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
@@ -229,13 +232,13 @@ fun SettingsScreen(
             if (page == null && bot == null) {
                 val q = query.trim()
                 Spacer(Modifier.height(8.dp))
-                if (q.isEmpty() && model.there == null) NewerVersionRow(model)
+                if (examples == null && q.isEmpty() && model.there == null) NewerVersionRow(model)
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", phoneText("This phone"), model.computer?.name ?: phoneText("Not paired")) { page = "" }
-                    if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
+                    if (examples == null && model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
                     if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
                 } else {
-                    val here = listOf("Language", "Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built")
+                    val here = if (examples != null) listOf("Environment", "This phone", "Status", "Screen", "About", "Version", "Built").filter { it.matchesSetting(q) } else listOf("Language", "Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built")
                         .filter { (it.matchesSetting(q) || "This phone".matchesSetting(q)) && (it != "MOSS folder" || model.app == PhoneApp.moss) }
                     if (here.isNotEmpty()) SettingsGroup {
                         here.forEachIndexed { i, label ->
@@ -245,14 +248,14 @@ fun SettingsScreen(
                         }
                     }
                 }
-                if (model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
+                if (examples == null && model.app == PhoneApp.code && model.there == null && model.environments.any { it.isSelf && !it.older } &&
                     (q.isEmpty() || phoneText("Settings as JSON").matchesSetting(q))) {
                     Spacer(Modifier.height(16.dp))
                     SettingsGroup { TabLink(configurationPage, phoneText("Settings as JSON"), "") { page = configurationPage } }
                 }
-                if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".matchesSetting(q)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
+                if (examples == null && q.isNotEmpty() && model.app == PhoneApp.code && "Shard".matchesSetting(q)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
             }
-            if (page == "") {
+            if (page == "" && examples == null) {
                 PhoneTarget(focus, "Language")
                 Spacer(Modifier.height(8.dp))
                 SettingsGroup { PhoneLanguagePicker() }
@@ -442,6 +445,8 @@ fun SettingsScreen(
                     PhoneHelp(phoneText("Screen"), phoneText("Watch and control {0}’s screen from this phone.", envName))
                 }
 
+            }
+            if (page == "" && examples == null) {
                 if (model.app == PhoneApp.moss) {
                     PhoneTarget(focus, "MOSS folder")
                     Spacer(Modifier.height(22.dp))

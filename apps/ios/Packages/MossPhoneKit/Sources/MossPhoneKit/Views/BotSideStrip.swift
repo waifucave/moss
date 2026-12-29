@@ -42,6 +42,7 @@ struct BotSideStrip: View {
     let onPlugin: (String) -> Void
     let onSettings: () -> Void
     /// What the open bot looks at, told in the head while it has the window.
+    @Environment(\.demoExamples) private var examples
     @State private var looks: BotScreenPage.Looks?
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
@@ -134,17 +135,17 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            BotScreenPage(bot: bot, client: client, strip: true, full: full) { looks = $0 }
+            if examples != nil { Text("With a paired environment, you can watch your bot use the browser here.").foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding() } else { BotScreenPage(bot: bot, client: client, strip: true, full: full) { looks = $0 } }
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
             SideAgents(client: client, cards: cards, hostID: hostID, drafts: drafts, strip: true).padding(.leading, -8)
         case .routines:
-            BotRoutines(bot: bot, client: client, cards: cards, plain: true, onChat: { full = false }).padding(.leading, -8)
+            if let examples { DemoExamplePage(examples: examples, routine: true) } else { BotRoutines(bot: bot, client: client, cards: cards, plain: true, onChat: { full = false }).padding(.leading, -8) }
         case .environment:
             SideComputers(model: settings) { openScreen?($0) }
         case .plugins:
-            SidePlugins(model: settings, onPlugin: onPlugin)
+            if let examples { DemoExamplePage(examples: examples) } else { SidePlugins(model: settings, onPlugin: onPlugin) }
         }
     }
 }

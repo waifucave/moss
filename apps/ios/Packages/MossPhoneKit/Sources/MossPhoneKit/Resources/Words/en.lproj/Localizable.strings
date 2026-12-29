@@ -456,6 +456,7 @@
 "Changed" = "Changed";
 "Changes" = "Changes";
 "Changes apply from the next message." = "Changes apply from the next message.";
+"Changes here last until you leave the demo." = "Changes here last until you leave the demo.";
 "Changes in this turn" = "Changes in this turn";
 "Channel or person" = "Channel or person";
 "Chart" = "Chart";
@@ -478,6 +479,7 @@
 "Check the approval card and the plugin’s current version." = "Check the approval card and the plugin’s current version.";
 "Check the approval card to continue." = "Check the approval card to continue.";
 "Check the connection and MOSS version. Tap to try again." = "Check the connection and MOSS version. Tap to try again.";
+"Check the morning trains to the coast" = "Check the morning trains to the coast";
 "Check the plugin on your environment." = "Check the plugin on your environment.";
 "Check the routine on its environment before trying again." = "Check the routine on its environment before trying again.";
 "Check the session in your list and try again." = "Check the session in your list and try again.";
@@ -825,6 +827,7 @@
 "Deleted" = "Deleted";
 "Deleted from the library" = "Deleted from the library";
 "Deleted when you close it or stay disconnected for a minute." = "Deleted when you close it or stay disconnected for a minute.";
+"Demo only. No checks run and no reminders are sent." = "Demo only. No checks run and no reminders are sent.";
 "Demo. Everything here is made up." = "Demo. Everything here is made up.";
 "Denied" = "Denied";
 "Deny" = "Deny";
@@ -951,6 +954,7 @@
 "Every" = "Every";
 "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).";
 "Every day" = "Every day";
+"Every day at 8:00" = "Every day at 8:00";
 "Every day at 9 AM" = "Every day at 9 AM";
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.";
 "Every file" = "Every file";
@@ -1114,7 +1118,6 @@
 "Get it on mobile data?" = "Get it on mobile data?";
 "Get started" = "Get started";
 "Get the desktop app" = "Get the desktop app";
-"Look for a newer version" = "Look for a newer version";
 "Getting it" = "Getting it";
 "Getting ready to move to {0}" = "Getting ready to move to {0}";
 "Getting ready to move to %@" = "Getting ready to move to %1$@";
@@ -1357,6 +1360,7 @@
 "Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
 "Leave the demo" = "Leave the demo";
+"Leave the demo and tap Get started to pair." = "Leave the demo and tap Get started to pair.";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
 "Left arrow" = "Left arrow";
@@ -1364,6 +1368,7 @@
 "Less detail: another device is watching through a relay" = "Less detail: another device is watching through a relay";
 "Less detail: the connection goes through a relay" = "Less detail: the connection goes through a relay";
 "Less time on reasoning for simple tasks." = "Less time on reasoning for simple tasks.";
+"Lets Poppy check train prices." = "Lets Poppy check train prices.";
 "Level" = "Level";
 "Library" = "Library";
 "Licence" = "Licence";
@@ -1420,6 +1425,7 @@
 "Local voice unavailable" = "Local voice unavailable";
 "Locked. Type its password as you would there." = "Locked. Type its password as you would there.";
 "Logs" = "Logs";
+"Look for a newer version" = "Look for a newer version";
 "Look for the card to confirm." = "Look for the card to confirm.";
 "Looking at how large the chat is" = "Looking at how large the chat is";
 "Looking for simulators" = "Looking for simulators";
@@ -1990,9 +1996,11 @@
 "Pages" = "Pages";
 "Pair" = "Pair";
 "Pair again" = "Pair again";
+"Pair an environment to create projects, use terminals and manage connections." = "Pair an environment to create projects, use terminals and manage connections.";
 "Pair another environment" = "Pair another environment";
 "Pair this phone" = "Pair this phone";
 "Pair this phone with an environment?" = "Pair this phone with an environment?";
+"Pair this phone with your own environment to see and control its screen. The demo has no live screen." = "Pair this phone with your own environment to see and control its screen. The demo has no live screen.";
 "Pair with an environment" = "Pair with an environment";
 "Pair with your environment" = "Pair with your environment";
 "Pair with your environment to follow your coding sessions from this phone." = "Pair with your environment to follow your coding sessions from this phone.";
@@ -3019,6 +3027,7 @@
 "Tools loaded on demand" = "Tools loaded on demand";
 "Total" = "Total";
 "Totals" = "Totals";
+"Train fares" = "Train fares";
 "Transcript" = "Transcript";
 "Transfer main" = "Transfer main";
 "Translation" = "Translation";
@@ -3033,6 +3042,7 @@
 "Trying again" = "Trying again";
 "Turn on" = "Turn on";
 "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.";
+"Turn on Train fares in Plugins to use this routine." = "Turn on Train fares in Plugins to use this routine.";
 "Turn on voice conversations in Settings on this environment." = "Turn on voice conversations in Settings on this environment.";
 "Turn the picture" = "Turn the picture";
 "Two of its answers are one and the same." = "Two of its answers are one and the same.";
@@ -3174,6 +3184,7 @@
 "Voice" = "Voice";
 "Voice conversation" = "Voice conversation";
 "Voice conversation ended." = "Voice conversation ended.";
+"Voice conversations need a paired environment. You can type a message in the demo." = "Voice conversations need a paired environment. You can type a message in the demo.";
 "Voice stopped. Check the link and voice provider on your environment." = "Voice stopped. Check the link and voice provider on your environment.";
 "Voice unavailable" = "Voice unavailable";
 "Wait" = "Wait";
@@ -3277,6 +3288,7 @@
 "Will summarise after this turn" = "Will summarise after this turn";
 "Windows key" = "Windows key";
 "Wink" = "Wink";
+"With a paired environment, you can watch your bot use the browser here." = "With a paired environment, you can watch your bot use the browser here.";
 "With the words" = "With the words";
 "Words in it" = "Words in it";
 "Words in the subject" = "Words in the subject";
@@ -3332,6 +3344,7 @@
 "Your bots" = "Your bots";
 "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone." = "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone.";
 "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them." = "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them.";
+"Your bot’s settings and memory live on your paired environment." = "Your bot’s settings and memory live on your paired environment.";
 "Your choice wasn't sent." = "Your choice wasn't sent.";
 "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again." = "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again.";
 "Your devices" = "Your devices";

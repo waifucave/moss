@@ -7,6 +7,7 @@ struct DemoPhone: View {
     /// Only the shops' pictures leave the line out.
     let line: Bool
     let leave: () -> Void
+    @State private var examples = DemoExamples()
     @State private var engine: DemoEngineClient
 
     init(app: PhoneApp, line: Bool = true, leave: @escaping () -> Void) {
@@ -37,6 +38,7 @@ struct DemoPhone: View {
             if app == .moss { MossRoot(launch: AppLaunch(), engine: engine, demo: true) } else { MossCodeRoot(launch: AppLaunch(), engine: engine, demo: true) }
         }
         .environment(\.demoDoor, nil)
+        .environment(\.demoExamples, examples)
         .defaultAppStorage(Self.kept ?? .standard)
         .onDisappear { Self.kept?.removePersistentDomain(forName: Self.name) }
     }

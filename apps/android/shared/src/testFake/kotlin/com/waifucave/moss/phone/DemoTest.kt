@@ -188,6 +188,8 @@ class DemoTest {
         compose.onAllNodes(hasContentDescription("More") and hasClickAction()).onLast().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("place-$place", useUnmergedTree = true).performClick()
+        if (place == "Plugins") says("Train fares")
+        if (place == "Screen") says("With a paired environment")
         picture("demo-moss-android-place-${place.lowercase()}-light")
         compose.onNodeWithTag("demo-line").assertExists()
     }
@@ -195,6 +197,23 @@ class DemoTest {
     @Test fun itsEnvironment() = needsAComputer("Computer")
     @Test fun itsAgents() = needsAComputer("Agents")
     @Test fun itsScreen() = needsAComputer("Screen")
+
+    @Test fun theDemoExplainsTheScreenAndReturns() {
+        first(code = true)
+        compose.onAllNodes(hasContentDescription("Environments") and hasClickAction()).onLast().performClick()
+        compose.onNodeWithTag("environment-screen").performClick()
+        says("The demo has no live screen")
+        picture("demo-code-android-environment-screen-light")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("environment-screen").assertExists()
+    }
+    @Test fun theDemoSwitchesStayTogether() {
+        needsAComputer("Plugins")
+        compose.onNodeWithTag("demo-fares").assertIsOn().performClick().assertIsOff()
+        compose.onAllNodes(hasContentDescription("Routines") and hasClickAction()).onLast().performClick()
+        compose.onNodeWithTag("demo-morning").assertIsOff().assertIsNotEnabled()
+        says("Turn on Train fares")
+    }
 
     @Test fun withTheSwitchOffThereIsNoDemo() {
         val launch = FakeLaunch.of(scenario = Scenario.unpaired).still()

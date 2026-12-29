@@ -47,6 +47,8 @@ import java.util.Date
 /** Every bot's routines, a card for each bot in the order of the person's list: when each runs and how it stands, and what the person does with it. The iPhone's `BotRoutines`. */
 @Composable
 internal fun BotRoutines(bot: Bot, all: List<Bot>, client: EngineClient, settings: SettingsModel, cards: CardsModel, nav: @Composable () -> Unit, onChat: () -> Unit = {}) {
+    val examples = LocalDemoExamples.current
+    if (examples != null) return DemoExamplePage(examples, true, nav)
     val bots = if (all.any { it.id == bot.id }) all else listOf(bot) + all
     val models = remember(client, bots.map { it.id to it.name }) { bots.map { RoutinesModel(it, client) } }
     var editing by remember { mutableStateOf<RoutineEditModel?>(null) }
