@@ -22,7 +22,8 @@ export function Beside(props: { label: string; from: "top" | "bottom"; opener: (
     return () => { document.removeEventListener("mousedown", away, true); window.removeEventListener("blur", left); };
   }, []);
   const onKey = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // (An Escape that only cancels a word's conversion closes nothing.)
+    if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     e.stopPropagation();
     props.onClose();
