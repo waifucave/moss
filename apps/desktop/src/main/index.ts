@@ -17,14 +17,15 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
-import { isCardFrame, tellCardPages } from "./sealed-scheme";
+import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
+import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -70,7 +71,7 @@ import { OWN_ELEMENT, SealedFrames } from "./sealed";
 import type { PressRef } from "./press-bound";
 import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
-import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
+import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible, SEALED_LOOK_NOW } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
@@ -94,7 +95,7 @@ import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
-import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
+import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, syncCodeTray, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
@@ -134,12 +135,12 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
-import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
+import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
+import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, MAIN_WINDOW_MIN, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
 // around the daemon's check of who connects (debug-guard.ts).
@@ -359,13 +360,13 @@ const updateConsent = new UpdateConsent({
   ask: () => unsavedAllowed("update"),
   release: () => unsavedReport.release(),
 });
-const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
+const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
   // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
   mayInstall: () => updateConsent.mayGo(),
   // An install that did not start: the panels are held again for the engine.
-  installFailed: () => unsavedReport.resume(),
+  installFailed: () => { updateConsent.reset(); unsavedReport.resume(); },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
@@ -679,6 +680,8 @@ async function ready(): Promise<void> {
   const iconsUnserved = new Set<string>();
   // What the user handed plugins' pages (`files.pick*`): tokens, served back at `/_g/` and told to the core.
   const fileGrants = new FileGrants();
+  // A card page is made in the look the app draws in then, before it is told anything (sealed-scheme.ts).
+  SEALED_LOOK_NOW.read = () => schemeOf(nativeTheme.shouldUseDarkColors);
   installUiSession(ui, runtime, dirs, log, {
     grants: fileGrants,
     unguardedLayers: new Set(unguarded), pluginDataDir: join(home, "plugin-data"),
@@ -701,6 +704,8 @@ async function ready(): Promise<void> {
   installIpc(runtime, {
     frameWatches,
     frameMetrics: (id, m) => runtime.setFrameMetrics(id, m),
+    textFactor: textFactorOf,
+    placesAgain: (again) => { placesAgain = again; },
     shellTabs: (id, tabs) => { shellTabCounts.set(id, tabs); },
     shellDimmed: (id, on) => {
       if (dimmedWindows.has(id) === on) return;
@@ -1215,7 +1220,7 @@ async function ready(): Promise<void> {
       const win = BrowserWindow.fromId(windowId);
       if (win === null || win.isDestroyed() || win.isFullScreen() || win.isMaximized()) return;
       const [x, y] = win.getPosition();
-      const r = windowDrags.start(windowId, { shell, titleHeight: TITLE_BAR_HEIGHT, cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
+      const r = windowDrags.start(windowId, { shell, titleHeight: TITLE_BAR_HEIGHT * textFactorOf(windowId), cardPending: sealed.anyPending(), window: { x: x ?? 0, y: y ?? 0 } });
       if (!r.ok) { log(`window: a drag was refused (${r.why})`); return; }
       // The pointer may be past the press already: the window catches up now, not at the next move.
       const cursor = cursorPoint(windowId);
@@ -1456,7 +1461,7 @@ async function ready(): Promise<void> {
   // the home under the install lock, so the login item and every start use the NEWEST installed copy, not this app's own.
   // lane HS: the host is no app of its own: it records nothing and puts no engine under the home.
   if (program === "code" && (app.isPackaged || typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { program: "code", bundlePath: ownBundle, release: ownRelease }, log);
-  const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath, placement: true });
   // It runs beside the first dial (below): an engine that already answers is connected at once, and the pair's login commands wait for it.
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
     // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
@@ -1508,10 +1513,7 @@ async function ready(): Promise<void> {
       },
       onNone: () => installs.gone(),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
-    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
-    trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
-    syncFourFingerTap();
-    refreshTray();
+    takeCodeTray();
   }
   // A test-marked build's feed seam (packages/app-release/src/test-feed.ts; compiled out of a real build, the module with it):
   // with both of the try's variables set, the real updater reads the try's own feed on 127.0.0.1 under the try's own key, headless
@@ -2085,16 +2087,19 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // A headless or test run's card is never docked (nothing there is on a screen, and the press runs offscreen).
   // The window in front among the app's own (the main window or a session window): the strip is that window's.
   const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
+  // The card is drawn at MOSS Code's text size, in a window as much larger or smaller.
+  const points = (page: number): number => Math.round(page * textFactor());
   const win = new BrowserWindow({
     ...(dock !== undefined ? { parent: dock } : {}),
-    width: FALLBACK_WIDTH, height: sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280, useContentSize: true,
-    minWidth: FALLBACK_WIDTH, maxWidth: FALLBACK_WIDTH, minHeight: fallbackFloor(cardId), maxHeight: FALLBACK_MAX_HEIGHT,
+    width: points(FALLBACK_WIDTH), height: points(sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280), useContentSize: true,
+    minWidth: points(FALLBACK_WIDTH), maxWidth: points(FALLBACK_WIDTH), minHeight: points(fallbackFloor(cardId)), maxHeight: points(FALLBACK_MAX_HEIGHT),
     title: identity.productName, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     // The card alone: no title bar, no chrome, a transparent window with the page's own rounded card in it (the island's look).
     frame: false, transparent: true, hasShadow: true,
     skipTaskbar: true, backgroundColor: "#00000000",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless, offscreen: offscreenPress }),
   });
+  followTextSize(win);
   watchWindow(win);
   win.on("closed", () => {
     const own = fallbacks.get(cardId);
@@ -2155,10 +2160,11 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   held.token = mint.token;
 }
 
-/** A card's own window as tall as its page says, within the range. */
+/** A card's own window as tall as its page says (in the page's own pixels), within the range. */
 function fitFallback(cardId: string, win: BrowserWindow, height: number): void {
   const [width] = win.getContentSize();
-  win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
+  const factor = textFactorOf(win.id);
+  win.setContentSize(width ?? Math.round(FALLBACK_WIDTH * factor), Math.ceil(Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)) * factor));
 }
 
 /** A window a test run shows so Chromium composites it (CDP input needs a compositing window), made invisible to the
@@ -2438,17 +2444,14 @@ function makePair(): Pair {
     if (type === "release_changed") {
       const parsed = ReleaseChangedEvent.safeParse(params);
       if (parsed.success) {
-        // A newer app is bringing its engine: this one (older, already open) shows it is updating and updates itself; the app that
-        // brings it hears its own waiting.
-        const inc = parsed.data.incoming;
-        if (inc !== undefined && compareReleases(inc, ownRelease) > 0 && parsed.data.state !== "current") catchUp.start(inc);
-        else bringWatch.event(parsed.data);
+        releaseEvent(ownRelease, parsed.data);
       }
     }
     if (type === "plugin_changed" || type === "plugin_removed" || type === "plugin_found" || type === "plugin_ui_changed" || type === "methods_changed") scheduleReload();
     // A plugin's setting changed (its key only): a surface of its that says `when.setting` reads them again.
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
+      if (id === TEXT_SIZE_PLUGIN && pair.client) void readTextSize(pair.client);
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
       // The window's colour may be another one now: the bell's dot wears it.
       if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
@@ -2567,7 +2570,13 @@ function hostDeps(): HostRuntimeDeps {
     client: () => pair?.client,
     leave: () => { hostLock?.release(); exitApp(); },
     tabInput: (id, events) => browserHost().input(id, events),
-    front: (front) => { if (front === engineFront) return; engineFront = front; log(`host: a window ${front ? "is" : "is no longer"} in front`); tellSurfaces(); },
+    front: (front) => {
+      if (front === engineFront) return;
+      engineFront = front;
+      log(`host: a window ${front ? "is" : "is no longer"} in front`);
+      for (const s of surfaces.values()) if (s.stepsAside) applyVisibility(s);
+      tellSurfaces();
+    },
     log,
   };
 }
@@ -2666,8 +2675,10 @@ const newSessionKey = new SystemKey({
   press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
 });
 /** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
+let wantedKey: string | undefined;
 function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
-  if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
+  wantedKey = systemKey(settings.newSessionKey, process.platform);
+  if (tray !== undefined && !quiet) newSessionKey.set(wantedKey);
 }
 
 let codePanel: CodePanel | undefined;
@@ -2678,7 +2689,26 @@ function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   });
   codePanel.language = () => runtime.language;
   codePanel.stopWork = stopWork;
+  codePanel.atWork = atWorkRows;
   return item.withPanel(codePanel);
+}
+
+function takeCodeTray(): void {
+  if (quiet || typeof __MOSS_TEST_BUILD__ === "string" || leaving || shuttingDown) return;
+  tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
+  trayState = { safeMode: runtime.safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
+  syncFourFingerTap();
+  refreshTray();
+  newSessionKey.set(wantedKey);
+  const client = pair?.client;
+  if (client !== undefined) { void refreshMenuShard(client); void readAtWork(client); }
+}
+
+function releaseCodeTray(): void {
+  tray?.destroy();
+  tray = trayState = codePanel = undefined;
+  newSessionKey.close();
+  fourFingerTap?.stop();
 }
 
 function hostTrayActions(): HostTrayActions {
@@ -2883,7 +2913,7 @@ function applyMount(): void {
     try { browser.shutdown(); } catch (err) { log(`browser: shutdown failed: ${why(err)}`); }
     browser = undefined;
   }
-  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; newSessionKey.close(); }
+  if (program === "code") syncCodeTray(next, tray !== undefined, takeCodeTray, releaseCodeTray);
   // The window half of the browser: with no pages here, the panel shows the host's tabs (their list read once now).
   if (program === "code") {
     const remote = !next.browser;
@@ -3019,6 +3049,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
     takeNewSessionKey(settings.data);
   }
+  void readTextSize(client);
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
@@ -3330,13 +3361,98 @@ function applyThemeSource(value: unknown): void {
   }
 }
 
+// The text size (text-size.ts): one factor on the windows below and every frame in them.
+/** MOSS Code's own windows, by id: the main window, the session windows and the app's own card windows. The island, the pill, the floating
+ *  picture and a render window (a bot's look at the app, at the size it asked for) aren't among them. */
+const textWindows = new Set<number>();
+let placesAgain: ((windowId: number) => void) | undefined;
+const textFactor = (): number => (program === "code" ? TEXT_FACTORS[prefs.textSize ?? "default"] : 1);
+const textFactorOf = (windowId: number): number => (textWindows.has(windowId) ? textFactor() : 1);
+/** Called as a window is made, before its page loads: the page's preload asks for the factor at once. */
+function followTextSize(win: BrowserWindow): void {
+  const id = win.id;
+  textWindows.add(id);
+  win.on("closed", () => textWindows.delete(id));
+}
+ipcMain.on(TEXT_FACTOR_NOW, (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  event.returnValue = win === null ? 1 : textFactorOf(win.id);
+});
+// The page is drawn anew: what stands over it is put where its parts are now, and once more when frames of other processes have been laid out too.
+ipcMain.on(TEXT_FACTOR_TAKEN, (event) => {
+  const id = BrowserWindow.fromWebContents(event.sender)?.id;
+  if (id === undefined || !textWindows.has(id)) return;
+  placesAgain?.(id);
+  setTimeout(() => { if (textWindows.has(id)) placesAgain?.(id); }, 300).unref?.();
+});
+
+/** What a window tells its page in the page's own pixels (its width, the room its buttons take), and what stands beside the page in points (its
+ *  buttons): both by the factor. */
+function windowAtTextSize(win: BrowserWindow): void {
+  const id = win.id;
+  const factor = textFactorOf(id);
+  runtime.setTextFactor(id, factor);
+  runtime.setWindowWidth(id, win.getContentBounds().width / factor);
+  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: buttonsRoom(factor), end: 0 });
+  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
+}
+
+/** The person's choice, on every window at once. */
+function applyTextSize(size: TextSize): void {
+  if (program !== "code" || size === (prefs.textSize ?? "default")) return;
+  const { textSize: _was, ...rest } = prefs;
+  prefs = size === "default" ? rest : { ...rest, textSize: size };
+  writePrefs(prefsFile(), prefs, log);
+  const factor = textFactor();
+  log(`window: the text size is ${size}`);
+  for (const win of appWindows()) {
+    win.webContents.send(TEXT_FACTOR, factor);
+    windowAtTextSize(win);
+    if (process.platform === "darwin") win.setWindowButtonPosition(trafficLights(TITLE_BAR_HEIGHT, factor));
+    // A window that is small while an agent works with the screen has a least size of its own meanwhile.
+    if (smallWindows.get(win.id)?.small !== true) {
+      const least = leastSize(sessionWindows.sessionOf(win) === undefined ? MAIN_WINDOW_MIN : SESSION_WINDOW_MIN, factor);
+      win.setMinimumSize(least.width, least.height);
+    }
+    webViews.factorChanged(win.id);
+  }
+  colourWindowButtons();
+  for (const [cardId, card] of fallbacks.entries()) {
+    const win = card.win;
+    if (win === undefined || win.isDestroyed()) continue;
+    const width = Math.round(FALLBACK_WIDTH * factor), height = win.getContentSize()[1] ?? 0;
+    // The most first when it grows, the least first when it shrinks: a window is never asked for a size outside its own range.
+    win.setMinimumSize(1, 1);
+    win.setMaximumSize(width, Math.round(FALLBACK_MAX_HEIGHT * factor));
+    win.setContentSize(width, height);
+    win.setMinimumSize(width, Math.round(fallbackFloor(cardId) * factor));
+    win.webContents.send(TEXT_FACTOR, factor);
+  }
+}
+
+/** The choice as the engine has it: Settings, a phone and the `moss` command all write it there. */
+let textSizeRead = 0;
+async function readTextSize(client: DaemonClient): Promise<void> {
+  if (program !== "code") return;
+  const revision = ++textSizeRead;
+  try {
+    const r = await client.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: TEXT_SIZE_PLUGIN }, 10_000);
+    if (revision === textSizeRead && pair.client === client) applyTextSize(textSizeIn(r.settings));
+  } catch { /* The last known size stays while the settings can't be read. */ }
+}
+
+/** The window's own buttons, where the system draws them over the page: in the look's colours, as high as the title bar. */
+function colourWindowButtons(): void {
+  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", textFactor: textFactor(), ...windowColours(nativeTheme.shouldUseDarkColors) });
+  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
+}
+
 function syncAppearance(): void {
   nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
   // The window's own buttons keep the colour they were given: a window that was open when the look changed is told the new one.
-  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", ...windowColours(nativeTheme.shouldUseDarkColors) });
-  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
+  colourWindowButtons();
   nativeMark("after syncAppearance");
 }
 
@@ -3446,17 +3562,17 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     dark,
     ...windowColours(dark),
     wayland: session_ === "wayland",
+    textFactor: textFactor(),
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const win = new BrowserWindow(plan.options);
   mainWindow = win;
   const id = win.id;
+  followTextSize(win);
   watchWindow(win);
   runtime.openWindow(id, { material: plan.material });
-  runtime.setWindowWidth(id, win.getContentBounds().width);
-  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
-  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
-  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
+  windowAtTextSize(win);
+  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width / textFactorOf(id)));
   // A private chat goes with its window, without a question.
   let closing = false;
   win.on("close", (event) => {
@@ -3603,18 +3719,19 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     dark,
     ...windowColours(dark),
     wayland: session_ === "wayland",
+    textFactor: textFactor(),
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
   const at = bounds ?? newWindowBounds({ ...(liveWin(mainWindow) ? { main: mainWindow.getBounds() } : {}), workArea: workAreaAt(undefined) });
-  const win = new BrowserWindow({ ...plan.options, x: at.x, y: at.y, width: at.width, height: at.height, minWidth: SESSION_WINDOW_MIN.width, minHeight: SESSION_WINDOW_MIN.height });
+  const least = leastSize(SESSION_WINDOW_MIN, textFactor());
+  const win = new BrowserWindow({ ...plan.options, x: at.x, y: at.y, width: at.width, height: at.height, minWidth: least.width, minHeight: least.height });
   const name = sessionWindows.add(session, win, at);
   const id = win.id;
+  followTextSize(win);
   watchWindow(win);
   runtime.openWindow(id, { material: plan.material, session });
-  runtime.setWindowWidth(id, win.getContentBounds().width);
-  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
-  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
-  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 });
+  windowAtTextSize(win);
+  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width / textFactorOf(id)));
   // Its place is kept as it changes (a restart opens it there again).
   for (const ev of ["moved", "resized", "move", "resize"] as const) win.on(ev as "moved", () => { if (!win.isDestroyed()) { sessionWindows.moved(session, smallWindows.get(id)?.placeOf() ?? win.getNormalBounds()); keepSessionWindows(); } });
   win.on("closed", () => {
@@ -3717,7 +3834,7 @@ function sessionWindowAsk(windowId: number, raw: unknown): void {
   }
   // A dragged tab let go: where the pointer is now decides (none on Wayland, where no window learns the pointer outside its own).
   const point = session_ === "wayland" ? undefined : screen.getCursorScreenPoint();
-  const decision = dropDecision({ from: isMain ? "main" : "session", point, source: from.getBounds(), ...(liveWin(mainWindow) && mainWindow.isVisible() && !mainWindow.isMinimized() ? { main: mainWindow.getBounds() } : {}), barHeight: TITLE_BAR_HEIGHT, ...(ask.outside === true ? { outside: true } : {}) });
+  const decision = dropDecision({ from: isMain ? "main" : "session", point, source: from.getBounds(), ...(liveWin(mainWindow) && mainWindow.isVisible() && !mainWindow.isMinimized() ? { main: mainWindow.getBounds() } : {}), barHeight: TITLE_BAR_HEIGHT * textFactor(), ...(ask.outside === true ? { outside: true } : {}) });
   log(`window: a tab's drop ${decision === "open" ? "opens its session in a window of its own" : decision === "back" ? "moves its session back to the main window" : "changes nothing"}`);
   if (decision === "open" && isMain) {
     const area = workAreaAt(point);
@@ -3735,11 +3852,12 @@ async function restoreSessionWindows(client: { request<T = unknown>(method: stri
   if (kept.length === 0) { sessionWindowsRestored = true; return; }
   let ids: Set<string> | undefined;
   try {
-    const r = await client.request<{ sessions?: { sessionId?: unknown }[] }>("session.list", {}, 10_000);
-    ids = Array.isArray(r.sessions) ? new Set(r.sessions.flatMap((x) => (typeof x.sessionId === "string" ? [x.sessionId] : []))) : undefined;
+    const r = await client.request<{ sessions: SessionView[] }>("session.list", {}, 10_000);
+    ids = listedSessions(r);
   } catch {
     ids = undefined;
   }
+  if (pair.client !== client || leaving || shuttingDown) return;
   const plan = restorePlan(kept, ids, screen.getAllDisplays().map((d) => d.workArea));
   if (ids === undefined) { log("window: the kept session windows wait (the session list could not be read)"); return; }
   sessionWindowsRestored = true;
@@ -4038,7 +4156,7 @@ function syncFourFingerTapUnguarded(): void {
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
     fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), { stepsAside: s.stepsAside }, surfaceWants(s), mainState()), "by the four-finger tap");
+      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
     }, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());
@@ -4077,6 +4195,10 @@ function hideSurface(s: Surface): void {
   log(`focus: ${s.ref} folded while key: key back to the window it took it from`);
 }
 
+function frontRule(s: Surface) {
+  return { stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
+}
+
 function applyVisibility(s: Surface): void {
   if (s.win.isDestroyed()) return;
   // lane HS (R12): a plugin's overlay stands down while a card is pending here, so nothing it draws is over a sealed button
@@ -4088,7 +4210,7 @@ function applyVisibility(s: Surface): void {
   }
   if (down && s.win.isVisible()) hideSurface(s);
   if (s.wantsVisible === undefined) return;
-  const show = !down && surfaceShown({ stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard() }, s.wantsVisible, mainState(), modeOf(s));
+  const show = !down && surfaceShown(frontRule(s), s.wantsVisible, mainState(), modeOf(s));
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
   else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
@@ -4399,7 +4521,7 @@ async function noticeMissedPress(win: BrowserWindow, windowId: number): Promise<
     if (!ok) continue;
     for (const b of own as { option?: unknown; x?: unknown; y?: unknown; width?: unknown; height?: unknown }[]) {
       if (typeof b.x !== "number" || typeof b.y !== "number" || typeof b.width !== "number" || typeof b.height !== "number") continue;
-      buttons.push({ frame: f, token, option: typeof b.option === "string" ? b.option : undefined, box: inWindow({ x: b.x, y: b.y, width: b.width, height: b.height }, offsets) });
+      buttons.push({ frame: f, token, option: typeof b.option === "string" ? b.option : undefined, box: rectInWindow(inWindow({ x: b.x, y: b.y, width: b.width, height: b.height }, offsets), textFactorOf(windowId)) });
     }
   }
   const hit = buttonAt(point, buttons);
@@ -4670,7 +4792,7 @@ const hangs = new HangWatch((windowId) => {
 async function diagnoseHang(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return;
   const docs = runtime.documents().filter((d) => d.windowId === win.id);
-  const results: (PingResult & { mount: string; layer: string })[] = await Promise.all(docs.map(async (d) => {
+  const results = await hangs.check<PingResult & { mount: string; layer: string }>(win.id, docs.map(async (d) => {
     const f = webFrameMain.fromId(d.frame.processId, d.frame.routingId);
     const base = { kind: d.layer === "core" ? "root" as const : "layer" as const, mount: d.mount, layer: d.layer, ...(d.frame.osPid !== undefined ? { osPid: d.frame.osPid } : {}) };
     if (f === undefined || f === null || f.detached) return { ...base, answered: true };
@@ -4680,6 +4802,7 @@ async function diagnoseHang(win: BrowserWindow): Promise<void> {
     ]);
     return { ...base, answered };
   }));
+  if (results === undefined || win.isDestroyed()) return;
   const verdict = hangVerdict(results, process.pid);
   const silent = results.filter((r) => !r.answered).map((r) => `${r.layer} (${r.mount})`);
   log(`window ${win.id} went unresponsive; not answering: ${silent.length === 0 ? "none" : silent.join(", ")}`);
@@ -4780,6 +4903,7 @@ const webViews = new WebViews((windowId) => {
     };
   },
   dark: () => nativeTheme.shouldUseDarkColors,
+  textFactor: textFactorOf,
   tokens: (mount) => runtime?.tokensOf(mount),
   ask: quiet ? undefined : async (windowId, connector, text) => {
     const win = BrowserWindow.fromId(windowId);

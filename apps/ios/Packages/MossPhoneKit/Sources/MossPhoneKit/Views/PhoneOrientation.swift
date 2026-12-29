@@ -5,6 +5,11 @@ import UIKit
 @MainActor public enum PhoneOrientation {
     public private(set) static var allowed: UIInterfaceOrientationMask = .portrait
 
+    /// Code's iPad window follows the device, including after leaving Screen.
+    public static func useTabletWindow() {
+        if UIDevice.current.userInterfaceIdiom == .pad { allowed = .all }
+    }
+
     /// A phone lies on its side only for a computer's screen, which covers the app: the pages under it stay as they were, also while it comes back upright.
     static var turnedForScreen: Bool {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
@@ -16,6 +21,7 @@ import UIKit
 
     /// Lets the phone be turned, or upright again: a phone lying on its side then comes back by itself.
     static func mayTurn(_ on: Bool) {
+        guard allowed != .all else { return }
         let next: UIInterfaceOrientationMask = on ? .allButUpsideDown : .portrait
         guard next != allowed else { return }
         allowed = next

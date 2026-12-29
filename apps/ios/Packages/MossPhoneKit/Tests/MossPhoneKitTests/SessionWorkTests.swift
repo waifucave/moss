@@ -201,6 +201,32 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertFalse(board.canRetry(note))
     }
 
+    func testATaskListFailureDoesNotTakeAwayTheTerminalOrCommands() async {
+        let client = FakeEngineClient(scenario: .quiet)
+        let board = WorkBoard("c3", client)
+        XCTAssertFalse(board.offersPanels)
+        board.features = ["terminals"]
+        await board.refresh()
+        XCTAssertNil(board.list)
+        XCTAssertTrue(board.offersPanels)
+        board.features = []
+        board.list = SessionWork(tasks: [], running: 0, finished: 0)
+        XCTAssertTrue(board.offersPanels)
+    }
+
+    func testLibraryFromPanelsCanReturnToTheFileSource() throws {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        var selected: String?
+        board.showing = .library
+        let screen = board.library(sessions: SampleData.sessions) { selected = $0.id }
+        XCTAssertNil(screen.session)
+        let source = try XCTUnwrap(screen.sessions.first { $0.id == "c1" })
+        try XCTUnwrap(screen.select)(source)
+        XCTAssertEqual(selected, "c1")
+        XCTAssertNil(board.showing)
+        XCTAssertEqual(board.library(sessions: [], outputsOnly: true) { _ in }.session, "c3")
+    }
+
     func testPanelsFollowFeaturesAndRememberEachTabOnce() {
         let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
         board.showing = .files

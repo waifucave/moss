@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -53,6 +54,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.util.DataSource
 import java.io.File
 
 /** Another app's files, as its provider hands them out. `/unsized/…` doesn't say how big it is; `/gone/…` can't be opened. */
@@ -162,9 +165,37 @@ class HandedTest {
         val sunset = other("sized/sunset.png")
         assertTrue(reader.about(sunset).picture)
         assertTrue(reader.bytes(sunset, 100_000)!!.isNotEmpty())
-        assertTrue(reader.picture(sunset, 100_000)!!.full.isNotEmpty())
+        val ready = reader.picture(sunset, 100_000)!!
+        assertTrue(ready.full.isNotEmpty())
+        org.junit.Assert.assertArrayEquals(reader.bytes(sunset, 100_000), ready.full)
+        assertTrue(ready.small.isNotEmpty())
         assertNull(reader.picture(sunset, 10))
         assertNull(reader.picture(other("sized/notes.txt"), 100_000))
+    }
+
+    @Test fun aTallPictureFitsTheChipAndAnOversizePictureIsScaledForSending() {
+        val picture = com.waifucave.moss.phone.vm.BoxPicture.of(Bitmap.createBitmap(60, 3000, Bitmap.Config.ARGB_8888))
+        fun height(bytes: ByteArray) = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size).height
+        assertEquals(168, height(picture.small))
+        assertEquals(1568, height(picture.full))
+    }
+
+    @Test fun severalPickedItemsKeepTheirOrderAndAMissingOneDoesNotLoseTheRest() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c); m.loadComposer()
+        val sunset = other("sized/sunset.png")
+        val first = other("sized/first.txt")
+        val last = other("unsized/last.mp4")
+        m.pick(listOf(first, other("gone/lost.txt"), last), reader, media = false)
+        assertEquals(listOf("first.txt", "last.mp4"), m.stagedFiles.map { it.name })
+        assertEquals("That file couldn't be read.", m.errorText)
+        m.pick(listOf(sunset, other("sized/walk.mp4")), reader, media = true)
+        assertEquals(1, m.staged.size)
+        assertEquals("walk.mp4", m.stagedFiles.last().name)
+        assertTrue(m.copy(m.stagedFiles.last().path)!!.isFile)
+        assertNull(m.errorText)
+        assertTrue(c.sent.isEmpty())
+        assertTrue(m.send())
     }
 
     @Test fun aBigPictureIsReadSmaller() {
@@ -285,6 +316,49 @@ class SharingTest {
         compose.onNodeWithTag("door-place-pip").performClick()
         waitForNo("door-places")
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Message Pip", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(client.sent.isEmpty())
+    }
+
+    @Test fun aPlayableDraftVideoOpensItsControlsAndBackKeepsItUnsent() {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }), c)
+        runBlocking {
+            m.loadComposer()
+            m.pick(listOf(other("sized/walk.mp4")), HandedReader(compose.activity.contentResolver), media = true)
+        }
+        val file = requireNotNull(m.copy(m.stagedFiles.single().path))
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(file.path), ShadowMediaPlayer.MediaInfo(12000, 0))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalStill provides true) {
+                MossTheme(false) { ZoomsFiles { Composer(m, ComposerPreset(), false, {}) } }
+            }
+        }
+        compose.onNodeWithTag("staged-preview-walk.mp4", useUnmergedTree = true).assertIsDisplayed().performClick()
+        waitFor("zoom")
+        waitFor("film-play")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForNo("zoom")
+        waitFor("staged-preview-walk.mp4")
+        assertTrue(c.sent.isEmpty())
+        m.unstageFile(m.stagedFiles.single())
+        assertFalse(file.exists())
+    }
+
+    @Test fun codeCanPreviewAPickedMediaFileAndBackKeepsItInTheDraft() {
+        show(code = true, launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
+        waitFor("composer-input")
+        compose.runOnIdle { Doors.handed = Handed("", listOf(other("sized/walk.mp4"))) }
+        waitFor("staged-preview-walk.mp4")
+        compose.onNodeWithTag("staged-preview-walk.mp4", useUnmergedTree = true).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertTrue("A preview tap must not remove the file",
+            compose.onAllNodesWithTag("staged-preview-walk.mp4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithTag("zoom", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        waitFor("zoom")
+        waitFor("draft-playback-error")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForNo("zoom")
+        waitFor("staged-preview-walk.mp4")
         assertTrue(client.sent.isEmpty())
     }
 

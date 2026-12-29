@@ -24,7 +24,7 @@ export const VIEWS_BY_KIND: Readonly<Record<SessionKind, readonly PanelViewId[]>
 export const PANEL_VIEWS: readonly PanelViewId[] = VIEWS_BY_KIND.coding;
 
 /** The panels that work on a coding session's folder: never anywhere else (`when.session: "coding"`). */
-export const CODE_ONLY: readonly string[] = ["terminal", "diff", "files", "side-chat", "outputs", "tasks", "members", "project"];
+export const CODE_ONLY: readonly string[] = ["terminal", "diff", "files", "result", "side-chat", "outputs", "tasks", "members", "project"];
 
 /** Whether a view may show in this kind of tab. A code-only panel shows only in a coding session, even if a plugin
  *  says otherwise; otherwise the view's own `sessions` (its entry's `when.session`) decide, and absent, it may. */

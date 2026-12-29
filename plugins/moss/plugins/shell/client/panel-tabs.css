@@ -86,6 +86,10 @@
    showing through. The last sign, hide, stands exactly where the bar's sign for the panel stands while the panel is closed. */
 .cl-panel-tabs__end {
   position: sticky;
+  /* The 28px buttons leave 2px above and below them on a 32px tab. Cover the whole pill,
+     including a close button raised over its title. */
+  min-height: var(--moss-control-tab-height);
+  z-index: 2;
   right: 0;
   display: inline-flex;
   flex: none;
@@ -339,6 +343,7 @@
 /* + stays in view, and the list's arrow before it: beside the last tab while there is room, else before the signs at the row's end, over the tabs scrolling past. */
 .cl-panel-tabs__new-wrap {
   position: sticky;
+  z-index: 2;
   right: var(--cl-row-end, 0px);
   display: flex;
   flex: none;

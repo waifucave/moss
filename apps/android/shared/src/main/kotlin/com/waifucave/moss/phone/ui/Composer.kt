@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -62,16 +63,19 @@ import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.vm.CodeQuestionRun
 import com.waifucave.moss.phone.vm.BoxPicture
+import com.waifucave.moss.phone.vm.HandedReader
+import com.waifucave.moss.phone.vm.PICTURES_MOST
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
 
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
     enum class Primary { stop, both, send, microphone }
-    /** Stop while a turn runs, Send while there is text, otherwise the microphone. Both where what is typed can go to the working agent ([takes]). */
-    fun primary(running: Boolean, draft: String, takes: Boolean = false): Primary = when {
-        running -> if (takes && draft.isNotEmpty()) Primary.both else Primary.stop
-        draft.isNotEmpty() -> Primary.send
+    /** An attachment can go with or without words. A working agent may take it while Stop stays beside Send. */
+    fun primary(running: Boolean, draft: String, takes: Boolean = false, attached: Boolean = false, bot: Boolean = false): Primary = when {
+        running && bot && (draft.isNotBlank() || attached) -> Primary.send
+        running -> if (takes && (draft.isNotEmpty() || attached)) Primary.both else Primary.stop
+        draft.isNotEmpty() || attached -> Primary.send
         else -> Primary.microphone
     }
     /** The microphone stands in the empty input's trailing slot, and beside Send while the person is at the box (`open`), so they can
@@ -122,7 +126,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
-    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
+    val attached = model.attached
+    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached, bot = !twoRow)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
@@ -157,7 +162,17 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             BasicTextField(
                 box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = (if (twoRow) MossType.body else MossType.chat).copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
+                modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onPreviewKeyEvent { event ->
+                    // A hardware keyboard on a tablet. Plain Return and composing text stay with the editor.
+                    val k = event.nativeKeyEvent
+                    if ((k.keyCode != android.view.KeyEvent.KEYCODE_ENTER && k.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) ||
+                        !(k.isCtrlPressed || k.isMetaPressed) || k.isAltPressed || box.value.composition != null) return@onPreviewKeyEvent false
+                    val queue = k.isShiftPressed
+                    val working = model.isRunning && model.box != null
+                    if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0 && !pickerOpen &&
+                        model.canSend && (!twoRow || !model.isRunning || working) && (!queue || working)) send(queue)
+                    true
+                }.onFocusChanged {
                     focused = it.isFocused
                 }
                     .semantics { contentDescription = placeholder },
@@ -172,7 +187,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val sendSize = if (twoRow) 32.dp else 36.dp
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
-            val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
+            val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn) &&
+                (!attached || focused || spoken || dictation.isOn)
             if (mic) DictationButton(dictation, box, focused)
             when (primary) {
                 ComposerRules.Primary.stop -> InverseCircle(36.dp, phoneText("Stop"), onClick = { scope.launch { model.stop() } }) {
@@ -202,7 +218,6 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }
         LocalLanding.current?.let { landing -> if (landing.standsIn(model)) HandedStrip { dictation.end(); landing.choosing = true } }
-        val attached = model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()
         if (attached && twoRow) StagedStrip(model)
         if (twoRow && model.opensSessions && !attached && !focused && !pickerOpen) NextWords(model)
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
@@ -265,9 +280,9 @@ internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, on
 }
 
 /** The attached pictures and films, as they stand in the box. */
-private fun attachedWhole(model: ConversationModel, films: Boolean = true): List<ZoomedFile> =
-    model.staged.filter { model.copy(it.path) != null }.map { image -> ZoomedFile(image.path, if (isGif(image.path)) "picture.gif" else "picture", ZoomKind.Picture, { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }) { model.copy(image.path) } } +
-        (if (films) model.stagedFiles else emptyList()).mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }) { model.copy(file.path) } } }
+private fun attachedWhole(model: ConversationModel): List<ZoomedFile> =
+    model.staged.filter { model.copy(it.path) != null }.map { image -> ZoomedFile(image.path, if (isGif(image.path) || isGif(model.copy(image.path)?.name.orEmpty())) "picture.gif" else "picture", ZoomKind.Picture, { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }) { model.copy(image.path) } } +
+        model.stagedFiles.mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }, staged = true) { model.copy(file.path) } } }
 
 @Composable
 private fun StagedPicture(model: ConversationModel, path: String, bitmap: android.graphics.Bitmap, modifier: Modifier) {
@@ -322,7 +337,7 @@ private fun StagedStrip(model: ConversationModel) {
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
-                if (bmp != null) StagedPicture(model, image.path, bmp, Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { attachedWhole(model, films = false).let { all -> all.firstOrNull { it.id == image.path }?.let { zoom.show(it, ZoomRow({ attachedWhole(model, films = false) })) } } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
+                if (bmp != null) StagedPicture(model, image.path, bmp, Modifier.size(56.dp).then(if (zoom == null || model.copy(image.path) == null) Modifier else Modifier.zoomPlace(image.path, 12.dp).clickable(role = Role.Button) { attachedWhole(model).firstOrNull { it.id == image.path }?.let { zoom.show(it, ZoomRow({ attachedWhole(model) })) } }.semantics { contentDescription = phoneText("Show picture") }).clip(RoundedCornerShape(12.dp)))
                 else Box(Modifier.size(56.dp).background(c.softButton, RoundedCornerShape(12.dp)))
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).clip(CircleShape).clickable { model.unstage(image) }
@@ -330,24 +345,34 @@ private fun StagedStrip(model: ConversationModel) {
                 ) { Icon(MossIcon.Dismiss.vector, null, tint = c.inverse) }
             }
         }
-        for (file in model.stagedFiles) FileChip(file) { model.unstageFile(file) }
+        for (file in model.stagedFiles) {
+            val preview = attachedWhole(model).firstOrNull { it.id == file.path }
+            val open = if (zoom == null || preview == null) Modifier else Modifier.zoomPlace(file.path, 18.dp)
+                .clickable(role = Role.Button, onClickLabel = phoneText("Show {0}", file.name)) {
+                    zoom.show(preview, ZoomRow({ attachedWhole(model) }))
+                }.testTag("staged-preview-${file.name}")
+            FileChip(file, open) { model.unstageFile(file) }
+        }
     }
 }
 
 /** A file staged for the next message: its name and size, and an x that takes it off. */
 @Composable
-private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, onRemove: () -> Unit) {
+private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, modifier: Modifier, onRemove: () -> Unit) {
     val c = MossTheme.colors
     Row(
-        Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp),
+        Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
-            Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
+        // The name opens the file. The trailing cross has its own separate touch target.
+        Row(modifier.heightIn(min = 44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
+                Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
+            }
         }
         Box(
             Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove)
@@ -377,9 +402,13 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         val picture = BoxPicture.of(bmp)
         scope.launch { model.stage(picture.full, picture.small) }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)
+    fun picked(uris: List<android.net.Uri>, media: Boolean) {
+        if (uris.isNotEmpty()) scope.launch { model.pick(uris, HandedReader(context.contentResolver), media) }
     }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PICTURES_MOST)) { picked(it, true) }
+    fun pickMedia() = photos.launch(PickVisualMediaRequest(
+        if (offers.files) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly
+    ))
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
     // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
     // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
@@ -388,19 +417,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
         else askCamera.launch(android.Manifest.permission.CAMERA)
     }
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val resolver = context.contentResolver
-        var name = uri.lastPathSegment ?: "File"; var size = -1L
-        resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cur ->
-            if (cur.moveToFirst()) {
-                cur.getString(0)?.let { name = it }
-                if (!cur.isNull(1)) size = cur.getLong(1)
-            }
-        }
-        // The size is checked before anything is read: a file over the limit is never loaded.
-        scope.launch { model.stageFile(name, size) { resolver.openInputStream(uri)?.use { it.readBytes() } } }
-    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it, false) }
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
@@ -410,7 +427,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
         }
         if (offers.pictures && camera) DropdownMenuItem({ Text(phoneText("Camera")) }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
         if (offers.pictures) DropdownMenuItem({ Text(phoneText("Photos")) }, {
-            onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            onClose(); pickMedia()
         }, leadingIcon = { Icon(MossIcon.Image.vector, null) })
         if (offers.files) DropdownMenuItem({ Text(phoneText("Files")) }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(MossIcon.Paperclip.vector, null) })
         offers.commands.forEach { command ->
@@ -439,7 +456,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                     }
                     if (offers.pictures && camera) PickerRow(phoneText("Camera"), MossIcon.Camera.vector) { onClose(); takePhoto() }
                     if (offers.pictures) PickerRow(phoneText("Photos"), MossIcon.Image.vector) {
-                        onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        onClose(); pickMedia()
                     }
                     if (offers.files) PickerRow(phoneText("Files"), MossIcon.Paperclip.vector) { onClose(); pickFile.launch(arrayOf("*/*")) }
                     if (offers.commands.isNotEmpty()) PickerRow(phoneText("Plugins"), MossIcon.Plugin.vector, chevron = true) { page = Page.plugins }

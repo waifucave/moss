@@ -21,7 +21,8 @@ import {
   SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
   type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
-import type { Clock } from "../contracts/clock";
+import type { Clock, TimerHandle } from "../contracts/clock";
+import { SystemClock } from "../clock/system-clock";
 import { KEY_REQUEST_MIN_MS, KeyframeRequests } from "../streams/keyframe-requests";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
@@ -223,6 +224,9 @@ interface Viewer {
   keyframes: KeyframeRequests;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
+  ackTimer?: TimerHandle;
+  /** When a late answer was last said in the log. */
+  lateSaidAt?: number;
   acks: ScreenAckReader;
   /** The watch call that made it has answered. */
   live: boolean;
@@ -310,6 +314,9 @@ export function helperNotice(note: unknown): string | undefined {
   return plain === "" ? undefined : plain;
 }
 const MAX_SHAPES = 64;
+/** A picture answered this long after it was sent is said in the log, at most this often for one viewer. */
+const LATE_ANSWER_MS = 500;
+const LATE_ANSWER_EVERY_MS = 1000;
 /** A link that made the helper lower its bitrate is called slow for this long after. */
 const SLOW_SAID_MS = 5000;
 /** Input refused for want of Accessibility re-reads the grants at most this often, and holds at most this many inputs while it does. */
@@ -348,6 +355,7 @@ export class ScreenHost {
   private readonly shapes = new Map<string, string>();
   private lastCursor: { x: number; y: number; shapeId: string } | undefined;
   private readonly tuning: ScreenTuning;
+  private readonly ackClock: Clock;
   private readonly timeouts: HelperTimeouts;
   private readonly now: () => number;
   private readonly newId: () => string;
@@ -372,6 +380,7 @@ export class ScreenHost {
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
+    this.ackClock = opts.keyframeClock ?? new SystemClock();
     this.timeouts = { ...DEFAULT_HELPER_TIMEOUTS, ...opts.helperTimeouts };
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `sc_${randomBytes(9).toString("base64url")}`);
@@ -934,6 +943,7 @@ export class ScreenHost {
     cap.frames.clear();
     for (const v of cap.viewers) {
       v.keyframes.cancel();
+      this.cancelAckTimer(v);
       v.unacked.length = 0;
       v.configSent = false;
       v.needKey = true;
@@ -1260,6 +1270,7 @@ export class ScreenHost {
       v.sent++;
       v.bytes += bytes.byteLength;
       v.unacked.push({ ts: head.timestamp, at: this.now() });
+      if (v.ackTimer === undefined) this.watchAcks(v);
     }
     if (head.kind === FRAME_KIND.sound) v.bytes += bytes.byteLength;
     const size = bytes.byteLength;
@@ -1290,10 +1301,18 @@ export class ScreenHost {
     for (const ts of stamps) {
       const at = v.unacked.findIndex((u) => u.ts === ts);
       if (at < 0) continue;
+      const now = this.now();
+      const took = now - v.unacked[at]!.at;
       v.round.n++;
-      v.round.ms += this.now() - v.unacked[at]!.at;
+      v.round.ms += took;
+      // The picture stood still about that long for this viewer: how long, and whether the link had taken the bytes by then.
+      if (took >= LATE_ANSWER_MS && now - (v.lateSaidAt ?? -Infinity) >= LATE_ANSWER_EVERY_MS) {
+        v.lateSaidAt = now;
+        this.opts.log?.(`watch ${v.id}: a picture was answered ${Math.round(took)} ms after it was sent (${v.unacked.length} of ${v.window} out, ${v.backlog} bytes the link had not taken, stream time ${Math.round(ts / 1000)} ms)`);
+      }
       for (const gone of v.unacked.splice(0, at + 1)) this.release(cap, v, gone.ts, true);
     }
+    if (v.unacked.length === 0) this.cancelAckTimer(v);
     if (v.done || cap === undefined) return;
     if (v.acks.takeKeyRequest()) this.keyRequest(cap, v);
     if (stamps.length > 0 && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < v.window) this.askKey(cap, false);
@@ -1311,7 +1330,31 @@ export class ScreenHost {
     if (rec.receivers.size === 0) cap.frames.delete(ts);
   }
 
+  /** The helper may be waiting on these very frames, so the next frame can't
+   *  be the only place we check for a stalled viewer. One timer per viewer,
+   *  left running across partial acks instead of resetting it every frame. */
+  private watchAcks(v: Viewer): void {
+    const oldest = v.unacked[0];
+    if (!oldest) return;
+    const left = this.tuning.ackTimeoutMs - (this.now() - oldest.at);
+    v.ackTimer = this.ackClock.setTimeout(() => {
+      delete v.ackTimer;
+      const cap = this.capture, first = v.unacked[0];
+      if (v.done || !cap || !first) return;
+      if (this.now() - first.at < this.tuning.ackTimeoutMs) return this.watchAcks(v);
+      this.clearUnacked(cap, v);
+      v.needKey = true;
+      if (v.configSent && v.backlog <= this.low(v)) this.askKey(cap, false);
+    }, Math.max(1, Math.ceil(left)));
+  }
+
+  private cancelAckTimer(v: Viewer): void {
+    if (v.ackTimer !== undefined) this.ackClock.clearTimeout(v.ackTimer);
+    delete v.ackTimer;
+  }
+
   private clearUnacked(cap: Capture | undefined, v: Viewer): void {
+    this.cancelAckTimer(v);
     for (const u of v.unacked.splice(0)) this.release(cap, v, u.ts, false);
   }
 

@@ -3,6 +3,8 @@
   "lang": "en",
   "strings": {
     "moss.devices.title": "Devices",
+    "moss.devices.loading": "Reading devices",
+    "moss.devices.failed": "Devices could not be read",
     "moss.devices.summary": "{online} of {count} online",
     "moss.devices.none": "No devices yet",
     "moss.devices.manage": "Manage devices",

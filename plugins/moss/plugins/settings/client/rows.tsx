@@ -27,6 +27,11 @@ export function Row({ label, detail, detailMark, help, mark, stacked, wraps, ico
   );
 }
 
+/** The place of a row that is still to come, so the ones under it don't move when it does. */
+export function RowToCome() {
+  return <div className="cl-settings__row" data-row-to-come aria-hidden />;
+}
+
 /** A page's subheading, with the question mark for what is useful but not needed. */
 export function Subhead({ title, help }: { title: string; help?: string }) {
   return (
@@ -92,11 +97,19 @@ export function Choice<T extends string>({ label, value, options, labels, onChan
   );
 }
 
+/** Follow incoming values until someone starts typing. A read back of a save can arrive
+ *  after more typing, so only retire the draft that the engine now holds. */
+export function useDraft(value: string) {
+  const [edit, setEdit] = useState<string>();
+  const draft = edit ?? value;
+  useEffect(() => { if (edit === value) setEdit(undefined); }, [edit, value]);
+  return [draft, setEdit] as const;
+}
+
 /** A longer text: Save and Cancel show while there is something to keep; Escape leaves it as it stands. */
 export function TextBox({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (text: string) => Promise<unknown> }) {
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft] = useDraft(value);
   const [state, setState] = useState<"busy" | "failed" | undefined>(undefined);
-  useEffect(() => setDraft(value), [value]);
   const changed = draft !== value;
   return (
     <div className="cl-settings__text-box">
@@ -107,7 +120,7 @@ export function TextBox({ label, value, placeholder, onSave }: { label: string; 
       {changed || state === "failed" ? (
         <span className="cl-settings__control">
           {state === "failed" ? <SaveFailed label={label} /> : null}
-          <button type="button" className="cl-settings__button" onClick={() => setDraft(value)}>{S.cancel}</button>
+          <button type="button" className="cl-settings__button" disabled={state === "busy"} onClick={() => { setDraft(undefined); setState(undefined); }}>{S.cancel}</button>
           <button type="button" className="cl-settings__button" aria-busy={state === "busy" || undefined} onClick={() => {
             if (state === "busy") return;
             setState("busy");

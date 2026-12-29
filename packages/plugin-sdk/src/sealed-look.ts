@@ -164,7 +164,7 @@ export const shellLinesHtml = (lines: readonly string[]): string => commandLines
  *  colour mixed toward the mark's own, so they hold on the island's black as on a window's white. */
 export const PAGE_CSS = `
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
   --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
   /* The conversation's own code colours (the base theme's plugin.moss.code tokens). */
@@ -175,8 +175,10 @@ export const PAGE_CSS = `
 @media (prefers-color-scheme: dark) {
   :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 }
-:root[data-scheme="dark"] { color-scheme: dark }
-:root[data-scheme="light"] { color-scheme: light }
+/* The root's own scheme is one word for good, the same as its frame's (SealedFrame): where the two differ Chromium lays an opaque ground behind the page,
+   and they are told of a change one after the other. What the page draws has its look on the body; the app's own card is a window, with no frame. */
+@media (prefers-color-scheme: dark) { :root:not([data-scheme]) body, .seal-own:not([data-scheme]) { color-scheme: dark } }
+:root[data-scheme="dark"] body, .seal-own[data-scheme="dark"] { color-scheme: dark }
 :root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 html, body { margin: 0; background: transparent; }
 :root { accent-color: var(--seal-text); }
@@ -204,6 +206,9 @@ body {
 /* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
 .codeblock { padding: 7px 12px 5px; background: var(--moss-card-code-background, transparent); border: 1px solid light-dark(color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent), color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 5.5%, transparent)) }
 .plainblock { font-family: inherit }
+/* Where a point isn't a whole number of the screen's pixels (another text size, Windows at 125 or 150 per cent) the page is laid out up to a pixel wider than
+   the frame that shows it, and the box's end rim stood outside. */
+@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) { .codeblock { margin-inline-end: 1px } }
 [data-code="keyword"] { color: var(--seal-code-keyword) }
 [data-code="string"] { color: var(--seal-code-string) }
 [data-code="number"] { color: var(--seal-code-number) }
@@ -394,19 +399,25 @@ dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 /** A card that asks with its title: the question in the text's colour and regular weight, as a tool card's question. The sentence under it is a field's plain text, on every card alike. */
 export const TITLED_STYLE = "<style>.seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }</style>\n";
 
-/** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
+/** The system's own scroll bar of a page longer than its frame, where MOSS draws no thin ones: it would follow the root's one word (a white bar on a dark
+ *  card), so it has the card's own ink on a clear track, as the thin ones have. What scrolls inside the page keeps the system's, in the page's look. */
+export const SYSTEM_BAR_CSS = `:root { scrollbar-color: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 34%, transparent) transparent }
+body { scrollbar-color: auto }`;
+
+/** A sealed page. With `scheme` it is born in that look (its root's `data-scheme`): a framed page can't read the window's, since its own
+ *  `prefers-color-scheme` follows the one word its frame declares. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */
-export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean }, body: string, extraClass: string, script = false, extra = ""): string {
+export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean; scheme?: "dark" | "light" }, body: string, extraClass: string, script = false, extra = ""): string {
   const style = tokenCss(input.tokens);
   const bars = input.bars === true;
   return `<!doctype html>
-<html lang="en" class="${extraClass}"${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
+<html lang="en" class="${extraClass}"${input.scheme === undefined ? "" : ` data-scheme="${input.scheme}"`}${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="${extraClass === "seal-own" ? "light dark" : "light"}">
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
-${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : ""}${script ? `<script>${extra}</script>` : ""}
+${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : `<style>${SYSTEM_BAR_CSS}</style>\n`}${script ? `<script>${extra}</script>` : ""}
 ${script && extraClass === "seal-title" ? `<script>${TITLE_SCRIPT}</script>` : ""}
 </head>
 <body data-token="${esc(input.token)}">

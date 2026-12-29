@@ -10,6 +10,27 @@ afterEach(cleanup);
 const CODE: SessionView = { id: "code-1", kind: "coding", computer: "Laptop", root: "home/Laptop/code/tarot", status: "idle", startedAt: 0, updatedAt: 0 };
 
 describe("the terminal entry", () => {
+  test("a slow join cannot replace the next session's terminal or leave a listener behind", async () => {
+    const first = Promise.withResolvers<{ data: string }>();
+    const listening = new Set<string>();
+    const api = fakeApi({ terminal: {
+      open: async () => ({ terminalId: "unused" }), input: async () => undefined,
+      join: async (session) => session === "first" ? first.promise : { data: "current" },
+      onData: (id) => { listening.add(id); return () => { listening.delete(id); }; },
+      resize: async () => undefined, close: async () => undefined,
+    } });
+    const runtime = runtimeWith({ api: () => api });
+    const at = (session: string) => <TestLayer runtime={runtime}><TerminalEntry props={{ session, agentTab: { id: session, title: session } }} /></TestLayer>;
+    const view = render(at("first"));
+    view.rerender(at("second"));
+    await act(() => settle());
+    expect([...listening]).toEqual(["second"]);
+    await act(async () => { first.resolve({ data: "old" }); await settle(); });
+    expect(screen.getByRole("log").textContent).toBe("current");
+    view.unmount();
+    expect(listening.size).toBe(0);
+  });
+
   test("opens in the session's folder on its environment, shows what comes back, and sends keys and pastes apart", async () => {
     const opens: unknown[] = [];
     const writes: unknown[] = [];

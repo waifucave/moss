@@ -76,6 +76,8 @@ interface RemoteWatch {
   closed: boolean;
   /** A subscription is being asked for now. */
   subscribing?: boolean;
+  /** A link-up or hello arrived before the current subscription settled. */
+  again?: boolean;
 }
 
 /** A watch's subscription turned away with one of these waits and asks again; any other refusal ends the watch. */
@@ -90,6 +92,7 @@ export class RemoteHolder implements Holder {
   #offLink: Unsubscribe | null = null;
   #offHello: Unsubscribe | null = null;
   #wasUp = true;
+  #linkGeneration = 0;
 
   readonly #ask: AnswerAsker | undefined;
 
@@ -131,7 +134,13 @@ export class RemoteHolder implements Holder {
   }
 
   async #subscribe(w: RemoteWatch): Promise<void> {
+    const generation = this.#linkGeneration;
     const { watchId } = await this.#call<{ watchId: string }>("tree.watch", { ...viaPeer(w.call), path: w.path });
+    if (generation !== this.#linkGeneration) throw new ContractError("offline", "the link changed while watching the folder");
+    if (w.closed) {
+      void this.#call("tree.unwatch", { watchId }).catch(() => {});
+      return;
+    }
     w.id = watchId;
   }
 
@@ -151,6 +160,7 @@ export class RemoteHolder implements Holder {
       if (view.peer !== this.#device) return;
       if (!view.up) {
         this.#wasUp = false;
+        this.#linkGeneration++;
         for (const w of this.#watches) w.id = undefined;
         return;
       }
@@ -169,7 +179,9 @@ export class RemoteHolder implements Holder {
 
   /** Subscribes a watch again, once at a time, and tells it to resync either way (what changed meanwhile was never reported). */
   #again(w: RemoteWatch): void {
-    if (w.closed || w.subscribing === true) return;
+    if (w.closed) return;
+    if (w.subscribing) { w.again = true; return; }
+    w.again = false;
     w.subscribing = true;
     const done = () => { w.subscribing = false; if (!w.closed) w.fn({ type: "resync" }); };
     void this.#subscribe(w).then(done, (e: unknown) => {
@@ -181,7 +193,7 @@ export class RemoteHolder implements Holder {
       if (!WATCH_WAITS.some((code) => isContractError(e, code))) {
         w.closed = true;
         this.#watches.delete(w);
-      }
+      } else if (w.again && this.#wasUp) this.#again(w);
       w.fn({ type: "resync" });
     });
   }

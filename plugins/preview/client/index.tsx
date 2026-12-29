@@ -226,7 +226,10 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   };
 
   if (status === undefined) {
-    return <div className="pv"><div className="pv__note" data-preview="status" role="status" data-problem={note?.problem === true}>{note?.text ?? t("preview.loading")}</div></div>;
+    return <div className="pv"><div className="pv__note" data-preview="status" role="status" data-problem={note?.problem === true}>
+      {note?.text ?? t("preview.loading")}
+      {note?.problem && <button type="button" className="pv__button" onClick={() => { setNote(null); void refresh(); }}>{t("preview.retry")}</button>}
+    </div></div>;
   }
 
   if (status.tool.kind === "mac-only") {

@@ -189,6 +189,7 @@ import { RUN_LINE_STEP, runLineStep } from "./run-line-step";
 import { QUESTION_KEPT_STEP, questionKeptStep } from "./question-kept-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
+import { TEXT_SIZE_STEP, textSizeStep } from "./text-size-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
 import { CONTEXT_CARD_STEP, contextCardStep } from "./context-card-step";
 import { TALK_STEP, talkStep } from "./talk-step";
@@ -7409,6 +7410,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [RUN_LINE_STEP, () => runLineStep(ctx)],
     // A question half answered while the person looks at another session.
     [QUESTION_KEPT_STEP, () => questionKeptStep(ctx)],
+    // The text size, the app quit and opened again: last, since the window is a new one after it.
+    [TEXT_SIZE_STEP, () => textSizeStep(ctx)],
   ] as const;
 }
 

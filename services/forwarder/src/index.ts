@@ -86,7 +86,8 @@ async function webhook(request: Request, env: Env, url: URL, tag: string, routin
   // check limit of its own address.
   const cacheKey = `${named.object}/${routineId}`;
   let known = verified.get(cacheKey);
-  if (!known || known.keyHash !== keyHashText || known.until < Date.now()) {
+  // A routine can opt into GET without changing its key. A cached refusal may predate that change.
+  if (!known || known.keyHash !== keyHashText || known.until < Date.now() || (request.method === "GET" && !known.allowGet)) {
     const sender = request.headers.get("cf-connecting-ip") ?? "unknown";
     if (!(await env.CHECK_RATE.limit({ key: `${named.object}|${sender}` })).success) return rateLimited();
     const check = await stub.checkKey(routineId, keyHash);

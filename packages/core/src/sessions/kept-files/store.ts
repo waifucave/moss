@@ -12,6 +12,7 @@ import { chmod, copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, 
 import { join } from "node:path";
 import { z } from "zod";
 import { KEPT_FILE_MAX, KeptFileId } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
 
 /** The largest file the library takes, and what it leaves free on the disk. */
 export const KEPT_LEAVES_FREE = 5 * 1024 ** 3;
@@ -48,11 +49,13 @@ export class KeptStore {
   /** The contents that aren't what their records say (or aren't there): neither opened nor handed on. */
   readonly #damaged = new Set<string>();
   /** When a content was last found to be what its record says: how it stood on the disk then. */
-  readonly #sound = new Map<string, number>();
+  readonly #sound = new Map<string, string>();
   readonly ready: Promise<void>;
   /** Being taken, by the id that was given for it. */
   readonly #begun = new Map<string, Promise<void>>();
   #writing: Promise<void> = Promise.resolve();
+  /** After an interrupted append, the next record must start on its own line. */
+  #needsNewline = false;
   /** One at a time: a content coming in with its record, and one leaving with its last. */
   #turn: Promise<unknown> = Promise.resolve();
   readonly #dir: string;
@@ -130,15 +133,26 @@ export class KeptStore {
   /** Looks at a content that couldn't be handed on: whether it is still what its record says. One that isn't is damaged from now on. */
   async check(k: Kept): Promise<boolean> {
     if (this.#damaged.has(k.sha)) return false;
-    let whole = false;
-    try {
-      const st = await stat(this.pathOf(k));
-      if (st.size === k.size && this.#sound.get(k.sha) === st.mtimeMs) return true;
-      whole = st.size === k.size && await shaOf(this.pathOf(k)) === k.sha;
-      if (whole) this.#sound.set(k.sha, st.mtimeMs);
-    } catch (err) { if (!["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "")) return true; } // (it couldn't be looked at now)
+    const whole = await this.#whole(k);
+    if (whole === undefined) return true; // couldn't check the sending disk now, leave it for the next offer
     if (!whole && this.get(k.id) !== undefined) await this.#spoiled(k.sha);
     return whole;
+  }
+
+  /** A record alone doesn't prove we can let the sender discard its copy. Reuse a
+   *  previous check only while the same file is still there and unchanged. */
+  async #whole(k: Kept): Promise<boolean | undefined> {
+    try {
+      const st = await stat(this.pathOf(k), { bigint: true });
+      if (st.size !== BigInt(k.size)) return false;
+      const stamp = `${st.ino}:${st.mtimeNs}:${st.ctimeNs}`;
+      if (this.#sound.get(k.sha) === stamp) return true;
+      if (await shaOf(this.pathOf(k)) !== k.sha) return false;
+      this.#sound.set(k.sha, stamp);
+      return true;
+    } catch (err) {
+      return ["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "") ? false : undefined;
+    }
   }
 
   async #spoiled(sha: string): Promise<void> {
@@ -151,7 +165,13 @@ export class KeptStore {
   /** One another environment kept whose content is here already. */
   async add(k: Kept): Promise<boolean> {
     await this.ready;
-    return this.#inTurn(async () => !this.#gone.has(k.id) && this.has(k.sha) && await this.#keep(k));
+    return this.#inTurn(async () => {
+      if (this.#gone.has(k.id) || !this.has(k.sha)) return false;
+      const whole = await this.#whole(k);
+      if (whole === false) await this.#spoiled(k.sha);
+      if (!whole) return false;
+      return this.get(k.id)?.sha === k.sha || await this.#keep(k);
+    });
   }
 
   /** Where a content coming from another environment is put together, and how much of it is there from before. */
@@ -171,19 +191,27 @@ export class KeptStore {
   /** The person deleted these. The content goes with the last id that has it. */
   async remove(ids: readonly string[], at = this.o.now()): Promise<void> {
     await this.ready;
-    for (const id of ids) {
-      if (this.#gone.has(id)) continue;
-      this.#gone.set(id, at);
-      await this.#write({ gone: { id, at } });
-      await this.#let(id);
-    }
-    if (ids.length > 0) this.o.changed?.(true);
+    try {
+      for (const id of ids) await this.#inTurn(async () => {
+        if (this.#gone.has(id)) return;
+        if (!(await this.#write({ gone: { id, at } }))) throw new ContractError("failed", "The Library couldn't save the deletion. Try again.");
+        this.#gone.set(id, at);
+        await this.#let(id);
+      });
+    } finally { if (ids.length > 0) this.o.changed?.(true); }
   }
 
   /** The main environment has these, or knows they are deleted: nothing of them stays here. */
-  async handedOn(ids: readonly string[]): Promise<void> {
-    for (const id of ids) { this.#gone.delete(id); await this.#write({ drop: id }); await this.#let(id); }
-    if (ids.length > 0) this.o.changed?.(false);
+  async handedOn(ids: readonly string[], deletions: readonly string[] = []): Promise<void> {
+    try {
+      for (const id of [...ids, ...deletions]) await this.#inTurn(async () => {
+        // A receipt for an earlier offer of the file doesn't cover a deletion made meanwhile.
+        if (this.#gone.has(id) && !deletions.includes(id)) return;
+        if (!(await this.#write({ drop: id }))) throw new ContractError("failed", "The Library couldn't save the handover.");
+        this.#gone.delete(id);
+        await this.#let(id);
+      });
+    } finally { if (ids.length > 0 || deletions.length > 0) this.o.changed?.(false); }
   }
 
   async read(k: Kept, offset: number, max: number): Promise<Buffer> {
@@ -199,12 +227,11 @@ export class KeptStore {
     return done;
   }
 
-  #let(id: string): Promise<void> {
-    return this.#inTurn(async () => {
-      const k = this.#kept.get(id);
-      this.#kept.delete(id);
-      if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await this.#clear(k); }
-    });
+  /** Inside the same turn as the journal entry that let this id go. */
+  async #let(id: string): Promise<void> {
+    const k = this.#kept.get(id);
+    this.#kept.delete(id);
+    if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await this.#clear(k); }
   }
 
   /** A content nobody has any more. False: the system still holds it (on Windows a file somebody reads), and the next start takes it away. */
@@ -227,7 +254,9 @@ export class KeptStore {
       } catch (err) {
         this.#log(`a file wasn't kept: ${said(err)}`);
         await rm(part, { force: true }).catch(() => {});
-        await this.#write({ drop: c.id });
+        await this.#inTurn(async () => {
+          if (!this.#gone.has(c.id)) await this.#write({ drop: c.id });
+        });
         return undefined;
       } finally { this.#copying.delete(c.id); }
     })();
@@ -240,11 +269,15 @@ export class KeptStore {
     const h = await open(part, "r+");
     try { await h.sync(); } finally { await h.close(); }
     return this.#inTurn(async () => {
+      if (this.#gone.has(k.id)) { await rm(part, { force: true }); return false; }
       const at = this.pathOf(k);
-      if (!this.#damaged.has(k.sha) && (await stat(at).catch(() => undefined))?.size === k.size) await rm(part, { force: true });
+      if (!this.#damaged.has(k.sha) && await this.#whole(k)) await rm(part, { force: true });
       else { await mkdir(join(at, ".."), { recursive: true, mode: 0o700 }); await rename(part, at); }
       // (The same content came again: those that were damaged are whole with it.)
-      if (this.#damaged.has(k.sha) && await this.#write({ mended: k.sha })) this.#damaged.delete(k.sha);
+      if (this.#damaged.has(k.sha)) {
+        if (!(await this.#write({ mended: k.sha }))) return false;
+        this.#damaged.delete(k.sha);
+      }
       return this.#keep(k);
     });
   }
@@ -261,7 +294,13 @@ export class KeptStore {
       await mkdir(this.#dir, { recursive: true, mode: 0o700 });
       const h = await open(join(this.#dir, "kept.jsonl"), "a", 0o600);
       // (On the disk before another environment lets go of its copy.)
-      try { await h.appendFile(`${JSON.stringify(line)}\n`); await h.sync(); } finally { await h.close(); }
+      try {
+        const prefix = this.#needsNewline ? "\n" : "";
+        this.#needsNewline = true;
+        await h.appendFile(`${prefix}${JSON.stringify(line)}\n`);
+        this.#needsNewline = false;
+        await h.sync();
+      } finally { await h.close(); }
     });
     this.#writing = wrote.catch(() => {});
     return wrote.then(() => true, (err: unknown) => { this.#log(`the record wasn't written: ${said(err)}`); return false; });
@@ -273,6 +312,7 @@ export class KeptStore {
     await mkdir(this.#dir, { recursive: true, mode: 0o700 }).catch(() => {});
     const file = join(this.#dir, "kept.jsonl"), text = await readFile(file, "utf8").catch(() => "");
     if (text === "") return;
+    this.#needsNewline = !text.endsWith("\n");
     const copying = new Map<string, Copying>();
     /** Let go of by a line of the record, by content. */
     const left = new Map<string, Kept>();
@@ -309,6 +349,7 @@ export class KeptStore {
       const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
       await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
       await rename(`${file}.new`, file);
+      this.#needsNewline = false;
     }
     // One whose copy the engine's end cut off: made again while the original is what it was at the sending. An original that isn't there now can be on
     // a disk or an environment that isn't connected yet: it is looked for again at the next start, for a month.

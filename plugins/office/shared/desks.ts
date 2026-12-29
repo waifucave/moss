@@ -23,8 +23,18 @@ const whose = (sessions: readonly string[]): string => (sessions.length === 1 ? 
 
 export class Desks<C extends CopyBase> {
   readonly #desks = new Map<string, Desk<C>>();
+  readonly #turns = new Map<string, Promise<unknown>>();
   /** `same`: whether two tree paths name one file. */
   constructor(private readonly same: (a: string, b: string) => Promise<boolean>, private readonly clock: () => number = Date.now) {}
+
+  /** Session `by`'s calls for one app, one after another: each run reads its copy and writes it again, so two at once would lose one's edit. */
+  protected inTurn<T>(app: string, by: string, job: () => Promise<T>): Promise<T> {
+    const key = `${app}\n${by}`;
+    const run = (this.#turns.get(key) ?? Promise.resolve()).then(job, job);
+    const settled = run.catch(() => undefined).then(() => { if (this.#turns.get(key) === settled) this.#turns.delete(key); });
+    this.#turns.set(key, settled);
+    return run;
+  }
 
   protected desk(app: string, by: string): Desk<C> {
     const key = `${app}\n${by}`;

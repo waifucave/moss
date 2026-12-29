@@ -523,12 +523,17 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
         // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
         // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.
-        const replayFrom = from !== undefined && isShownEarlierSeq(from)
+        const fromEarlier = from !== undefined && isShownEarlierSeq(from);
+        const replayFrom = fromEarlier
           ? Math.max(Math.min(...host.earlier(id).map((e) => e.fromSeq)) - 1, host.length(id) - 1 - SHOWN_REPLAY_MAX, -1)
           : from;
         if (replayFrom !== undefined) {
           for (let after = replayFrom; after < host.length(id) - 1; after += REPLAY_PAGE) {
-            for (const event of projectRecords(host.history(id, { afterSeq: after, limit: REPLAY_PAGE }), opts)) stream!.send(event);
+            const page = host.history(id, { afterSeq: after, limit: REPLAY_PAGE });
+            // A copy may have arrived during the disconnect. A reader with a set-aside cursor already
+            // knows it by the same seq the live subscription uses, not its new position in the log.
+            const shown = fromEarlier ? page.map((record) => host.shownAs(id, record)) : page;
+            for (const event of projectRecords(shown, opts)) stream!.send(event);
           }
         }
         const offRecords = host.subscribe(id, (record) => {

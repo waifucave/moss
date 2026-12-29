@@ -75,6 +75,14 @@ interface View {
 /** A page as the engine gives it; `modes`: the ways it says it can be shown. */
 export interface AppPage { from?: string; csp: string; html: string; prefersBorder?: boolean; maxHeight: number; modes?: readonly string[] }
 
+/** A page in a view of its own is drawn at its window's text size, as the window's own pages are: at each page it opens, and again when the size changes. */
+function followFactor(wc: WebContents, factor: () => number): void {
+  const fit = (): void => { if (!wc.isDestroyed() && Math.abs(wc.getZoomFactor() - factor()) > 0.001) wc.setZoomFactor(factor()); };
+  wc.on("did-navigate", fit);
+  fits.set(wc, fit);
+}
+const fits = new WeakMap<WebContents, () => void>();
+
 /** What an MCP Apps view needs of the engine (`mcpApp.open`, `mcpApp.request`): the page, and the answer to one message. */
 export interface AppEngine {
   open(session: string, callId: string): Promise<AppPage>;
@@ -129,7 +137,7 @@ export class WebViews {
     private readonly log: (line: string) => void,
     private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void;
       ask?: (windowId: number, connector: string, text: string) => Promise<boolean>;
-      save?: (windowId: number, name: string, size: number) => Promise<string | undefined>; dark?: () => boolean; locale?: () => string; tokens?: (mount: string) => Readonly<Record<string, string | number>> | undefined },
+      save?: (windowId: number, name: string, size: number) => Promise<string | undefined>; dark?: () => boolean; locale?: () => string; textFactor?: (windowId: number) => number; tokens?: (mount: string) => Readonly<Record<string, string | number>> | undefined },
   ) {}
 
   /** The plugin's session, hardened, with its folder served when the page is a folder page. */
@@ -185,6 +193,7 @@ export class WebViews {
       this.views.set(mount, v);
       window.contentView.addChildView(view);
       const wc = view.webContents;
+      followFactor(wc, () => this.factorOf(windowId));
       // A page that fails to load is said so and asked for once more (a first load can fail while the session's network
       // service is still settling); a page whose renderer went is said so too. An aborted load (-3) is a newer one's.
       let retried = false;
@@ -254,6 +263,17 @@ export class WebViews {
     return { ...(rec?.height === undefined ? {} : { height: Math.min(rec.height, rec.maxHeight) }), ...(rec?.can === true ? { can: true as const } : {}) };
   }
 
+  /** The text size's factor of a window (text-size.ts). */
+  private factorOf(windowId: number): number { return this.appHooks?.textFactor?.(windowId) ?? 1; }
+
+  /** A window's text size changed: the pages over it are drawn at it too. (Their places follow as the parts that hold them say.) */
+  factorChanged(windowId: number): void {
+    for (const v of [...this.views.values(), ...this.apps.values()]) {
+      const wc = v.windowId === windowId ? v.view?.webContents : undefined;
+      if (wc !== undefined) fits.get(wc)?.();
+    }
+  }
+
   /** The theme changed: every page is told. */
   themeChanged(): void { for (const rec of this.apps.values()) this.tellApp(rec); }
 
@@ -261,7 +281,7 @@ export class WebViews {
     const locale = this.appHooks?.locale?.();
     return pageContext({
       tokens: this.appHooks?.tokens?.(rec.mount),
-      dark: this.appHooks?.dark?.() === true, larger: rec.larger, can: rec.can, width: Math.round(rec.wanted?.width ?? 0), height: Math.round(rec.wanted?.height ?? 0), maxHeight: rec.maxHeight,
+      dark: this.appHooks?.dark?.() === true, larger: rec.larger, can: rec.can, width: Math.round((rec.wanted?.width ?? 0) / this.factorOf(rec.windowId)), height: Math.round((rec.wanted?.height ?? 0) / this.factorOf(rec.windowId)), maxHeight: rec.maxHeight,
       ...(locale === undefined || locale === "" ? {} : { locale }), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   }
@@ -386,6 +406,7 @@ export class WebViews {
     const wc = view.webContents;
     const home = `${APP_SCHEME}://${id}/`;
     guardWebPage(wc, home, this.log);
+    followFactor(wc, () => this.factorOf(rec.windowId));
     // Any frame of the view (the page's own included) stays in the view's two documents: no navigation away, nothing in a popup.
     wc.on("will-frame-navigate", (e) => {
       if (!appNavigationAllowed(id, e.url)) {

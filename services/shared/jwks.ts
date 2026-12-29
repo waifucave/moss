@@ -58,9 +58,9 @@ export function allowedJwksUrl(raw: string): boolean {
 }
 
 async function fetchJwks(url: string, fetcher: typeof fetch, now: number): Promise<Cached | null> {
-  lastAttempt.set(url, now);
   const running = inflight.get(url);
   if (running) return running;
+  lastAttempt.set(url, now);
   const attempt = (async (): Promise<Cached | null> => {
     try {
       const response = await fetcher(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -107,7 +107,9 @@ async function currentJwks(env: JwksEnv, kid: string | null, fetcher: typeof fet
   if (!entry) due = sinceAttempt >= RETRY_MS;
   else if (now - entry.fetchedAt >= FRESH_MS) due = sinceAttempt >= RETRY_MS;
   else due = kid !== null && !entry.kids.has(kid) && sinceAttempt >= REFETCH_MIN_MS;
-  if (due) {
+  // During a cold start the first request has already set lastAttempt, but there is no cached set yet.
+  // Join that lookup, including its URL fallback, before treating the service as unavailable.
+  if (due || (inflight.has(url) && (!entry || !entry.kids.has(kid ?? "") || now - entry.fetchedAt >= STALE_MAX_MS))) {
     const binding = env.ACCOUNT_SERVICE;
     const viaBinding = binding ? await fetchJwks(url, ((input: RequestInfo | URL, init?: RequestInit) => binding.fetch(input, init)) as typeof fetch, now) : null;
     entry = viaBinding ?? (await fetchJwks(url, fetcher, now)) ?? cache.get(url);

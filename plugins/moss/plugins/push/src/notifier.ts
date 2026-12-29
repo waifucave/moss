@@ -213,10 +213,19 @@ export class PushNotifier {
         signal: AbortSignal.timeout(this.requestTimeoutMs),
       });
       if (response.ok) {
-        accepted = true;
-        this.sentTo = this.sentCount === badge ? mergeAudience(this.sentTo, audience) : audience;
-        this.sentCount = badge;
-        this.attempts = 0;
+        // A 200 describes the fan-out. Retry only when no target accepted it, never a partial delivery.
+        // Older services may acknowledge without counts.
+        const report = await response.json().catch(() => null) as { sent?: unknown; failed?: unknown } | null;
+        if (typeof report?.failed === "number" && report.failed > 0) {
+          this.log("warn", "Push delivery failed for one or more devices.");
+          retry = report.sent === 0;
+        }
+        accepted = !retry;
+        if (accepted) {
+          this.sentTo = this.sentCount === badge ? mergeAudience(this.sentTo, audience) : audience;
+          this.sentCount = badge;
+          this.attempts = 0;
+        }
         this.signedOut = false;
       } else if (response.status === 429 || response.status >= 500) {
         retry = true;

@@ -559,7 +559,7 @@ private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit)
         unfit = key.isEmpty()
         if (!unfit) scope.launch { if (host.saveKey(provider, key)) { model.reloadSettings(); saved() } }
     }
-    if (provider.onComputer) return SettingsGroup { HostNote(phoneText("Turn it on on a computer.")) }
+    if (provider.onComputer) return SettingsGroup { HostNote(phoneText("Set up this provider in MOSS on your environment.")) }
     if (provider.saved != null) {
         SettingsGroup {
             PressRow(phoneText("Use the key saved for Google Vertex AI"), "settings-key-use-saved", enabled = "key" !in host.busy) { scope.launch { if (host.useSavedKey(provider)) { model.reloadSettings(); saved() } } }

@@ -197,7 +197,8 @@ never pass either one; a security test pins that.
   is a product promise, not a preference.
 - **Secrets live in the system's secret store.** On macOS, the Keychain (`Bun.secrets`, service
   `com.waifucave.moss.core`); on Windows and Linux, one encrypted file whose key is in Credential
-  Manager or the Secret Service ([docs/secrets-file.md](docs/secrets-file.md)). Never in plain text
+  Manager on Windows. Linux uses the Secret Service, `systemd-creds` or a user-only key file
+  ([docs/secrets-file.md](docs/secrets-file.md)). Never put credentials in plain text
   on disk, never in a fixture, never in a log line.
 - **Provider `encrypted_content` / `reasoning_item.itemJson` is opaque.** The session JSONL is its
   only sink. Never log it, never write it into a model-readable transcript.

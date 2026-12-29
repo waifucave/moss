@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { clip, hostOf } from "./format";
 import { colouredLines } from "@waifucave/moss-plugin-sdk/code-colours";
 import { Cut } from "./messages/Cut";
+import { opensFile } from "./Link";
 import { CopyButton } from "./parts";
 import { S } from "./strings";
 import { splitPluginTool } from "./tool-phrases";
@@ -165,7 +166,22 @@ function Command({ text }: { text: string }) {
   );
 }
 
-function BashView({ call }: { call: ToolCall }) {
+interface CommandResult { call: ToolCall; onOpenOutput?: (seq: number, name: string) => void }
+
+/** Leave ordinary output alone, including any paths it prints. Only the runtime's saved-stream notice links to a result. */
+function streamText(text: string, seq: number | undefined, open: CommandResult["onOpenOutput"]): ReactNode {
+  if (seq === undefined || !open) return text;
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const match of text.matchAll(/^\[(stdout|stderr): \d+ of \d+ characters shown\. Full output: ([^\r\n]+[\\/]bash-output[\\/]([\w-]+-\1\.txt))\]\r?$/gm)) {
+    const path = match[2]!, name = match[3]!, start = match.index + match[0].indexOf(path);
+    out.push(text.slice(at, start), <span key={start} className="cl-conv-md__link" {...opensFile(path, () => open(seq, name))}><bdi>{path}</bdi></span>);
+    at = start + path.length;
+  }
+  return at === 0 ? text : [...out, text.slice(at)];
+}
+
+function BashView({ call, onOpenOutput }: CommandResult) {
   const r = splitBash(call.output ?? "");
   const badExit = r.exit !== undefined && r.exit !== 0;
   const failed = call.status === "failed" || badExit;
@@ -181,8 +197,8 @@ function BashView({ call }: { call: ToolCall }) {
             <>
               <div className="cl-conv-shell__said"><Cut height={OUTPUT_HEIGHT}>
                 <div>
-                  {r.stdout && <pre className="cl-conv-shell__stream" data-stream="stdout">{r.stdout}</pre>}
-                  {r.stderr && <pre className="cl-conv-shell__stream" data-stream="stderr">{r.stderr}</pre>}
+                  {r.stdout && <pre className="cl-conv-shell__stream" data-stream="stdout">{streamText(r.stdout, call.resultSeq, onOpenOutput)}</pre>}
+                  {r.stderr && <pre className="cl-conv-shell__stream" data-stream="stderr">{streamText(r.stderr, call.resultSeq, onOpenOutput)}</pre>}
                 </div>
               </Cut></div>
               <CopyButton text={said} label={S.copyOutput} />
@@ -329,7 +345,7 @@ function SearchOrRaw({ call, data, output }: { call: ToolCall; data: unknown; ou
 const DRAWN_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "BashOutput", "Read", "Grep", "Glob", "WebSearch", "WebFetch", "Agent", "Task"]);
 
 /** The drawn result of a call, or `null` when the standard plain block should draw. */
-export function ToolResult({ call, agents }: { call: ToolCall; agents?: readonly AgentLive[] }): ReactNode {
+export function ToolResult({ call, agents, onOpenOutput }: CommandResult & { agents?: readonly AgentLive[] }): ReactNode {
   const output = call.output;
   const plugin = splitPluginTool(call.name);
   const named = (plugin ? plugin.tool : call.name).replace(/^mcp__[^_]+__/, "");
@@ -337,7 +353,7 @@ export function ToolResult({ call, agents }: { call: ToolCall; agents?: readonly
   const word = /^([A-Za-z]+)\s/.exec(named)?.[1];
   const tool = call.tool ?? (word !== undefined && !plugin && DRAWN_TOOLS.has(word) ? word : named);
   // A command shows as soon as it runs, before it has said anything.
-  if (tool === "Bash" && (call.command !== undefined || output !== undefined)) return <BashView call={call} />;
+  if (tool === "Bash" && (call.command !== undefined || output !== undefined)) return <BashView call={call} onOpenOutput={onOpenOutput} />;
   // An agent that has just started has no output yet, but it has a name and a status to show.
   if (output === undefined) return (tool === "Agent" || tool === "Task") && agents && agents.length > 0 ? <AgentView call={call} data={undefined} agents={agents} /> : null;
   const data = tryParse(output);
@@ -351,7 +367,7 @@ export function ToolResult({ call, agents }: { call: ToolCall; agents?: readonly
       return data ? <div className="cl-conv-result cl-conv-result--quiet" data-result="write"><span className="cl-conv-result__title">{writeVerb(output) === "created" ? S.resultCreated : S.resultEdited}</span>{call.detail ? <span className="cl-conv-result__host">{shortPath(call.detail)}</span> : null}</div> : null;
     }
     case "BashOutput":
-      return <BashView call={call} />;
+      return <BashView call={call} onOpenOutput={onOpenOutput} />;
     case "Read":
       return <ReadView call={call} />;
     case "Grep":

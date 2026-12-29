@@ -171,6 +171,8 @@ export interface ToolDisplay {
 }
 
 export interface ToolCall {
+  /** The recorded result (as distinct from the call), for opening a saved stream. */
+  resultSeq?: number;
   callId: string;
   children?: ToolCall[];
   /** The tool's name as the model sees it: `Bash`, `Read`, `mcp__moss__WebSearch`… */
@@ -460,6 +462,7 @@ export interface ConversationActions {
   /** Open a link in the user's browser; the view never navigates itself. */
   onOpenLink?: (url: string) => void;
   onOpenFile?: (path: string) => void;
+  onOpenOutput?: (seq: number, name: string) => void;
   /** A file a reply listed, by the `seq` of its event and the entry's `n`: open it, show it in its folder, or ask
    *  whether it is still there (`stat` answers `exists`). The engine checks the entry again; a host without this
    *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */

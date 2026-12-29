@@ -67,6 +67,7 @@ export interface PanelView {
 }
 
 export interface PanelHostProps {
+  hidden?: boolean;
   /** The tab's kind: a view that doesn't belong in it is never drawn. */
   kind: SessionKind;
   /** The open tabs' views, in the row's order. */

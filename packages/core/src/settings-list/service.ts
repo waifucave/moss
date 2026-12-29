@@ -231,9 +231,10 @@ export class SettingsList {
   /** Every environment's list (or one's), for this caller. */
   async list(caller: SettingsCaller, computer?: string): Promise<SettingsComputerList[]> {
     const want = computer === undefined ? undefined : this.#find(computer);
-    const records = this.#o.store.read();
+    const computers = this.#o.computers();
+    const records: Record<string, StoredSettingsRecord> = (want ? !want.self : computers.some(c => !c.self)) ? this.#o.store.read() : {};
     const out: SettingsComputerList[] = [];
-    for (const c of this.#o.computers()) {
+    for (const c of computers) {
       if (want !== undefined && c.device !== want.device) continue;
       if (c.self) {
         await this.#read();

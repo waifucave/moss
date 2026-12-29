@@ -31,6 +31,16 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(put("Keep me", NSRange(location: 4, length: 0), ""), "Keep me")
     }
 
+    func testARecognizerThatEndsOnItsOwnReleasesTheMicrophone() async throws {
+        let e = FinishingEar()
+        let d = Dictation(ear: e)
+        start(d)
+        try await until("recognizer finished") { !d.isOn }
+        XCTAssertEqual(box, "Keep these words")
+        let closes = await e.closes
+        XCTAssertEqual(closes, 1)
+    }
+
     func testTheWordsAppearWhileSpeakingAndATapStops() async throws {
         let d = Dictation(ear: ear([("", "Can"), ("", "Can you"), ("Can you look", ""), ("Can you look", " at it")]))
         box = "Hi Alpha."
@@ -145,4 +155,15 @@ private final class ToldEar: DictationEar, @unchecked Sendable {
         throw CancellationError()
     }
     func end() async { lock.withLock { told = true } }
+}
+
+private actor FinishingEar: DictationEar {
+    private(set) var closes = 0
+    func begin(getting: @escaping @MainActor @Sendable () -> Void) async throws -> AsyncStream<DictationHeard> {
+        AsyncStream { out in
+            out.yield(.words(kept: "Keep these words", guess: ""))
+            out.finish()
+        }
+    }
+    func end() async { closes += 1 }
 }

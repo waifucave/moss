@@ -163,6 +163,7 @@ export class PhoneHolder implements Holder {
       const at = have;
       // Sent again after a break, the phone says what it has: a piece that had arrived is not written twice.
       have = (await this.#through(call, () => this.#ask("files.upload", { upload, offset: at, data: b64(piece) }, call))).have;
+      if (have <= at) throw new ContractError("failed", `${this.o.name()} didn't take the next piece of the file. Try the transfer again.`);
       if (have > size) throw new ContractError("failed", `${this.o.name()} has more of a file than was sent`);
     }
   }
@@ -175,17 +176,22 @@ export class PhoneHolder implements Holder {
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
     const rel = this.#rel(path);
     this.#mayRead(rel, call);
-    return (await this.#entries(rel, call)).filter((e) => this.#ruledOut(e.path, call) === undefined).map((e) => this.#stat(e));
+    const { entries, cut } = await this.#entries(rel, call);
+    if (cut) throw new ContractError("invalid", `${path} holds more than ${LIST_AT_MOST} entries; take its folders one by one`);
+    return entries.filter((e) => this.#ruledOut(e.path, call) === undefined).map((e) => this.#stat(e));
   }
 
-  async #entries(rel: string, call: HolderCall): Promise<PhoneFileEntry[]> {
+  async #entries(rel: string, call: HolderCall): Promise<{ entries: PhoneFileEntry[]; cut: boolean }> {
     const out: PhoneFileEntry[] = [];
     for (let after: string | undefined; ;) {
       const page: PhoneFilesAnswer<"files.list"> = await this.#through(call, () => this.#ask("files.list", { path: rel, ...(after === undefined ? {} : { after }) }, call));
-      out.push(...page.entries);
+      const room = LIST_AT_MOST - out.length;
+      out.push(...page.entries.slice(0, room));
       const last = page.entries.at(-1);
-      if (!page.more || last === undefined || out.length >= LIST_AT_MOST) return out;
-      after = last.path.slice(last.path.lastIndexOf("/") + 1);
+      if (page.entries.length > room || !page.more || out.length === LIST_AT_MOST) return { entries: out, cut: page.more || page.entries.length > room };
+      const next = last?.path.slice(last.path.lastIndexOf("/") + 1);
+      if (!next || next === after) throw new ContractError("failed", `${this.o.name()} didn't send the next page of ${this.#path(rel)}`);
+      after = next;
     }
   }
 
@@ -193,12 +199,13 @@ export class PhoneHolder implements Holder {
   async #under(rel: string, call: HolderCall): Promise<{ entries: PhoneFileEntry[]; cut: boolean }> {
     const out: PhoneFileEntry[] = [];
     const visit = async (at: string): Promise<boolean> => {
-      for (const e of await this.#entries(at, call)) {
+      const { entries, cut } = await this.#entries(at, call);
+      for (const e of entries) {
         if (out.length >= LIST_AT_MOST) return false;
         out.push(e);
         if (e.type === "dir" && !(await visit(e.path))) return false;
       }
-      return true;
+      return !cut;
     };
     const whole = await visit(rel);
     return { entries: out, cut: !whole };
@@ -209,7 +216,7 @@ export class PhoneHolder implements Holder {
     if (rel === "") throw new ContractError("refused", `${path} is the MOSS folder itself; name what is in it`);
     const { entry } = await this.#ask("files.stat", { path: rel }, call);
     if (entry === null) throw new ContractError("not_found", `${path} doesn't exist`);
-    if (entry.type === "dir" && call.recursive !== true && (await this.#entries(rel, call)).length > 0) throw new ContractError("invalid", `${path} is a folder with files in it`);
+    if (entry.type === "dir" && call.recursive !== true && (await this.#entries(rel, call)).entries.length > 0) throw new ContractError("invalid", `${path} is a folder with files in it`);
     await this.judged(call, { method: "tree.remove", params: { path, ...(call.recursive === true ? { recursive: true } : {}) } }, "delete", () => this.#ask("files.remove", { path: rel }, call));
   }
 
@@ -297,7 +304,7 @@ export class PhoneHolder implements Holder {
           await this.#ask("files.remove", { path: at(e) }, call).catch(() => { kept++; });
         }
         for (const e of entries.filter((x) => x.kind === "dir" && at(x) !== "").reverse()) {
-          if ((await this.#entries(at(e), call)).length > 0) { kept++; continue; }
+          if ((await this.#entries(at(e), call)).entries.length > 0) { kept++; continue; }
           await this.#ask("files.remove", { path: at(e) }, call).catch(() => { kept++; });
         }
         return { kept };

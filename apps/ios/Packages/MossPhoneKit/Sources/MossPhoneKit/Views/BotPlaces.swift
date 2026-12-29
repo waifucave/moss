@@ -5,7 +5,7 @@ import SwiftUI
 enum BotPlace: String, CaseIterable, Identifiable {
     case plugins, routines, computer, agents, library, screen
     var id: String { rawValue }
-    var title: String { phoneText(rawValue.capitalized) }
+    var title: String { self == .computer ? phoneText("Environment") : phoneText(rawValue.capitalized) }
     var icon: MossIcon {
         switch self {
         case .plugins: .plugin

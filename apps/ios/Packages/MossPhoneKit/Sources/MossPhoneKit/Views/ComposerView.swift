@@ -180,6 +180,9 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if twoRow, model.runningPlugin || model.commandResult != nil {
+                CodeCommandResponse(model: model)
+            }
             if let reply = model.reply {
                 QuoteStrip(text: reply.excerpt) { model.reply = nil }
                     .padding(.horizontal, 16)
@@ -210,6 +213,9 @@ struct ComposerView: View {
                 }
             }
             composerBody
+        }
+        .sheet(item: $model.commandPrompt) { form in
+            CodeCommandEntry(model: model, form: form)
         }
         .onChange(of: model.opens) { _, opens in
             guard opens == .model || opens == .permissions else { return }
@@ -949,10 +955,12 @@ struct ComposerView: View {
     }
 
     private func addPhoto(_ item: PhotosPickerItem) async {
-        defer { photoItem = nil }
-        if let data = await withTaskExecutorPreference(OwnQueue.link, operation: { try? await item.loadTransferable(type: Data.self) }) { await add(data) }
+        defer { if photoItem == item { photoItem = nil } }
+        await model.pickPicture {
+            await withTaskExecutorPreference(OwnQueue.link, operation: { try? await item.loadTransferable(type: Data.self) })
+        }
     }
-    private func add(_ data: Data) async { await model.stagePicture(data) }
+    private func add(_ data: Data) async { await model.pickPicture { data } }
 }
 
 /// The camera where the phone has one, the photo library otherwise (a simulator, a phone whose camera is restricted):

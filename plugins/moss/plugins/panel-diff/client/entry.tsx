@@ -40,6 +40,12 @@ function Header({ slot, children }: { slot: HTMLElement | null | undefined; chil
 }
 
 export function DiffEntry({ props }: { props: DiffEntryProps }) {
+  // Two sessions can both have Changes in front. Their comparison, pending reads and selected
+  // paths belong to different folders even though the window reuses the panel slot.
+  return <SessionDiff key={props.session} props={props} />;
+}
+
+function SessionDiff({ props }: { props: DiffEntryProps }) {
   const core = useCore();
   const api = usePluginApi();
   const [layout, setLayout] = useState<DiffLayout>("unified");

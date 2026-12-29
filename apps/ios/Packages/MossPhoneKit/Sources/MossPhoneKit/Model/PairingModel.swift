@@ -115,7 +115,7 @@ public extension PairingError {
         case .expired: return "That code has expired. Show a new one on your environment."
         case .computerDeclined: return "The environment declined or ended pairing. Show a new code to try again."
         case .wordsDoNotMatch: return "The words didn't match, so nothing was paired."
-        case .unreachable: return "Can't reach your environment. Is it on and nearby?"
+        case .unreachable: return "Can't reach your environment. Check that it’s awake, online and running MOSS."
         case .openInOtherApp(let other): return "That code is for \(other.displayName). Open \(other.displayName) on this phone to pair it."
         }
     }

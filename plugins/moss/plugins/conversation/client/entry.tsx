@@ -73,6 +73,7 @@ export interface ConversationEntryProps {
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
+  onOpenOutput?: (seq: number, name: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** The terminals the agent opened that are still there, and what brings one to the front. */
@@ -216,6 +217,11 @@ function pinRefusal(err: unknown): string {
 interface NamedFile { exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
+  // The viewport, pending jumps and event stream belong to the same session. Never draw the old rows under the new session's name.
+  return <SessionConversation key={props.session} props={props} />;
+}
+
+function SessionConversation({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
   const openLink = useOpenLink();
   const core = useCore();
@@ -749,6 +755,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
         })}
         onOpenFile={props.onOpenFile ?? (shownKind === "coding" && !archived && core !== undefined ? openPath : undefined)}
+        {...(props.onOpenOutput !== undefined ? { onOpenOutput: props.onOpenOutput } : {})}
         show={show}
         {...(archived || shownKind !== "coding" && shownKind !== "agent" ? {} : { stepLabels })}
         showEdits={shownKind === "coding" || shownKind === "agent"}

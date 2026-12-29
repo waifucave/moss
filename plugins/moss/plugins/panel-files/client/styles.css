@@ -107,6 +107,50 @@
   white-space: pre;
 }
 
+.cl-files__output {
+  padding-inline: var(--moss-space-m);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-files__pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--moss-space-xs);
+  padding: var(--moss-space-xs);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-files__pages button,
+.cl-files__retry,
+.cl-files__pages input {
+  min-width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  text-align: center;
+}
+
+.cl-files__pages input {
+  width: 7ch;
+  background: var(--moss-color-raised);
+  font: inherit;
+}
+
+.cl-files__pages button:disabled {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-files__pages button:enabled:hover,
+.cl-files__retry:hover {
+  background: var(--moss-color-hover);
+  cursor: pointer;
+}
+
 .cl-files__num {
   display: inline-block;
   width: 40px;

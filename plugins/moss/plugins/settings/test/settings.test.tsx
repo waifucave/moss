@@ -201,6 +201,24 @@ describe("the settings window", () => {
     expect(onSetToolType).toHaveBeenLastCalledWith("script");
   });
 
+  test("a long theme list cannot grow above a live text size choice", () => {
+    const h = setup({ values: { ...VALUES, themes: [] }, waitingForThemes: true });
+    expect(screen.queryByRole("radiogroup", { name: "Text size" }) === null).toBe(true);
+    const themes = Array.from({ length: 6 }, (_, i) => ({ id: String(i), name: "Theme " + i }));
+    h.rerender(<SettingsModal {...h.props} waitingForThemes={false} values={{ ...VALUES, themes }} />);
+    expect(within(screen.getByRole("radiogroup", { name: "Theme" })).getAllByRole("radio")).toHaveLength(6);
+    expect(screen.getByRole("radiogroup", { name: "Text size" })).toBeTruthy();
+  });
+
+  test("find the terminal, version, settings file and app icon by their labels", () => {
+    setup({ app: "moss" });
+    for (const [word, section] of [["terminal", "Account"], ["version", "Account"], ["app icon", "Appearance"]] as const) {
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: word } });
+      expect(screen.getByRole("tab", { name: section })).toBeTruthy();
+    }
+    expect(sectionsMatching("settings file")).toContain("account");
+  });
+
   test("every plain control sends its change through one door", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));

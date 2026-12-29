@@ -14,6 +14,73 @@ final class FakeGrace: GraceHolder {
 /// until the link is up the screens keep what they showed with a quiet "Reconnecting…" line and no "Can't reach" notice.
 @MainActor
 final class KeepAliveTests: XCTestCase {
+    func testMissedEventsRestoreBotOrderAndNoticesEvenWithoutADisconnect() async throws {
+        let c = FakeEngineClient(scenario: .notices)
+        let bots = BotsListModel(client: c, store: MemoryPinStore())
+        let notices = NoticesModel(client: c)
+        bots.start()
+        notices.start()
+        defer { bots.stop(); notices.stopListening() }
+        await barEventually("the lists") { bots.loaded && notices.loaded }
+        XCTAssertFalse(bots.isPinned("pip"))
+        XCTAssertEqual(notices.notices.count, 3)
+        await c.setMuted(true)
+        await c.orderElsewhere(BotOrder(pinned: ["pip"]))
+        try await c.noticesDismiss(id: "n2")
+        await c.setMuted(false)
+        await c.missEvents()
+        await barEventually("both lists reflect the missed changes") {
+            bots.isPinned("pip") && notices.notices.map(\.id) == ["n3", "n1"]
+        }
+    }
+
+    func testBotOpenedOfflineGetsItsPageQuestionAndAttachmentsWithoutSendingTheDraft() async throws {
+        let c = FakeEngineClient(scenario: .idle)
+        let bot = try XCTUnwrap(SampleData.bots.first { $0.mainSession == "s_luna" })
+        let m = ConversationModel(source: .bot(bot), client: c)
+        await c.setConversation(bot.mainSession, [ChatMessage(id: "earlier", role: .bot, text: "Hello", at: 1)])
+        await c.dropLink()
+        await m.load()
+        await m.loadComposer()
+        XCTAssertTrue(m.initialLoadFailed)
+        XCTAssertNil(m.offers)
+        m.draft = "Keep this"
+        await m.send()
+        let retry = try XCTUnwrap(m.failedSend?.id)
+        await c.comeBack()
+        m.apply(.connection(.connected))
+        await barEventually("the page and composer both come back") {
+            !m.messages.isEmpty && m.question != nil && m.offers?.pictures == true && m.offers?.files == true
+        }
+        XCTAssertEqual(m.draft, "Keep this")
+        XCTAssertEqual(m.failedSend?.id, retry)
+        XCTAssertEqual(m.errorText, "Your message wasn't sent. It is still here.")
+        let sent = await c.sent
+        XCTAssertTrue(sent.isEmpty)
+        await m.retry()
+        let retried = await c.sent, answers = await c.questionsAnswered
+        XCTAssertEqual(retried.map(\.clientMessageId), [retry])
+        XCTAssertTrue(answers.isEmpty, "Retry is not an answer to a question that arrived later")
+        XCTAssertNotNil(m.question)
+    }
+
+    func testBotKeepsItsQuestionThroughAFailedReadAndDropsItAfterAMissedAnswer() async throws {
+        let c = FakeEngineClient(scenario: .idle)
+        let bot = try XCTUnwrap(SampleData.bots.first { $0.mainSession == "s_luna" })
+        let m = ConversationModel(source: .bot(bot), client: c)
+        await m.load()
+        await m.loadComposer()
+        let question = try XCTUnwrap(m.question)
+        await c.dropLink()
+        await m.loadComposer()
+        XCTAssertEqual(m.question, question)
+        XCTAssertEqual(m.offers?.pictures, true)
+        await c.closeQuestionElsewhere(session: bot.mainSession, callId: question.callId)
+        await c.comeBack()
+        m.apply(.eventsMissed)
+        await barEventually("the answered question leaves") { m.question == nil }
+    }
+
     func testMossBackFromTheBackgroundDialsAtOnceAndKeepsTheBotsAndTheConversation() async {
         let c = FakeEngineClient(scenario: .idle)
         let grace = FakeGrace()

@@ -100,7 +100,7 @@ struct NewBotSheet: View {
             CardList {
                 Section {
                     TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(Theme.subtle)).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
-                } footer: { Text(phoneText("The bot is made on {0} and its conversation opens here.", computer ?? "your computer")).foregroundStyle(Theme.subtle).cardNote() }
+                } footer: { Text(phoneText("The bot is made on {0} and its conversation opens here.", computer ?? phoneText("your environment"))).foregroundStyle(Theme.subtle).cardNote() }
                 Section {
                     TextField("What should it do?", text: $model.task, prompt: Text("What should it do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(3...8).padding(.vertical, 8)
                         .accessibilityLabel("What should it do?").accessibilityIdentifier("new-bot-task")

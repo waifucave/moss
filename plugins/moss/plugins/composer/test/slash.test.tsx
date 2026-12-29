@@ -301,6 +301,39 @@ describe("the menu over the box", () => {
   const type = (v: string) => { fireEvent.change(box(), { target: { value: v } }); box().setSelectionRange(v.length, v.length); };
   const marked = () => screen.queryAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.textContent);
 
+  test("All commands opens a command's choices even when it isn't in the short menu", () => {
+    const did: string[] = [];
+    render(<Box entries={[{ id: "output-style", name: "output-style", choices: () => [{ rows: [
+      { key: "short", label: "Short", pick: () => did.push("short") },
+      { key: "long", label: "Long", pick: () => did.push("long") },
+    ] }] }]} />);
+    type("/");
+    for (const key of ["ArrowDown", "ArrowRight", "Enter", "ArrowDown", "Enter"]) fireEvent.keyDown(box(), { key });
+    expect(did).toEqual(["long"]);
+    expect(box().value).toBe("");
+  });
+
+  test("Tab completes a skill without dropping the words after it, including a plugin's full skill name", () => {
+    const did: string[] = [];
+    const name = "moss/builder:charts";
+    render(<Box entries={[{ id: name, name, skill: true, takes: "topic", run: (rest) => did.push(rest) }]} />);
+    type("/cha");
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("/moss/builder:charts ");
+    type("/moss/builder:charts quarterly sales");
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("/moss/builder:charts quarterly sales");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(did).toEqual(["quarterly sales"]);
+  });
+
+  test("Tab on a named command leaves its argument in place", () => {
+    render(<Box entries={[{ id: "btw", name: "btw", takes: "question", run: () => undefined }]} />);
+    type("/btw Which commit was that?");
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("/btw Which commit was that?");
+  });
+
   test("right opens a row's own menu at what is set, left goes back, Escape closes one after the other, and a pick clears the line", () => {
     const picked: string[] = [];
     render(<Box entries={[]} model={{ model: "b", models: [{ id: "a", label: "Opus" }, { id: "b", label: "Haiku" }], onChange: (c) => picked.push(c.model) }} />);

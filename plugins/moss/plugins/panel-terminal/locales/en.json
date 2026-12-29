@@ -2,6 +2,8 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.panel-terminal.failed": "The terminal couldn’t open.",
+    "moss.panel-terminal.retry": "Try again",
     "moss.panel-terminal.terminals": "Terminals",
     "moss.panel-terminal.newTerminal": "New terminal",
     "moss.panel-terminal.close": "Close {title}",

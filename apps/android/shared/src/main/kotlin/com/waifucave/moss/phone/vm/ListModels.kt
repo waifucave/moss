@@ -126,6 +126,9 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
                 read.take(32).forEach { com.waifucave.moss.phone.ui.FaceLooks.get(it.name, it.face) }
             }
             bots = read
+            // A status heard before the gap must not outlive the bot or the turn it named.
+            lines.keys.retainAll(read.filter { it.state == null || it.state == BotState.thinking }.map { it.mainSession }.toSet())
+            activity.keys.retainAll(read.map { it.id }.toSet())
             try { client.botActivity().forEach(::updateActivity) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* State fallback. */ }
             summaries.clear(); sums.forEach { summaries[it.id] = it }
@@ -140,7 +143,13 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     suspend fun run() = coroutineScope {
         val telling = launch { acts.collect { if (it > 0) tell() } }
-        try { listener.run(client, ::load) { apply(it) } } finally { telling.cancel() }
+        try {
+            listener.run(client, ::load) { event ->
+                apply(event)
+                // Individual changes cannot tell us what disappeared, the order, or whether the list is complete.
+                if (event is EngineEvent.EventsMissed || event is EngineEvent.Connection && event.state == ConnectionState.Connected) load()
+            }
+        } finally { telling.cancel() }
     }
 
     /** The person's own acts, each told to the environment while the model runs. */

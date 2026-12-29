@@ -551,6 +551,7 @@ export class MossEngine {
   private deliveries = new Map<string, DeliveryLog>();
   /** The live pictures this window follows: stream → picture id. */
   private streams = new Map<string, string>();
+  private openingPictures = new Map<string, object>();
   /** The bot and publisher of each picture this window listed (`pictures`), for taking a bot's browser tab over. */
   private pictureOf = new Map<string, { bot: string; publisher: string }>();
   /** The tab events (`tab_changed`, `tab_closed`) the engine sends the app, for the take-over. */
@@ -632,6 +633,28 @@ export class MossEngine {
   private hostEvent = false;
   private leaseEvent = false;
   private seq = { talk: 0, setup: 0 };
+  private pluginBatch?: { client: EngineClient; voice: boolean };
+
+  // One socket read can carry many changes. Supersede old answers immediately, but ask
+  // for the lists once, after all the notifications in this read have been delivered.
+  private pluginsChanged(voice: boolean): void {
+    const client = this.client;
+    if (!client) return;
+    this.seq.setup++;
+    if (voice) this.seq.talk++;
+    if (this.pluginBatch?.client === client) {
+      this.pluginBatch.voice ||= voice;
+      return;
+    }
+    const batch = this.pluginBatch = { client, voice };
+    queueMicrotask(() => {
+      if (this.pluginBatch !== batch) return;
+      this.pluginBatch = undefined;
+      if (this.client !== client) return;
+      if (batch.voice) void this.loadTalk();
+      this.setupAgain();
+    });
+  }
   /** What the events set on this connection: a snapshot answer that comes later never overwrites these, and never brings
    *  back a bot `removedBots` names. */
   private heardBots = new Set<string>();
@@ -881,6 +904,7 @@ export class MossEngine {
   /** A new connection: follow the events, then read every piece afresh (a reconnect re-reads `card.placement`, since
    *  `card_placed` is transient and a placement made while MOSS was away is in no event it will hear). */
   async attach(client: EngineClient): Promise<void> {
+    this.pluginBatch = undefined;
     this.client = client;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
@@ -1304,14 +1328,13 @@ export class MossEngine {
       case "plugin_point_changed":
         // A plugin on, off or changed may change who fills the voice point or which command holds the key, and which
         // providers the setup counts.
-        void this.loadTalk();
-        this.setupAgain();
+        this.pluginsChanged(true);
         this.settingsRev++;
         this.changed();
         return;
       case "plugin_auth_changed":
         // A key or a sign-in added or removed, here or in MOSS Code: the setup may be done, or need a model again.
-        this.setupAgain();
+        this.pluginsChanged(false);
         // Settings' key rows read again (as for a device), once after a quiet moment: a catch-up of synced keys sends one
         // of these per sign-in, and a row's "Added on <Computer>" appears without reopening Settings.
         if (this.authReadTimer !== undefined) clearTimeout(this.authReadTimer);
@@ -1713,8 +1736,21 @@ export class MossEngine {
   }
 
   async openPicture(id: string): Promise<boolean> {
+    const request = {}, client = this.client;
+    this.openingPictures.set(id, request);
     const r = await this.read<{ stream: string }>("pictures", "picture.open", { id, maxFps: 10 });
+    const current = this.openingPictures.get(id) === request;
+    if (current) this.openingPictures.delete(id);
     if (r === undefined) return false;
+    // The page can close and reopen on the same picture before this answer.
+    // Release just the stream that came too late.
+    if (!current || client !== this.client) {
+      if (client === this.client) {
+        this.early.delete(r.stream);
+        void client?.request("picture.close", { stream: r.stream }, 5_000).catch(() => undefined);
+      }
+      return false;
+    }
     this.streams.set(r.stream, id);
     const first = this.early.get(r.stream);
     this.early.delete(r.stream);
@@ -1723,6 +1759,7 @@ export class MossEngine {
   }
 
   closePicture(id: string): void {
+    this.openingPictures.delete(id);
     for (const [stream, pic] of [...this.streams]) {
       if (pic !== id) continue;
       this.streams.delete(stream);

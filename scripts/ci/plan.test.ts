@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TIP_AREAS, type CiArea, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
-import { allReads, asChange, tracked } from "./test-reads";
+import { allReads, asChange, ROOT, tracked } from "./test-reads";
 import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
 import { TARGETS } from "./full-run";
 
@@ -203,8 +203,8 @@ describe("own: a lane's own checks", () => {
     // The links' tests run in the core's Linux shards (every core file but the macOS ones) and in the link job (scripts/ci/link-tests.ts, over the sidecar).
     const p = own(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]);
     expect(p.own.mode).toBe("tests");
-    expect(jobIds(p).sort()).toEqual(["changes", "core-linux-old-bwrap", "core-linux-own", "gate", "lane-gate", "link", "lockfiles", "names", "protocol-codegen", "typecheck"]);
-    for (const id of [...BUILDS, "macos", "link-windows", "cli-linux", "cli-windows", "scripts", "workspaces-pr"]) expect([id, jobIds(p).includes(id)]).toEqual([id, false]);
+    expect(jobIds(p).sort()).toEqual(["changes", "core-linux-old-bwrap", "core-linux-own", "gate", "lane-gate", "link", "lockfiles", "names", "protocol-codegen", "typecheck-own"]);
+    for (const id of [...BUILDS, "macos", "link-windows", "cli-linux", "cli-windows", "scripts-own", "workspaces-pr"]) expect([id, jobIds(p).includes(id)]).toEqual([id, false]);
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
     // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034), and
@@ -212,7 +212,7 @@ describe("own: a lane's own checks", () => {
     // Windows fence's rows are shared out over more runners (win-parts.ts).
     expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(70);
     // A core test with no other home: the Linux shards alone.
-    expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
+    expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck-own", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
     const ui = own(["apps/desktop/test/ui-smoke.test.ts"]);
     expect(jobIds(ui)).toEqual(expect.arrayContaining(["machine", "workspaces-pr"]));
@@ -293,7 +293,7 @@ describe("own: a lane's own checks", () => {
   test("own: forcing core starts all Linux shards without requesting a platform build", () => {
     const p = own(["packages/core/src/bots/records.ts", "packages/core/src/contracts/fakes/bot-records.ts", "packages/protocol/src/bots.ts"], {}, { force: ["core"] });
     expect(p.jobs.find((j) => j.id === "core-linux-own")?.checks).toBe(3);
-    expect(jobIds(p)).toEqual(expect.arrayContaining(["names", "lockfiles", "protocol-codegen", "typecheck", "workspaces-pr", "cli-linux", "scripts"]));
+    expect(jobIds(p)).toEqual(expect.arrayContaining(["names", "lockfiles", "protocol-codegen", "typecheck-own", "workspaces-pr", "cli-linux", "scripts-own"]));
     for (const id of [...BUILDS, "link", "macos", "cli-windows"]) expect(p.skipped).toContain(id);
     const count = (f: string, force: string[] = []) => own([f], {}, { force }).jobs.find((j) => j.id === "windows-fence")?.checks;
     expect(count("packages/core/src/plugin-host/api/outside-process.ts")).toBe(2);
@@ -397,11 +397,13 @@ test("scoped/all/queue/tip plans unchanged", () => {
   expect(now.tip).toBe(golden.tip);
 });
 
+// All these diffs are against the same checkout. Keep one listing for the file, never across lane commands.
+const checkout = tracked();
 test("own-tests: a change to release.yml lists scripts/release/release.test.ts, in the scripts' Linux job", () => {
-  const t = ownTests([".github/workflows/release.yml"]);
+  const t = ownTests([".github/workflows/release.yml"], ROOT, checkout);
   expect(t.find((x) => x.test === "scripts/release/release.test.ts")).toMatchObject({ why: "reads .github/workflows/release.yml", job: "scripts · linux", os: ["linux"] });
   // a changed test is listed, and a test beside a changed source
-  expect(ownTests(["scripts/ci/plan.ts"]).map((x) => x.test)).toEqual(expect.arrayContaining(["scripts/ci/plan.test.ts"]));
+  expect(ownTests(["scripts/ci/plan.ts"], ROOT, checkout).map((x) => x.test)).toEqual(expect.arrayContaining(["scripts/ci/plan.test.ts"]));
 });
 
 // An own run whose diff leaves the core's own sources alone runs `core · linux` as ONE job of the core tests that read the change (corelinux_reads).
@@ -455,26 +457,26 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
   });
 
   test("the files are those a read, an import or a neighbour reaches, the core's own, none of the macOS-only ones", () => {
-    const t = coreReadsTests(["plugins/moss/plugins/companion-web/src/web-host.ts"]);
+    const t = coreReadsTests(["plugins/moss/plugins/companion-web/src/web-host.ts"], ROOT, checkout);
     expect(t.length).toBeGreaterThan(0);
     expect(t.every((x) => x.startsWith("packages/core/") && !x.endsWith(".darwin.test.ts"))).toBe(true);
     expect(t).toContain("packages/core/src/agents/tests/plugin-reach.test.ts");
     // a file nothing reads: none, and the job says so and passes
-    expect(coreReadsTests(["VERSIONS.json.nothing"])).toEqual([]);
+    expect(coreReadsTests(["VERSIONS.json.nothing"], ROOT, checkout)).toEqual([]);
     // A test that names the file from its own folder: join(import.meta.dir, "../src/…").
-    expect(coreReadsTests(["packages/core/src/agents/claude-code/hook-shim.ts"])).toContain("packages/core/test/hook-shim-exemption.test.ts");
+    expect(coreReadsTests(["packages/core/src/agents/claude-code/hook-shim.ts"], ROOT, checkout)).toContain("packages/core/test/hook-shim-exemption.test.ts");
   });
 
   // The scans are found from the tests' own text (test-reads.ts), so a new core test that walks a top-level folder is in the list with no entry
   // here; this row fails if the list ever misses one of them (a change of the scan, of the filter, of how a folder read is matched).
   test("every core test that walks a whole top-level folder is in the job for a change in that folder", () => {
-    const t = tracked();
-    const walkers = allReads().filter((r) => r.test.startsWith("packages/core/") && !r.test.endsWith(".darwin.test.ts") && r.owners.includes("corelinux") && /^[a-z]+\/$/.test(r.read));
+    const t = checkout;
+    const walkers = allReads(ROOT, t).filter((r) => r.test.startsWith("packages/core/") && !r.test.endsWith(".darwin.test.ts") && r.owners.includes("corelinux") && /^[a-z]+\/$/.test(r.read));
     expect(walkers.length).toBeGreaterThan(5);
     for (const dir of [...new Set(walkers.map((w) => w.read))]) {
       const changed = [...t.files].filter((f) => f.startsWith(dir) && !f.startsWith("packages/")).sort()[0] ?? [...t.files].filter((f) => f.startsWith(dir) && !f.startsWith("packages/core/") && !/^packages\/(protocol|plugin-sdk|update-feed)\//.test(f)).sort()[0];
       if (changed === undefined || !planForOwn([changed], { read: stand }).own.outputs.corelinux_reads) continue;
-      const got = new Set(coreReadsTests([changed]));
+      const got = new Set(coreReadsTests([changed], ROOT, t));
       for (const w of walkers.filter((x) => x.read === dir)) expect([dir, w.test, got.has(w.test)]).toEqual([dir, w.test, true]);
     }
     expect(asChange("scripts/")).toBe("scripts/__any__");

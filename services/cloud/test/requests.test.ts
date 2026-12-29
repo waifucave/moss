@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { b64u, sha256, utf8 } from "../../shared/encoding";
 import { nextMonth } from "../src/money";
+import { passOn, type Heard } from "../src/stream";
 import { accountToken, counts, errorOf, forget, frames, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
 
 beforeEach(forget);
@@ -12,6 +13,24 @@ const text = (t: string) => ({ type: "text", text: t });
 const READ = { name: "Read", description: "Reads a file.", input_schema: { type: "object", properties: { b: { type: "string" }, a: { type: "string" } } } };
 
 describe("a request", () => {
+  it("reports a broken answer if a piece of text is unreadable, even with a normal end after it", async () => {
+    const data = [
+      'data: {"type":"message_start","message":{"model":"upstream"}}',
+      'data: {"type":"content_block_delta","delta":{"text":"before"}}',
+      'data: {"type":"content_block_delta","delta":{"text":"cut',
+      'data: {"type":"message_stop"}',
+    ].join("\n\n");
+    const ended: Heard[] = [];
+    const stream = passOn(new Response(data).body!, {
+      model: "test", mostBytes: 100, giveUp() {}, ended: (h) => ended.push(h),
+    });
+    const r = { text: await new Response(stream).text() };
+    expect(said(r)).toBe("before");
+    expect(frames(r).map((f) => f.type)).toEqual(["message_start", "content_block_delta", "error"]);
+    expect(r.text).not.toContain("cut");
+    expect(ended.map((h) => h.whole)).toEqual([false]);
+  });
+
   it("is answered as a stream by the upstream's model, under the name MOSS asked for", async () => {
     await plan({ text: ["Good ", "morning."], usage: { input: 20, cached: 100, output: 6 } });
     const r = await service().ask(await token());

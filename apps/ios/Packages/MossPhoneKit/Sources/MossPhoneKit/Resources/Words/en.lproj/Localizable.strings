@@ -71,7 +71,6 @@
 "30 days" = "30 days";
 "7 days" = "7 days";
 "A bot" = "A bot";
-"A call needs its key too. Copy it with the key in MOSS on your computer." = "A call needs its key too. Copy it with the key in MOSS on your computer.";
 "A call or another app is using it. Tap the microphone again when it is free." = "A call or another app is using it. Tap the microphone again when it is free.";
 "A coding session" = "A coding session";
 "A conversation already running may keep it loaded until it ends." = "A conversation already running may keep it loaded until it ends.";
@@ -419,7 +418,7 @@
 "Can cost more." = "Can cost more.";
 "Can't be reached" = "Can't be reached";
 "Can't reach your environment." = "Can't reach your environment.";
-"Can't reach your environment. Is it on and nearby?" = "Can't reach your environment. Is it on and nearby?";
+"Can't reach your environment. Check that it’s awake, online and running MOSS." = "Can't reach your environment. Check that it’s awake, online and running MOSS.";
 "Can't reach {0}" = "Can't reach {0}";
 "Can't reach %@" = "Can't reach %1$@";
 "Can't reach %lld" = "Can't reach %1$lld";
@@ -529,11 +528,13 @@
 "Clone %@" = "Clone %1$@";
 "Clone %lld" = "Clone %1$lld";
 "Close" = "Close";
+"Close a tab to open another. Your sessions stay in the list." = "Close a tab to open another. Your sessions stay in the list.";
 "Close and delete" = "Close and delete";
 "Close and delete this private chat?" = "Close and delete this private chat?";
 "Close chat" = "Close chat";
 "Close private chat" = "Close private chat";
 "Close search" = "Close search";
+"Close tab" = "Close tab";
 "Close terminal" = "Close terminal";
 "Close the search" = "Close the search";
 "Close the side panel" = "Close the side panel";
@@ -581,7 +582,6 @@
 "Comparison" = "Comparison";
 "Completed" = "Completed";
 "Compose" = "Compose";
-"Computer" = "Computer";
 "Computer use" = "Computer use";
 "Confirm" = "Confirm";
 "Confirm deletion on your phone first." = "Confirm deletion on your phone first.";
@@ -921,6 +921,7 @@
 "Ended: your environment stopped" = "Ended: your environment stopped";
 "English" = "English";
 "Enter" = "Enter";
+"Enter a JSON object." = "Enter a JSON object.";
 "Enter a code" = "Enter a code";
 "Enter a code instead" = "Enter a code instead";
 "Enter a password up to 1,024 characters." = "Enter a password up to 1,024 characters.";
@@ -1627,6 +1628,7 @@
 "Next entries" = "Next entries";
 "Next question" = "Next question";
 "Next run · " = "Next run · ";
+"Next tab" = "Next tab";
 "Next turn" = "Next turn";
 "Next version" = "Next version";
 "No" = "No";
@@ -1872,6 +1874,7 @@
 "Open in" = "Open in";
 "Open in Files" = "Open in Files";
 "Open in Maps" = "Open in Maps";
+"Open in a new tab" = "Open in a new tab";
 "Open in browser" = "Open in browser";
 "Open in current tab" = "Open in current tab";
 "Open in new tab" = "Open in new tab";
@@ -2085,6 +2088,7 @@
 "Previous" = "Previous";
 "Previous Bot" = "Previous Bot";
 "Previous question" = "Previous question";
+"Previous tab" = "Previous tab";
 "Previous version" = "Previous version";
 "Price" = "Price";
 "Priority" = "Priority";
@@ -2314,6 +2318,7 @@
 "Run on" = "Run on";
 "Run on the local model" = "Run on the local model";
 "Running" = "Running";
+"Running command" = "Running command";
 "Running in background" = "Running in background";
 "Running without a console" = "Running without a console";
 "Running · {0}" = "Running · {0}";
@@ -2437,6 +2442,7 @@
 "Session list actions" = "Session list actions";
 "Session status labels" = "Session status labels";
 "Session switches" = "Session switches";
+"Session tabs" = "Session tabs";
 "Session tools" = "Session tools";
 "Sessions" = "Sessions";
 "Set" = "Set";
@@ -2444,6 +2450,7 @@
 "Set up " = "Set up ";
 "Set up access" = "Set up access";
 "Set up plugins" = "Set up plugins";
+"Set up this provider in MOSS on your environment." = "Set up this provider in MOSS on your environment.";
 "Settings" = "Settings";
 "Settings and tools" = "Settings and tools";
 "Settings as JSON" = "Settings as JSON";
@@ -2844,6 +2851,7 @@
 "The rule" = "The rule";
 "The run isn’t available in the session list yet." = "The run isn’t available in the session list yet.";
 "The secret wasn't saved. Try again." = "The secret wasn't saved. Try again.";
+"The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key." = "The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key.";
 "The session list hasn’t refreshed yet." = "The session list hasn’t refreshed yet.";
 "The session moved. Check your session list." = "The session moved. Check your session list.";
 "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent." = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.";
@@ -2892,6 +2900,7 @@
 "This chat is still too long. Send just the details you need in a new chat." = "This chat is still too long. Send just the details you need in a new chat.";
 "This chat is too long for the model. Shorten it to make room." = "This chat is too long for the model. Shorten it to make room.";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it.";
+"This command needs its keyboard shortcut on the environment." = "This command needs its keyboard shortcut on the environment.";
 "This conversation" = "This conversation";
 "This conversation couldn't be opened again; your next message tries once more." = "This conversation couldn't be opened again; your next message tries once more.";
 "This conversation is open in another MOSS on this environment. Close it there, then try again." = "This conversation is open in another MOSS on this environment. Close it there, then try again.";
@@ -2929,6 +2938,7 @@
 "This phone can't play it right now. A call may have its sound." = "This phone can't play it right now. A call may have its sound.";
 "This phone can't show the video your environment sends. Try again, or update MOSS on the environment." = "This phone can't show the video your environment sends. Try again, or update MOSS on the environment.";
 "This phone can't write down your language by itself yet." = "This phone can't write down your language by itself yet.";
+"This phone couldn’t play this file." = "This phone couldn’t play this file.";
 "This phone forgets all of your environments. Remove it there too, in Settings, Devices." = "This phone forgets all of your environments. Remove it there too, in Settings, Devices.";
 "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings." = "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.";
 "This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone." = "This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.";
@@ -3009,7 +3019,6 @@
 "Try again in a moment." = "Try again in a moment.";
 "Try again later." = "Try again later.";
 "Trying again" = "Trying again";
-"Turn it on on a computer." = "Turn it on on a computer.";
 "Turn on" = "Turn on";
 "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.";
 "Turn on voice conversations in Settings on this environment." = "Turn on voice conversations in Settings on this environment.";
@@ -3119,7 +3128,7 @@
 "Use up to 120 characters." = "Use up to 120 characters.";
 "Uses less reasoning for quick, straightforward tasks." = "Uses less reasoning for quick, straightforward tasks.";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "Uses the most reasoning for difficult tasks. This can take longer and cost more.";
-"Using this computer" = "Using this computer";
+"Using this environment" = "Using this environment";
 "Using {0}" = "Using {0}";
 "Using %@" = "Using %1$@";
 "Using %lld" = "Using %1$lld";
@@ -3446,7 +3455,6 @@
 "y · %lld to %@" = "y · %1$lld to %2$@";
 "y · %lld to %lld" = "y · %1$lld to %2$lld";
 "yellow" = "yellow";
-"your computer" = "your computer";
 "your environment" = "your environment";
 "{0} (Offline)" = "{0} (Offline)";
 "%@ (Offline)" = "%1$@ (Offline)";

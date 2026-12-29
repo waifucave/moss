@@ -240,7 +240,7 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
     val c = MossTheme.colors
     val open = LocalOpenEnvironmentScreen.current
     if (inFront()) LaunchedEffect(model) { model.load() }
-    PlacePage(phoneText("Computer"), nav) { pad ->
+    PlacePage(phoneText("Environment"), nav) { pad ->
         val all = model.environments
         if (all.isEmpty()) { if (model.loadedSettings) EmptyPage(phoneText("Your environments show up here.")) else Loading { model.load() }; return@PlacePage }
         LazyColumn(Modifier.fillMaxSize().testTag("computers"), contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp)) {

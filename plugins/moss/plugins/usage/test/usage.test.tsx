@@ -354,6 +354,23 @@ describe("the Usage section of Settings", () => {
     expect(container.querySelector('.cl-usage__plan[data-stale="true"]')).toBeTruthy();
   });
 
+  test("a slow or failed month never shows the week's totals under 30 days", async () => {
+    const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
+    const month = Promise.withResolvers<UsageGroup[]>();
+    const { container } = render(<UsageView api={{ ...api, summary: q => q.from === NOW - 30 * DAY ? month.promise : api.summary(q) }} now={() => NOW} />);
+    await settle();
+    expect(container.querySelector(".cl-usage__hero")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "30 days" }));
+    const waiting = container.textContent;
+    await act(async () => { month.reject(new Error("offline")); });
+    expect(waiting).toContain("Reading usage");
+    expect(container.querySelector(".cl-usage__hero")).toBeNull();
+    expect(screen.getByText("Usage could not be read")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await settle();
+    expect(container.querySelector(".cl-usage__hero")).toBeTruthy();
+  });
+
   test("the period, the metric and the grouping change what it reads", async () => {
     const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
     const { container } = render(<UsageView api={api} now={() => NOW} />);

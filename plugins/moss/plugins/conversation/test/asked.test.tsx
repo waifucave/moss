@@ -70,6 +70,23 @@ describe("a message of a chat, asked again or written anew", () => {
     expect([edits.length, screen.queryByRole("textbox", { name: "Edit" })]).toEqual([2, null]);
   });
 
+  test("a turn started in another window pauses sending an edit without losing the new words", async () => {
+    const sent: unknown[] = [];
+    const edit = { onEditMessage: async (at: unknown) => { sent.push(at); } };
+    const r = render(view(edit));
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]!);
+    const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Edit" });
+    fireEvent.change(field(), { target: { value: "A careful revision" } });
+    r.rerender(view({ ...edit, turn: { running: true } }, [...talk, user(5, "From there")]));
+    expect(field().value).toBe("A careful revision");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(sent).toEqual([]);
+    r.rerender(view(edit, [...talk, user(5, "From there"), bot(6, "Done")]));
+    await act(async () => { fireEvent.keyDown(field(), { key: "Enter" }); });
+    expect(sent).toEqual([{ seq: 3, text: "A careful revision" }]);
+  });
+
   test("a message with versions says which one it is, leads to the others, and says when files stayed as they are now", () => {
     const went: unknown[] = [];
     const r = render(view({ versions: [{ at: 3, ids: ["a", "b", "c"], now: 1, files: true }], onVersion: (...a: unknown[]) => went.push(a) }));

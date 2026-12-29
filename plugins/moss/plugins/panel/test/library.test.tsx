@@ -225,6 +225,21 @@ describe("the library", () => {
     expect([w.of("library.open"), w.routes]).toEqual([[{ id: "p.Studio/Budget.xlsx", action: "reveal" }], [{ route: "new", params: { library: "Budget.xlsx" } }]]);
   });
 
+  test("starting a session from an edited file asks to save before leaving the library", async () => {
+    const sheet = item(8, "Orders.xlsx", { id: "p.Studio/Orders.xlsx", kind: "sheet", session: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Orders.xlsx" } });
+    const w = mount({ "library.list": () => ({ items: [sheet], more: false, asking: false }) }, {}, true);
+    await ready();
+    await press(/^Orders\.xlsx/);
+    await press("Write in it");
+    await press("Start a session with it");
+    expect(w.routes).toEqual([]);
+    await press("Keep editing");
+    expect(screen.getByText("written")).toBeTruthy();
+    await press("Start a session with it");
+    await press("Save");
+    expect(w.routes).toEqual([{ route: "new", params: { library: "Orders.xlsx" } }]);
+  });
+
   test("a file renamed in its editor: the page, the list and what is opened later go by the new name, and what isn't saved in it stays", async () => {
     const sheet = (name: string) => item(1, name, { id: `p.Studio/${name}`, kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: `home/Studio/MOSS/Library/${name}` } });
     // The engine's list comes to know it later.

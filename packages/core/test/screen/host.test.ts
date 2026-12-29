@@ -17,7 +17,7 @@ afterEach(() => {
   for (const h of hosts.splice(0)) h.close();
 });
 
-function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number } = {}) {
+function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number; log?: (line: string) => void } = {}) {
   const helper = new FakeHelper();
   const transport = new FakeTransport();
   const events: { device: string; event: Record<string, unknown> }[] = [];
@@ -26,6 +26,7 @@ function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning
     transport,
     tuning: { idleMs: 25, ...o.tuning },
     ...(o.now !== undefined ? { now: o.now } : {}),
+    ...(o.log !== undefined ? { log: o.log } : {}),
     helperTimeouts: { readyMs: 200, displaysMs: 200, startMs: 200, stopMs: 200 },
     emit: (device, event) => events.push({ device, event }),
     newId: (() => { let n = 0; return () => `sc_${++n}`; })(),
@@ -250,6 +251,29 @@ describe("two viewers share one capture", () => {
     expect(b.kinds()).toEqual(["config", "key", "delta", "key"]);
   });
 
+  test("a full window times out even when the helper waits for an ack before sending another frame", async () => {
+    const clock = new FakeClock(), helper = new FakeHelper(), transport = new FakeTransport();
+    const host = new ScreenHost({ helper: { spawn: helper.spawn }, transport, now: () => clock.monotonic(), keyframeClock: clock, tuning: { ackTimeoutMs: 5000 } });
+    hosts.push(host);
+    await host.watch({ device: A, display: 1, window: 1 });
+    helper.video(configFrame());
+    helper.video(frameBytes(true, 1));
+    await flush();
+    clock.advance(4999);
+    expect(helper.ops("ack")).toHaveLength(0);
+    const asked = helper.ops("keyframe").length;
+    clock.advance(1);
+    expect(helper.ops("ack").map((o) => o.timestamp)).toEqual([1]);
+    expect(helper.ops("keyframe")).toHaveLength(asked + 1);
+    helper.video(frameBytes(true, 2));
+    await flush();
+    expect(transport.streams[0]!.kinds()).toEqual(["config", "key", "key"]);
+    host.close();
+    const ended = helper.ops("keyframe").length;
+    clock.advance(5000);
+    expect(helper.ops("keyframe")).toHaveLength(ended);
+  });
+
   test("a viewer whose acks stop for good has its window let go of after the timeout, and goes on from a keyframe", async () => {
     let now = 1_000;
     const helper = new FakeHelper();
@@ -294,6 +318,28 @@ describe("two viewers share one capture", () => {
     clock.advance(1_000);
     expect(asks()).toBe(end === "stay" ? 2 : 1);
     expect(clock.pending()).toBe(0);
+  });
+
+  test("a picture answered late is said in the log with how long it took, once a second at most; one answered in time is not", async () => {
+    let now = 1_000;
+    const said: string[] = [];
+    const s = setup({ now: () => now, log: (line) => said.push(line) });
+    await begin(s);
+    const v = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1_000));
+    await flush();
+    now += 499;
+    v.push(encodeScreenAck(1_000));
+    s.helper.video(frameBytes(false, 2_000));
+    s.helper.video(frameBytes(false, 3_000));
+    await flush();
+    const late = () => said.filter((l) => l.includes("was answered"));
+    expect(late()).toEqual([]);
+    now += 1_266;
+    v.push(encodeScreenAck(2_000));
+    v.push(encodeScreenAck(3_000));
+    expect(late()).toEqual(["watch sc_1: a picture was answered 1266 ms after it was sent (2 of 2 out, 0 bytes the link had not taken, stream time 2 ms)"]);
   });
 
   test("an ack with flags bit 0 asks for a keyframe: deltas wait, the helper is asked once per half second, the bitrate stays", async () => {

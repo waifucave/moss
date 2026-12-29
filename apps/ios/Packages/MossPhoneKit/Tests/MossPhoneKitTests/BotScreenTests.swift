@@ -34,7 +34,7 @@ import UIKit
         let (c, bot) = await client(), m = BotScreenModel(bot: bot, client: c)
         await c.setBotScreen(BotScreenNow(whole: true), bot: bot.id)
         await m.look()
-        #expect(m.title == "Using this computer")
+        #expect(m.title == "Using this environment")
         await c.setBotScreen(BotScreenNow(app: "Notes"), bot: bot.id)
         await m.look()
         #expect(m.title == "Using Notes")

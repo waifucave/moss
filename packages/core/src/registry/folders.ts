@@ -534,14 +534,14 @@ export class PluginFolders {
     this.#seenNames = names;
     const dev = new Set(this.devFolders().map((d) => d.path));
     const looked = new Set<string>(dev);
+    const owners = new Map<string, string>();
+    if (names.size) for (const [id, path] of this.#byFolder) if (!owners.has(path)) owners.set(path, id);
     for (const n of names) {
       const folder = join(this.#o.pluginsDir, n);
-      const id = [...this.#byFolder].find(([, f]) => f === resolve(folder))?.[0];
-      const record = id === undefined ? undefined : this.#o.core.get(id);
-      const state = record?.state;
+      const id = owners.get(resolve(folder));
       // Waiting to be a plugin, or one a bot built here, running or not (its builder edits it in place, with its shell
       // or a build step too, which no tool path tells the registry about).
-      if (state === undefined || state === "found" || state === "invalid" || record?.provenance.by === "bot") looked.add(folder);
+      if (id === undefined || this.#o.core.needsFolderCheck(id)) looked.add(folder);
     }
     for (const folder of [...this.#seenPrints.keys()]) if (!looked.has(folder)) { this.#seenPrints.delete(folder); this.#prints.forget(folder); }
     for (const folder of looked) {

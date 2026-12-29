@@ -181,8 +181,8 @@ describe("who may change what stays as it was", () => {
   test("a bot that isn't MOSS changes instructions alone, its own look included", async () => {
     const w = await world();
     await w.asked("juniper");
-    for (const input of [{ bot: "juniper", face: { color: "sky" } }, { bot: "luna", instructions: "l2", name: "Moon" }]) expect(await w.run("juniper", input)).toMatchObject({ isError: true, text: expect.stringContaining("Only MOSS changes settings") });
-    expect(await w.run("juniper", { name: "Reed", settings: { toolType: "script" } }, MAKE_BOT_TOOL)).toMatchObject({ isError: true, text: expect.stringContaining("Only MOSS changes settings") });
+    for (const input of [{ bot: "juniper", face: { color: "sky" } }, { bot: "luna", instructions: "l2", name: "Moon" }]) expect(await w.run("juniper", input)).toMatchObject({ isError: true, text: expect.stringContaining("Among bots, only MOSS changes settings") });
+    expect(await w.run("juniper", { name: "Reed", settings: { toolType: "script" } }, MAKE_BOT_TOOL)).toMatchObject({ isError: true, text: expect.stringContaining("Among bots, only MOSS changes settings") });
     expect(await w.run("juniper", { bot: "juniper", instructions: "j2" })).toMatchObject({ isError: false });
     expect([w.words("juniper"), w.words("luna"), w.record("juniper").face!.color]).toEqual(["j2", "l1", "coral"]);
     expect(w.asks()).toBe(0);

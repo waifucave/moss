@@ -116,6 +116,24 @@ describe("the plugin index", () => {
     expect(rows().map((r) => r.querySelector(".cl-plugin-index__name")?.textContent)).toEqual(["Chibi pack"]);
   });
 
+  test("a search that fails says why and shows no older results; pressing Search again asks again", async () => {
+    let down = false;
+    const { core } = await mount({ tab: "find" }, "found", { "plugin.index.search": () => (down ? Promise.reject(new Error("failed: the list can't be reached")) : { entries: ENTRIES }) });
+    expect(rows().length).toBeGreaterThan(0);
+    down = true;
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search the plugin index" }), { target: { value: "chibi" } });
+    fireEvent.submit(screen.getByRole("search"));
+    await act(() => settle());
+    expect(screen.queryByRole("list", { name: "Results" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("That didn't work: the list can't be reached");
+    down = false;
+    fireEvent.submit(screen.getByRole("search"));
+    await act(() => settle());
+    expect(rows().length).toBeGreaterThan(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(core.calls.filter((c) => c.method === "plugin.index.search")).toHaveLength(3);
+  });
+
   test("install asks the core; a plugin waiting for its OK says so, and a failed one can be tried again", async () => {
     const { core } = await mount();
     fireEvent.click(screen.getByRole("button", { name: "Install Weather routine" }));

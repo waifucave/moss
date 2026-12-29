@@ -520,6 +520,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const [searching, setSearching] = useState(true);
   const [indexes, setIndexes] = useState<IndexView[]>([]);
   const [results, setResults] = useState<IndexResult[]>([]);
+  const [searchFailed, setSearchFailed] = useState<string | undefined>(undefined);
+  // A press on Search asks again, with the same words too.
+  const [presses, setPresses] = useState(0);
   const [installs, setInstalls] = useState<Record<string, InstallState>>({});
 
   useEffect(() => {
@@ -527,6 +530,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     if (!core || tab !== "find") return;
     let live = true;
     setSearching(true);
+    setSearchFailed(undefined);
     search(core, asked).then(
       (r) => {
         if (!live) return;
@@ -534,12 +538,18 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         setResults(r.results);
         setSearching(false);
       },
-      () => live && setSearching(false),
+      (err: unknown) => {
+        if (!live) return;
+        // What an earlier search found is no answer to this one.
+        setResults([]);
+        setSearchFailed(why(err));
+        setSearching(false);
+      },
     );
     return () => {
       live = false;
     };
-  }, [core, asked, tab, lang]);
+  }, [core, asked, tab, lang, presses]);
 
   const install = (r: IndexResult) => {
     if (!core) return;
@@ -737,9 +747,10 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       bare
       query={query}
       onQuery={setQuery}
-      onSearch={setAsked}
+      onSearch={(q) => { setAsked(q); setPresses((n) => n + 1); }}
       results={results}
       searching={searching}
+      {...(searchFailed !== undefined ? { failed: searchFailed } : {})}
       indexes={indexes.map((i) => ({ url: i.url, ...(i.name ? { name: i.name } : {}), ...(i.lastCheckedAt ? { lastCheckedAt: i.lastCheckedAt } : {}) }))}
       {...(looking ? { looking } : {})}
       installs={installs}

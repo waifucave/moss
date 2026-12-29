@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyOutOfAppImage, screenDesktopEntry } from "../src/engine-launch";
+import { copyOutOfAppImage, locateDaemonBinary, screenDesktopEntry } from "../src/engine-launch";
 
 const root = mkdtempSync(join(tmpdir(), "moss-appimage-entry-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -17,6 +17,13 @@ function mount(name: string, files: string[]): string {
 }
 
 describe.skipIf(process.platform === "win32")("the AppImage's copy-out and the screen helper's desktop entry", () => {
+  test("engine prepare runs beside the mounted plugins and local model, even on a clean home", () => {
+    const binary = mount("placement", ["moss-core", "moss-link", "moss-plugin-bun"]);
+    const resourcesPath = join(root, "placement", "resources");
+    const userHome = join(root, "first");
+    expect(locateDaemonBinary({ env: { APPIMAGE: join(root, "Example.AppImage") }, packaged: true, platform: "linux", userHome, resourcesPath, placement: true })).toBe(binary);
+  });
+
   test("the entry is hidden, named MOSS Screen, and runs the copied helper", () => {
     expect(screenDesktopEntry("/home/p/.local/share/moss/bin/moss-screen")).toBe("[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=/home/p/.local/share/moss/bin/moss-screen\nNoDisplay=true\n");
     expect(screenDesktopEntry("/home/a b/moss-screen")).toContain('Exec="/home/a b/moss-screen"\n');

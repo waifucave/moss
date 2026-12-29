@@ -65,6 +65,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
   const events: { computer: string; ids: string[] }[] = [];
   const requests: { device: string; method: string; params: unknown }[] = [];
   let records: Record<string, StoredSettingsRecord> = {};
+  let fileReads = 0;
   const computers: SettingsComputer[] = [
     { name: "Studio", device: SELF, self: true, online: true },
     { name: "Beta", device: BETA, self: false, online: o.betaOnline ?? true },
@@ -78,11 +79,11 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
       requests.push({ device, method, params });
       return { applied: true, entry: { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } };
     },
-    store: { read: () => ({ ...records }), write: (all) => { records = all; } },
+    store: { read: () => { fileReads++; return { ...records }; }, write: (all) => { records = all; } },
     emit: (e) => events.push({ computer: e.computer, ids: e.ids }),
     now: () => 1_000,
   });
-  return { list, sources, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
+  return { list, sources, calls, events, requests, levelProofs, registry, get fileReads() { return fileReads; }, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
 }
 
 test("the person alone turns on telemetry, and the preview is read live outside the record", async () => {
@@ -115,6 +116,14 @@ const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: st
 };
 
 describe("this environment's list", () => {
+  test("opening local settings leaves the other environments' file alone", async () => {
+    const w = world();
+    for (let i = 0; i < 10; i++) await w.list.list(app, "Studio");
+    expect(w.fileReads).toBe(0);
+    expect(await w.list.list(app)).toHaveLength(2);
+    expect(w.fileReads).toBe(1);
+  });
+
   test("a paired phone and the CLI can set just the material through settings", async () => {
     const w = world();
     w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];

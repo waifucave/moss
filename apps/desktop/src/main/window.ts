@@ -4,6 +4,7 @@
 // unit-tested; index.ts creates the windows.
 import type { BrowserWindowConstructorOptions } from "electron";
 import { windowBackdrops } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { leastSize, trafficLights } from "./text-size";
 import type { Material } from "./ui/runtime";
 
 export interface WindowPlan {
@@ -55,15 +56,18 @@ export function surfaceDrawsOffscreen(input: { headless: boolean; measuring: boo
   return input.headless && !input.measuring && (input.capture || input.host);
 }
 
+/** The main window's least size, at the text size Default. */
+export const MAIN_WINDOW_MIN = { width: 640, height: 420 };
+
 /** The main window: hidden until its page is ready, never shown in a headless run. */
 /** A window's own ground and the colour its buttons are drawn in, by the look it is shown in. */
 export const windowColours = (dark: boolean): { solid: string; symbol: string } => (dark ? { solid: "#262626", symbol: "#F2F2F2" } : { solid: "#ECECEC", symbol: "#1F1F1F" });
 
 /** The window's own buttons, where the system draws them over the page (Windows, Linux with a frame of ours): given when the window is made, and
  *  again when the look changes, because the system keeps the colours it was told. Undefined where there are none to colour. */
-export function windowButtons(at: { platform: NodeJS.Platform; acrylic: boolean; wayland?: boolean; solid: string; symbol: string }): { color: string; symbolColor: string; height: number } | undefined {
+export function windowButtons(at: { platform: NodeJS.Platform; acrylic: boolean; wayland?: boolean; solid: string; symbol: string; /** The text size's factor (text-size.ts): the title bar they stand in is as much higher. */ textFactor?: number }): { color: string; symbolColor: string; height: number } | undefined {
   if (at.platform === "darwin" || (at.platform === "linux" && at.wayland === true)) return undefined;
-  return { color: at.platform === "win32" && at.acrylic ? "#00000000" : at.solid, symbolColor: at.symbol, height: TITLE_BAR_HEIGHT };
+  return { color: at.platform === "win32" && at.acrylic ? "#00000000" : at.solid, symbolColor: at.symbol, height: Math.round(TITLE_BAR_HEIGHT * (at.textFactor ?? 1)) };
 }
 
 export function mainWindowPlan(input: {
@@ -77,12 +81,15 @@ export function mainWindowPlan(input: {
   webPreferences: BrowserWindowConstructorOptions["webPreferences"];
   /** Linux on Wayland (`linuxSession`): no window there may place itself, so the main process cannot move a frameless window. */
   wayland?: boolean;
+  /** The text size's factor (text-size.ts). */
+  textFactor?: number;
 }): WindowPlan {
+  const least = leastSize(MAIN_WINDOW_MIN, input.textFactor ?? 1);
   const base: BrowserWindowConstructorOptions = {
     width: 1280,
     height: 820,
-    minWidth: 640,
-    minHeight: 420,
+    minWidth: least.width,
+    minHeight: least.height,
     title: input.title,
     show: false,
     paintWhenInitiallyHidden: true,
@@ -94,7 +101,7 @@ export function mainWindowPlan(input: {
       options: {
         ...base,
         titleBarStyle: "hiddenInset",
-        trafficLightPosition: { x: 17, y: 15 },
+        trafficLightPosition: trafficLights(TITLE_BAR_HEIGHT, input.textFactor ?? 1),
         ...windowBackdrops.vibrancy,
       },
     };

@@ -157,6 +157,12 @@ export class RegistryCore implements PluginRegistry {
     return r ? copyOf(r) : undefined;
   }
 
+  /** The folder watch's periodic look needs only the state and who built it, never a copy of the manifest. */
+  needsFolderCheck(id: string): boolean {
+    const r = this.#snap.records.get(id);
+    return r === undefined || r.state === "found" || r.state === "invalid" || r.provenance.by === "bot";
+  }
+
   entries<P extends keyof CoreEntries>(point: P): Contribution<CoreEntries[P]>[];
   entries(point: string): Contribution[];
   entries(point: string): Contribution[] {

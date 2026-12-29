@@ -74,8 +74,8 @@ const KEPT: string[] = [
   "pair: this app is ahead of the engine (0.126.0); only the release door is open",
   "pair: the daemon doesn't serve usage.list yet; the app runs without it and asks again",
   "pair: setting up the connection failed; given up after 4 tries",
-  "updater: the engine was still answering after 15 s; installing anyway",
-  "updater: the engine was still closing after 15 s; installing anyway",
+  "updater: the engine was still answering after 15 s; update deferred",
+  "updater: the engine was still closing after 15 s; update deferred",
   "leaving: 3 answer(s) to the app's pages were still going out; stopped after 52 ms",
   "leaving: 3 answer(s) to the app's pages were still going out; 1 still are after 800 ms",
   "release: the engine wasn't put under the home; this app starts its own copy",
@@ -124,6 +124,7 @@ const KEPT: string[] = [
   "window: a tab's drop changes nothing",
   "window: small while an agent works with the screen",
   "window: at its own size again",
+  "window: the text size is large",
   "window: the kept session windows wait (the session list could not be read)",
   "window: 2 kept session window(s) not opened again (their sessions are gone)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
@@ -280,7 +281,7 @@ const REDUCED: [string, string][] = [
   [`pair: reloading the registry failed: ${SECRET}`, "pair: reloading the registry failed"],
   [`pair: transferring notification settings failed: ${SECRET}`, "pair: transferring notification settings failed"],
   [`pair: usage.list failed: ${SECRET}`, "pair: usage.list failed"],
-  [`updater: the engine was still closing after 15 s; ${SECRET}`, "updater: the engine was still there; installing anyway"],
+  [`updater: the engine was still closing after 15 s; ${SECRET}`, "updater: the engine was still there; update deferred"],
   [`release: this app's record was not written: ${SECRET}`, "release: this copy of MOSS Code was not recorded"],
   [`release: looking for release 0.125.0: failed (${SECRET})`, "release: looking for release 0.125.0: failed"],
   [`release: the engine did not take release.bring: ${SECRET}`, "release: the engine did not take release.bring"],
@@ -512,7 +513,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 224, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 225, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

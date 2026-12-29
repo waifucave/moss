@@ -18,7 +18,7 @@ import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -34,7 +34,7 @@ import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
-import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
+import { MESSAGE_MAX, NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { takeEraseResult } from "./erase-outcome";
@@ -300,6 +300,7 @@ let updater: Updater | undefined;
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
 const installs = new InstallGate(mossInstallGateDeps({
+  dirty: () => editors.dirty,
   client: () => connection.client,
   stopApp: () => { presence.stop(); connection.stop(); },
   engineGone: () => engineGone({ home, log: (line) => log(line), answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
@@ -322,9 +323,10 @@ async function startEngine(): Promise<boolean> {
 }
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
-const { catchUp, bringWatch } = createRelease({
+const { catchUp, event: releaseEvent, bringWatch } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  mayInstall: async () => !editors.dirty,
   // The way out for a MOSS that can never connect: its own engine takes the home's out (`engine reset`); the next start installs its own.
   resetCommand: () => (bundledEngine === undefined ? undefined : `"${bundledEngine}" engine reset`),
   bring: async (p) => {
@@ -389,9 +391,7 @@ connection.onNotification((method, params) => {
 function releaseChanged(params: unknown): void {
   const parsed = ReleaseChangedEvent.safeParse(params);
   if (!parsed.success) return;
-  const inc = parsed.data.incoming;
-  if (inc !== undefined && compareReleases(inc, release) > 0 && parsed.data.state !== "current") catchUp.start(inc);
-  else bringWatch.event(parsed.data);
+  releaseEvent(release, parsed.data);
 }
 
 /** What the window's banner says: the release notice when one is up (in the connection banner while MOSS isn't connected, as
@@ -1106,7 +1106,8 @@ function wireBridge(): void {
     const fromPanel = menuPanel !== undefined && menuPanel.window === w;
     if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
-      if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
+      if (a.draft.length > MESSAGE_MAX) return;
+      if (a.draft) drafts.set(a.bot, a.draft);
       else if (a.sent === undefined || a.sent === drafts.get(a.bot)) drafts.delete(a.bot);
     }
     if (!fromPanel || menuPanel === undefined) return;
@@ -1164,7 +1165,8 @@ function wireBridge(): void {
   });
   handle("moss:send", async (w, a) => {
     const bot = str(a.bot, 64);
-    const text = typeof a.text === "string" ? a.text.slice(0, 100_000).trim() : "";
+    if (typeof a.text === "string" && a.text.length > MESSAGE_MAX) return { ok: false, why: windowText("moss.bots.dynamic.messageTooLong") };
+    const text = typeof a.text === "string" ? a.text.trim() : "";
     if (Array.isArray(a.images) && a.images.length > USER_SEND_PICTURES_MAX) return { ok: false, why: windowText("moss.bots.pages.pictureLimit", { limit: USER_SEND_PICTURES_MAX }) };
     const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string") : [];
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });
@@ -2132,9 +2134,10 @@ if (!app.requestSingleInstanceLock()) {
       void startUpdater({
         packaged: true, home, resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
-          new Notification({ title: windowText("moss.bots.engine.update"), body: windowText("moss.bots.pages.update", { version }) }).show();
+          if (installs.ready !== version) new Notification({ title: windowText("moss.bots.engine.update"), body: windowText("moss.bots.pages.update", { version }) }).show();
           void installs.downloaded(version);
         },
+        onNone: () => installs.gone(),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));
     }
     startClock.at("first dial");

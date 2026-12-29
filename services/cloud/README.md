@@ -14,25 +14,31 @@ About ten minutes, where the account service is deployed already ([docs/services
 
 2. **Your account's id**, at Supabase: the sign-in project, Authentication, Users, your row, **User UID**. It is the account MOSS shows under Settings, Account. With both Discord and Google used there can be two rows.
 
-3. **The env file.** The first command makes the two secrets this service needs and says `wrote 2 value(s)`. The second adds them and the other lines to the env file, and takes the first file away:
+3. **The env file.** Keep one active line per name. The last occurrence wins, and a nonempty exported variable overrides the file.
+
+   If you used `--generate all` for the other services, keep the existing `MOSS_CLOUD_PERSON_KEY` and `MOSS_CLOUD_STATUS_KEY`. If both are missing, generate just those two in a new private file. If only one is missing, name just that one.
 
    ```sh
    scripts/pinned-bun scripts/services/deploy.ts --generate MOSS_CLOUD_PERSON_KEY,MOSS_CLOUD_STATUS_KEY --out ~/moss-cloud.env
    ```
 
-   ```sh
-   printf '%s\n' '' "$(cat ~/moss-cloud.env)" MOSS_CLOUD_UPSTREAM_URL=https://api.anthropic.com \
-     MOSS_CLOUD_UPSTREAM_MODEL=claude-haiku-5-5 MOSS_CLOUD_UPSTREAM_KEY= MOSS_CLOUD_MONTH_STARTS_ON= \
-     MOSS_CLOUD_ACCOUNTS= MOSS_CLOUD_OWNERS= >> ~/moss-services.env && rm ~/moss-cloud.env
-   nano ~/moss-services.env
+   Open `nano ~/moss-services.env`. If you generated a file, use Control-R and enter its path to insert it on a blank line. Keep the two values unquoted on separate lines. Fill in these six settings too, removing the leading `#` on any template lines you use.
+
+   ```text
+   MOSS_CLOUD_UPSTREAM_URL=https://api.anthropic.com
+   MOSS_CLOUD_UPSTREAM_MODEL=claude-haiku-5-5
+   MOSS_CLOUD_UPSTREAM_KEY=
+   MOSS_CLOUD_MONTH_STARTS_ON=
+   MOSS_CLOUD_ACCOUNTS=
+   MOSS_CLOUD_OWNERS=
    ```
 
-   At the end of the file, fill in the four empty lines, nothing behind the values: the key from step 1, the day from step 1 (1 to 28), and the id from step 2 twice. `ACCOUNTS` is who is served, `OWNERS` whose MOSS also shows everybody's month. Control-O and Return save, Control-X leaves.
+   Fill the four blanks with the key from step 1, the day from step 1 (1 to 28), and the id from step 2 twice. `ACCOUNTS` lists who can use the model. `OWNERS` lists who sees everybody's month. Save with Control-O and Return, then exit with Control-X. If you made `~/moss-cloud.env`, remove it after checking that both values were saved.
 
-4. **The dry run.** It touches nothing. It should end with `every required name is set`, and show `set` beside all eight `MOSS_CLOUD_` names above:
+4. **The dry run.** It packages the Workers locally. Look for `every required name is set` and `set` beside all eight `MOSS_CLOUD_` names above:
 
    ```sh
-   scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud
+   scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud --strict
    ```
 
 5. **The deploy**, with this machine's own `wrangler login`:
@@ -41,15 +47,15 @@ About ten minutes, where the account service is deployed already ([docs/services
    scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud --deploy --wrangler-login
    ```
 
-   It shows its plan, two services, and asks for `deploy` and the last four signs of the Cloudflare account. Then `deployed accounts`, `deployed cloud (secrets put: UPSTREAM_KEY, PERSON_KEY, STATUS_KEY)` and `done.` If it can't read a secret list, nothing was deployed: the login has run out (`services/cloud/node_modules/.bin/wrangler login`, then the same command again). With an API token in the env file instead of the login, leave `--wrangler-login` out.
+   It shows its plan, two services, and asks for `deploy` and the last four signs of the Cloudflare account. Then `deployed accounts`, `deployed cloud (secrets put: UPSTREAM_KEY, PERSON_KEY, STATUS_KEY)` and `done.` If the initial secret list check fails, nothing was deployed. Check permissions and renew an expired login (`services/cloud/node_modules/.bin/wrangler login`, then the same command again). With an API token in the env file instead of the login, leave `--wrangler-login` out.
 
 6. **Is it there?** This asks the status. A new address can take some minutes; until then curl says it can't resolve the host or that there is no secure connection.
 
    ```sh
-   curl -s -H @- https://cloud.waifucave.com/v1/status <<<"authorization: Bearer $(sed -n 's/^MOSS_CLOUD_STATUS_KEY=//p' ~/moss-services.env | tail -1)"
+   curl -sS -H @- https://cloud.waifucave.com/v1/status <<<"authorization: Bearer $(sed -n 's/^MOSS_CLOUD_STATUS_KEY=//p' ~/moss-services.env | tail -1)"
    ```
 
-   It answers with amounts, all of them still 0.
+   Check for `ready: true`, `access: "list"` and the expected account count. A new service shows zero usage and nonzero ceilings. If `ready` is false, fix the setting named by `missing` before testing.
 
 7. **Try it** in MOSS Dev (`bun run dev:copy`), which has MOSS Cloud already: Settings, Keys and sign-ins, Add a provider, MOSS Cloud, **Use MOSS Cloud** (signed out: **Sign in with** what you used in step 2). The row then shows your name and what is left of today. With other providers your default model stays as it is, so choose **Claude Haiku 5.5** of MOSS Cloud under one bot's Model and write to it. Then the first test below.
 
@@ -121,4 +127,4 @@ In this order, so that nobody meets a button that leads nowhere:
 
 ## Changing the upstream
 
-Change its lines in the env file and deploy with `--rotate MOSS_CLOUD_UPSTREAM_KEY` (a secret already there is otherwise left as it is). Another model also has other prices (`PRICE_*` in `wrangler.jsonc`; everything is counted by them: too low, and the real bill is higher than the ceiling), another name (`MODEL`, and the row in `plugins/moss/plugins/model-moss-cloud/catalog.json`) and its own terms: they have to allow serving other people with it. The privacy page of the docs says that the messages go through this service to the model's provider and aren't kept here; what the provider keeps is its own terms' to say.
+Change its lines in the env file and deploy with `--only cloud --rotate MOSS_CLOUD_UPSTREAM_KEY` (a secret already there is otherwise left as it is). Another model also has other prices (`PRICE_*` in `wrangler.jsonc`; everything is counted by them: too low, and the real bill is higher than the ceiling), another name (`MODEL`, and the row in `plugins/moss/plugins/model-moss-cloud/catalog.json`) and its own terms: they have to allow serving other people with it. The privacy page of the docs says that the messages go through this service to the model's provider and aren't kept here; what the provider keeps is its own terms' to say.

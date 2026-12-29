@@ -814,9 +814,9 @@ export class PluginMcp {
     return c.client;
   }
 
-  #hostEntries(): Contribution[] {
+  #hostEntries(entries: Contribution[]): Contribution[] {
     const os = this.#o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
-    return this.#o.registry.entries("mcpServers").filter((c) => {
+    return entries.filter((c) => {
       if (c.state !== "active" || !isObject(c.value)) return false;
       // `when.os` (§5.1): a server for other systems isn't served on this one.
       const only = (c.value as { when?: { os?: unknown } }).when?.os;
@@ -892,15 +892,23 @@ export class PluginMcp {
 
   /** The key each active `host` server is served under, and the ones refused (with why). */
   #keys(): { served: { key: string; c: Contribution }[]; refused: { c: Contribution; why: string }[] } {
+    // Both passes need the same registry snapshot. Keep nothing across looks: a plugin
+    // may change while a turn waits for its listing.
+    const entries = this.#o.registry.entries("mcpServers");
+    const origins = new Map<string, boolean>();
     const bundled = (c: Contribution): boolean => {
+      const known = origins.get(c.pluginId);
+      if (known !== undefined) return known;
       const record = this.#o.registry.get(c.pluginId);
-      return record !== undefined && isBundledMoss(record);
+      const result = record !== undefined && isBundledMoss(record);
+      origins.set(c.pluginId, result);
+      return result;
     };
     const bundledNames = new Set<string>();
-    for (const c of this.#o.registry.entries("mcpServers")) if (bundled(c)) bundledNames.add(this.#nameOf(c));
+    for (const c of entries) if (bundled(c)) bundledNames.add(this.#nameOf(c));
     const refused: { c: Contribution; why: string }[] = [];
     const groups = new Map<string, { c: Contribution; bundled: boolean }[]>();
-    for (const c of this.#hostEntries()) {
+    for (const c of this.#hostEntries(entries)) {
       const name = this.#nameOf(c);
       const isBundled = bundled(c);
       let key = name;

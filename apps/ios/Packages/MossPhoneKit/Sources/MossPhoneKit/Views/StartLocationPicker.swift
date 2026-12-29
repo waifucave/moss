@@ -7,12 +7,17 @@ struct StartLocationLinks: View {
     let close: () -> Void
     @State private var home: StartDirectory?
     @State private var repositories: StartRepositories?
+    @State private var checkedHome = false
     private var computer: String { model.environment ?? model.hostName }
 
     var body: some View {
         // An empty Group has no child on which SwiftUI can start either discovery task.
         // Keep one stable parent while each result arrives independently.
         VStack(alignment: .leading, spacing: 12) {
+            if model.creatingProject && home == nil {
+                if checkedHome { Text("Couldn’t open this folder").foregroundStyle(Theme.subtle) }
+                else { ProgressView("Loading files") }
+            }
             if let home {
                 NavigationLink {
                     StartFolderBrowser(model: model, client: client, computer: computer, first: home, close: close)
@@ -27,9 +32,9 @@ struct StartLocationLinks: View {
             }
         }
         .task(id: computer) {
-            home = nil
+            home = nil; checkedHome = false
             let got = try? await client.startDirectory(on: computer, root: nil)
-            if !Task.isCancelled { home = got }
+            if !Task.isCancelled { home = got; checkedHome = true }
         }
         .task(id: computer) {
             repositories = nil
@@ -58,7 +63,7 @@ private struct StartFolderBrowser: View {
                 Section {
                     Button { read(parent) } label: { Label(phoneText("Up one level"), moss: .arrowUp) }
                     Text(verbatim: Sealed.visible(page.root)).font(.footnote).foregroundStyle(Theme.subtle).textSelection(.enabled)
-                    if let git = page.git {
+                    if let git = page.git, !model.creatingProject {
                         Toggle("New worktree", isOn: $checkout).tint(Theme.switchTint).accessibilityIdentifier("start-worktree")
                         if checkout {
                             Picker("Start from", selection: $base) {

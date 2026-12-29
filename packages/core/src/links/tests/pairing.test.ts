@@ -515,6 +515,46 @@ describe("pairing", () => {
       expect(other.registry.get(first.key.id)?.revokedAt).toBeUndefined();
     });
 
+    test("a phone's other app that asks while the phone's own pairing is still being written down waits for it, then joins", async () => {
+      const { phoneGrant, phoneBinding } = await import("../phone-app");
+      const { ALPN_PHONE_APP } = await import("../wire");
+      const { answerKeyStatement } = await import("../../devices/registry");
+      const { toBase64 } = await import("../../identity/bytes");
+      const net = new MemoryNetwork();
+      const host = await device(net, "Studio");
+      const first = await device(net, "Phone", { kind: "phone", os: "ios", app: "code" });
+      const second = await device(net, "Phone", { kind: "phone", os: "ios", app: "moss" });
+      const answer = generateEd25519(), sibling = generateEd25519(), enrollment = generateEd25519();
+      for (const [d, k] of [[first, answer], [second, sibling]] as const) {
+        const pub = toBase64(k.publicKey);
+        await d.registry.setOwnAnswerKey(pub, "keychain", k.sign(answerKeyStatement(d.key.id, pub, "keychain")));
+      }
+      // The computer is slow to write the pairing down; the phone has its own side already.
+      const drive = Promise.withResolvers<void>(), set = host.store.set.bind(host.store);
+      host.store.set = async (...a: Parameters<typeof set>) => { if (a[0].name.startsWith("pair:")) await drive.promise; return set(...a); };
+      const w = await toWords(host, first), phoneDone = paired(first, w.id);
+      const confirmed = [host, first].map((d) => d.pairing.confirm(w.id, w.hostWords, { terminal: true }));
+      await phoneDone;
+      expect(host.registry.pairWith(first.key.id)).toBeUndefined();
+      const grant = phoneGrant(host.key.id, first.key.id, "moss", enrollment.publicKey);
+      const binding = phoneBinding(grant, second.key.publicKey, sibling.publicKey);
+      const conn = await second.wire.dial({ key: host.key.publicKey }, { alpn: ALPN_PHONE_APP });
+      const stream = conn.openStream(3), reader = new FrameReader();
+      const offered = new Promise<string>((resolve) => {
+        stream.onData((chunk) => { for (const body of reader.push(chunk)) resolve(decode(body) as string); });
+        void conn.closed.then(() => resolve("turned away"));
+      });
+      await stream.write(frame(encode([first.key.id, "moss", enrollment.publicKey, first.key.sign(grant), answer.sign(grant), sibling.publicKey, enrollment.sign(binding)])));
+      expect(await Promise.race([offered, Bun.sleep(200).then(() => "still waiting")])).toBe("still waiting");
+      drive.resolve();
+      await Promise.all(confirmed);
+      const view = await second.pairing.join(await offered), done = paired(second, view.pairingId);
+      await second.pairing.confirm(view.pairingId, view.words!, { terminal: true });
+      await done;
+      await waitFor(() => host.registry.pairWith(second.key.id) !== undefined);
+      expect(host.registry.phoneFamily(second.key.id)).toEqual([first.key.id, second.key.id]);
+    });
+
     test("a phone that pairs as MOSS Code is recorded with that app, and device.list shows it; the same phone's other records name none", async () => {
       const net = new MemoryNetwork();
       const host = await device(net, "Studio");

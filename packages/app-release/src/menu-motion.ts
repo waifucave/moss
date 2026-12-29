@@ -1,8 +1,12 @@
 type Box = { x: number; y: number; width: number; height: number };
 
-/** Electron exposes tray bounds on Windows and macOS. On Linux use the click location. */
-export function trayAnchor(tray: { getBounds(): Box }, screen: { getCursorScreenPoint(): { x: number; y: number } }) {
-  if (process.platform !== "linux") {
+/** X11 gives the click location. Wayland gives neither that nor tray bounds, and places the panel itself. */
+export function trayAnchor(tray: { getBounds(): Box } | undefined, screen: { getCursorScreenPoint(): { x: number; y: number }; getPrimaryDisplay(): { workArea: Box } }, platform: NodeJS.Platform | "wayland" | "x11") {
+  if (platform === "wayland") {
+    const area = screen.getPrimaryDisplay().workArea;
+    return { x: area.x + Math.round(area.width / 2) - 10, y: area.y, width: 20, height: 20 };
+  }
+  if (tray && (platform === "win32" || platform === "darwin")) {
     const item = tray.getBounds();
     if (item.width > 0 && item.height > 0) return item;
   }

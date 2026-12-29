@@ -19,8 +19,9 @@ function show(answers: Record<string, (p: any) => unknown> = {}, projects = SAMP
     const [dialog, setDialog] = useState<{ edit?: string } | undefined>();
     return <ProjectsPage projects={projects} source={source} calls={projectSource(call)} now={NOW} here="Studio" dialog={dialog} onDialog={setDialog} onOpen={(id) => opened.push(id)} />;
   }
-  render(<Page />);
-  return { opened, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params) };
+  const view = render(<Page />);
+  const refresh = (next: typeof projects) => { projects = next; view.rerender(<Page />); };
+  return { opened, refresh, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params) };
 }
 const names = () => [...document.querySelectorAll(".cv-projects__name")].map((e) => e.textContent);
 const card = (name: string) => screen.getByRole("button", { name: `Open ${name}` }).closest("li")!;
@@ -124,6 +125,20 @@ test("a change sends only what changed; an emptied field is taken out, and a fol
   await waitFor(() => expect(h.of("projects.edit")).toEqual([{ id: "store", patch: { goal: null, folders: [] } }]));
   await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
   expect(h.opened).toEqual([]);
+});
+
+test("saving a rename and a folder removal keeps edits that arrived from another window", async () => {
+  const h = show();
+  fireEvent.click(screen.getByRole("button", { name: "More for Storefront" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Shop" } });
+  fireEvent.click(screen.getByRole("button", { name: "Leave out photos" }));
+  const store = SAMPLE_PROJECTS[0]!;
+  const added = "home/Studio/code/orders";
+  h.refresh([{ ...store, goal: "Keep orders", instructions: "Check totals", icon: "leaf", colour: "purple", folders: [...store.folders!, added] }]);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await settle();
+  expect(h.of("projects.edit")).toEqual([{ id: store.id, patch: { name: "Shop", folders: [added] } }]);
 });
 
 test("with no project the page says what one is, and Escape closes the dialog", async () => {

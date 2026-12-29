@@ -7,7 +7,8 @@
 // down it (`join(root, "plugins", "moss", "plugins")`). A path read that is built another way (a name assembled in a loop) is not seen:
 // the scan finds what is written, which is what a person adding a read writes first.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const ROOT = join(import.meta.dir, "..", "..");
@@ -29,8 +30,21 @@ const ROOT_ARG = /^(?:ROOT|REPO|repo|repoRoot|REPO_ROOT|ROOT_DIR|root|PROJECT_RO
 
 export type Tracked = { files: Set<string>; dirs: Set<string>; top: Set<string> };
 
+// A checkout's list is bigger than a pipe. Let Git finish writing it before Bun reads it
+// (queue run 52392517934 stalled in a synchronous ls-files). -z keeps the names unquoted.
+function paths(root: string): Set<string> {
+  const dir = mkdtempSync(join(tmpdir(), "moss-ci-index-"));
+  try {
+    const file = join(dir, "paths");
+    const fd = openSync(file, "wx");
+    try { execFileSync("git", ["ls-files", "-z"], { cwd: root, stdio: ["ignore", fd, "pipe"] }); }
+    finally { closeSync(fd); }
+    return new Set(readFileSync(file, "utf8").split("\0").filter(Boolean));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 export function tracked(root = ROOT): Tracked {
-  const files = new Set(execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(Boolean));
+  const files = paths(root);
   const dirs = new Set<string>();
   for (const f of files) { const p = f.split("/"); for (let i = 1; i < p.length; i++) dirs.add(p.slice(0, i).join("/")); }
   const top = new Set([...dirs].filter((d) => !d.includes("/")).concat([...files].filter((f) => !f.includes("/"))));
@@ -122,8 +136,7 @@ export function importsOf(src: string, testFile: string, t: Tracked): Set<string
   return out;
 }
 
-export function allReads(root = ROOT): Array<{ test: string; owners: string[]; read: string }> {
-  const t = tracked(root);
+export function allReads(root = ROOT, t = tracked(root)): Array<{ test: string; owners: string[]; read: string }> {
   const out: Array<{ test: string; owners: string[]; read: string }> = [];
   for (const f of t.files) {
     if (!/\.(test|proof)\.tsx?$/.test(f)) continue;

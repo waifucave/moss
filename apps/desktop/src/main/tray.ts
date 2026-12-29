@@ -13,6 +13,7 @@ import { workSign } from "./work-sign";
 import { join } from "node:path";
 import { Menu, Tray, nativeImage, nativeTheme, screen } from "electron";
 import { trayIconFile } from "./icons";
+import { linuxSession } from "./window";
 import { trayMenu, type TrayActions, type TrayState } from "./tray-menu";
 import type { MenuItemConstructorOptions } from "electron";
 
@@ -60,7 +61,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
         if (process.platform !== "darwin") nativeTheme.on("updated", this.retint);
         this.tray.setToolTip(this.tooltip);
         if (this.panel) {
-          this.tray.on("click", () => { if (this.tray) this.panel?.toggle(trayAnchor(this.tray, screen), open => {
+          this.tray.on("click", () => { if (this.tray) this.panel?.toggle(trayAnchor(this.tray, screen, linuxSession(process.env) ?? process.platform), open => {
             this.opened = open;
             this.sign.show(this.working && !open);
             this.retint();

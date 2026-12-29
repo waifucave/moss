@@ -69,6 +69,20 @@ test("a sent file is what it was when it was sent", async () => {
   expect(await text(k, one)).toBe("first");
 });
 
+test("the first file handed on after a torn journal line still opens after another restart", async () => {
+  const g = group(["Studio", "Laptop"]);
+  await g.stop("Studio");
+  const journal = join(g.home("Studio"), "library", "kept.jsonl");
+  writeFileSync(journal, '{"copying":{"id":"fi');
+  const studio = g.start("Studio");
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("draft.txt", "a draft") }, name: "draft.txt", by: "person" }));
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  expect(await text(studio, sent)).toBe("a draft");
+  g.off.add("Laptop");
+  await g.stop("Studio");
+  expect(await text(g.start("Studio"), sent)).toBe("a draft");
+});
+
 test("the second copy takes no space, and goes only with the last that has it", async () => {
   const g = group(["Studio", "Laptop"]);
   const studio = g.engines.get("Studio")!, laptop = g.engines.get("Laptop")!, path = g.file("a.bin", Buffer.alloc(200_000, 7));
@@ -81,6 +95,28 @@ test("the second copy takes no space, and goes only with the last that has it", 
   expect([await text(studio, first), (await text(studio, second) as string).length, g.contents("Studio")]).toEqual([{ gone: true }, 200_000, 1]);
   await studio.remove([second]);
   expect([g.contents("Studio"), (await studio.list()).bytes]).toEqual([0, 0]);
+});
+
+test("a damaged copy on the main environment is repaired before the sender lets go", async () => {
+  const g = group(["Studio", "Laptop"]), studio = g.engines.get("Studio")!, laptop = g.engines.get("Laptop")!;
+  const path = g.file("plan.txt", "the plan");
+  const first = id(await studio.take({ from: { path }, name: "plan.txt", by: "session" }));
+  writeFileSync(lies(g, "Studio", "the plan"), "the PLAN"); // same size
+  const second = id(await laptop.take({ from: { path }, name: "again.txt", by: "person" }));
+  await until(() => g.contents("Laptop") === 0);
+  g.off.add("Laptop");
+  expect([await text(studio, first), await text(studio, second)]).toEqual(["the plan", "the plan"]);
+  expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(1);
+});
+
+test("keeping the same content here again repairs a damaged copy of the same size", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const path = g.file("notes.txt", "draft");
+  const first = id(await studio.take({ from: { path }, name: "notes.txt", by: "session" }));
+  writeFileSync(lies(g, "Studio", "draft"), "DRAFT");
+  const second = id(await studio.take({ from: { path }, name: "copy.txt", by: "person" }));
+  expect([await text(studio, first), await text(studio, second)]).toEqual(["draft", "draft"]);
+  expect(g.contents("Studio")).toBe(1);
 });
 
 test("the main environment is off when it is sent: it opens from where it lies, and goes to the library when that one is back, also after a restart", async () => {
@@ -274,6 +310,35 @@ test("a file that still waits on another environment: the main one finds it, cou
   g.free.delete("Studio");
   await until(() => g.contents("Laptop") === 0);
   expect([await studio.where(sent), await laptop.where(sent), (await studio.list()).files, await studio.waiting()]).toEqual([{ gone: true }, { gone: true }, [], []]);
+});
+
+test("a deletion that can't be recorded leaves the copy in place and tells the caller", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const sent = id(await studio.take({ from: { path: g.file("note.txt", "keep") }, name: "note.txt", by: "person" }));
+  const journal = join(g.home("Studio"), "library", "kept.jsonl");
+  renameSync(journal, journal + ".saved");
+  mkdirSync(journal);
+  await expect(studio.remove([sent])).rejects.toThrow("couldn't");
+  expect(await text(studio, sent)).toBe("keep");
+  rmSync(journal, { recursive: true });
+  renameSync(journal + ".saved", journal);
+  await studio.remove([sent]);
+  expect(await studio.where(sent)).toEqual({ gone: true });
+});
+
+test("a deletion while a copy is arriving survives that copy failing and a restart", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const sent = "file_" + "b".repeat(32);
+  let release!: () => void, copying!: () => void;
+  const started = new Promise<void>((r) => { copying = r; });
+  const resume = new Promise<void>((r) => { release = r; });
+  const incoming = studio.take({ from: { size: 3, fill: async () => { copying(); await resume; throw new Error("link went away"); } }, name: "note.txt", by: "person" }, 8_000, sent);
+  await started;
+  await studio.remove([sent]);
+  release();
+  expect(await incoming).toEqual({ why: "missing" });
+  await g.stop("Studio");
+  expect(await g.start("Studio").where(sent)).toEqual({ gone: true });
 });
 
 test("the same file sent again and again while it goes over: every sending opens, and it lies there once", async () => {

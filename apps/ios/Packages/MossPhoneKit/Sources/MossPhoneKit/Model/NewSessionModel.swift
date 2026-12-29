@@ -107,7 +107,7 @@ public final class NewSessionModel {
         self.base = self.worktree ? base : nil
     }
 
-    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let client: EngineClient
     @ObservationIgnored private let computer: String
     @ObservationIgnored private var recent = RecentStart()
     @ObservationIgnored private var internalChange = false
@@ -155,7 +155,7 @@ public final class NewSessionModel {
             guard there == environment else { return }
             recent = last
             backends = all
-            let own = creatingProject ? computer : there
+            let own = creatingProject ? (there ?? computer) : there
             folders = own.map { own in recent.roots.filter { $0.hasPrefix("home/\(own)/") } } ?? recent.roots
             pickedFolder = pickedFolder ?? folders.first
             // The person's pick while it is listed, else the last used agent, else the first one.
@@ -202,8 +202,8 @@ public final class NewSessionModel {
                 errorText = nil
                 return id
             }
-            let path = Self.path(folder, on: creatingProject ? computer : environment)
-            var request = StartRequest(backend: backend, computer: creatingProject ? computer : (environment ?? computer),
+            let path = Self.path(folder, on: creatingProject ? (environment ?? computer) : environment)
+            var request = StartRequest(backend: backend, computer: environment ?? computer,
                                        root: path, model: model, effort: effort, projectName: creatingProject ? cleanName : nil)
             request.worktree = worktree
             request.base = base
@@ -212,7 +212,7 @@ public final class NewSessionModel {
             resetCheckout()
             return id
         } catch StartError.folderRefused {
-            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Choose one of your own, not MOSS's."
+            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(place)." : "That folder can't be used. Choose one of your own, not MOSS's."
         } catch is MayHaveReached {
             errorText = creatingProject ? "Your environment didn't answer, so the project may have started. Check Projects before trying again." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
         } catch StartError.notInstalled {

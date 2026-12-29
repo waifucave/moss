@@ -625,7 +625,7 @@ struct ProviderKeyPage: View {
     var body: some View {
         PageList(title: provider?.name ?? phoneText("Provider")) {
             if let provider, provider.onComputer {
-                Section { HostNote(text: phoneText("Turn it on on a computer.")) }
+                Section { HostNote(text: phoneText("Set up this provider in MOSS on your environment.")) }
             } else if let provider {
                 if provider.saved != nil {
                     Section {

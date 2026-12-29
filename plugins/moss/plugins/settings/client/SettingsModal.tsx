@@ -37,15 +37,15 @@ const sectionGroup: Record<SettingsSection, string> = {
 
 /** The settings each page holds, for the search box. */
 export const INDEX: Record<SettingsSection, string[]> = {
-  get account() { return [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything]; },
+  get account() { return [S.main, S.setupGuide, S.sandbox, S.terminal, "CLI", S.version, S.settingsFile, S.signOut, S.deleteAccount, S.eraseEverything]; },
   get keys() { return [S.keysAdd, S.keysFind, "key", "sign in", S.secrets]; },
   get models() { return ["Default model"]; },
-  get devices() { return [S.devices, S.relayTitle, S.rename, "attach", "environments"]; },
+  get devices() { return [S.devices, S.relayTitle, S.rename, S.pairTitle, S.screen, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
   get telemetry() { return ["reporting", "startup", "failures"]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
   get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
-  get coding() { return [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
+  get coding() { return [S.codingProjects, S.codingNotes, S.takeOver, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
   get plugins() { return [S.plugins, S.pluginManager, S.pluginLogs]; },
   get tools() { return [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"]; },
   get opensky() { return ["computer use", "apps", "mouse and keyboard"]; },
@@ -744,6 +744,9 @@ function Page({ props }: { props: SettingsModalProps }) {
   const { section, values, onChange } = props;
   const extra = props.extraSections?.find((x) => x.id === section);
   if (extra) return <>{extra.render()}</>;
+  if ((section === "models" || section === "telemetry" || section === "coding") && !ownEnvironment(props.door)) {
+    return <p className="cl-settings__note" role={props.waiting ? "status" : "alert"}>{props.waiting ? S.loading : S.pageFailed}</p>;
+  }
   if (section === "plugins" && props.logs) {
     const { name, lines, onBack } = props.logs;
     return (
@@ -803,11 +806,17 @@ function Page({ props }: { props: SettingsModalProps }) {
         </>
       );
     case "appearance":
+      // Theme can occupy several lines. Don't offer the controls below it at temporary positions.
+      if (props.waitingForThemes) return <p className="cl-settings__note" role="status">{S.loading}</p>;
       return (
         <>
           {props.shard && <Row label={S.shard} help={S.shardHelp} mark={marks(props.item, "appearance.shard")}>
             <ShardProvider value={props.shard.value}><SessionShard size={32} calm /></ShardProvider>
             <button type="button" className="cl-settings__button" onClick={props.onEditShard}>{S.editShard}</button>
+          </Row>}
+          {!props.shard && props.waiting && <Row label={S.shard} help={S.shardHelp}>
+            <span aria-hidden style={{ width: 32, height: 32 }} />
+            <button type="button" className="cl-settings__button" disabled>{S.editShard}</button>
           </Row>}
           <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
@@ -834,10 +843,10 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
-          <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} />
+          <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
-          <OwnRow door={props.door} id="ui.codeTheme" item={props.item} />
-          <OwnRow door={props.door} id="ui.codeFont" item={props.item} />
+          <OwnRow door={props.door} id="ui.codeTheme" item={props.item} waiting={props.waiting} />
+          <OwnRow door={props.door} id="ui.codeFont" item={props.item} waiting={props.waiting} />
           {props.onOpenLanguage ? (
             <Row label={S.language} help={S.languageDetail}>
               <span className="cl-settings__value">{values.language.name}</span>
@@ -851,7 +860,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
-          {(props.app ?? "code") === "code" ? <OwnRow door={props.door} id="coding.notices" item={props.item} /> : null}
+          {(props.app ?? "code") === "code" ? <OwnRow door={props.door} id="coding.notices" item={props.item} waiting={props.waiting} /> : null}
           <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>
@@ -994,6 +1003,8 @@ export function SettingsModal(input: SettingsModalProps) {
   const extras = new Map(props.extraSections?.map(x => [x.id, x]));
   // Every listed setting is found by its own words, on the page that shows it.
   const listed = new Map<string, string[]>();
+  if (!props.hideRows?.includes("appIcon")) listed.set("appearance", [S.appIcon, ...Object.values(S.appIcons)]);
+  listed.set("plugins", props.values.plugins.map(p => p.name));
   for (const e of ownEnvironment(props.door)?.entries ?? []) {
     const p = placeOf(e.id, props.app ?? "code");
     if (p !== undefined && "page" in p) listed.set(p.page, [...(listed.get(p.page) ?? []), e.title, ...(e.choices ?? []).map((c) => c.title)]);
@@ -1006,7 +1017,7 @@ export function SettingsModal(input: SettingsModalProps) {
     const Icon = SECTION_ICONS[id];
     const replacement = extras.get(id);
     add({ id, title: S.section[id], icon: <Icon /> }, props.app === "moss" && id === "levels" ? groups.privacy : props.app === "moss" && id === "tools" ? groups.integrations : sectionGroup[id],
-      [...(replacement ? replacement.index ?? [] : INDEX[id]), ...(listed.get(id) ?? [])]);
+      [...(replacement?.index ?? INDEX[id]), ...(listed.get(id) ?? [])]);
     extras.delete(id);
   }
   for (const { id, title, icon, index } of extras.values()) {
@@ -1051,7 +1062,7 @@ export function SettingsModal(input: SettingsModalProps) {
           <input ref={search} className="cl-settings__search-input" type="search" placeholder={S.search} aria-label={S.search} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       }
-      tabs={props.listed === false ? [] : tabs}
+      tabs={props.listed === false ? [] : props.waitingForMenu && !q ? tabs.slice(0, tabs.findIndex(t => t.id === "notifications") + 1) : tabs}
       current={section}
       onPick={(id) => { setEditing(false); onSection(id); }}
       empty={props.listed === false ? null : <p className="cl-settings__note">{S.noMatch}</p>}

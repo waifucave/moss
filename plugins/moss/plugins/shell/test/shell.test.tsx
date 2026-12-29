@@ -786,6 +786,16 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect([...document.querySelectorAll('[data-stub="panel:sheets"]')].map((e) => /"app":"(\w+)"/.exec(e.textContent ?? "")?.[1]).sort()).toEqual(["notes", "sheets"]);
   });
 
+  test("hiding and reopening the panel keeps the same running terminal and its output", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
+    const before = document.querySelector('[data-stub="panel:terminal"]')!;
+    expect(before).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    expect(document.querySelector(".cl-window__panel")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    expect(document.querySelector('[data-stub="panel:terminal"]') === before).toBe(true);
+  });
+
   test("a shortcut shows only while the panel is closed and only opens or fronts its tab; the panel button hides and shows the whole panel", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets")]);
     const terminal = () => screen.queryByRole("button", { name: "Terminal" });
@@ -1577,6 +1587,23 @@ describe("the shell", () => {
     expect(document.querySelector(".cl-tasks-one")).toBeNull();
     expect(inRow()).toBe("bin");
     expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
+  });
+
+  test("a saved command opens a text tab beside Files and a second press fronts it again", async () => {
+    COMPONENTS.SavedTalk = ({ props }) => <button type="button" onClick={() => (props.onOpenOutput as (seq: number, name: string) => void)?.(6, "abc-stdout.txt")}>saved stream</button>;
+    COMPONENTS.SavedFile = ({ props }) => <span>{String(props.outputId ?? "regular files")}</span>;
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["files"] }, [
+      entry("moss/panel-files", "panel", "SavedFile", { key: "files" }),
+      entry("moss/talk", "conversation", "SavedTalk", { enabledAt: 5, source: "installed" }),
+    ]);
+    const open = async () => { fireEvent.click(screen.getByText("saved stream")); await act(() => settle()); };
+    await open();
+    expect(screen.getByText("r.6.abc-stdout.txt.code-1").closest("[data-view]")?.hasAttribute("hidden")).toBe(false);
+    expect(screen.getByText("regular files").closest("[data-view]")?.hasAttribute("hidden")).toBe(true);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-panel-tab="files"] [role=tab]')!);
+    await open();
+    expect(document.querySelectorAll("[data-panel-tab]")).toHaveLength(2);
+    expect(screen.getByText("r.6.abc-stdout.txt.code-1").closest("[data-view]")?.hasAttribute("hidden")).toBe(false);
   });
 
   test("a step's way to its running command opens the background tasks with that one, also when they show a transcript; a second press asks again", async () => {

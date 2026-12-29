@@ -89,6 +89,22 @@ const STREAMING: OpenAnswer = { kind: "streaming", udid: UDID };
 const status = () => document.querySelector('[data-preview="status"]');
 
 describe("the panel's states", () => {
+  test("a failed first status can be refreshed without closing the preview", async () => {
+    const f = fakes(READY_STATUS, STREAMING);
+    const call = f.api.host.call;
+    let first = true;
+    f.api.host.call = async (name: string, args: unknown) => {
+      if (first && name === "status") { first = false; throw new Error("Offline"); }
+      return call(name, args);
+    };
+    mount(f);
+    await flush();
+    expect(status()?.textContent).toContain("Offline");
+    fireEvent.click(screen.getByText(text("preview.retry")));
+    await flush();
+    expect(f.calls.some((c) => c.name === "open")).toBe(true);
+  });
+
   test("it asks the host half for its status first, and says so while it waits", async () => {
     const f = fakes(READY_STATUS, STREAMING);
     mount(f);

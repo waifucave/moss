@@ -235,7 +235,7 @@ describe("settings.json", () => {
     await waitFor(() => loadSettings(b.path).webSearch === undefined);
     // An invalid value that reaches the source is not written (the stream hands it over only after its own checks).
     const src = (await import("../settings")).settingsRecordSource({ settings: (await import("../settings")).settingsSource({ settingsPath: b.path, log: (m) => b.log.push(m) }), plugin: { list: () => [], read: () => undefined, apply() {} }, stores: { list: () => [], read: () => undefined, apply() {} } });
-    src.apply("s:provider", { model: "not a tag" }, { writer: a.d.id, via: a.d.id });
+    expect(() => src.apply("s:provider", { model: "not a tag" }, { writer: a.d.id, via: a.d.id })).toThrow("couldn't apply");
     expect(loadSettings(b.path).provider).toBeUndefined();
     expect(b.log.some((l) => l.includes("provider") && l.includes("not applied"))).toBe(true);
     expect(src.accepts("s:permissions")).toBe(false);
@@ -381,6 +381,22 @@ describe("plugin settings", () => {
 });
 
 describe("plugin synced stores", () => {
+  test("a store that doesn't fit here yet isn't accepted and sent back as a deletion", async () => {
+    const { a, b } = await pair2();
+    b.storeBackend.write("luna", { "moss.addon": "x".repeat(1_000) });
+    const notes = "a".repeat(SYNCED_STORE_LIMIT_BYTES - 500);
+    a.stores.set("luna", "notes", notes);
+    await waitFor(() => b.log.some((line) => line.includes("store") && line.includes("refused")));
+    await b.sync.stream.scan();
+    expect(b.sync.stream.meta("t:luna")).toBeUndefined();
+    expect(b.stores.keys("luna")).toEqual([]);
+    b.storeBackend.write("luna", {});
+    await b.sync.stream.catchUp();
+    expect(b.stores.get("luna", "notes") === notes).toBe(true);
+    expect(a.stores.get("luna", "notes") === notes).toBe(true);
+    expect(b.sync.stream.meta("t:luna")).toEqual(a.sync.stream.meta("t:luna")!);
+  });
+
   test("a store syncs whole, its moss. keys stay on each environment, and the later write wins", async () => {
     const { a, b } = await pair2();
     // Each computer's own add-on hash (a `moss.` key) stays where it is.
@@ -422,7 +438,7 @@ describe("plugin synced stores", () => {
     expect(() => a.stores.set("luna", "more", "y".repeat(2_000))).toThrow("holds up to");
     // On arrival: the source refuses a store over the limit and changes nothing.
     const src = pluginStoresSource({ registry: b.registry, stores: b.stores, log: (m) => b.log.push(m) });
-    src.apply("luna", { blob: "z".repeat(SYNCED_STORE_LIMIT_BYTES) }, "Studio");
+    await expect(Promise.resolve(src.apply("luna", { blob: "z".repeat(SYNCED_STORE_LIMIT_BYTES) }, "Studio"))).rejects.toThrow("too large");
     expect(b.stores.get("luna", "blob")).toBe(big);
     expect(b.log.some((l) => l.includes("refused") || l.includes("over"))).toBe(true);
   });

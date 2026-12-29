@@ -121,6 +121,11 @@ pub async fn bind(seed: &[u8], relay: &RelayChoice, bind_addr: Option<&str>) -> 
     let mut b = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(secret)
         .alpns(vec![])
+        // One packet a send. Several handed over as one batch (UDP segmentation offload) are refused with EIO by a kernel whose network can't
+        // take it, as the Android emulator's. The socket then goes back to one at a time, but iroh 1.4.1 reads that only when it makes a
+        // connection's sender (`create_sender`) and lets go of what was refused: on a connection already up every batch is lost, QUIC's own
+        // probes among them (it sends two), and the link stands still until its heartbeat sends a single packet.
+        .transport_config(iroh::endpoint::QuicTransportConfig::builder().enable_segmentation_offload(false).build())
         // No UPnP, NAT-PMP or PCP, as on the desktop (S1).
         .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
     b = match relay {
@@ -294,5 +299,139 @@ mod tests {
         }
         assert_eq!(t.addrs.len(), ADDRS_MAX);
         assert_eq!(t.addrs[0], "192.0.2.9:5019");
+    }
+}
+
+/// What becomes of several packets handed over as one batch where the phone's network takes none: they are lost together (`bind`).
+#[cfg(all(test, target_os = "linux"))]
+mod batches {
+    use super::*;
+    use std::{
+        net::UdpSocket,
+        os::fd::AsRawFd,
+        sync::{
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+            Arc, Mutex,
+        },
+    };
+
+    const SOL_UDP: libc::c_int = 17;
+    const UDP_GRO: libc::c_int = 104;
+
+    /// One send of the phone's as it was handed over: its bytes, and whether it was several packets in one.
+    fn take(s: &UdpSocket, buf: &mut [u8]) -> Option<(usize, bool, SocketAddr)> {
+        let mut control = [0u64; 16];
+        let mut from: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+        let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
+        let mut m: libc::msghdr = unsafe { std::mem::zeroed() };
+        m.msg_name = (&raw mut from).cast();
+        m.msg_namelen = std::mem::size_of::<libc::sockaddr_in>() as _;
+        m.msg_iov = &mut iov;
+        m.msg_iovlen = 1;
+        m.msg_control = control.as_mut_ptr().cast();
+        m.msg_controllen = std::mem::size_of_val(&control) as _;
+        let n = unsafe { libc::recvmsg(s.as_raw_fd(), &mut m, 0) };
+        if n < 0 {
+            return None;
+        }
+        let mut several = false;
+        let mut c = unsafe { libc::CMSG_FIRSTHDR(&m) };
+        while !c.is_null() {
+            let h = unsafe { &*c };
+            if h.cmsg_level == SOL_UDP && h.cmsg_type == UDP_GRO {
+                let each = unsafe { std::ptr::read_unaligned(libc::CMSG_DATA(c).cast::<libc::c_int>()) };
+                several = n as usize > each as usize;
+            }
+            c = unsafe { libc::CMSG_NXTHDR(&m, c) };
+        }
+        let at = SocketAddr::from((u32::from_be(from.sin_addr.s_addr).to_be_bytes(), u16::from_be(from.sin_port)));
+        Some((n as usize, several, at))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_phone_reaches_its_computer_where_batches_are_lost() {
+        // The computer is on IPv6 alone and the phone on IPv4 alone, so the hop between them is their only way.
+        let computer = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .alpns(vec![ALPN_LINK.as_bytes().to_vec()])
+            .relay_mode(iroh::RelayMode::Disabled)
+            .clear_ip_transports()
+            .bind_addr("[::1]:0".parse::<SocketAddr>().unwrap())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let key = *computer.id().as_bytes();
+        let there = computer.bound_sockets()[0];
+
+        let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let far = UdpSocket::bind("[::1]:0").unwrap();
+        far.connect(there).unwrap();
+        let on: libc::c_int = 1;
+        let set = unsafe { libc::setsockopt(near.as_raw_fd(), SOL_UDP, UDP_GRO, (&raw const on).cast(), std::mem::size_of_val(&on) as _) };
+        assert_eq!(set, 0, "this kernel can't say what came as a batch");
+        for s in [&near, &far] {
+            s.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        }
+        let hop = near.local_addr().unwrap();
+        let (batches, singles, over) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+        let phone_at = Arc::new(Mutex::new(None));
+        let up = {
+            let (near, far) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+            let (batches, singles, over, phone_at) = (batches.clone(), singles.clone(), over.clone(), phone_at.clone());
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 65_536];
+                while !over.load(Ordering::Relaxed) {
+                    let Some((n, several, from)) = take(&near, &mut buf) else { continue };
+                    *phone_at.lock().unwrap() = Some(from);
+                    if several {
+                        batches.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        singles.fetch_add(1, Ordering::Relaxed);
+                        let _ = far.send(&buf[..n]);
+                    }
+                }
+            })
+        };
+        let down = {
+            let (over, phone_at) = (over.clone(), phone_at.clone());
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 65_536];
+                while !over.load(Ordering::Relaxed) {
+                    let Ok(n) = far.recv(&mut buf) else { continue };
+                    let at = *phone_at.lock().unwrap();
+                    if let Some(at) = at {
+                        let _ = near.send_to(&buf[..n], at);
+                    }
+                }
+            })
+        };
+
+        const FRAME: usize = 300_000;
+        let answering = tokio::spawn(async move {
+            let c = computer.accept().await.unwrap().await.unwrap();
+            let (mut send, mut recv) = c.accept_bi().await.unwrap();
+            let f = read_frame(&mut recv, MAX_FRAME).await.unwrap().unwrap();
+            write_frame(&mut send, &(f.len() as u32).to_be_bytes()).await.unwrap();
+            c.closed().await;
+        });
+        let phone = bind(&[7; 32], &RelayChoice::Disabled, Some("127.0.0.1:0")).await.unwrap();
+        let target = Target { key, relay: None, addrs: vec![hop.to_string()], others: vec![] };
+        let sent = tokio::time::timeout(Duration::from_secs(20), async {
+            let c = dial(&phone, &target, ALPN_LINK, Duration::from_secs(15), false).await?;
+            let (mut send, mut recv) = c.open_bi().await.map_err(|e| CoreError::offline(e.to_string()))?;
+            write_frame(&mut send, &vec![1; FRAME]).await?;
+            let said = read_frame(&mut recv, 4).await?;
+            c.close(VarInt::from_u32(CLOSE_NORMAL), b"");
+            Ok::<_, CoreError>(said)
+        })
+        .await;
+        over.store(true, Ordering::Relaxed);
+        up.join().unwrap();
+        down.join().unwrap();
+        let (batches, singles) = (batches.load(Ordering::Relaxed), singles.load(Ordering::Relaxed));
+        println!("the phone's sends: {singles} of one packet, {batches} of several; answered: {sent:?}");
+        assert_eq!(batches, 0, "sends of several packets in one, which are lost whole there");
+        assert_eq!(sent.expect("in time").unwrap(), Some((FRAME as u32).to_be_bytes().to_vec()));
+        answering.abort();
     }
 }

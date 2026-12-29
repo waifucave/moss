@@ -26,8 +26,11 @@ public final class NoticesModel {
             await self.load()
             for await event in stream {
                 self.apply(event)
-                // Events are not replayed: after the link comes back the list is read again.
-                if case .connection(.connected) = event { await self.load() }
+                // Notices aren't replayed after a disconnect or a gap on a busy link.
+                switch event {
+                case .connection(.connected), .eventsMissed: await self.load()
+                default: break
+                }
             }
         }
     }

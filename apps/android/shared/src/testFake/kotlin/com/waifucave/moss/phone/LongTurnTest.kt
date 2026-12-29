@@ -145,6 +145,21 @@ class LongTurnTest {
         assertFalse(m.hasEarlier)
     }
 
+    @Test fun anOlderVersionOpensAtTheActualForkInsteadOfTheFirstLoadedQuestion() = runTest {
+        val session = SampleData.sessions.first { it.id == "c1" }.copy(chat = true)
+        val log = Log((0 until 180).map { row(it, session = "c1", bot = MessageRole.agent) }, "c1")
+        val m = ConversationModel(ConversationModel.Source.OfSession(session), log)
+        m.startsAt = 35
+        m.load()
+        assertTrue(m.needsVersionPage)
+        assertEquals(null, m.startsAtMessage)
+        m.loadEarlier()
+        assertTrue(m.needsVersionPage)
+        m.loadEarlier()
+        assertFalse(m.needsVersionPage)
+        assertEquals("c1#36", m.startsAtMessage)
+    }
+
     @Test fun aCodingSessionsPageReachesItsLastMessage() = runTest {
         val session = SampleData.sessions.first { it.id == "c1" }
         val log = Log((0 until 20).map { row(it, session = "c1", bot = MessageRole.agent) } + calls(300), "c1")

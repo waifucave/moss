@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux, and on iPhone and Android. Use one or both: on a computer they share one engine, which keeps working when you close the window.
+**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux, and on iPhone and Android. Use one or both: on each environment they share one engine, which keeps working when you close the window.
 
 > **In development.** There is no public release yet. The first one will bring both desktop apps; the phone apps are still being built. The [installation guide](services/site/content/docs/install.md) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.
 
@@ -38,7 +38,7 @@ You decide [how much a bot may do](services/site/content/docs/approvals.md) befo
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/code-dark.webp">
-    <img alt="MOSS Code on a Mac. On the left, sessions by project, some of them on another computer. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed." src="assets/readme/code-light.webp" width="100%">
+    <img alt="MOSS Code on a Mac. On the left, sessions by folder, some of them on another environment. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed." src="assets/readme/code-light.webp" width="100%">
   </picture>
 </p>
 
@@ -52,7 +52,7 @@ You decide [how much a bot may do](services/site/content/docs/approvals.md) befo
 ## Get started
 
 1. Follow [First build](CONTRIBUTING.md#first-build), then run `bun run dev:moss` to open the bots app as **MOSS Dev**. It starts the development engine if needed and keeps its data separate from your installed apps. See [Running MOSS in development](CONTRIBUTING.md#running-moss-in-development) for macOS signing and MOSS Code.
-2. [Add a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. MOSS also has a small local model, which it downloads once after the first start. Where your computer can run it, it answers when no provider is set up, and offers to step in when there is no internet.
+2. [Add a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. MOSS also has a small local model, which it downloads once after the first start. Where your environment can run it, it answers when no provider is set up, and offers to step in when there is no internet.
 3. In MOSS Code, [start a session](services/site/content/docs/moss-code.md#starting-a-session). In MOSS, [make your first bot](services/site/content/docs/first-bot.md) and tell it what you need.
 
 You can also do much of this from a terminal with [the `moss` command](services/site/content/docs/cli.md).
@@ -74,7 +74,7 @@ You can also do much of this from a terminal with [the `moss` command](services/
   </picture>
 </p>
 
-Each computer that runs MOSS is one of your *environments*. Your environments and phones are one group: [pair a new device](services/site/content/docs/pairing.md) with any of them, compare four words, and it belongs to all. You need no account. A device you remove is out everywhere.
+Each desktop, laptop or server running MOSS is an *environment*. Your environments and phones are one group: [pair a new device](services/site/content/docs/pairing.md) with any of them, compare four words, and it belongs to all. You need no account. A device you remove is out everywhere.
 
 - A bot can [work on any of your environments](services/site/content/docs/computers.md), and coding sessions show on all of them. A session of MOSS's own agent, Claude Code or Codex can [move to another one](services/site/content/docs/sessions.md#move-a-session-to-another-environment), with its folder and its conversation. One main environment runs the bots; if it goes off, another takes over.
 - Files sent in a conversation are kept in a [library](services/site/content/docs/reply-files.md#the-library) on the main environment, so your other devices can open them too.

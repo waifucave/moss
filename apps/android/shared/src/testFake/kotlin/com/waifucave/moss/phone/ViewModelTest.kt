@@ -27,6 +27,39 @@ class ViewModelTest {
         assertEquals(3, m.unreadCount)
     }
 
+    @Test fun reconnectAndMissedEventsReplaceTheWholeBotListAndItsOrder() = runTest {
+        for (gap in listOf(EngineEvent.Connection(ConnectionState.Connected), EngineEvent.EventsMissed)) {
+            val c = fake(Scenario.quiet)
+            var reads = 0
+            val client = object : EngineClient by c {
+                override fun events() = kotlinx.coroutines.flow.flowOf(EngineEvent.StatusLine("s_alpha", "Thinking"), gap)
+                override suspend fun bots(): List<Bot> {
+                    if (++reads == 1) return c.bots()
+                    return c.bots().filter { it.id != "luna" }.map { it.copy(state = BotState.idle) }
+                }
+                override suspend fun botOrder() = if (reads > 1) BotOrder(listOf("alpha")) else BotOrder()
+            }
+            val m = BotsListModel(client, MemoryPinStore())
+            m.run()
+            assertEquals(2, reads)
+            assertFalse(m.rows.any { it.id == "luna" })
+            assertNull(m.rows.first { it.id == "alpha" }.statusLine)
+            assertTrue(m.isPinned("alpha"))
+        }
+    }
+
+    @Test fun botListThatFailedToOpenComesBackWithoutAManualReload() = runTest {
+        val c = fake(Scenario.quiet)
+        c.failNext = IllegalStateException()
+        val client = object : EngineClient by c {
+            override fun events() = kotlinx.coroutines.flow.flowOf(EngineEvent.Connection(ConnectionState.Connected))
+        }
+        val m = BotsListModel(client, MemoryPinStore())
+        m.run()
+        assertFalse(m.loadFailed)
+        assertTrue(m.rows.isNotEmpty())
+    }
+
     @Test fun sessionsGroupedByProject() = runTest {
         val m = SessionsListModel(fake())
         m.load()
@@ -193,6 +226,53 @@ class ViewModelTest {
         val card = m.cards.first { it.id == "card_55aa66bb" }
         m.answerShown(card, card.options[0])
         assertEquals(CardNote.answeredElsewhere, m.note(card))
+    }
+
+    @Test fun twoTapsDuringASlowSendOnlySendOnceAndKeepTheNextFile() = runTest {
+        val c = fake(Scenario.quiet)
+        val accepted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val calls = mutableListOf<List<String>>()
+        val slow = object : EngineClient by c {
+            override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+                calls.add(files)
+                accepted.await()
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        m.draft = "Hello"
+        m.stageFile("first.txt", 1) { byteArrayOf(1) }
+        val first = m.stagedFiles.single().path
+        val sending = backgroundScope.launch { m.send() }
+        testScheduler.runCurrent()
+        assertFalse(m.canSend)
+        val second = backgroundScope.launch { m.send() }
+        testScheduler.runCurrent()
+        m.stageFile("next.txt", 1) { byteArrayOf(2) }
+        m.draft += "Next"
+        accepted.complete(Unit)
+        sending.join(); second.join()
+        assertEquals(listOf(listOf(first)), calls)
+        assertEquals("Next", m.draft)
+        assertEquals("next.txt", m.stagedFiles.single().name)
+        assertTrue(m.canSend)
+    }
+
+    @Test fun retryCannotSendAnEditedDraftAndAChangedAttachmentGetsANewId() = runTest {
+        val c = fake(Scenario.quiet)
+        var ids = 0
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c, makeID = { "m-${++ids}" })
+        m.draft = "See this"
+        m.stageFile("one.txt", 1) { byteArrayOf(1) }
+        c.failNext = IllegalStateException()
+        assertFalse(m.send())
+        m.draft += " later"
+        m.retry()
+        assertTrue(c.sent.isEmpty())
+        m.draft = "See this"
+        m.unstageFile(m.stagedFiles.single())
+        m.stageFile("two.txt", 1) { byteArrayOf(2) }
+        assertTrue(m.send())
+        assertEquals("m-2", c.sent.single().third)
     }
 
     @Test fun failedSendKeepsTextAndRetryUsesTheSameId() = runTest {
@@ -570,6 +650,35 @@ class ViewModelTest {
         job.cancel()
     }
 
+    @Test fun aPictureNeedsNoCaptionAndStaysAfterAnOfflineSend() = runTest {
+        val c = fake(Scenario.quiet)
+        val sent = mutableListOf<List<String>>()
+        val client = object : EngineClient by c {
+            override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+                sent.add(images)
+                c.send(session, text, clientMessageId, images, files)
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), client)
+        m.draft = "  "
+        assertFalse(m.send())
+        m.stage(byteArrayOf(1), byteArrayOf(2))
+        val image = m.staged.single()
+        m.replyTo(ChatMessage("old", MessageRole.bot, "Earlier", 1))
+        assertFalse(m.canSend)
+        m.replyTo(null)
+        assertTrue(m.canSend)
+        c.failNext = IllegalStateException()
+        assertFalse(m.send())
+        val id = requireNotNull(m.failedSend).second
+        assertEquals(image, m.staged.single())
+        m.retry()
+        assertEquals(listOf(listOf(image.path), listOf(image.path)), sent)
+        assertEquals(id, c.sent.single().third)
+        assertTrue(m.staged.isEmpty())
+        assertFalse(m.canSend)
+    }
+
     @Test fun fileIsStagedSentAndCleared() = runTest {
         val c = fake()
         val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)
@@ -582,6 +691,45 @@ class ViewModelTest {
         assertTrue(m.send())
         assertTrue(m.stagedFiles.isEmpty())
         assertEquals(listOf("staged/s_alpha/Quarterly report.pdf"), c.stagedFiles)
+    }
+
+    @Test fun sendingWaitsForEveryFileAndCancellationFreesTheComposer() = runTest {
+        val c = fake(Scenario.quiet)
+        val waiting = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : EngineClient by c {
+            override suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile {
+                waiting.await()
+                return c.stageFile(session, name, data)
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        m.draft = "Check both"
+        val first = backgroundScope.launch { m.stageFile("one.txt", 1) { byteArrayOf(1) } }
+        val second = backgroundScope.launch { m.stageFile("two.txt", 1) { byteArrayOf(2) } }
+        testScheduler.runCurrent()
+        assertFalse(m.send())
+        first.cancel(); first.join()
+        assertFalse(m.canSend)
+        waiting.complete(Unit)
+        second.join()
+        assertTrue(m.canSend)
+        assertEquals("two.txt", m.stagedFiles.single().name)
+        assertTrue(c.sent.isEmpty())
+    }
+
+    @Test fun aProviderThatDoesNotKnowTheSizeStillRespectsTheOfferedLimit() = runTest {
+        val c = fake(Scenario.quiet)
+        val small = object : EngineClient by c {
+            override suspend fun composerOffers(session: String, kind: ConversationKind) = ComposerOffers(files = true, fileLimit = 5)
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), small)
+        m.loadComposer()
+        m.stageFile("big.txt", -1) { ByteArray(6) }
+        assertTrue(c.stagedFiles.isEmpty())
+        assertTrue(m.errorText!!.startsWith("That file is too big."))
+        m.stageFile("gone.txt", -1) { throw java.io.FileNotFoundException() }
+        assertEquals("That file couldn't be read.", m.errorText)
+        assertTrue(m.stagedFiles.isEmpty())
     }
 
     @Test fun fileOverTheLimitIsRefusedBeforeItIsRead() = runTest {
@@ -695,6 +843,46 @@ class ViewModelTest {
     }
 
     /** Events went past unread (`Lagged`): an open conversation fills its gap from the page; a re-read that fails keeps what is shown. */
+    @Test fun aChatOpenedOfflineGetsItsComposerAndQuestionBackWithoutSendingTheDraft() = runTest {
+        val c = fake(Scenario.quiet)
+        val luna = SampleData.bots.first { it.id == "luna" }
+        val m = ConversationModel(ConversationModel.Source.OfBot(luna), c)
+        c.dropLink()
+        m.load(); m.loadComposer()
+        assertTrue(m.initialLoadFailed)
+        assertNull(m.offers)
+        m.draft = "For later"
+        c.comeBack()
+        m.apply(EngineEvent.Connection(ConnectionState.Connected))
+        assertTrue(m.firstRead)
+        assertTrue(m.offers?.files == true)
+        val q = requireNotNull(m.question)
+        c.closeQuestionElsewhere(luna.mainSession, q.callId, QuestionState.Answered)
+        m.apply(EngineEvent.EventsMissed)
+        assertNull(m.question)
+        assertEquals("For later", m.draft)
+        assertTrue(c.sent.isEmpty())
+    }
+
+    @Test fun aGapCanRecoverEvenAnEmptyFirstPageAndKeepTheFailedDraft() = runTest {
+        val c = fake(Scenario.quiet)
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), c)
+        c.setConversation("s_alpha", emptyList())
+        c.dropLink()
+        m.load()
+        m.draft = "Unsent"
+        assertFalse(m.send())
+        val id = m.failedSend
+        c.comeBack()
+        m.apply(EngineEvent.EventsMissed)
+        assertTrue(m.firstRead)
+        assertFalse(m.initialLoadFailed)
+        assertEquals(id, m.failedSend)
+        assertEquals("Unsent", m.draft)
+        assertEquals("Your message wasn't sent. It is still here.", m.errorText)
+        assertTrue(c.sent.isEmpty())
+    }
+
     @Test fun missedEventsFillAnOpenConversationsGap() = runTest {
         val c = fake(Scenario.quiet)
         c.setConversation("s_alpha", listOf(rec(0, "one", 1)))

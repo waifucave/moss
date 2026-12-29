@@ -59,6 +59,16 @@ test("unlisted fields disappear before daily sums, and expired sums are removed"
   } finally { db.close(); }
 });
 
+test("an unreadable store reply means unavailable, not a bad batch", async () => {
+  const { db, env, post } = fixture();
+  try {
+    env.SUMS.batch = () => { throw new SyntaxError("unreadable store reply"); };
+    const response = await post(JSON.stringify([{ kind: "startup", range: "under 1s", count: 1 }]));
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("");
+  } finally { db.close(); }
+});
+
 test("size, row and sender limits apply before storage", async () => {
   const { db, env, post } = fixture();
   try {

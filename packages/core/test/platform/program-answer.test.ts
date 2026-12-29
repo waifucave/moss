@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { afterLastWords, answerOf, outputOf, programAnswer, programAnswerLater } from "../../src/platform/program-answer";
 import { readGit, run } from "../../src/sessions/work/git";
 import { gitProgram } from "../../src/platform/git-program";
+import { bunRunner } from "../../src/platform/login/live";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-program-answer-")));
 afterAll(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch { /* a program still ending holds it (Windows) */ } });
@@ -78,6 +79,12 @@ test("read as it runs, a program's answer comes at its end though what it starte
   expect(said).toBe("last words");
 }, 60_000);
 
+test("the login service command answers at its own exit even when its child keeps both pipes", async () => {
+  const file = leavesBoth();
+  expect(await soon(() => bunRunner([bun, file]))).toEqual({ ok: true, out: "answerlast words" });
+  expect(await soon(() => bunRunner([bun, file, "3"]))).toEqual({ ok: false, out: "answerlast words" });
+}, 40_000);
+
 test("its time limit and a stop end the wait too, though its outputs are held", async () => {
   const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
   const f = script("stays.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stdout, "so far"); await Bun.sleep(30_000);`);
@@ -126,7 +133,8 @@ test("one who takes the answer slowly, longer than what is left behind may go on
 
 test("what is left behind and goes on writing doesn't keep the answer for good", async () => {
   const more = script("more.ts", 'for (const until = Date.now() + 25_000; Date.now() < until; await Bun.sleep(50)) await Bun.write(Bun.stdout, "more ");');
-  const f = script("leaves-more.ts", `Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stdout, "answer "); process.exit(0);`);
+  // (Its own words first: on a slow machine what it starts could write before it, run 52375334153.)
+  const f = script("leaves-more.ts", `await Bun.write(Bun.stdout, "answer "); Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); process.exit(0);`);
   const at = Date.now();
   const r = await run([bun, f], { cwd: root, timeoutMs: 40_000 });
   expect([r.ok, r.out.startsWith("answer "), Date.now() - at < 20_000]).toEqual([true, true, true]);

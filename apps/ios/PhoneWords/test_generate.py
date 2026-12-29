@@ -1,9 +1,15 @@
 """Examples of app words and data at the boundary of the native label check."""
+import json
+import re
 import unittest
-from generate import check_keys, control_problems, formats
+from generate import check_keys, control_problems, formats, source
 
 
 class Controls(unittest.TestCase):
+    def test_paired_devices_are_environments_in_phone_labels(self):
+        labels = json.loads(source.read_text(encoding='utf-8'))
+        self.assertEqual([s for s in labels if re.search(r'\bcomputers?\b(?![- ]use\b)', s, re.I)], [])
+
     table = {'Save': '保存', 'Open {0}': '{0}を開く'}
 
     def test_missing_language_or_sentence_is_reported_by_name(self):

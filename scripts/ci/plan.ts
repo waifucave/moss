@@ -209,8 +209,7 @@ const JOB_OF: Readonly<Record<string, { job: string; os: OwnTest["os"] }>> = {
  *  READS a changed path (scripts/ci/test-reads.ts: its path literals and joins), IMPORTS a changed file directly (a relative import), or SITS
  *  BESIDE one (the same folder, its `test/` or `tests/` folder, or the package's `test/` folder of the same sub-path), and every changed test.
  *  It does not see a test that reaches a changed file through another module (an import of an import), nor a path assembled at run time. */
-export function ownTests(changed: readonly string[], root = ROOT): OwnTest[] {
-  const t = tracked(root);
+export function ownTests(changed: readonly string[], root = ROOT, t = tracked(root)): OwnTest[] {
   const isTest = (f: string) => /\.(?:test|proof)\.[cm]?[jt]sx?$/.test(f);
   const changedSet = new Set(changed);
   const near = new Set<string>();
@@ -255,8 +254,8 @@ export function ownTests(changed: readonly string[], root = ROOT): OwnTest[] {
  *  core's tests that ownTests finds (they read, import or sit beside a changed file, or are changed) and Linux runs (every one but `*.darwin.test.ts`,
  *  which runs on the macOS legs only). The core's scans of the plugins, the scripts, the examples and the guides are found as the reads they are
  *  (test-reads.ts `readsOf`: a bare folder joined to the repo root is a read of every file in it), so a new scan is in the list without an entry here. */
-export function coreReadsTests(changed: readonly string[], root = ROOT): string[] {
-  return ownTests(changed, root).map((t) => t.test).filter((f) => f.startsWith("packages/core/") && !f.endsWith(".darwin.test.ts"));
+export function coreReadsTests(changed: readonly string[], root = ROOT, t = tracked(root)): string[] {
+  return ownTests(changed, root, t).map((test) => test.test).filter((f) => f.startsWith("packages/core/") && !f.endsWith(".darwin.test.ts"));
 }
 
 /** The plan for the files changed (`undefined`: every area) as a lane's manual run takes them: the areas ci-changes.ts selects. */

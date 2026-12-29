@@ -1321,6 +1321,26 @@ describe("the composer entry", () => {
       expect(handed).toBeUndefined();
     });
 
+    test("changing a setting from window search leaves the draft in the box, even on Escape", async () => {
+      let handed: Parameters<NonNullable<ComposerEntryProps["onActions"]>>[0];
+      const { sends, host } = await mount({ ...CODING, model: "openai/gpt-6", effort: "high" }, {
+        commands: [], calls: calls({}), onActions: (actions) => { handed = actions; },
+        models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", efforts: ["low", "high"] }],
+      });
+      const text = "Keep the first change.\nExplain the second.";
+      await type(text);
+      for (const id of ["model", "permissions", "effort"]) {
+        await tick(() => handed!.find((a) => a.id === id)!.run());
+        expect(document.querySelector("textarea")!.value).toBe(text);
+        const menu = screen.getByRole("menu");
+        if (id === "effort") fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Low" }));
+        else fireEvent.keyDown(menu, { key: "Escape" });
+        expect(document.querySelector("textarea")!.value).toBe(text);
+      }
+      expect(host).toContainEqual(["setModel", "openai/gpt-6", "low"]);
+      expect(sends).toEqual([]);
+    });
+
     test("rename and export act on the session", async () => {
       const did: unknown[] = [];
       const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
@@ -1729,6 +1749,21 @@ describe("what stood in the box when the window closed", () => {
     fireEvent.change(box(), { target: { value: "" } });
     await later();
     expect(told.at(-1)).toEqual({ box: "s_code", words: "", files: [] });
+  });
+
+  test("the restored message waits for its files before Send, including Return while they load", async () => {
+    const reading = Promise.withResolvers<{ id: string; file: { name: string; data: Uint8Array } }[]>();
+    const { stands, told } = store({ s_code: { words: "Read this", files: 1 } });
+    const { sends } = await mount(CODE, { stands: { ...stands, files: () => reading.promise as never } });
+    expect(box().value).toBe("Read this");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toEqual([]);
+    expect(told).toEqual([]);
+    await act(async () => { reading.resolve([{ id: "p1", file: { name: "notes.txt", data: new Uint8Array([97]) } }]); await settle(); });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "notes.txt" }] } }]);
   });
 
   test("sent, nothing is kept of it", async () => {

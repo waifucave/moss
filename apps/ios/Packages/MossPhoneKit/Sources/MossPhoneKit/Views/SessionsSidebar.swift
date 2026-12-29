@@ -28,6 +28,7 @@ struct SessionsSidebar: View {
     @State private var newestFirst = true
     @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
+    @Environment(\.openSessionTabs) private var openTabs
     @Binding var archived: Bool
     /// The sessions whose own ones are folded away.
     @State private var folded: Set<String> = []
@@ -245,6 +246,7 @@ struct SessionsSidebar: View {
     /// The other places, the ones a person goes to most first.
     @ViewBuilder private var places: some View {
         Section {
+            if let openTabs { Button(phoneText("Session tabs"), menu: .tabGroup, action: openTabs) }
             if !archived { Button(phoneText("Library"), menu: .library) { showLibrary = true } }
             if !available.isEmpty {
                 Button(phoneText("Projects"), menu: .folder) { place = .projects }

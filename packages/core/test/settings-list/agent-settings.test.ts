@@ -32,6 +32,7 @@ const APP = "opensky:com.apple.TextEdit";
 
 test("it finds, reads and changes one, and says how to undo it; what narrows needs no card", async () => {
   const w = world();
+  expect(JSON.parse((await w.call({ do: "search", query: "another bot settings" })).text).note).toContain("Among bots");
   const found = await w.call({ do: "search", query: "level" });
   expect([found.isError, found.text]).toEqual([false, expect.stringContaining("computer.level")]);
   expect(JSON.parse((await w.call({ do: "get", id: APP })).text)).toMatchObject({ value: "ask" });

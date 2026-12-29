@@ -219,7 +219,7 @@ fun ConversationScreen(
         }
     }
     if (waitingCards.isEmpty() && model.messages.isEmpty() && !model.gone && (!model.firstRead || model.initialLoadFailed)) {
-        Connecting(loading = phoneText("Opening the conversation"), failed = model.initialLoadFailed, retry = { model.load() })
+        Connecting(loading = phoneText("Opening the conversation"), failed = model.initialLoadFailed, retry = { scope.launch { model.reopen() } })
         return
     }
     val speaker = when (val s = model.source) {
@@ -426,8 +426,8 @@ fun ConversationScreen(
         val hidden = at.offset + at.size + layout.afterContentPadding - layout.viewportEndOffset
         if (hidden > 0) list.scrollBy(hidden.toFloat())
     }
-    LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
-        if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
+    LaunchedEffect(scrollTo, model.startsAt, model.firstRead, model.messages.firstOrNull()?.id, model.hasEarlier) {
+        if (model.needsVersionPage || (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo })) {
             model.loadEarlier()
         }
     }
@@ -848,7 +848,7 @@ fun ConversationScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(phoneText(e), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f))
                             if (model.failedSend != null) {
-                                FilledTonalButton(onClick = { scope.launch { model.retry() } }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                                FilledTonalButton(onClick = { scope.launch { model.retry() } }, enabled = model.canSend, contentPadding = PaddingValues(horizontal = 14.dp)) {
                                     Text(phoneText("Retry"), style = MossType.footnote, fontWeight = FontWeight.SemiBold)
                                 }
                             }

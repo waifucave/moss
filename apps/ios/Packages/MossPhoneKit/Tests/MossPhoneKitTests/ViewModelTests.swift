@@ -78,6 +78,36 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(sent.map(\.text), ["Hello"])
     }
 
+    func testOneSendAtATimeAndOnlyItsAttachmentsLeaveTheBox() async throws {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.loadComposer()
+        m.draft = "Here"
+        await m.stage(Data([1]), thumbnail: Data([1]))
+        await m.stageFile(name: "first.txt", size: 1, data: Data([1]))
+        let first = try XCTUnwrap(m.staged.first)
+        await c.holdSend()
+        let sending = Task { await m.send() }
+        await c.sendIsOnItsWay()
+        XCTAssertFalse(m.canSend, "Return or a second tap must not send the same message again")
+        await m.stage(Data([2]), thumbnail: Data([2]))
+        await m.stageFile(name: "next.mov", size: 1, data: Data([2]))
+        m.draft += "Next"
+        await c.letSendGo()
+        let went = await sending.value
+        XCTAssertTrue(went)
+        XCTAssertEqual(m.draft, "Next")
+        XCTAssertNil(m.copy(of: first.path))
+        XCTAssertEqual(m.staged.map(\.thumbnail), [Data([2])])
+        XCTAssertEqual(m.stagedFiles.map(\.name), ["next.mov"])
+        for path in m.staged.map(\.path) + m.stagedFiles.map(\.path) { XCTAssertNotNil(m.copy(of: path)) }
+        XCTAssertTrue(m.canSend)
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.map(\.text), ["Here", "Next"])
+        XCTAssertTrue(m.staged.isEmpty && m.stagedFiles.isEmpty)
+    }
+
     // MARK: Read again (a set-aside, missed events)
 
     private func said(_ m: ConversationModel) -> [String] { m.messages.map(\.text) }
@@ -295,6 +325,39 @@ final class ViewModelTests: XCTestCase {
         await m.retry()
         XCTAssertEqual(m.failedSend?.id, "id-1")        // the same id: never two messages
         XCTAssertEqual(n, 1)
+    }
+
+    func testReplacingAnAttachmentAfterALostReceiptSendsANewMessage() async throws {
+        let c = fake()
+        var n = 0
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c, makeID: { n += 1; return "id-\(n)" })
+        await m.stage(Data([1]), thumbnail: Data([1]))
+        let first = try XCTUnwrap(m.staged.first)
+        await c.setFail(.init("down"))
+        await m.send()
+        let id = try XCTUnwrap(m.failedSend?.id)
+        // The environment kept the picture even though its answer never arrived.
+        try await c.send(session: bot.mainSession, text: "", clientMessageId: id, images: [first.path], files: [])
+        m.unstage(first)
+        await m.stage(Data([2]), thumbnail: Data([2]))
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.map(\.clientMessageId), ["id-1", "id-2"])
+    }
+
+    func testSameWordsToADifferentReplyGetANewID() async {
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: fake(.sendFails))
+        var a = rec(1, "Which?", at: 1, role: .bot)
+        a.message = "first"
+        m.apply(.message(subject: "s_alpha", a))
+        m.draft = "This"
+        await m.send()
+        let original = m.failedSend?.id
+        m.answering = a.id
+        await m.send()
+        XCTAssertNotNil(m.failedSend)
+        XCTAssertNotEqual(m.failedSend?.id, original)
     }
 
     func testUnreachableComputerShowsInEveryList() async {
@@ -532,6 +595,29 @@ final class ViewModelTests: XCTestCase {
         let first = code.offers!.efforts[0]
         await code.setEffort(first)
         XCTAssertEqual(code.offers?.effort, first)
+    }
+
+    func testReturnCanRetryABotsAnswersAfterALostConnection() async {
+        var attempts: [[String: String]] = []
+        let run = QuestionRun(SampleData.twoQuestions, onSubmit: { _, answers in
+            attempts.append(answers)
+            return attempts.count == 2
+        }, onSkip: nil)
+        run.cards = true
+        XCTAssertTrue(run.pick(number: 1))
+        XCTAssertTrue(run.pick(number: 2))
+        // The second question takes several choices. Return submits the picks.
+        run.goOn()
+        await barEventually("the first send finishes") { !run.sending }
+        XCTAssertEqual(attempts.count, 1)
+        XCTAssertEqual(run.turn, 1)
+        XCTAssertTrue(run.draft.isPicked(0, in: 0))
+        XCTAssertTrue(run.draft.isPicked(1, in: 1))
+        run.goOn()
+        await barEventually("the retry finishes") { !run.sending }
+        XCTAssertEqual(attempts.count, 2)
+        XCTAssertEqual(attempts.first, attempts.last)
+        XCTAssertNil(run.turn)
     }
 
     func testQuestionIsAnsweredOnce() async {
@@ -774,6 +860,23 @@ final class ViewModelTests: XCTestCase {
     /// A picture from the camera or the library is staged as the desktop stages one: unchanged when it fits a staging
     /// request, scaled to a 1568-point long edge and written as JPEG only when it doesn't; something that isn't a
     /// picture is refused with a plain line.
+    func testAChosenPhotoCannotBeLeftBehindWhileThePickerLoadsIt() async {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        m.draft = "See this"
+        await m.pickPicture {
+            XCTAssertFalse(m.canSend)
+            let went = await m.send()
+            XCTAssertFalse(went)
+            return nil
+        }
+        XCTAssertEqual(m.errorText, "That picture couldn't be added.")
+        XCTAssertEqual(m.draft, "See this")
+        XCTAssertTrue(m.canSend)
+        let sent = await c.sent
+        XCTAssertTrue(sent.isEmpty)
+    }
+
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
         let size = CGSize(width: 3136, height: 1000)
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
@@ -801,6 +904,29 @@ final class ViewModelTests: XCTestCase {
         await m.stagePicture(Data("not a picture".utf8))
         XCTAssertEqual(m.errorText, "That picture couldn't be added.")
         XCTAssertEqual(m.staged.count, 1)
+    }
+
+    func testAReadErrorDoesNotSendTheBeginningOfAFileAsTheWholeFile() async {
+        var calls = 0
+        let bytes = ConversationModel.read(upTo: 100) { _ in
+            calls += 1
+            if calls == 1 { return Data([1, 2, 3]) }
+            throw CocoaError(.fileReadUnknown)
+        }
+        XCTAssertNil(bytes)
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.stageFile(name: "Clip.mov", size: 12, data: bytes)
+        XCTAssertEqual(m.errorText, "That file couldn't be read.")
+        let staged = await c.stagedFiles
+        XCTAssertTrue(staged.isEmpty)
+    }
+
+    func testAFileReadStopsOneByteOverTheLimitAndAcceptsEmptyFiles() {
+        let over = ConversationModel.read(upTo: 3) { Data(count: $0) }
+        XCTAssertEqual(over?.count, 4)
+        let empty = ConversationModel.read(upTo: 3) { _ in nil }
+        XCTAssertEqual(empty, Data())
     }
 
     func testFileOverTheLimitIsRefusedWithAPlainLine() async {

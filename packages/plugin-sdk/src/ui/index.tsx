@@ -36,6 +36,7 @@ export * from "./bridge";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";
+import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
 export { turnFailureText } from "./turn-failure";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
@@ -1012,13 +1013,18 @@ export function useMountContext(): MountContext {
   // `window.narrow` is live: the window's width class changing is told to every frame of the window.
   const [narrow, setNarrow] = useState(context.window?.narrow ?? false);
   const [opaque, setOpaque] = useState(context.opaque ?? false);
-  useEffect(() => { setNarrow(context.window?.narrow ?? false); setOpaque(context.opaque ?? false); }, [context]);
+  const [textFactor, setTextFactor] = useState(context.textFactor);
+  useEffect(() => { setNarrow(context.window?.narrow ?? false); setOpaque(context.opaque ?? false); setTextFactor(context.textFactor); }, [context]);
   useEffect(() => onLayerMessage((m) => {
     if (m.type !== "window") return;
     setNarrow(m.narrow);
     setOpaque(m.opaque ?? false);
+    setTextFactor(m.textFactor);
   }), []);
-  return useMemo(() => ({ ...context, window: { narrow }, opaque }), [context, narrow, opaque]);
+  return useMemo(() => {
+    const { textFactor: _then, ...rest } = context;
+    return { ...rest, window: { narrow }, opaque, ...(textFactor === undefined ? {} : { textFactor }) };
+  }, [context, narrow, opaque, textFactor]);
 }
 
 /** The part's resolved tokens, by name. */
@@ -2247,7 +2253,8 @@ export function useKept<T>(key: string, initial: T | (() => T)): [T, (next: T | 
   // that way, run 45434352854), and a clear then left the new document nothing. So the value is not just dropped: a note of it is left
   // under another name, with this document's id and the time. A mount in ANOTHER document within KEPT_LEFT_MS takes it (a reload); a mount in
   // this same document (the user left the page and came back) never does, and starts from its initial value as before.
-  const latest = useRef(current.v);
+  // A change of key renders the new value before the old effect is cleaned up. The old note must still name its own value.
+  const latest = useMemo(() => ({ current: current.v }), [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   latest.current = current.v;
   useEffect(() => () => {
     try {
@@ -2256,7 +2263,7 @@ export function useKept<T>(key: string, initial: T | (() => T)): [T, (next: T | 
     } catch {
       /* no storage */
     }
-  }, [storeKey]);
+  }, [storeKey, latest]);
   const set = useCallback((next: T | ((prev: T) => T)) => setState((s) => ({ k: s.k, v: typeof next === "function" ? (next as (prev: T) => T)(s.v) : next })), []);
   return [current.v, set];
 }
@@ -2452,6 +2459,8 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const [guessed, setGuessed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement | null>(null);
+  const ratio = usePixelRatio();
+  const whole = (px: number): number => wholePixels(px, ratio);
   // How the frame got its size, for a reading of a frame that took no room: the page said it, or the wait gave it a few lines.
   const byPage = useRef(false);
   // The card's own style values (`card.*`, §5.5), by value so a new object each render doesn't ask for a new frame.
@@ -2517,20 +2526,21 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const cut = !absent && (short || guessed || (cap !== undefined && box.height !== undefined && box.height > cap));
   useEffect(() => { onCut?.(cut); }, [cut]); // eslint-disable-line react-hooks/exhaustive-deps
   if (absent || src === undefined) return null;
-  const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };
+  // The same word as the page's root has, in either look (sealed-look.ts): a frame and a page that differ get an opaque ground between them.
+  const style: CSSProperties = { border: "none", display: "block", colorScheme: "light" };
   if (kind === "field") {
     style.width = "100%";
-    style.height = box.height === undefined ? 0 : cap === undefined ? box.height : Math.min(box.height, cap);
+    style.height = box.height === undefined ? 0 : whole(cap === undefined ? box.height : Math.min(box.height, cap));
   } else if (look === "row" || look === "next") {
     style.width = "100%";
-    style.height = box.height ?? 0;
+    style.height = whole(box.height ?? 0);
   } else if (look === "check" || look === "cross" || look === "open") {
-    const side = Math.max(24, size ?? 30);
+    const side = whole(Math.max(24, size ?? 30));
     style.width = side;
     style.height = side;
   } else {
-    style.width = box.width ?? 0;
-    style.height = box.height ?? 0;
+    style.width = whole(box.width ?? 0);
+    style.height = whole(box.height ?? 0);
   }
   return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? kitText("moss.card.fieldLabel") : kitText("moss.card.answerLabel")} referrerPolicy="no-referrer" sandbox={undefined} />;
 }

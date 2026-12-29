@@ -156,6 +156,8 @@ export interface WindowInfo {
   material: Material;
   frame: FrameMetrics;
   narrow: boolean;
+  /** The text size's factor (text-size.ts); none at Default. */
+  textFactor?: number;
   /** A render window (`app.window.render`, render.ts): a hidden offscreen copy of the main window a bot's AppScreenshot
    *  draws a place in. It never gets a live sealed frame: each card element it would place is a plain placeholder of
    *  the same size, and no card's mint, timing or visibility hears of it. */
@@ -374,6 +376,15 @@ export class UiRuntime {
     this.changed(false);
   }
 
+  /** A window's text size (text-size.ts): told to every frame of it, whose shell measures the window by it. */
+  setTextFactor(windowId: number, factor: number): void {
+    const w = this.windows.get(windowId);
+    if (w === undefined || (w.textFactor ?? 1) === factor) return;
+    if (factor === 1) delete w.textFactor;
+    else w.textFactor = factor;
+    this.tellWindow(windowId, w.narrow);
+  }
+
   /** A window's content width, in CSS pixels: the shell's 900px rule, told to every frame of the window when it flips. */
   setWindowWidth(windowId: number, width: number): void {
     const w = this.windows.get(windowId);
@@ -393,7 +404,8 @@ export class UiRuntime {
   }
 
   private tellWindow(windowId: number, narrow: boolean): void {
-    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow, ...(this.opaque ? { opaque: true } : {}) });
+    const textFactor = this.windows.get(windowId)?.textFactor;
+    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow, ...(this.opaque ? { opaque: true } : {}), ...(textFactor !== undefined ? { textFactor } : {}) });
   }
 
   setFrameMetrics(windowId: number, frame: FrameMetrics): void {
@@ -881,6 +893,7 @@ export class UiRuntime {
       safeMode: this.safeModeValue,
       window: { narrow: w?.narrow ?? false },
       ...(this.opaque ? { opaque: true } : {}),
+      ...(w?.textFactor !== undefined ? { textFactor: w.textFactor } : {}),
       bots,
     };
   }

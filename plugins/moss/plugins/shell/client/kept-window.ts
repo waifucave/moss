@@ -23,10 +23,14 @@ function again(panel: PanelTabs, pages: Readonly<Record<string, Pick<PageInfo, "
     const url = page === undefined ? address : pages[page]?.url;
     return url === undefined || !/^https?:\/\//.test(url) ? [] : [{ id, kind, address: url }];
   });
-  const front = tabs.some((t) => t.id === panel.front) ? panel.front : tabs.at(-1)?.id ?? null;
+  const front = panel.front === null || tabs.some((t) => t.id === panel.front) ? panel.front : tabs.at(-1)?.id ?? null;
+  const anchor = tabs.some((t) => t.id === panel.anchor) ? panel.anchor : undefined;
+  // Only a shortcut with several surviving tabs needs to remember which one it last showed.
+  const last = Object.fromEntries(Object.entries(panel.last ?? {}).filter(([kind, id]) =>
+    tabs.some((t) => t.id === id) && tabs.some((t) => t.kind === kind && t.id !== id)));
   // Shut where everything it showed is gone: never an open panel with nothing in it that wasn't there.
   const shown = panel.shown && (tabs.length > 0 || panel.tabs.length === 0);
-  return { tabs, front, shown, seq: panel.seq, ...(shown && panel.full ? { full: true as const } : {}) };
+  return { tabs, front, shown, seq: panel.seq, ...(anchor ? { anchor } : {}), ...(Object.keys(last).length ? { last } : {}), ...(shown && panel.full ? { full: true as const } : {}) };
 }
 
 export function toKeep(now: {

@@ -116,6 +116,13 @@ test("a session opens at its end, and nothing more is read while the reader is t
   expect(rowOf("question 0.")).toBeUndefined();
 });
 
+test("leaving a scrolled transcript opens the next session at its own end", async () => {
+  const s = await open(24);
+  await scrollTo(300);
+  await s.again({ session: "agent_2" });
+  expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
+});
+
 test("near the top the page before comes by itself, and what is being read stays at the very point", async () => {
   const s = await open(300);
   s.hold();

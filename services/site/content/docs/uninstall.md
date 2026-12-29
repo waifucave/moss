@@ -1,11 +1,13 @@
 ---
 title: Removing MOSS
-description: How to remove MOSS completely, in order: your account if you have one, then everything MOSS keeps on this environment with Erase everything, then the apps.
+description: Remove one or both apps while keeping your bots and sessions, or choose to erase local data separately.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS and MOSS Code share one engine and one home folder, `~/.moss`. Removing one app leaves your bots and sessions in place for the other. To remove MOSS completely, do these in order.
+MOSS and MOSS Code share one engine and one home folder, `~/.moss`. **Removing either or both apps keeps your bots and sessions.** To remove one, save your work and [remove just that app](#3-remove-the-apps). Reopen the other app if the installer stopped the engine. To remove both and keep your data, [stop login start](#removing-the-apps-without-erasing) first, then remove the apps. Reinstalling picks up the same home.
+
+Account deletion and **Erase everything** are separate, irreversible choices. Skip both if you want to keep your data. To delete the account and erase local data as well, follow the steps below in order.
 
 ## 1. Delete your account, if you have one
 
@@ -13,7 +15,7 @@ You don't need an account to use MOSS. If you signed in to one at WaifuCave, del
 
 ## 2. Erase what MOSS keeps on this environment
 
-**Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this environment, MOSS's saved keys and sign-ins, and starting MOSS at login. You say yes on a card first; then MOSS and MOSS Code quit, and the engine erases. It can't be undone.
+**Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this environment, MOSS's saved keys and sign-ins, and starting MOSS at login. This includes the library here, chat folders (`~/.moss-chats`) and files sent to coding sessions (`~/.moss-received`). Save anything you want to keep elsewhere first. Once you confirm on the card, both apps quit and the engine erases the data. You can't undo this.
 
 With both apps quit, `moss erase` in a terminal does the same, after you type ERASE.
 
@@ -22,8 +24,8 @@ It leaves:
 - the MOSS and MOSS Code apps themselves (step 3);
 - the apps' own folders: their browser cookies and the key that signs your approvals;
 - your own folders, including any `.moss` folder inside them;
-- files your bots or agents wrote outside MOSS's folder;
-- anything at your AI providers, plugins' services and WaifuCave (step 1 is for that).
+- files your bots or agents wrote outside MOSS's folder, except for the chat and received files listed above;
+- data held by your AI providers and plugins' services, and your WaifuCave account if you skipped step 1.
 
 The next time MOSS starts on this environment, it says **MOSS is starting fresh on this environment.** If something couldn't be erased, it says **MOSS couldn't erase everything.** and which kinds are still there, and you can try again.
 
@@ -43,7 +45,7 @@ Dragging an app to the Trash leaves its caches, preferences and logs. These are 
 
 ## Removing the apps without erasing
 
-If you remove the apps and keep your data, the engine would go on starting at every login: it runs from its own copy in `~/.moss`. Quit both apps and remove its login start first, which also stops the engine:
+After you remove the last app, the engine can still start at login because it runs from its own copy in `~/.moss`. Quit both apps and remove its login start first, which also stops the engine:
 
 ```sh
 moss autostart remove
@@ -57,7 +59,7 @@ It prints `autostart removed (dist); the daemon:` and what happened to the runni
 On macOS, the login start it removes is `~/Library/LaunchAgents/com.waifucave.moss.core.plist`. The uninstallers remove it only in some cases:
 
 - Each app's Homebrew cask removes it only when the other app isn't installed, and `--zap` follows the same rule.
-- On Windows, removing the last of the two apps removes it.
-- On Linux, removing a package leaves it.
+- On Windows, removing the last of the two apps removes the scheduled tasks.
+- On Linux, removing a package leaves the user service. Deleting an AppImage can also leave helper files under `$XDG_DATA_HOME/moss/bin` (usually `~/.local/share/moss/bin`) and a MOSS Screen desktop entry.
 
 Your data stays in `~/.moss` until you erase it or delete that folder yourself. On macOS your keys aren't in that folder: they are Keychain items of the service `com.waifucave.moss.core`, which you can remove in Keychain Access by searching for that name. On Windows and Linux your keys are in `~/.moss/secrets.enc` and go with the folder. The key that unlocks that file is beside it, or in Credential Manager or the Secret Service under the name `com.waifucave.moss.core.key`.

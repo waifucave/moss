@@ -1,4 +1,4 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The default shell: the `app.root` entry. It holds the route (what `main` shows) and the panels open on each tab, and
 // it places every spot it declares (spec §5.5): the sidebar, `main` keyed by route, the panel host keyed by panel, the
 // column beside the conversation, the status bar, and a dialog layer for Settings. What fills each spot is another
@@ -123,6 +123,8 @@ export interface ShellProps {
   translucent?: boolean;
   /** The app draws without graphics: the bars are opaque. */
   opaque?: boolean;
+  /** How much larger than usual the window's pages are drawn (its text size). */
+  textFactor?: number;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
@@ -867,7 +869,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Nor before every spot has answered once: a window document that loads again (a plugin's layer first served) starts with empty
   // lists, and an open panel is not one whose filler went away.
   // A panel that no longer fits goes with its tabs: its filler went away, or this kind of session has no place for it.
-  const fits = (id: string) => (id === "session" ? filled.has(id) : filled.has(id) && (kind === undefined || belongsIn({ id }, kind)));
+  const fits = (id: string) => filled.has(id === "result" ? "files" : id) && (kind === undefined || belongsIn({ id }, kind));
   const closing = kind && settled && answers.every(Boolean) ? [...(column ? ["session"] : []), ...T.kindsOpen(model)].filter((id) => !fits(id) && !(id === "side-chat" && besideAgent === undefined)) : [];
   // A window that loads again waits for the page and the bar's buttons: which session it is, and what each panel answers.
   useDrawing(shown === undefined || (kind !== undefined && !(settled && answers.every(Boolean))));
@@ -910,6 +912,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         .map((id) => {
           const mine = model.tabs.filter((t) => viewOf(t) === id);
           const tabKind = mine[0]!.kind;
+          if (tabKind === "result") {
+            const title = id.replace(/^r\.\d+\./, "");
+            return {
+              id, title, sessions: ["coding" as const],
+              content: tabSession === undefined ? undefined : (
+                <Spot name="panel" spotKey="files" props={{ ...panelProps("files"), outputId: `${id}.${tabSession}` }} fallback={<PanelEmpty id={id} title={title} />} />
+              ),
+            };
+          }
           const added = ownById.get(tabKind);
           if (added !== undefined) {
             const title = fieldText(added.fields?.title)!;
@@ -963,6 +974,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         .filter((v) => belongsIn(v, kind))
     : [];
 
+  // A personal terminal cannot be rejoined. Hiding its panel must not unmount the view and open
+  // a different shell on return. Never start a terminal just because a hidden tab was restored.
+  const mountedTerms = useRef(new Set<string>());
+  const personal = model.tabs.filter((t) => t.kind === "terminal" && t.terminal === undefined);
+  const keptTerminals = !model.shown && kind === "coding" ? views.filter((v) =>
+    mountedTerms.current.has(`${key} ${v.id}`) && personal.some((t) => t.id === v.id)) : [];
+  useLayoutEffect(() => {
+    mountedTerms.current = new Set((model.shown ? personal : keptTerminals).map((t) => `${key} ${t.id}`));
+  });
   // Pages the session's browser holds (a bot opened one) join the row whatever the panel is doing: while no browser page is in front, a hidden view watches.
   const watchesPages = kind !== undefined && settled && filled.has("browser") && !(model.shown && T.frontTab(model)?.kind === "browser");
 
@@ -1190,6 +1210,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const stockOptions: PanelOption[] = kind ? VIEWS_BY_KIND[kind].filter((id) => id !== "session" && filled.has(id)).map((id) => { const Icon = VIEW_ICONS[id]; return { id, title: S.views[id] ?? id, icon: <Icon />, ...noteOf(id), ...(writtenKey(id) !== undefined ? { keys: writtenKey(id)! } : {}) }; }) : [];
   const options: PanelOption[] = [...stockOptions, ...own.map((o) => ({ id: o.id, title: o.title, icon: <OwnGlyph icon={o.icon} />, ...(o.later === true ? { later: true } : {}) }))];
   const lookOf = (tab: T.PanelTab) => {
+    if (tab.kind === "result") return { title: tab.id.replace(/^r\.\d+\./, ""), icon: <MossIcon name="file" size={16} /> };
     const o = options.find((x) => x.id === tab.kind) ?? (tab.kind === "agent" ? { title: S.views.agent!, icon: null } : undefined);
     const info = tab.page !== undefined ? pages.info[tab.page] : undefined;
     // The name: the page's title, else what the part says it shows, else the panel's own. The picture: the type's; a browser page's site icon once it has one.
@@ -1319,7 +1340,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onStop: takeStop, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(kind === "coding" && filled.has("tasks") ? { onOpenTask: openTask, ...(model.shown && T.frontTab(model)?.kind === "tasks" ? { tasksShown: true } : {}) } : {}), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onStop: takeStop, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(kind === "coding" && filled.has("tasks") ? { onOpenTask: openTask, ...(model.shown && T.frontTab(model)?.kind === "tasks" ? { tasksShown: true } : {}) } : {}), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("files") ? { onOpenOutput: (seq: number, name: string) => setModel((m) => T.openOutput(m, seq, name)) } : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
   // Each in a box of its own, so that a page left for a look keeps all it holds.
   const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (
@@ -1506,6 +1527,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <Window
       translucent={props.translucent}
       opaque={props.opaque}
+      textFactor={props.textFactor}
       person={person}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}
@@ -1557,6 +1579,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
+      hiddenPanel={keptTerminals.length > 0 ? <PanelHost hidden kind="coding" views={keptTerminals} front={null} row={null} options={null} /> : undefined}
       dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
       dialogAside={dialog === undefined}
       onCloseDialog={closeDialog}

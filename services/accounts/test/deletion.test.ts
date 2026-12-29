@@ -179,6 +179,30 @@ describe("deleting the account", () => {
   });
 
   describe("half done", () => {
+    test("an interruption while a service answers leaves an alarm and each earlier confirmation on disk", async () => {
+      const { session, studio } = await account();
+      const { dev, t, sig } = await deleteBody(session, studio);
+      const object = env.ACCOUNTS.getByName(session.account);
+      const during = await runInDurableObject(object, async (o: AccountDO, state) => {
+        const own = o as unknown as { env: typeof env }, all = own.env;
+        const snapshots: { armed: boolean; done: string[] }[] = [];
+        const binding = {
+          async fetch() {
+            const row = state.storage.sql.exec<{ v: string }>("SELECT v FROM meta WHERE k = 'deleting'").one();
+            snapshots.push({ armed: await state.storage.getAlarm() !== null, done: JSON.parse(row.v).done });
+            return new Response(null, { status: 204 });
+          },
+        } as unknown as Fetcher;
+        own.env = { ...all, HOOKS_SERVICE: binding, PUSH_SERVICE: binding };
+        try {
+          await o.deleteAccount(session.account, dev, t, sig, Date.now());
+          return snapshots;
+        } finally { own.env = all; }
+      });
+      expect(during).toEqual([{ armed: true, done: [] }, { armed: true, done: ["hooks"] }]);
+      expect(await runDurableObjectAlarm(object)).toBe(false);
+    });
+
     test("with the services down, the account is refused at once and the steps stay pending until they answer", async () => {
       const { session, studio, laptop } = await account();
       await setServicesDown(true);

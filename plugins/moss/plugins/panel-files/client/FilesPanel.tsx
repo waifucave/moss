@@ -255,6 +255,14 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
       <div className="cl-files__viewer">
         {open?.mediaType !== undefined ? (
           <Preview path={open.path} mediaType={open.mediaType} openers={openers} />
+        ) : open?.failed ? (
+          <div className="cl-files__file">
+            <div className="cl-files__path"><ShowHidden text={open.path} /></div>
+            <div className="cl-files__empty">
+              <p role="status">{S.failed}</p>
+              <button type="button" className="cl-files__retry" onClick={() => onOpen(open.path)}>{S.retry}</button>
+            </div>
+          </div>
         ) : open ? (
           <TextFile open={open} entries={openersFor(open.path, openers)}>
           <div className="cl-files__file">

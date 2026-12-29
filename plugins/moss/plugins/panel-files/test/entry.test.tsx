@@ -12,6 +12,30 @@ const CODE: SessionView = { id: "code-1", kind: "coding", computer: "Studio", ro
 const stat = (path: string, type: FileStat["type"]): FileStat => ({ path, type, size: 1, modifiedAt: 0, executable: false });
 
 describe("the files entry", () => {
+  test("a file which cannot be read replaces the previous file with an explanation and can be reopened", async () => {
+    let away = true;
+    const api = fakeApi({
+      sessions: { list: async () => [CODE], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      files: fakeFiles({ list: async () => LISTING[ROOT]!.map((e) => stat(e.path, e.type)), readText: async (p) => {
+        if (p.endsWith("README.md")) return "old file";
+        if (away) throw new Error("Offline");
+        return "new file";
+      } }),
+    });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><FilesEntry props={{ session: CODE.id }} /></TestLayer>);
+    await act(() => settle());
+    for (const name of ["README.md", "package.json"]) {
+      fireEvent.click(screen.getByRole("treeitem", { name }));
+      await act(() => settle());
+    }
+    expect(document.body.textContent).not.toContain("old file");
+    expect(screen.getByRole("status").textContent).toContain("couldn’t be read");
+    away = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(() => settle());
+    expect(document.body.textContent).toContain("new file");
+  });
+
   test("the last file selected wins over a slow read, and is read from disk again when the panel returns", async () => {
     const first = Promise.withResolvers<string>();
     let path = "", text = "second";

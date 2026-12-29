@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { picture } from "./code-voice-step";
-import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { deleteSession, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const CARD_WHILE_HELD_STEP = "a card that comes while the person drags in a panel that fills the window: the panel and what they hold stay as they are until they let go, in the terminal and on a page of the browser; then the card stands beside the panel, and the panel fills the window again once it is answered; a page closed while it is held keeps no card out of sight";
 
@@ -151,7 +151,7 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
   } finally {
     if (held !== undefined) await mouse("mouseReleased", held.doc, held.x, held.y, 0).catch(() => undefined);
     void site?.stop(true);
-    if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
+    if (session !== undefined) await deleteSession(ctx, session).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }
 }

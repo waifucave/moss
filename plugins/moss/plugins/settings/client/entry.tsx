@@ -580,6 +580,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}
       {...(door ? { door } : {})}
+      {...(core && waitingForList ? { waiting: true } : {})}
       section={section}
       listed={added.loaded}
       onSection={(s) => {
@@ -591,6 +592,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       onClose={() => props.close?.()}
       values={values}
       hideRows={["appIcon"]}
+      waitingForThemes={core !== undefined && loaded === undefined}
       onChange={onChange}
       onOpenLanguage={() => setPicking(true)}
       {...(accountControls !== undefined ? { account: accountControls } : {})}

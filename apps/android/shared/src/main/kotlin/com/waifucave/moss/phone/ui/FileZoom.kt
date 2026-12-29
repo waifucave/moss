@@ -102,7 +102,7 @@ internal fun zoomKind(name: String, picture: Boolean = false): ZoomKind? = name.
  * there already: shown at once, until the file itself is here; [look] brings it for one that was never in sight. [kept] and [key]: who gets it, and by
  * what it is told there.
  */
-internal class ZoomedFile(val id: String, val name: String, val kind: ZoomKind, val small: () -> Bitmap?, val kept: KeptFiles? = null, val key: String = "", val look: (suspend () -> Bitmap?)? = null, val fetch: suspend () -> File?) {
+internal class ZoomedFile(val id: String, val name: String, val kind: ZoomKind, val small: () -> Bitmap?, val kept: KeptFiles? = null, val key: String = "", val look: (suspend () -> Bitmap?)? = null, val staged: Boolean = false, val fetch: suspend () -> File?) {
     companion object {
         fun place(file: Int, message: String) = "$message/file$file"
         fun place(file: com.waifucave.moss.phone.model.ChatReplyFile, message: com.waifucave.moss.phone.model.ChatMessage) = place(file.n, file.of ?: message.rowId)
@@ -344,7 +344,8 @@ private fun ZoomedFiles(zoom: FileZoom) {
             now.film?.takeIf { it.ready }?.let { FilmBar(it, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = out.value }) }
         }
         // What this phone can't play another app may.
-        if (now.film?.failed == true) LaunchedEffect(now.film) { now.here?.let { view(context, it, false) }; close() }
+        // A draft's temporary copy has no external viewer URI. Keep the preview and Back available here.
+        if (now.film?.failed == true && !now.file.staged) LaunchedEffect(now.film) { now.here?.let { view(context, it, false) }; close() }
     }
 }
 
@@ -438,7 +439,9 @@ private fun ZoomedPicture(page: ZoomedPage, from: FileZoom.Place?, room: IntSize
             .padding(horizontal = 20.dp, vertical = 14.dp), color = Color.White, style = MossType.line)
         // Swiped to, a film waits for a press.
         else if (page.lost == null && !closing && file.kind != ZoomKind.Picture && film == null) PlaySign(Modifier.align(Alignment.Center).clip(CircleShape).clickable(role = Role.Button) { page.press(scope) }.semantics { contentDescription = phoneText("Play") }.testTag("film-start"), 68.dp)
-        page.lost?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp), color = Color.White, style = MossType.line, textAlign = TextAlign.Center) }
+        val failedDraft = file.staged && film?.failed == true
+        val problem = if (failedDraft) phoneText("This phone couldn’t play this file.") else page.lost
+        problem?.let { Text(it, Modifier.align(Alignment.Center).then(if (failedDraft) Modifier.testTag("draft-playback-error") else Modifier).padding(24.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp), color = Color.White, style = MossType.line, textAlign = TextAlign.Center) }
     }
 }
 

@@ -737,7 +737,11 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       if (reason === "update" && deps.acceptUpdateExit?.() === false) {
         throw new MossRpcError(ERR.RETRY, "not idle for the update: ask update.apply again", { code: "update_not_ready" });
       }
-      deps.pair?.appExiting(String(conn.connId), reason);
+      // MOSS is never in the pair, and MOSS Code leaves it while the host owns the screen.
+      // appExiting ignores those connections. Once their update commits, stop the engine too
+      // or the installer meets a live host and the engine refuses new turns indefinitely.
+      if (reason === "update" && isWindowConn(conn) && !pairApps.has(conn.connId)) deps.pair?.quit("update", String(conn.connId));
+      else deps.pair?.appExiting(String(conn.connId), reason);
       return { ok: true };
     },
     // A token for one plugin's UI layer, which the app's main process opens a `layer` connection with.

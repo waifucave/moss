@@ -30,7 +30,7 @@ import { PLUGINS_EVENTS, PLUGINS_METHODS, topPluginIdOf, type DataFilesView, typ
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import { mossProcessOnly, type ApiRouter } from "../contracts/plugin-host";
-import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
+import { RUNNING_STATES, type Contribution, type PluginRecord, type PluginRegistry, type RegisteredPoint } from "../contracts/plugin-registry";
 import { handler, MethodError, toMethodError, type MethodHandler } from "../rpc/handler";
 import type { PluginDownloads } from "../plugin-downloads/store";
 import { DOWNLOADS_MAX, downloadIsFor } from "@waifucave/moss-plugin-sdk";
@@ -46,7 +46,7 @@ export function layerOf(pluginId: string): string {
   return pluginId === "moss" || pluginId.startsWith("moss/") ? "moss" : pluginId.replace(/\//g, "--");
 }
 
-type Entries = Pick<PluginRegistry, "entries"> & Partial<Pick<PluginRegistry, "points">>;
+type Entries = { entries(point: string): Contribution[]; points?(): RegisteredPoint[] };
 
 function activeValues<T>(registry: Entries, point: string, pluginId: string): T[] {
   return registry.entries(point).filter((c) => c.pluginId === pluginId && c.state === "active").map((c) => c.value as T);
@@ -69,7 +69,7 @@ export function iconOf(m: unknown): string | undefined {
 /** The files that come with a plugin's entries (`DataFilesView`): for each point a running declaration declares with
  *  `files`, each active entry of the plugin's there, each such field naming a path in its folder: that path's folder,
  *  with the declared kinds, each cap clamped. */
-export function dataFilesOf(registry: Pick<PluginRegistry, "entries"> & Partial<Pick<PluginRegistry, "points">>, pluginId: string): DataFilesView[] {
+export function dataFilesOf(registry: Entries, pluginId: string): DataFilesView[] {
   if (registry.points === undefined) return [];
   const out: DataFilesView[] = [];
   for (const p of registry.points()) {
@@ -174,8 +174,28 @@ export function appearancePlugins(registry: Pick<PluginRegistry, "list" | "entri
 
 export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform?: string, placedOf?: PlacedFoldersOf): UiPluginView[] {
   const out: UiPluginView[] = [];
+  // The registry copies every entry on each request. Group each list once in registry order,
+  // only for this synchronous snapshot. The next window or reload gets fresh copies.
+  const lists = new Map<string, Map<string, Contribution[]>>();
+  let points: RegisteredPoint[] | undefined;
+  const forPlugin = (id: string): Entries => ({
+    points: () => points ??= registry.points?.() ?? [],
+    entries(point) {
+      let all = lists.get(point);
+      if (!all) {
+        all = new Map<string, Contribution[]>();
+        for (const entry of registry.entries(point)) {
+          const group = all.get(entry.pluginId);
+          if (group) group.push(entry);
+          else all.set(entry.pluginId, [entry]);
+        }
+        lists.set(point, all);
+      }
+      return all.get(id) ?? [];
+    },
+  });
   for (const r of registry.list()) {
-    const v = uiViewOf(registry, r, builds, userLayout, downloadFolders, platform, placedOf);
+    const v = uiViewOf(forPlugin(r.id), r, builds, userLayout, downloadFolders, platform, placedOf);
     if (v !== undefined) out.push(v);
   }
   return out;

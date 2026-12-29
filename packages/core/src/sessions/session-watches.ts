@@ -17,6 +17,7 @@ import { sessionMotion, type SessionView } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { Unsubscribe } from "../contracts/common";
 import type { DeliveredInput, TurnEnd } from "../contracts/session-host";
+import { sessionFileStem } from "./ids";
 
 export const HEARD_MAX = 20;
 /** How long a question or a card stands open before it is told; the same minute after which a bot hears that its agent waits for the person. */
@@ -305,7 +306,9 @@ export class SessionWatches implements IdleNotices {
     const key = `${asking} ${n.session}`;
     if (this.#telling.has(key)) return;
     this.#telling.add(key);
-    const text = `${this.#nameOf(n.session, v)} ${t.how}. This is the one notice you asked for with notifyWhenIdle.`, deliveryId = `idle-${n.session}-${n.at}`.slice(0, 128);
+    const text = `${this.#nameOf(n.session, v)} ${t.how}. This is the one notice you asked for with notifyWhenIdle.`;
+    // Keep the entire request time: two notices about a long id must remain distinct.
+    const full = `idle-${n.session}-${n.at}`, deliveryId = full.length <= 128 ? full : `idle-${sessionFileStem(n.session)}-${n.at}`;
     try {
       // (A bot's conversation that runs on another environment by now takes the engine's word there, which has no other form over the link.)
       await this.o.host.deliver(asking, this.#here(asking) ? { from: "task", task: `session:${n.session}`, status: t.status, label: NOTICE_LABEL, text, depth: n.depth, deliveryId } : { from: "notice", label: NOTICE_LABEL, text, deliveryId });

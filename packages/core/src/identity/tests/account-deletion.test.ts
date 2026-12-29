@@ -138,9 +138,9 @@ describe("deleting the account", () => {
   test("half done: the service accepted but this environment stopped before its own part; the next start finishes it here and sends nothing", async () => {
     const s = stack();
     const studio = await device(s, "Studio");
-    s.service.pendingOnDelete = ["sign-in"];
+    s.service.pendingOnDelete = ["cloud", "sign-in"];
     const sub = (await studio.account.accountId())!;
-    await studio.account.deleteAccount();
+    expect((await studio.account.deleteAccount()).pending).toEqual(["cloud", "sign-in"]);
     await studio.account.setDeletionMark({ account: sub, askedAt: Date.now(), answeredAt: Date.now() });
     const asked = s.service.deleteCalls;
     const out = await resumeAccountDeletion({ home: studio.home, account: studio.account, registry: studio.registry, clock });

@@ -35,6 +35,7 @@
 //! Hooks the other lanes fill (the sidecar holds the device key): lane C's fence wraps how the core spawns it (it needs
 //! only UDP, its stdin and stdout); lane M signs the binary and ships it beside the core.
 
+mod batches;
 mod bbr;
 
 use std::{
@@ -304,6 +305,19 @@ fn paths_detail(conn: &Connection) -> Vec<Value> {
         .collect()
 }
 
+/// How every connection of this endpoint sends and receives.
+fn transport(congestion: &str) -> iroh::endpoint::QuicTransportConfig {
+    let tc = iroh::endpoint::QuicTransportConfig::builder()
+        .stream_receive_window(VarInt::from_u32(QUIC_STREAM_WINDOW))
+        .receive_window(VarInt::from_u32(QUIC_CONN_WINDOW))
+        .send_window(QUIC_SEND_WINDOW);
+    if congestion != "bbr" {
+        // For a comparison only (live gate 1): noq's own controller, whose batches nobody watches.
+        return tc.build();
+    }
+    tc.congestion_controller_factory(Arc::new(batches::Watching(Arc::new(bbr::BbrConfig::default())))).build()
+}
+
 impl Sidecar {
     async fn bind(init: &Value, out: mpsc::UnboundedSender<Out>, out_bytes: Arc<AtomicUsize>) -> Result<Arc<Self>> {
         let seed = unhex32(init["seed"].as_str().ok_or_else(|| anyhow!("init needs the seed"))?)?;
@@ -319,13 +333,6 @@ impl Sidecar {
             Some("cubic") => "cubic",
             Some(other) => bail!("unknown congestion controller {other}"),
         };
-        let mut tc = iroh::endpoint::QuicTransportConfig::builder()
-            .stream_receive_window(VarInt::from_u32(QUIC_STREAM_WINDOW))
-            .receive_window(VarInt::from_u32(QUIC_CONN_WINDOW))
-            .send_window(QUIC_SEND_WINDOW);
-        if congestion == "bbr" {
-            tc = tc.congestion_controller_factory(Arc::new(bbr::BbrConfig::default()));
-        }
         let relay_mode = match &init["relay"] {
             Value::String(s) if s == "disabled" => iroh::RelayMode::Disabled,
             Value::String(s) if s == "default" || s.is_empty() => iroh::RelayMode::Default,
@@ -335,7 +342,7 @@ impl Sidecar {
             }
             _ => iroh::RelayMode::Default,
         };
-        let transport = tc.build();
+        let transport = transport(congestion);
         let builder = || {
             iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
                 .secret_key(secret.clone())
@@ -1035,3 +1042,6 @@ async fn main() -> Result<()> {
     drop(writer);
     std::process::exit(0);
 }
+
+#[cfg(test)]
+mod hop;

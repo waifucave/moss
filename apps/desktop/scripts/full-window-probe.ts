@@ -16,6 +16,7 @@ import { serveFeed } from "../../../scripts/acceptance/feed-update-step";
 import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
 import { writeFeed } from "../../../scripts/acceptance/update-row-step";
 import { languageScenes } from "./language-scenes";
+import { placeWindow } from "./real-window";
 import { startWalkModel, type Call, type Turn } from "./walk-model";
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
@@ -193,13 +194,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   say(`desktop: ${(set.stdout + set.stderr).trim()}`);
   /** The system moves and sizes it, as a person's drag does. */
   const fill = async () => {
-    const sized = spawnSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
-    set frontmost to true
-    set position of window 1 to {0, 33}
-    set size of window 1 to {${W}, ${H}}
-    return (name of every window) & (position of window 1) & (size of window 1)
-  end tell`], { encoding: "utf8", timeout: 30_000 });
-    say(`the window's place: ${(sized.stdout + sized.stderr).trim()}`);
+    say(`the window's place: ${await placeWindow({ x: 0, y: 33, w: W, h: H })}`);
     await sleep(1_500);
     const now = await place();
     say(`window ${J(now)}`);
@@ -270,6 +265,33 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await end();
   say(`the sidebar: ${await page<string>("[...document.querySelectorAll('.cl-sidebar__project-name, .cl-sidebar__agent .cl-sidebar__title')].map((e) => e.innerText).join(' | ')")}`);
 
+  if (ONLY.includes("text-size")) await scene("text-size", 1_800_000, async () => (await import("./text-size-scene")).textSizeScene({
+    cdp, rpc, press, doc, docs, key, point, page, end, until, say, out: OUT, home: userHome,
+    open: () => open(work),
+    card: async () => {
+      const id = await start(tower);
+      await rpc.request("session.setLevel", { id, level: "ask" });
+      await send(id, "please put a reading list in my home folder");
+      await open(id);
+    },
+    ask: async () => {
+      const id = await start(tower);
+      await send(id, "which day should the story hour be?");
+      await open(id);
+    },
+  }));
+  let asked: string | undefined;
+  if (ONLY.includes("card-ground")) await scene("card-ground", 1_200_000, async () => (await import("./card-ground-scene")).cardGroundScene({
+    cdp, rpc, press, doc, docs, key, point, page, until, say, out: OUT,
+    card: async () => {
+      // The one before is ended with its card: the app would lay its own card for it over the window.
+      if (asked !== undefined) await rpc.request("session.interrupt", { id: asked });
+      const id = asked = await start(tower);
+      await rpc.request("session.setLevel", { id, level: "ask" });
+      await send(id, "please put a reading list in my home folder");
+      await open(id);
+    },
+  }));
   if (ONLY.includes("window-languages")) {
     await scene("window-languages", 180_000, async () => {
       const frame = await until("the window root", 15_000, async () => (await docs()).find(d => d.url === "moss-core://app/"));

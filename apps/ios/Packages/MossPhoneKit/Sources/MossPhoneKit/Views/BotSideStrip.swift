@@ -9,6 +9,7 @@ struct BotSideStrip: View {
     enum Entry: String, CaseIterable, Identifiable {
         case screen = "Screen", files = "Library", agents = "Agents", routines = "Routines", environment = "Computer", plugins = "Plugins"
         var id: String { rawValue }
+        var title: String { self == .environment ? phoneText("Environment") : phoneText(rawValue) }
         var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
@@ -55,7 +56,7 @@ struct BotSideStrip: View {
                             Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 36, height: 44).contentShape(.rect) }
                                 .sideRow(phoneText("All files"), id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.name ?? (entry == .screen ? BotScreenPage.title(bot) : phoneText(entry.rawValue))).font(.headline).fadesWhenLong(wrapLines: 1).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.name ?? (entry == .screen ? BotScreenPage.title(bot) : entry.title)).font(.headline).fadesWhenLong(wrapLines: 1).accessibilityAddTraits(.isHeader)
                         if let looks, wideScreen {
                             Text(verbatim: [looks.title, looks.address].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1).padding(.leading, 14)
                             if looks.live {
@@ -95,10 +96,10 @@ struct BotSideStrip: View {
         VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
             ForEach(Entry.allCases) { item in
                 Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
-                    label(item.icon, phoneText(item.rawValue))
+                    label(item.icon, item.title)
                         .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                 }
-                .sideRow(phoneText(item.rawValue), id: "side-" + item.rawValue, selected: entry == item)
+                .sideRow(item.title, id: "side-" + item.rawValue, selected: entry == item)
             }
             // The other app, under the bot's own places: the small arrow says that it leaves this one.
             OpensMossCode { label(.code, "MOSS Code", leaves: true) }

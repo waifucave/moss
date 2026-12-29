@@ -26,7 +26,7 @@ function engine(o: { silentAt: number; clearedAt?: number; endsAt: number; platf
 
 for (const platform of ["darwin", "linux", "win32"] as const) test(`an engine that answers no more and still closes its stores is waited for (${platform})`, async () => {
   const e = engine({ silentAt: 0, clearedAt: 1_000, endsAt: 1_200, platform });
-  await engineGone(e.deps);
+  expect(await engineGone(e.deps)).toBe(true);
   expect([e.at(), e.said]).toEqual([1_250, []]);
 });
 
@@ -40,10 +40,10 @@ test("an engine that has ended isn't waited for, whether its name is still there
 
 test("one that never ends doesn't hold the install for ever, and the log says what it did", async () => {
   const closing = engine({ silentAt: 500, endsAt: Infinity }), answering = engine({ silentAt: Infinity, endsAt: Infinity });
-  await engineGone(closing.deps);
-  await engineGone(answering.deps);
-  expect([closing.at(), closing.said]).toEqual([15_000, ["updater: the engine was still closing after 15 s; installing anyway"]]);
-  expect([answering.at(), answering.said]).toEqual([15_000, ["updater: the engine was still answering after 15 s; installing anyway"]]);
+  expect(await engineGone(closing.deps)).toBe(false);
+  expect(await engineGone(answering.deps)).toBe(false);
+  expect([closing.at(), closing.said]).toEqual([15_000, ["updater: the engine was still closing after 15 s; update deferred"]]);
+  expect([answering.at(), answering.said]).toEqual([15_000, ["updater: the engine was still answering after 15 s; update deferred"]]);
 });
 
 test("a real process is asked about, never signalled", async () => {

@@ -110,7 +110,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // Tabs this panel closed: a late report about one never brings it back.
   const closed = useRef(new Set<string>());
   // The list request in flight, so a late answer is dropped, and what the watch reported while it was out.
-  const load = useRef({ n: 0, open: false, buffered: [] as TabView[] });
+  const load = useRef({ n: 0, open: false, buffered: [] as (TabView | string)[] });
 
   const refresh = useCallback(async () => {
     if (!api) return;
@@ -120,7 +120,11 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     try {
       const list = await api.tabs({ owner });
       if (mine !== load.current.n) return;
-      setTabs(load.current.buffered.reduce(upsert, list));
+      // Replay removals in order too: the snapshot may predate a close, or an earlier update
+      // buffered for the same page. Neither should put an already closed page back on screen.
+      setTabs(load.current.buffered.reduce<TabView[]>((all, change) =>
+        typeof change === "string" ? all.filter((t) => t.id !== change) : upsert(all, change), list)
+        .filter((t) => !closed.current.has(t.id)));
       setLoaded(true);
     } catch (e) {
       if (mine === load.current.n) setError(describe(S.failed.tabs, e));
@@ -142,6 +146,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     closed.current.clear();
     const unwatch = api.watch((change) => {
       if (change.type === "closed") {
+        if (load.current.open) load.current.buffered.push(change.id);
         // A tab gone (closed here, by the page or by its bot): out of the row.
         setTabs((cur) => cur.filter((t) => t.id !== change.id));
         setDevices((cur) => withoutKey(cur, change.id));

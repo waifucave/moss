@@ -770,6 +770,22 @@ describe("MOSS connections (C-M1)", () => {
     app.close();
   });
 
+  for (const surface of ["moss", "code"] as const) test(`an accepted update from ${surface} stops the engine even while the host owns the screen`, async () => {
+    let allowed = false;
+    const b = await boot({ acceptUpdateExit: () => allowed });
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken, { surface });
+    b.moss.hostScreen(true);
+    expect(b.pair.status().appConnected).toBe(false);
+    expect((await app.request("pair.exiting", { reason: "update" })).error.code).toBe(ERR.RETRY);
+    expect(b.stops).toEqual([]);
+    allowed = true;
+    expect((await app.request("pair.exiting", { reason: "update" })).result).toEqual({ ok: true });
+    app.close();
+    expect(b.stops).toEqual(["update, no app connected"]);
+    expect(b.quits).toEqual([]);
+  });
+
   test("the pair: an app gone without pair.exiting is a crash, restarted", async () => {
     const b = await boot();
     const app = await Client.connect(b.socketPath);
