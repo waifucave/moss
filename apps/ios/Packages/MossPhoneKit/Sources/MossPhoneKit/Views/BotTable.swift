@@ -111,7 +111,7 @@ struct BotTableWords: Hashable {
 }
 
 /// The columns of one table at one text size and room. Measured once: a table is drawn again as it moves.
-private final class TableMeasure {
+final class TableMeasure {
     let widths: [CGFloat]
     private final class Key: NSObject {
         let words: BotTableWords, size: DynamicTypeSize, room: CGFloat, view: CGFloat
@@ -139,7 +139,9 @@ private final class TableMeasure {
                 if let formula = run[ReplyFormulaKey.self], let drawing = FormulaDrawing.of(formula, letters: base.pointSize, dark: false) { sum += drawing.image.size.width; continue }
                 let how = run.inlinePresentationIntent ?? [], size = run.swiftUI.font == nil ? base.pointSize : small.pointSize
                 let strong = how.contains(.stronglyEmphasized) ? UIFont.Weight.bold : weight
-                let font = how.contains(.code) ? UIFont.monospacedSystemFont(ofSize: size, weight: strong) : strong == .regular ? base.withSize(size) : UIFont.systemFont(ofSize: size, weight: strong)
+                // The figures of a cell are all of one width, in every weight.
+                let set = base === digits ? UIFont.monospacedDigitSystemFont(ofSize: size, weight: strong) : UIFont.systemFont(ofSize: size, weight: strong)
+                let font = how.contains(.code) ? UIFont.monospacedSystemFont(ofSize: size, weight: strong) : strong == .regular ? base.withSize(size) : set
                 sum += (String(text[run.range].characters) as NSString).size(withAttributes: [.font: font]).width
             }
             return sum == 0 ? 0 : ceil(sum) + 2
