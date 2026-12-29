@@ -743,6 +743,7 @@ deletion/session-files.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 deletion/tombstones.ts | statSync | 1 | NOT YET JUDGED (LS)
 dev-copy.ts | statSync | 1 | kept sync: once at start, on the engine's own program file
 devices/json-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+devices/new-key.ts | rmSync | 1 | kept sync: one small file in MOSS's own devices folder, once at the start after a new key was made, before anything is served
 devices/terminal-changes.ts | existsSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | readFileSync | 1 | NOT YET JUDGED (LS)

@@ -71,10 +71,8 @@ async function daemon(net: MemoryNetwork, name: string, o: { hs?: FakeHandshake;
     d.links = await startDeviceLinks({
       home: d.home, store: d.store, clock, self: { name, kind: d.kind, ...(o.app ? { app: o.app } : {}) }, wire: (k) => {
         const endpoint = net.endpoint(k.publicKey), dial = endpoint.dial.bind(endpoint);
-        endpoint.dial = async (target, opts) => {
-          if (d.pairsOnly === true && opts.alpn === ALPN_LINK) throw new WireOffline("no link yet");
-          return dial(target, opts);
-        };
+        // (The endpoint's own promise, passed on as it is: a second one round it leaves a dial that fails without its reader for a moment.)
+        endpoint.dial = (target, opts) => (d.pairsOnly === true && opts.alpn === ALPN_LINK ? Promise.reject(new WireOffline("no link yet")) : dial(target, opts));
         return endpoint;
       },
       ...(d.hs ? { handshake: new HandshakeClient({ baseUrl: d.hs.url, clock }) } : {}),

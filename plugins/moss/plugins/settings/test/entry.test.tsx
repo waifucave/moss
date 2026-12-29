@@ -7,7 +7,6 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
 import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
 import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
-import { PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE } from "../../../../../packages/protocol/src/devices";
 import { PAIRING_REMOVALS, S } from "../client/strings";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
@@ -667,7 +666,7 @@ describe("settings on the runtime", () => {
   });
 
   test("Devices: a pairing with an environment that was removed says what happens next, whether the engine refuses it or it ends", async () => {
-    expect(PAIRING_REMOVALS).toEqual({ newKey: PAIRING_NEW_KEY, removedThere: PAIRING_REMOVED_THERE, otherRemoved: PAIRING_OTHER_REMOVED });
+    // (That they are the engine's own sentences: apps/moss/test/ma2-pages.test.tsx.)
     const { core } = await mount({ section: "devices" });
     for (const said of Object.values(PAIRING_REMOVALS)) {
       fireEvent.click(screen.getByRole("button", { name: "Show a code" }));
