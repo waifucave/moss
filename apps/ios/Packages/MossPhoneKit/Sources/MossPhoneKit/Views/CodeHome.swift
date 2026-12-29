@@ -294,8 +294,7 @@ struct CodeHome: View {
         await sessions.load()
         guard await client.pairedComputer?.id == host.id else { return }
         guard !Task.isCancelled else { return }
-        guard let row = sessions.sessions.first(where: { $0.id == id }) else { return model.missing(listRead: !sessions.loadFailed, asked: asked) }
-        model.found()
+        guard let row = model.listed(id, in: sessions, asked: asked) else { return }
         if let choice = model.permission {
             do {
                 let result = try await client.setSessionLevel(session: id, level: choice.level, confirmed: choice.needsConfirmation)

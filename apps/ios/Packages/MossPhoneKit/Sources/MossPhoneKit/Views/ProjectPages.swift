@@ -78,6 +78,8 @@ struct ProjectHome: View {
     @State private var move: SessionRow?
     @State private var busy = false
     @State private var error: String?
+    /// The message to all of them waits for its project over a step back; on its way it is not waiting.
+    private var keptPlace: String { "tell:" + id }
     var body: some View {
         List {
             if let page {
@@ -155,11 +157,17 @@ struct ProjectHome: View {
             }
             Section("Message all active sessions") {
                 TextField("Message", text: $draft, axis: .vertical).lineLimit(2...8).accessibilityIdentifier("project-message")
-                    .disabled(busy).onChange(of: draft) { _, _ in sendingID = UUID().uuidString }
+                    .disabled(busy).onChange(of: draft) { _, now in sendingID = UUID().uuidString; sessions.unsent[keptPlace] = now.isEmpty ? nil : now }
+                    .onAppear { if draft.isEmpty { draft = sessions.unsent[keptPlace] ?? "" } }
                 Button("Send to all sessions") {
                     let text = draft, key = sendingID
+                    sessions.unsent[keptPlace] = nil
                     perform {
-                        report = try await client.tellMembers(id, words: text, message: key)
+                        do { report = try await client.tellMembers(id, words: text, message: key) }
+                        catch {
+                            if sessions.unsent[keptPlace] == nil { sessions.unsent[keptPlace] = text }
+                            throw error
+                        }
                         draft = ""
                     }
                 }.disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || page.project.offline == true)

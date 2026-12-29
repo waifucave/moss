@@ -44,7 +44,7 @@ struct RepositorySection: View {
                                 if let url = URL(string: pull.url), url.scheme?.lowercased() == "https" {
                                     Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url)
                                 } else { Text(Sealed.visible(pull.title)) }
-                                Text([phoneText(pull.state.capitalized), pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
+                                Text([Self.stateWords(pull.state), pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(Theme.subtle)
                                 if let counts = pull.counts {
                                     Text(phoneText("{0} of {1} checks finished · {2} failed", counts.done, counts.total, counts.failed)).font(.footnote)
@@ -87,6 +87,9 @@ struct RepositorySection: View {
         } message: { _ in Text("The pull request stays open on GitHub.") }
         .alert("Couldn’t remove the link", isPresented: $failed) { Button("OK") {} }
     }
+
+    /// A pull request's state. "Open" has words of its own: the shared table's "Open" is the verb of a button.
+    static func stateWords(_ state: String) -> String { state == "open" ? phoneText("Still open") : phoneText(state.capitalized) }
 }
 
 private struct BranchPicker: View {
@@ -98,6 +101,8 @@ private struct BranchPicker: View {
     @State private var name = ""
     @State private var busy = false
     @State private var failed = false
+    /// The environment's own sentence for why it didn't switch; an older one sends none.
+    @State private var why: String?
     var body: some View {
         List {
             if let current = list.current {
@@ -120,7 +125,7 @@ private struct BranchPicker: View {
             }
         }
         .disabled(busy).navigationTitle("Branches")
-        .alert("Couldn’t switch branches", isPresented: $failed) { Button("OK") {} } message: { Text("Check your changes and wait for work in this folder to finish.") }
+        .alert("Couldn’t switch branches", isPresented: $failed) { Button("OK") {} } message: { Text(why ?? phoneText("Check your changes and wait for work in this folder to finish.")) }
     }
     private func choose(_ branch: String, create: Bool) {
         busy = true
@@ -129,7 +134,7 @@ private struct BranchPicker: View {
             do {
                 try await sessions.repository.repositoryAction(session, .branch(branch, create: create))
                 revision += 1; dismiss()
-            } catch { failed = true }
+            } catch { why = (error as? EnvironmentRefused)?.words; failed = true }
         }
     }
 }
@@ -146,6 +151,7 @@ private struct CreatePull: View {
     @State private var draft = false
     @State private var busy = false
     @State private var failed = false
+    @State private var why: String?
     var body: some View {
         NavigationStack {
             Form {
@@ -165,7 +171,7 @@ private struct CreatePull: View {
                         do {
                             try await sessions.repository.repositoryAction(session, .createPR(title: title.isEmpty ? nil : title, body: words, base: base.isEmpty ? nil : base, draft: draft))
                             revision += 1; dismiss()
-                        } catch { failed = true }
+                        } catch { why = (error as? EnvironmentRefused)?.words; failed = true }
                     }
                 }.disabled(title.utf16.count > 300 || words.utf16.count > 20000 || base.utf16.count > 256)
             }
@@ -173,7 +179,7 @@ private struct CreatePull: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
             // A swipe over words already written keeps the page; Cancel lets them go.
             .interactiveDismissDisabled(busy || !title.isEmpty || !words.isEmpty || !base.isEmpty)
-            .alert("Couldn’t confirm creation", isPresented: $failed) { Button("OK") {} } message: { Text("Check GitHub before trying again.") }
+            .alert("Couldn’t confirm creation", isPresented: $failed) { Button("OK") {} } message: { Text(why ?? phoneText("Check GitHub before trying again.")) }
         }.tint(.primary)
     }
 }
@@ -189,6 +195,7 @@ private struct RestoreFiles: View {
     @State private var confirm = false
     @State private var busy = false
     @State private var count: Int?
+    @State private var why: String?
     var body: some View {
         List {
             if let count { Text(phoneText("Restored {0} files", count)) }
@@ -213,17 +220,17 @@ private struct RestoreFiles: View {
                                 do {
                                     try await sessions.repository.repositoryAction(session, .restore(point: point.id, now: preview.now))
                                     count = preview.total; revision += 1
-                                } catch { self.preview = nil; failed = true }
+                                } catch { why = (error as? EnvironmentRefused)?.words; self.preview = nil; failed = true }
                             }
                         }
                     } message: { Text("This replaces the listed files and removes new ones. The conversation and commits stay.") }
-            } else if failed { Text("Couldn’t restore. Open the preview again to check the latest changes.") }
+            } else if failed { Text(why ?? phoneText("Couldn’t restore. Open the preview again to check the latest changes.")) }
             else { ProgressView() }
         }
         .navigationTitle("Before this message")
         .task {
             do { preview = try await sessions.repository.restorePreview(session, point: point.id) }
-            catch { failed = !Task.isCancelled }
+            catch { why = (error as? EnvironmentRefused)?.words; failed = !Task.isCancelled }
         }
     }
 }

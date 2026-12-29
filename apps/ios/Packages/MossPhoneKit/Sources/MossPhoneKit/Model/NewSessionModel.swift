@@ -47,12 +47,15 @@ public final class NewSessionModel {
         guard next != environment, !starting, pendingID == nil else { return }
         environment = next
         errorText = nil; typedFolder = ""; pickedFolder = nil
+        // The one before's folders are not this one's, also while it is being read.
+        folders = []
         await load()
     }
     /// A new session in this one's folder, on its environment, or a new chat there.
     func beside(_ row: SessionRow, linked: String?) async {
         begin(chat: row.chat)
         environment = row.computer == linked ? nil : row.computer
+        folders = []
         if !row.chat { typedFolder = ""; pickedFolder = row.root }
         await load()
     }
@@ -95,6 +98,12 @@ public final class NewSessionModel {
         else if asked { pendingID = nil; errorText = "That session isn't there any more." }
     }
     func found() { errorText = nil }
+    /// The row of the one just made, in the list just read; none: it is said why.
+    func listed(_ id: String, in sessions: SessionsListModel, asked: Bool) -> SessionRow? {
+        let row = sessions.sessions.first { $0.id == id }
+        if row == nil { missing(listRead: !sessions.loadFailed, asked: asked) } else { found() }
+        return row
+    }
     func levelFailed() {
         errorText = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent."
     }
@@ -218,18 +227,20 @@ public final class NewSessionModel {
             resetCheckout()
             return id
         } catch StartError.folderRefused {
-            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(place)." : "That folder can't be used. Choose one of your own, not MOSS's."
+            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? phoneText("Choose a folder inside your home on {0}.", place) : "That folder can't be used. Choose one of your own, not MOSS's."
         } catch is MayHaveReached {
-            errorText = creatingProject ? "Your environment didn't answer, so the project may have started. Check Projects before trying again." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
+            errorText = creatingProject ? "Your environment didn't answer, so the project may have started. Check Projects before trying again."
+                : chat ? "Your environment didn't answer, so the chat may have started. Check your chats before trying again."
+                : "Your environment didn't answer, so the session may have started. Check your sessions before trying again."
         } catch StartError.notInstalled {
-            errorText = "That agent isn't installed on \(place)."
+            errorText = phoneText("That agent isn't installed on {0}.", place)
         } catch let refused as EnvironmentRefused {
             errorText = refused.words
         } catch let made as StartedElsewhere {
             errorText = nil; note = made.words; pendingID = made.session
         } catch {
             errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment."
-                : "Can't reach \(place). Nothing was started."
+                : phoneText("Can't reach {0}. Nothing was started.", place)
         }
         return nil
     }

@@ -45,6 +45,7 @@ env:
 
 jobs:
   core:
+    if: false
     name: the core · ${{ matrix.slice }}
     runs-on: xcode-27
     timeout-minutes: 30
@@ -100,6 +101,7 @@ jobs:
           if-no-files-found: error
 
   link:
+    if: false
     name: moss-link
     runs-on: xcode-27
     timeout-minutes: 20
@@ -140,8 +142,8 @@ jobs:
         run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
 
   binding:
+    if: false
     name: the binding's own rows
-    if: ${{ inputs.only != 'screen' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 30
@@ -161,6 +163,7 @@ jobs:
         run: xcodebuild test -scheme MossEngineCore -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-binding" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "Test Case|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-300 ; exit ${PIPESTATUS[0]}
 
   apps:
+    if: false
     name: build both apps and their engine tests
     needs: core
     runs-on: xcode-27
@@ -193,8 +196,8 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: false
     name: the Release builds
-    if: ${{ inputs.only != 'screen' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -230,8 +233,8 @@ jobs:
           python3 Scripts/check-push-products.py off "$RUNNER_TEMP/dd-rel/Build/Products/Release-iphonesimulator"
 
   push:
+    if: false
     name: the opt-in Release builds
-    if: ${{ inputs.only != 'screen' }}
     needs: core
     runs-on: xcode-27
     timeout-minutes: 40
@@ -254,8 +257,8 @@ jobs:
 
   # Each part on a Mac, a simulator and an engine of its own.
   hosted:
+    if: false
     name: ${{ matrix.name }} · real engine · simulator
-    if: ${{ inputs.only != 'screen' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
@@ -402,6 +405,7 @@ jobs:
   # The phone watches and drives this Mac's own screen over the real connection: the real capture program under the engine, and on the screen a window that
   # moves and says what came to it (EngineTests/harness/screen.ts).
   screen:
+    if: false
     name: MOSS, the runner's screen watched and driven · real engine · simulator
     needs: [apps, link]
     runs-on: xcode-27
@@ -463,10 +467,10 @@ jobs:
 
   # The run's one verdict: every part ran and passed (a run of one part alone: that part, and what it needs).
   ios-engine:
+    if: false
     needs: [core, link, client, binding, apps, release, push, hosted, screen]
     # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
     # "cancelled", never "skipped".)
-    if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

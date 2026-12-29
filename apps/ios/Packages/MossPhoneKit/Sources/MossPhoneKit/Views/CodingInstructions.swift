@@ -38,7 +38,18 @@ struct CodingInstructions: View {
 }
 
 /// Words not saved yet, by environment and file: the page may be left by a step back or a swipe.
-@MainActor private enum Unsaved { static var kept: [String: (from: String, draft: String)] = [:] }
+@MainActor enum UnsavedInstructions {
+    private static var kept: [String: (from: String, draft: String)] = [:]
+    /// What the box holds as the file is opened: the person's own words while some wait, and whether the file changed under them.
+    static func open(_ place: String, file: String) -> (draft: String, changed: Bool) {
+        guard let waiting = kept[place], waiting.draft != file else { kept[place] = nil; return (file, false) }
+        return (waiting.draft, waiting.from != file)
+    }
+    static func wrote(_ place: String, file: String, draft: String) {
+        kept[place] = draft == file ? nil : (kept[place]?.from ?? file, draft)
+    }
+    static func forget(_ place: String) { kept[place] = nil }
+}
 
 private struct TextEditorPage: View {
     let client: EngineClient
@@ -51,6 +62,7 @@ private struct TextEditorPage: View {
     @State private var busy = false
     @State private var removing = false
     @State private var place: String?
+    @State private var changed = false
     var body: some View {
         Form {
             if let original {
@@ -58,8 +70,10 @@ private struct TextEditorPage: View {
                     TextEditor(text: $draft).frame(minHeight: 230).autocorrectionDisabled().textInputAutocapitalization(.never)
                     Button("Save") { save(draft) }.disabled(draft == original || draft.utf16.count > 65_536)
                 } footer: {
-                    Text(draft.utf16.count > 65_536 ? phoneText("This text is too long to save here.") : phoneText("Changes apply from the next message."))
+                    Text(draft.utf16.count > 65_536 ? phoneText("This text is too long to save here.")
+                        : changed ? phoneText("This file changed since you wrote this. Saving replaces it with your words.") : phoneText("Changes apply from the next message."))
                 }
+                if changed { Button("Discard my changes", role: .destructive) { draft = original; changed = false } }
                 if note != nil { Button("Remove note", role: .destructive) { removing = true } }
             } else if error == nil { ProgressView() }
             if let error { Text(error) }
@@ -67,7 +81,7 @@ private struct TextEditorPage: View {
         .navigationTitle(Sealed.visible(title)).navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
         .onChange(of: draft) { _, now in
-            if let place, let original { Unsaved.kept[place] = now == original ? nil : (original, now) }
+            if let place, let original { UnsavedInstructions.wrote(place, file: original, draft: now) }
         }
         .task {
             do {
@@ -75,9 +89,8 @@ private struct TextEditorPage: View {
                 let text = try await client.instructionText(project: project, note: note)
                 if !Task.isCancelled {
                     let key = [host ?? "", project ?? "", note ?? ""].joined(separator: "\n")
-                    // Only over the text they were written from: a file changed meanwhile is read as it is now.
-                    let waiting = Unsaved.kept[key].flatMap { $0.from == text ? $0.draft : nil }
-                    original = text; draft = waiting ?? text; place = key
+                    let opened = UnsavedInstructions.open(key, file: text)
+                    original = text; draft = opened.draft; changed = opened.changed; place = key
                 }
             } catch { if !Task.isCancelled { self.error = phoneText("Couldn’t read this file.") } }
         }
@@ -93,7 +106,7 @@ private struct TextEditorPage: View {
             defer { busy = false }
             do {
                 try await client.saveInstructions(project: project, note: note, text: value)
-                if let place { Unsaved.kept[place] = nil }
+                if let place { UnsavedInstructions.forget(place) }
                 place = nil
                 dismiss()
             }
