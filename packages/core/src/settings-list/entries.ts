@@ -19,7 +19,7 @@ import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
-import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
+import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, type InternalJobRole } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
 import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
@@ -76,7 +76,18 @@ export function localFilesChoices(s: ModelFilesState, off = false): { value: str
   }
 }
 
+export const JOB_MODELS = [
+  ["model.titles", "titles.model", "Conversation titles", "Conversation title effort"],
+  ["model.reviewer", "reviewer.model", "Command safety check", "Command safety check effort"],
+  ["model.dream", "pins.dream", "Memory upkeep", "Memory upkeep effort"],
+  ["model.cleaner", "pins.cleaner", "Session cleanup", "Session cleanup effort"],
+] as const;
+
 export interface SettingsSources {
+  jobs?: {
+    get(role: InternalJobRole): { model: string | null; explicit: boolean; effort: string | null; efforts: string[] | null; permitted: { models: string[] }[] };
+    set(role: InternalJobRole, model?: string | null, effort?: string | null): void;
+  };
   telemetry?: Reporting;
   alerts?: {
     ready(): boolean;
@@ -294,14 +305,19 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  // Keep the catalogue out of the list snapshot. Long choices are read only when opened.
+  const jobs = s.jobs && JOB_MODELS.map(([id, role, title, effortTitle]) => {
+    const { model, explicit, effort, efforts } = s.jobs!.get(role);
+    return { id, role, title, effortTitle, model, explicit, effort, efforts };
+  });
+  return { self, jobs, browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "jobs" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -426,6 +442,19 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
     await s.call("models.setDefault", { model: value });
   });
+
+  for (const { id, role, title, effortTitle, model, explicit, effort, efforts } of state.jobs ?? []) {
+    const safety = role === "reviewer.model";
+    const common = { section: "models", apps: BOTH, kind: "choice", belongs: "person", rule: "open" } as const;
+    put({ ...common, id, title, choicesFrom: id, value: explicit || safety ? model : "auto" }, async value => {
+      if (typeof value !== "string" || !value.trim() || (safety && value === "auto")) throw new ContractError("invalid", "Choose a model.");
+      s.jobs!.set(role, value === "auto" ? null : value);
+    });
+    const choices = [{ value: "default", title: "Default effort" }, ...(efforts ?? []).map(value => ({ value, title: value }))];
+    put({ ...common, id: id + ".effort", title: effortTitle, choices, value: effort ?? "default" }, async value => {
+      s.jobs!.set(role, undefined, value === "default" ? null : String(value));
+    });
+  }
 
   const own = state.localModel;
   if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {

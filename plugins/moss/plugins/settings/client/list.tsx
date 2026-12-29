@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
-import { modelWords, refusal } from "./listed-words";
+import { label, modelWords, refusal } from "./listed-words";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
@@ -62,7 +62,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   useEffect(() => {
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices); setMore(c.more === true); } }, () => { if (live) setAll([]); });
+    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && entry.choicesFrom?.startsWith("model.") ? { ...row, title: label(row.title) } : row)); setMore(c.more === true); } }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";

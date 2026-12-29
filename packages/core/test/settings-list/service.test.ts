@@ -889,6 +889,32 @@ function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOri
 }
 
 describe("Settings from the conversation", () => {
+  test("job models and effort are on both Models pages, with the command check on a card", async () => {
+    const { w, set, cards, call, approve } = conversation();
+    const writes: unknown[] = [];
+    w.sources.jobs = {
+      get: () => ({ model: null, explicit: false, effort: null, efforts: ["low", "high"], permitted: [{ models: ["anthropic/claude-x"] }] }),
+      set: (...args) => { writes.push(args); },
+    };
+    const rows = (await w.list.list(app, "Studio"))[0]!.entries;
+    for (const id of ["model.titles", "model.reviewer", "model.dream", "model.cleaner"]) {
+      expect(rows.find(e => e.id === id)).toMatchObject({ section: "models", apps: ["moss", "moss-code"] });
+      expect((await call("SettingsGet", { id })).text).toContain("Claude X");
+      expect(rows.find(e => e.id === id + ".effort")?.choices?.map(c => c.value)).toEqual(["default", "low", "high"]);
+    }
+    expect((await set("model.titles", "anthropic/claude-x")).isError).toBe(false);
+    expect((await set("model.dream.effort", "low")).isError).toBe(false);
+    expect(cards).toHaveLength(0);
+    expect((await set("model.reviewer", "anthropic/claude-x")).isError).toBe(true);
+    expect((await set("model.reviewer.effort", "high")).isError).toBe(true);
+    expect(cards).toHaveLength(2);
+    approve();
+    expect((await set("model.reviewer", "anthropic/claude-x")).isError).toBe(false);
+    for (const value of ["", null, " "]) {
+      await expect(w.list.set(app, { computer: "Studio", id: "model.reviewer", value })).rejects.toThrow();
+    }
+    expect(writes).toEqual([["titles.model", "anthropic/claude-x"], ["pins.dream", undefined, "low"], ["reviewer.model", "anthropic/claude-x"]]);
+  });
   test("only the default record or a grant offers settings", () => {
     expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
     expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);

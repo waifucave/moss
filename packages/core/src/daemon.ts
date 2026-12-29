@@ -334,7 +334,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { explicitInternalRolePin, internalRoleEffectiveTag, roleEffortFor, modelRoleInfo, setModelRole, clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -505,7 +505,7 @@ import { helperAppPresent } from "./computer-use/helper-client";
 import { PlanWindowReports } from "./usage/codex-windows";
 import { createUsageService, type UsageInjection, type UsageSources } from "./usage/wiring";
 import type { MossApprovalBroker } from "./approvals/broker";
-import { rowForTag } from "./runtime-sdk/provider-selection";
+import { effortVocabularyFor, rowForTag } from "./runtime-sdk/provider-selection";
 import { botKeyPresence, type BotKeyPresence } from "./bots/key-presence";
 import type { WakeRegistry } from "./computer-use/wakes/registry";
 import { BrowserHostServer, type BrowserHostVerifier } from "./computer-use/browser/extension/host-server";
@@ -4576,6 +4576,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     appearance: () => partsRegistry === undefined ? [] : appearancePlugins(partsRegistry.registry),
     defaultModel: () => modelsDeps.defaultModel?.(),
+    jobs: {
+      get: role => {
+        const snapshot = internalRouter?.view.snapshot();
+        const model = internalRoleEffectiveTag(settings, role, snapshot);
+        return {
+          model, explicit: explicitInternalRolePin(settings, role) !== undefined,
+          effort: roleEffortFor(settings, role) ?? null, efforts: model ? effortVocabularyFor(model) : null,
+          // Only build the permitted catalogue when a picker or a write needs it.
+          get permitted() { return modelRoleInfo(settings, role, undefined, snapshot).permitted; },
+        };
+      },
+      set: (role, model, effort) => writeSettings(s => setModelRole(s, role, model, effort, internalRouter?.view.snapshot())),
+    },
     toolRows: () => {
       // The list shows only the stored permission. No card rules or per-tool availability are needed.
       const table = connectorPermissions.table();
