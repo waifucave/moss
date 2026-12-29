@@ -1742,7 +1742,7 @@ class CoreEngineClient(
      * answer keys and the Keystore key included, so pairing again makes a new device. (The computer keeps its record of
      * this phone until the person revokes it there: a phone revoking itself would put a card on the computer.)
      */
-    override suspend fun unpair(): Unit = io {
+    override suspend fun unpair(pressed: String?): Unit = io {
         val active = lock.withLock { ensureIndexLocked().activeSlot() }
         if (active != null) {
             leaveAll(active.prefix)

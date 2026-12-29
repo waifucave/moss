@@ -18,7 +18,7 @@ class RemovingFailsTest {
     private val fake = FakeEngineClient(Scenario.multiHost)
     private val client = object : EngineClient by fake {
         override suspend fun removeHost(id: String): PairedComputer? = throw IllegalStateException("the store can't be read")
-        override suspend fun unpair(): Unit = throw IllegalStateException("the store can't be read")
+        override suspend fun unpair(pressed: String?): Unit = throw IllegalStateException("the store can't be read")
     }
 
     @Test fun aRemovalThatFailsIsSaidAndKeepsTheComputer() = runTest {
@@ -45,7 +45,7 @@ class RemovingFailsTest {
     /** The computer is forgotten and another is in use, and only then does the phone fail (its index, the next link). */
     private val failsAfterwards = object : EngineClient by fake {
         override suspend fun removeHost(id: String): PairedComputer? { fake.removeHost(id); throw IllegalStateException("the store can't be read") }
-        override suspend fun unpair() { fake.unpair(); throw IllegalStateException("the store can't be read") }
+        override suspend fun unpair(pressed: String?) { fake.unpair(pressed); throw IllegalStateException("the store can't be read") }
     }
 
     @Test fun anUnpairingThatFailsAfterTheComputerWentIsShownAsItIs() = runTest {
@@ -82,5 +82,7 @@ class RemovingFailsTest {
         val other = fake.hosts().single().id
         model.unpair()
         assertEquals(listOf(other), fake.hosts().map { it.id })
+        // And it is said, not only that the question closes.
+        assertEquals("The environment in use changed, so nothing was removed.", model.hostError)
     }
 }

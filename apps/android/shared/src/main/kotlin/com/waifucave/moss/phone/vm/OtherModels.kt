@@ -974,7 +974,7 @@ class SettingsModel(
         // The engine forgets the environment in use: only while that is still the one the person pressed it on.
         val inUse = knownHosts()?.firstOrNull { it.isActive }?.id
         if (pressed != null && inUse != null && inUse != pressed) { confirmingUnpair = false; resetHostSettings(); load(); return false }
-        try { client.unpair() }
+        try { client.unpair(pressed) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) {
             val left = knownHosts()

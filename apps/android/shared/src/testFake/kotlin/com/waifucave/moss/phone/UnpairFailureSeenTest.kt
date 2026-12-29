@@ -30,7 +30,7 @@ class UnpairFailureSeenTest {
     @Test fun thatUnpairingFailedIsSeenWhereItWasPressed() {
         val start = FakeLaunch.of(Screen.settings, Scenario.multiHost).still()
         val fake = start.client()
-        val client = object : EngineClient by fake { override suspend fun unpair(): Unit = throw IllegalStateException("the store can't be read") }
+        val client = object : EngineClient by fake { override suspend fun unpair(pressed: String?): Unit = throw IllegalStateException("the store can't be read") }
         compose.setContent { MossApp(client, start.launch) }
         compose.onNodeWithText("This phone").performClick()
         compose.onNodeWithTag("settings-leave").performScrollTo().performClick()

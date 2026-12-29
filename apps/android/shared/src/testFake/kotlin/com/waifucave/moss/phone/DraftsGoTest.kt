@@ -99,4 +99,14 @@ class DraftsGoTest {
         assertEquals("", store.draft("default", id))
         assertNull(store.quote("default", id))
     }
+
+    @Test fun nothingGoesWhenAnotherEnvironmentWasTakenUpWhileTheComputerWasAsked() = runTest {
+        val host = inUse()
+        val bot = fake.bots().first().mainSession
+        write(host, bot)
+        val other = fake.hosts().first { !it.isActive }.id
+        val switching = object : EngineClient by fake { override suspend fun sessions() = fake.sessions().also { fake.selectHost(other) } }
+        store.follow(EngineEvent.Connection(ConnectionState.Connected), switching, host)
+        kept(host, bot)
+    }
 }
