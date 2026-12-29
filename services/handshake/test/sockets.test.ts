@@ -1,6 +1,6 @@
 import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { CLOSE, HandshakeClient, HandshakeError, type ServiceFrame, type SocketLike } from "../client";
 import handshake from "../src/index";
@@ -146,19 +146,33 @@ describe("the client's socket", () => {
     const { pair, a, c } = await registeredPair();
     // The first socket opens and then nothing comes back on it, not even a pong, and no close: a connection that died on the way.
     const silent: SocketLike = { readyState: 1, send: () => undefined, close: () => undefined, addEventListener: () => undefined };
-    let dials = 0;
-    const flaky = new HandshakeClient({ origin: ORIGIN, fetch: c.fetch, connect: async (url) => (++dials === 1 ? silent : connect(url)) });
+    let dials = 0, opens = 0, pongs = 0;
+    const flaky = new HandshakeClient({ origin: ORIGIN, fetch: c.fetch, connect: async (url) => {
+      if (++dials === 1) return silent;
+      const ws = await connect(url);
+      ws.addEventListener("message", (event) => { if (event.data === "pong") pongs++; });
+      return ws;
+    } });
     const frames = new Frames();
     const closes: [number, boolean][] = [];
+    // The pings' time is the row's own, so a machine that is slow makes no socket look silent. All else waits as it does.
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    onTestFinished(() => void vi.useRealTimers());
     const socket = flaky
       .pair(pair, a)
-      .socket({ onFrame: frames.onFrame, onClose: (code, final) => closes.push([code, final]) }, { pingMs: 20, minBackoffMs: 20, maxBackoffMs: 50 })
+      .socket({ onFrame: frames.onFrame, onClose: (code, final) => closes.push([code, final]), onOpen: () => opens++ }, { pingMs: 1_000, minBackoffMs: 20, maxBackoffMs: 50 })
       .start();
+    for (let i = 0; i < 250 && opens === 0; i++) await sleep(20);
+    vi.advanceTimersByTime(3_000);
     await frames.until(isHello);
     expect(dials).toBe(2);
     expect(closes).toEqual([[CLOSE.stale, false]]);
     // The one that answers its pings stays.
-    await sleep(200);
+    for (let n = 1; n <= 4; n++) {
+      vi.advanceTimersByTime(1_000);
+      for (let i = 0; i < 250 && pongs < n; i++) await sleep(20);
+      expect(pongs).toBe(n);
+    }
     expect(dials).toBe(2);
     socket.stop();
   });

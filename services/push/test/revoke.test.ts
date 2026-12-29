@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import { b64u, sha256, utf8 } from "../../shared/encoding";
 import type { PushDO } from "../src/push-do";
-import { accountToken, apnsToken, call, device, uniqueAccount } from "./helpers";
+import push from "../src/index";
+import { accountToken, apnsToken, call, device, ORIGIN, uniqueAccount } from "./helpers";
 
 const PHONE = "p".repeat(32), OTHER = "q".repeat(32);
 const revoking = (account: string, id: string) => accountToken({ account, device: "account-revoke", revoke: id });
@@ -41,6 +42,15 @@ describe("a removed device", () => {
     expect((await call(token, "POST", "/v1/notify", { badge: 1 })).status).toBe(401);
     expect((await call(await revoking(uniqueAccount(), PHONE), "DELETE", `/v1/devices/${PHONE}`)).status).toBe(204);
     expect(await targets(other.token)).toEqual([PHONE, OTHER]);
+  });
+
+  it("while the account service's keys can't be had, its word is asked for again and nothing changes", async () => {
+    const account = uniqueAccount(), phone = await device(account, PHONE);
+    expect((await call(phone.token, "PUT", "/v1/targets/self", own())).status).toBe(204);
+    const away = { ...env, ACCOUNT_JWKS: undefined, ACCOUNT_JWKS_URL: "https://accounts.test/away.json" } as unknown as typeof env;
+    const r = await push.fetch(new Request(`${ORIGIN}/v1/devices/${PHONE}`, { method: "DELETE", headers: { authorization: `Bearer ${await revoking(account, PHONE)}` } }), away);
+    expect([r.status, r.headers.get("retry-after")]).toEqual([503, "10"]);
+    expect(await targets(phone.token)).toEqual([PHONE]);
   });
 
   it("the account service's own word is taken whatever a device has sent here before", async () => {
