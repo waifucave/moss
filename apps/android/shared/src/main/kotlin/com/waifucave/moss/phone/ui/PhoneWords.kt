@@ -96,6 +96,31 @@ internal fun modelWords(said: String): String {
     return said
 }
 
+/** The local model's download says how far it is (`localFilesChoices` in the engine's settings list), so these lines hold numbers, or a folder: each is known by
+ *  its fixed parts. */
+private val DOWNLOAD_LINES = listOf(
+    "On this environment, {0}",
+    "Downloading, {0}% of {1}",
+    "Goes on by itself, {0}% of {1}",
+    "Paused, {0}% of {1}",
+    "Off, with {0}% of {1} downloaded",
+    "Download, {0}",
+    "It needs 3 GB of free space, and there is {0}.",
+    "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
+)
+
+/** A choice of one of the environment's settings, as this phone says it. */
+internal fun choiceWords(setting: String, said: String): String {
+    if (setting != "model.localFiles") return phoneText(said)
+    for (line in DOWNLOAD_LINES) {
+        val fixed = line.replace("{1}", "{0}").split("{0}")
+        if (said.length < fixed.first().length + fixed.last().length || !said.startsWith(fixed.first()) || !said.endsWith(fixed.last())) continue
+        val values = said.substring(fixed.first().length, said.length - fixed.last().length).split(*fixed.drop(1).dropLast(1).ifEmpty { listOf("\u0000") }.toTypedArray(), limit = fixed.size - 1)
+        if (values.size == fixed.size - 1) return PhoneWords.text(line, values.toTypedArray())
+    }
+    return phoneText(said)
+}
+
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String
     get() = when (kind) {

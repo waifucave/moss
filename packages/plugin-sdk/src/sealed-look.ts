@@ -193,6 +193,9 @@ body {
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
+  /* The words' own margins count in the height the page tells its frame (SIZE_SCRIPT). Left out, the frame was 4 or 8 pixels short and drew a scroll
+     bar; the bar took width, a line that just fitted wrapped, the frame grew, the bar went, the line fitted again: the card jumped without end. */
+  display: flow-root;
 }
 .text { margin: 0 }
 .code { margin: 0; overflow: auto; white-space: pre-wrap; font-family: var(--seal-mono); font-size: 0.93em }

@@ -124,7 +124,7 @@ describe("a MOSS newer than the engine (ahead)", () => {
     for (const t of timers.splice(0).sort((a, b) => a.ms - b.ms)) t.fn();
     expect(starts).toBe(1);
     expect(m.notices.at(-1)).toEqual({ kind: "engine-down", incoming: "0.125.0" });
-    expect(releaseBanner(m.notices.at(-1)!)).toEqual({ kind: "unavailable", reason: "MOSS switched to release 0.125.0 and hasn't started again yet." });
+    expect(releaseBanner(m.notices.at(-1)!)).toEqual({ kind: "unavailable", reason: "MOSS switched to release 0.125.0, and its engine hasn't started yet. If this stays, install the newest release from moss.waifucave.com. How to go back to the last one: moss.waifucave.com/docs/install" });
     expect(releaseChoice(m.notices.at(-1))?.buttons).toEqual(["Try again", "Not now"]);
     await m.bringWatch.retry();
     expect(m.notices.at(-1)).toEqual({ kind: "switching", incoming: "0.125.0" });

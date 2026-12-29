@@ -27,6 +27,12 @@ describe("a probe's window is placed by the system", () => {
     expect(m.ran[0]).toContain("set position of window 1 to {0, 33}");
     expect(m.ran[0]).toContain("set size of window 1 to {1512, 949}");
   });
+  test("the largest of the app's windows is placed where its small ones may be listed first", async () => {
+    const m = mac(0);
+    await placeWindow(TO, { ...m.o, largest: true });
+    expect(m.ran[0]).toContain("then set best to i");
+    expect(m.ran[0]).toContain("set size of window best to {1512, 949}");
+  });
   test("one that is never listed is an error that says so, and nothing is placed", async () => {
     const m = mac(Infinity);
     await expect(placeWindow(TO, { ...m.o, ms: 3_000 })).rejects.toThrow("macOS lists no window of MOSS Code after 3 s");

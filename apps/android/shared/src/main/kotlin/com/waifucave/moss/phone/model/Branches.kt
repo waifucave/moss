@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
+
 /** Where a new session can go on from: any finished answer, or the last one only (`agent.backends`' `branches`; an agent that can't copy its
  *  conversation says nothing). */
 enum class BranchesFrom { answer, end }
@@ -16,7 +18,7 @@ object Branches {
     const val MENU = "Branch off"
     const val FAILED = "That didn't work. Try again."
     const val OLDER = "Update MOSS on your environment to go on in a new session from here."
-    fun off(agent: String) = "$agent can't copy its conversation, so a new session can't go on from here."
+    fun off(agent: String) = phoneText("{0} can't copy its conversation, so a new session can't go on from here.", agent)
 
     /** There is a choice where the session has a branch and its agent copies the conversation up to any answer. */
     fun places(row: SessionRow, from: BranchesFrom): List<BranchPlace> =

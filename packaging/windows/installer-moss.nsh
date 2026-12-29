@@ -5,7 +5,7 @@
 ;
 ; Before electron-builder's own check for running programs: an uninstall with MOSS Code installed stops the engine and the host
 ; (`autostart stop`) and hands login start to MOSS Code (`autostart refresh --leaving <this folder>`); the last app's uninstall removes
-; it (`autostart remove`); an upgrade stops the engine and keeps login start (`autostart stop`).
+; it (`autostart remove`) and what the sandbox's setup made in Windows (sandbox-remove.nsh); an upgrade stops the engine and keeps login start (`autostart stop`).
 
 ; electron-builder includes these itself only when customCheckAppRunning is not defined; its own check (_CHECK_APP_RUNNING) needs them.
 !include "getProcessInfo.nsh"
@@ -19,6 +19,7 @@ Var pid
 Var mossCoreSelf
 !ifdef BUILD_UNINSTALLER
   Var mossCoreOther
+  !include "${MOSS_NSH_DIR}\sandbox-remove.nsh"
 !endif
 
 ; One line in the home's log (%USERPROFILE%\.moss\logs\installer-hooks.log), only when the home exists (never created here).
@@ -96,6 +97,7 @@ Var mossCoreSelf
       ${Else}
         !insertmacro mossCli "$mossCoreSelf" "autostart remove" "autostart remove"
         !insertmacro mossEngineGone
+        !insertmacro mossSandboxGone
       ${EndIf}
     !else
       !insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"

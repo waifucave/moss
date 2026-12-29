@@ -987,6 +987,9 @@ export class AgentPeers {
 
   /** A: how the stop of `id` ended, once it has: undefined when that computer took it (or none was asked), else where it
    *  went and why it was given up. `again`: a stop given up earlier is tried once more, through a new window. */
+  /** Whether a stop of `id` was given up, so that `stopSettled` with `again` sends it. */
+  stopOwed(id: string): boolean { return this.#stopGivenUp.has(id); }
+
   async stopSettled(id: string, o: { again?: boolean } = {}): Promise<{ computer: string; why: "unreachable" | "unconfirmed" } | undefined> {
     const failed = this.#stopGivenUp.get(id);
     if (o.again === true && failed !== undefined && !this.#stopping.has(id)) await this.stopAgent(id, failed.device, failed.computer);

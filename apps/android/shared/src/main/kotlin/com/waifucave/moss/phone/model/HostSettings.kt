@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,7 +65,7 @@ data class HostToolPart(val id: String, val title: String?, val tools: List<Host
 data class HostToolGroup(val plugin: String, val name: String, val server: String, val tools: List<HostTool>, val waits: Boolean = false,
                          /** Its server says of none of its tools whether it only reads. */ val unmarked: Boolean = false) {
     /** Why every tool stands in one group, under a connector that marks none. */
-    val unmarkedLine get() = if (unmarked) "$name doesn't say which of its tools only read, so all of them start at Ask." else null
+    val unmarkedLine get() = if (unmarked) phoneText("{0} doesn't say which of its tools only read, so all of them start at Ask.", name) else null
     /** The engine's own two groups, the empty one left out. */
     val parts: List<HostToolPart> get() = if (tools.any { it.readOnly == null }) listOf(HostToolPart("all", null, tools)) else
         listOf(HostToolPart("read-only", "Read only", tools.filter { it.readOnly == true }), HostToolPart("can-change", "Can change things", tools.filter { it.readOnly != true })).filter { it.tools.isNotEmpty() }

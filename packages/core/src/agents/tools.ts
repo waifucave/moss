@@ -288,8 +288,8 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         const id = str(input, "id") ?? (opts.stopRuntimeTask ? str(input, "task_id") : undefined);
         if (!id) return fail(new ContractError("invalid", "TaskStop needs the agent's session id"));
         try {
-          await manager.stop(id, { bot: caller.bot });
-          return { text: `Stopped ${id}.`, isError: false };
+          const { hadEnded } = await manager.stop(id, { bot: caller.bot });
+          return { text: hadEnded ? `${id} had already ended, so there was nothing to stop.` : `Stopped ${id}.`, isError: false };
         } catch (err) {
           // Not one of MOSS's agents at all: the runtime's own task (a background command, a monitor), if it has one.
           if (opts.stopRuntimeTask && isContractError(err) && err.code === "not_found") return opts.stopRuntimeTask(id);
