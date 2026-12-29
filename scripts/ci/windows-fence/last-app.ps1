@@ -151,6 +151,14 @@ $lost | ForEach-Object { Write-Output "  gone: $_" }
 foreach ($d in @("$ProgramDataDir\MOSS Sandbox", "$ProgramFilesDir\MOSS Sandbox", "$ProgramDataDir\sandbox-runtime", "$env:LOCALAPPDATA\sandbox-runtime")) {
   if (Test-Path -LiteralPath $d) { Write-Output "still there: $d"; Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Output "  $($_.FullName)$(if (-not $_.PSIsContainer) { " ($($_.Length) bytes)" })" } }
 }
+# What the launcher still has noted for this person, row by row.
+function Show-Notes {
+  $db = Join-Path $notes "state.db"
+  if (-not (Test-Path -LiteralPath $db)) { return }
+  $js = "import{Database}from'bun:sqlite';const d=new Database(process.argv[1],{readonly:true});for(const{name}of d.query('SELECT name FROM sqlite_master WHERE type=\u0027table\u0027').all()){const r=d.query('SELECT * FROM '+name).all();console.log('  noted in '+name+': '+r.length);for(const x of r.slice(0,20))console.log('    '+JSON.stringify(x,(k,v)=>v instanceof Uint8Array?Buffer.from(v).toString('hex'):v))}"
+  & bun -e $js $db
+}
+Show-Notes
 & reg.exe query "HKLM\SOFTWARE\sandbox-runtime" /s 2>$null | Where-Object { $_ -ne "" -and $_ -notmatch "Blob" } | ForEach-Object { Write-Output "  registry: $_" }
 Write-Output "left in Windows after the last app was removed: $($left.Count)"
 $left | ForEach-Object { Write-Output "  LEFT: $_" }
