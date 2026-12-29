@@ -89,6 +89,12 @@ public final class NewSessionModel {
     /// The person has read it: what they wrote stays.
     func noted() { note = nil; pendingID = nil }
     var opening = false
+    /// What was made isn't in the list. Said when the list couldn't be read; where it could and the person asked for it themselves, the box is theirs again.
+    func missing(listRead: Bool, asked: Bool) {
+        if !listRead { errorText = "Can't reach your environment." }
+        else if asked { pendingID = nil; errorText = "That session isn't there any more." }
+    }
+    func found() { errorText = nil }
     func levelFailed() {
         errorText = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent."
     }
