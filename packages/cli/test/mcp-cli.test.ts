@@ -659,3 +659,22 @@ describe("WS-27 wording: deny/ask rules on a rename, and rules that still apply 
     expect(removed).toMatchObject({ ok: true, removed: true, nameStillInUse: true, rulesNotFollowed: [`${sdk}: mcp__cf__drop`] });
   });
 });
+
+describe("what moss mcp must not take or print", () => {
+  test("a flag it doesn't have is never a server's name, and never leaves another scope to be used", () => {
+    expect(parseMcpAddArgs(["--scop", "user", "notes", "npx"])).toMatchObject({ kind: "usageError", message: expect.stringContaining("unknown option --scop") });
+    expect(parseMcpAddJsonArgs(["--scop", "user", "notes", "{}"]).kind).toBe("usageError");
+    expect(parseMcpAddJsonArgs(["notes", "{}", "--scop", "user"]).kind).toBe("usageError");
+    expect(parseMcpRemoveArgs(["notes", "--scop", "user"]).kind).toBe("usageError");
+    expect(parseMcpAddArgs(["notes", "npx", "-y", "some-server"])).toMatchObject({ kind: "ok", parsed: { name: "notes", trailingArgs: ["-y", "some-server"] } });
+  });
+  test("get says that a key is set, never what it is", () => {
+    const base = { ok: true, found: true, name: "notes", scope: "local", cwd: "/w", disabled: false } as const;
+    const stdio = renderMcpGetOutcome({ ...base, transport: "stdio", command: "npx", env: { API_KEY: "sample-key", FROM: "${MY_KEY}" } } as never);
+    expect(stdio).toContain("API_KEY=(set)");
+    expect(stdio).toContain("FROM=${MY_KEY}");
+    const http = renderMcpGetOutcome({ ...base, transport: "http", url: "https://example.com/mcp", headers: { "X-Key": "sample-key" } } as never);
+    expect(http).toContain("X-Key: (set)");
+    expect(stdio + http).not.toContain("sample-key");
+  });
+});

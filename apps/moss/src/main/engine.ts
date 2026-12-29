@@ -1224,6 +1224,19 @@ export class MossEngine {
         this.heardBots.add(b.id);
         break;
       }
+      // A bot's conversation the person deleted: it opens again under the same id, empty, before the engine answers the next
+      // request, so what is shown of it is read again. A reconnect follows the new one from its start.
+      case "session_removed": {
+        const id = typeof e.id === "string" ? e.id : "", bot = this.sessionBot.get(id);
+        if (bot === undefined) return;
+        this.deliveries.delete(id);
+        this.rebases.delete(id);
+        this.coming.delete(bot);
+        this.steps.delete(bot);
+        if (this.attached === id) this.attachedSeq = undefined;
+        for (const l of this.resetListeners) l(bot);
+        break;
+      }
       case "bot_record_removed":
         if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
         break;

@@ -134,7 +134,7 @@ export async function runSettings(argv: readonly string[], call: Call, io: Setti
     const chosen = e.choices?.find((x) => x.value === value);
     let confirmed: boolean | undefined;
     if (!c.self && chosen?.confirm === true && e.value !== value) {
-      if (!(await io.ask(`${e.title}: change it to ${chosen.title} on ${c.computer}? Its agents will act without asking. [y/N] `))) return "Nothing changed.";
+      if (!(await io.ask(`${e.title}: change it to ${chosen.title} on ${c.computer}? Its agents will act without asking. [y/N] `))) throw new Error("Nothing changed.");
       confirmed = true;
     }
     let r;

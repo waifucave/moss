@@ -605,7 +605,7 @@ describe("MossClient against a hostile/fake server", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(events).toHaveLength(1); // future event skipped, known one delivered
     expect(events[0].type).toBe("session_created");
-    await expect(client.request(METHODS.sessionList)).rejects.toThrow(/timed out/);
+    await expect(client.request(METHODS.sessionList)).rejects.toThrow("MOSS did not answer in time");
     client.close();
   });
 

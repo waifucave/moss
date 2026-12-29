@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_NgQ02-1FlJl9",
+    "session": "agent_bg_4JOkwIuv-",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-DseAbe/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-UfzFXf/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -166,7 +166,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-DseAbe/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-UfzFXf/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -204,7 +204,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_-WCWT4cXf___",
+    "session": "agent_C6D3bb1UDvpG",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -429,7 +429,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "594457fdf5afd4168987d87311f3dfa9fea6383faab9b854db730c95b8a4627f"
+     "params": "9196b926958d72880cf37c4f0b84cbf07c97eabdfd046d66c98b58d5101cd139"
     },
     "fields": {
      "title": {
@@ -445,11 +445,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "c580 58ca 8416 f350 15d5 2610 e8bf b70e"
+        "value": "f018 94ad dbc1 5eaa cbcc 4268 ac84 4aeb"
        },
        {
         "label": "New key",
-        "value": "4a44 9bea 43f1 2ddb e842 f8f7 de64 75ed"
+        "value": "0b14 7de3 27ac c0a8 2038 0c1a e155 cc32"
        },
        {
         "label": "Kept in",
@@ -497,11 +497,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "c580 58ca 8416 f350 15d5 2610 e8bf b70e"
+        "value": "f018 94ad dbc1 5eaa cbcc 4268 ac84 4aeb"
        },
        {
         "label": "New key",
-        "value": "4a44 9bea 43f1 2ddb e842 f8f7 de64 75ed"
+        "value": "0b14 7de3 27ac c0a8 2038 0c1a e155 cc32"
        },
        {
         "label": "Kept in",
@@ -877,7 +877,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-yzdSQm"
+        "value": "/tmp/run/lane-c-escape-jdJOqr"
        }
       ]
      },
@@ -1005,7 +1005,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-yzdSQm"
+        "value": "/tmp/run/lane-c-escape-jdJOqr"
        }
       ]
      }
@@ -3152,7 +3152,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-KWJzUr/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-JDg9ME/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3160,7 +3160,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-KWJzUr/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-JDg9ME/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -3172,7 +3172,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Any file in …/accept-edits-elsewhere-KWJzUr/x"
+      "label": "Any file in …/accept-edits-elsewhere-JDg9ME/x"
      },
      {
       "id": "deny",
@@ -3232,7 +3232,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-KWJzUr/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-JDg9ME/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3240,7 +3240,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-KWJzUr/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-JDg9ME/x/y.txt"
      }
     }
    ]
@@ -4110,7 +4110,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-sdIxBe/scratch/alpha"
+        "value": "/tmp/run/moss-d-mU5eBF/scratch/alpha"
        }
       ]
      },
@@ -4230,7 +4230,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-sdIxBe/scratch/alpha"
+        "value": "/tmp/run/moss-d-mU5eBF/scratch/alpha"
        }
       ]
      }
@@ -6326,7 +6326,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-69fU2W/luna"
+        "value": "/tmp/run/moss-b2-dev-0xaLGf/luna"
        }
       ]
      },
@@ -6384,7 +6384,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-69fU2W/luna"
+        "value": "/tmp/run/moss-b2-dev-0xaLGf/luna"
        }
       ]
      }
@@ -6419,7 +6419,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-P27N0X/luna",
+       "/tmp/run/moss-b2-dev-kHVyzY/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6468,7 +6468,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-P27N0X/luna",
+       "/tmp/run/moss-b2-dev-kHVyzY/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6934,7 +6934,7 @@
        },
        {
         "label": "Key",
-        "value": "frame derby hurry buzz",
+        "value": "debt rash lapel dairy",
         "name": true
        }
       ]
@@ -7000,7 +7000,7 @@
        },
        {
         "label": "Key",
-        "value": "frame derby hurry buzz",
+        "value": "debt rash lapel dairy",
         "name": true
        }
       ]
@@ -8964,7 +8964,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "f74c105bf16382204f476a176e7420360315ec31e97daf31e64b29111bb19b25"
+     "params": "a948386550da708239b62a87c72465167c1e02a4e839dc94cc2151062cacb411"
     },
     "fields": {
      "title": {
@@ -8985,7 +8985,7 @@
        },
        {
         "label": "New key",
-        "value": "shaft wound wispy cough"
+        "value": "nail range april debug"
        }
       ]
      }
@@ -9034,7 +9034,7 @@
        },
        {
         "label": "New key",
-        "value": "shaft wound wispy cough"
+        "value": "nail range april debug"
        }
       ]
      }
@@ -9070,7 +9070,7 @@
        },
        {
         "label": "New key",
-        "value": "pod boney igloo crumb"
+        "value": "trial food sandy baked"
        }
       ]
      }
@@ -9131,7 +9131,7 @@
        },
        {
         "label": "New key",
-        "value": "pod boney igloo crumb"
+        "value": "trial food sandy baked"
        }
       ]
      }
@@ -9151,7 +9151,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "0c703d1c24b8c38b7e4fca209dd389932b94d77b6acf8553922921b05d289034"
+     "params": "5c9a716bc7ac5b736f8ead7f49b0cac8a652aac5736d6da06f41a414be927d19"
     },
     "fields": {
      "title": {
@@ -9167,11 +9167,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "2068 3c65 c0a6 e15d 0ce0 398a 76e4 2021"
+        "value": "836d 5167 4727 9a67 fc6f ce83 1c54 77ac"
        },
        {
         "label": "New key",
-        "value": "f743 9c9a 26b3 bd1e 3d41 e035 ad07 44b9"
+        "value": "f4f5 18fb dcf8 dd52 b1f6 6cad b154 1dcc"
        },
        {
         "label": "Kept in",
@@ -9219,11 +9219,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "2068 3c65 c0a6 e15d 0ce0 398a 76e4 2021"
+        "value": "836d 5167 4727 9a67 fc6f ce83 1c54 77ac"
        },
        {
         "label": "New key",
-        "value": "f743 9c9a 26b3 bd1e 3d41 e035 ad07 44b9"
+        "value": "f4f5 18fb dcf8 dd52 b1f6 6cad b154 1dcc"
        },
        {
         "label": "Kept in",

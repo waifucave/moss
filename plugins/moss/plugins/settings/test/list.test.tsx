@@ -521,6 +521,25 @@ describe("private files", () => {
   });
 });
 
+test("the Escape that only cancels a conversion leaves a Settings field and the secret's form as typed", async () => {
+  mount("coding");
+  await settle();
+  const prefix = screen.getByRole("textbox", { name: "New branches start with" }) as HTMLInputElement;
+  fireEvent.change(prefix, { target: { value: "しごと/" } });
+  fireEvent.keyDown(prefix, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(prefix, { key: "Escape", keyCode: 229 });
+  expect(prefix.value).toBe("しごと/");
+  cleanup();
+  mount("keys", { app: "moss", props: { keys: [], onKeySave: async () => undefined } });
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Add a secret" }));
+  const purpose = screen.getByLabelText("What it is for") as HTMLInputElement;
+  fireEvent.change(purpose, { target: { value: "メール" } });
+  fireEvent.keyDown(purpose, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(purpose, { key: "Escape", keyCode: 229 });
+  expect((screen.getByLabelText("What it is for") as HTMLInputElement).value).toBe("メール");
+});
+
 describe("saved secrets (MOSS)", () => {
   test("listed by name and purpose, added and replaced through a private field, removed after a second press; never on MOSS Code", async () => {
     const { of } = mount("keys", { app: "moss", props: { keys: [], onKeySave: async () => undefined } });
