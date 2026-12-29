@@ -54,6 +54,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.util.DataSource
 import java.io.File
 
 /** Another app's files, as its provider hands them out. `/unsized/…` doesn't say how big it is; `/gone/…` can't be opened. */
@@ -317,6 +319,31 @@ class SharingTest {
         assertTrue(client.sent.isEmpty())
     }
 
+    @Test fun aPlayableDraftVideoOpensItsControlsAndBackKeepsItUnsent() {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }), c)
+        runBlocking {
+            m.loadComposer()
+            m.pick(listOf(other("sized/walk.mp4")), HandedReader(compose.activity.contentResolver), media = true)
+        }
+        val file = requireNotNull(m.copy(m.stagedFiles.single().path))
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(file.path), ShadowMediaPlayer.MediaInfo(12000, 0))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalStill provides true) {
+                MossTheme(false) { ZoomsFiles { Composer(m, ComposerPreset(), false, {}) } }
+            }
+        }
+        compose.onNodeWithTag("staged-preview-walk.mp4", useUnmergedTree = true).assertIsDisplayed().performClick()
+        waitFor("zoom")
+        waitFor("film-play")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForNo("zoom")
+        waitFor("staged-preview-walk.mp4")
+        assertTrue(c.sent.isEmpty())
+        m.unstageFile(m.stagedFiles.single())
+        assertFalse(file.exists())
+    }
+
     @Test fun codeCanPreviewAPickedMediaFileAndBackKeepsItInTheDraft() {
         show(code = true, launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
         waitFor("composer-input")
@@ -328,6 +355,7 @@ class SharingTest {
             compose.onAllNodesWithTag("staged-preview-walk.mp4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithTag("zoom", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         waitFor("zoom")
+        waitFor("draft-playback-error")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForNo("zoom")
         waitFor("staged-preview-walk.mp4")
