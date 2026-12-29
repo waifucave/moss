@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { routineToolDefs } from "../tool";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { RoutineEngine, routineFilePath, SCHEDULE_LATE_MS, TELL_MS, TRY_AGAIN_MS, type RoutineEngineOptions } from "../engine";
 
@@ -75,6 +76,24 @@ test("a wake while retrying a daily reminder keeps the retry within the grace", 
   await pass(SCHEDULE_LATE_MS);
   expect(ran).toHaveLength(1);
   expect(told).toEqual([]);
+  engine.stop();
+});
+
+test("after a missed reminder's notice the list and its detail still say that it didn't run", async () => {
+  const { engine, clock, told, ran, write, pass } = setup();
+  write("at 2026-12-28 08:00");
+  clock.stall(2 * HOUR);
+  await engine.start();
+  await pass(0);
+  await pass(TELL_MS);
+  expect([told.length, ran.length, engine.list(BOT).length]).toEqual([1, 0, 0]);
+  const list = routineToolDefs({ routines: engine, level: () => "ask" }, { bot: BOT }).find((t) => t.name === "ListRoutines")!;
+  for (const input of [{}, { id: ID }]) {
+    const { text } = await list.run(input) as { text: string };
+    expect(text).toContain(ID);
+    expect(text).not.toMatch(/ran once/i);
+    expect(text).toMatch(/missed/i);
+  }
   engine.stop();
 });
 
