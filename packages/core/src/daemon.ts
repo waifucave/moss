@@ -142,7 +142,7 @@ import { dropPluginServers, migrateBrowserPermission, noteFirstListing, pruneDro
 import { connectorsWithoutTools, permissionOf } from "./approvals/connector-tools";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
 import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
-import { placeWindow } from "./ipc/program-opener";
+import { placeWindow, showSetupStep } from "./ipc/program-opener";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -6838,11 +6838,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch, texts: projectTexts,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
-            step: async params => {
-              const app = placeWindow(mossServer?.connections() ?? [], "moss");
-              if (!app) return { ok: false };
-              return mossServer!.ask(app, "app.setupStep", params, 45_000);
-            },
+            step: params => showSetupStep(mossServer!, params),
             window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
