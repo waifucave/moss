@@ -101,12 +101,13 @@ export class MessageLedger {
   readonly #untold = new Map<string, Untold>();
   /** The person's reactions as the bot knows them. */
   readonly #told = new Map<string, string>();
-  #latest: { id: string; seq: number } | undefined;
+  /** Send order, so taking back a message reveals its predecessor without rereading the log. */
+  readonly #sentIds: string[] = [];
 
   /** The person's reaction to a piece of a message now. */
   on(message: string, piece: string): string | undefined { return this.#marks.get(message)?.reactions.pieces?.[piece]; }
   /** The bot's newest message to the person that still stands. */
-  get latest(): string | undefined { return this.#latest?.id; }
+  get latest(): string | undefined { return this.#sentIds.at(-1); }
   /** The person's reactions the bot hasn't been told of, the oldest first. */
   untold(): Untold[] { return [...this.#untold.values()].sort((a, b) => a.at - b.at); }
 
@@ -118,7 +119,7 @@ export class MessageLedger {
       if (late) this.#late.set(said.id, r.seq);
       if (said.by === "person") this.personAt = Math.max(this.personAt, said.at);
       if (said.by === "bot" && r.type === "driver" && r.event["greeting"] !== true) this[r.event["sent"] === true ? "sent" : "talked"] = true;
-      if (said.by === "bot") this.#latest = { id: said.id, seq: r.seq };
+      if (said.by === "bot") this.#sentIds.push(said.id);
       if (said.replyTo !== undefined) this.#threads.set(said.replyTo.thread, [...(this.#threads.get(said.replyTo.thread) ?? []), r.seq]);
     }
     if (r.type === "input") {
@@ -135,7 +136,7 @@ export class MessageLedger {
     else if (e.type === MESSAGE_TAKEN_BACK_EVENT) {
       this.#of(message).takenBack = true;
       for (const [key, x] of this.#untold) if (x.message === message) this.#untold.delete(key);
-      if (this.#latest?.id === message) this.#latest = undefined;
+      while (this.latest !== undefined && this.#marks.get(this.latest)?.takenBack === true) this.#sentIds.pop();
     } else if (e.type === MESSAGE_REACTION_EVENT) {
       const by: Party = e["by"] === "bot" ? "bot" : "person", emoji = typeof e["emoji"] === "string" ? e["emoji"] : null;
       const { reactions } = this.#of(message), piece = by === "person" && typeof e["piece"] === "string" ? e["piece"] : "0", key = pieceKey(message, piece);
@@ -149,7 +150,7 @@ export class MessageLedger {
       this.personAt = Math.max(this.personAt, r.ts);
       // Back to what the bot knows of already: nothing to tell.
       if ((this.#told.get(key) ?? null) === emoji) this.#untold.delete(key);
-      else this.#untold.set(key, { message, ...(piece === "0" ? {} : { piece }), ...(typeof e["words"] === "string" ? { words: e["words"] } : {}), emoji, at: r.ts, latest: this.#latest?.id === message });
+      else this.#untold.set(key, { message, ...(piece === "0" ? {} : { piece }), ...(typeof e["words"] === "string" ? { words: e["words"] } : {}), emoji, at: r.ts, latest: this.latest === message });
     }
   }
 

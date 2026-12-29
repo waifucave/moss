@@ -1,0 +1,12 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "scene-files.open": "Open model…",
+    "scene-files.openFilter": "3D models",
+    "scene-files.saveAs": "Save as",
+    "scene-files.saveAsFormat": "Save as {format}…",
+    "scene-files.saved": "Saved {name}.",
+    "scene-files.saveFailed": "Couldn't save the file."
+  }
+}

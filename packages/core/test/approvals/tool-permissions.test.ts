@@ -118,6 +118,32 @@ describe("a plugin's row, and a tool that appears later", () => {
 describe("a card's Always allow, shown on the tool's row and taken back there", () => {
   const rule = (tool: string, bot: string): StoredRule => ({ keyHash: ruleKeyHash(`tool:${pluginToolName(SERVER, tool)}`), display: `Always allow: every call to ${pluginToolName(SERVER, tool)}`, computers: ["Delta"], cardId: "card_1", savedAt: 1, bot });
 
+  test("taking Always back while a second card waits keeps that card open until the person's answer", async () => {
+    const s = setup(), { broker } = s;
+    const ask = () => broker.request({
+      kind: "tool", effect: "other", origin: "user", level: "ask", computers: ["Delta"], bot: "alpha",
+      ruleKey: `tool:${pluginToolName(SERVER, "Export")}`, fields: { title: { type: "text", text: "Export project" } },
+    });
+    const first = ask(), second = ask();
+    await Bun.sleep(0);
+    const cards = broker.cards();
+    expect(cards).toHaveLength(2);
+    const answer = (card: typeof cards[number], optionId: string) => broker.answer(card.id, {
+      hash: card.hash, optionId, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 },
+    }, { role: "app" });
+    expect(await answer(cards[0]!, "always")).toBe("accepted");
+    expect(await first).toMatchObject({ allowed: true, remembered: true });
+    expect(await s.methods["tool.takeBackRule"]!({ server: SERVER, tool: "Export", bot: "alpha" }, USER)).toEqual({ removed: 1 });
+    expect(broker.cards().map((c) => c.id)).toEqual([cards[1]!.id]);
+    expect(await answer(cards[1]!, "deny")).toBe("accepted");
+    expect(await second).toMatchObject({ allowed: false, by: "card" });
+    const next = ask();
+    await Bun.sleep(0);
+    expect(broker.cards()).toHaveLength(1);
+    broker.close();
+    expect(await next).toMatchObject({ allowed: false, by: "cancelled" });
+  });
+
   test("the row lists the bot and the environments; taking it back removes it from the broker and the file, for that bot only", async () => {
     const stored: StoredRule[] = [rule("Export", "alpha"), rule("Export", "luna"), rule("Trim", "alpha")];
     const s = setup(["Export", "Trim"], stored);

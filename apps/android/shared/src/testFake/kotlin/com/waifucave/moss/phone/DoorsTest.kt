@@ -43,6 +43,8 @@ import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.Handed
 import com.waifucave.moss.phone.vm.HandedReader
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -143,6 +145,34 @@ class HandedTest {
         assertTrue(m.stagedFiles.isEmpty())
     }
 
+    @Test fun aPickedFileStandsInTheBoxWhileItGoesAndItsCrossStopsIt() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c); m.loadComposer()
+        m.draft = "Look"
+        for (stop in listOf(false, true)) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); c.uploadGate = gate
+            val going = launch { m.stageFile("walk-$stop.mp4", 4) { "walk".toByteArray() } }
+            runCurrent()
+            assertEquals(listOf("walk-$stop.mp4"), m.coming.map { it.name })
+            assertFalse("nothing is sent without it", m.canSend)
+            if (stop) {
+                m.stopComing(m.coming.single())
+                runCurrent()
+                assertTrue("Send doesn't wait for what was taken out", m.canSend)
+            } else gate.complete(Unit)
+            going.join()
+            assertTrue(m.coming.isEmpty())
+        }
+        assertEquals(listOf("walk-false.mp4"), m.stagedFiles.map { it.name })
+    }
+
+    @Test fun anEmptyFileIsSaidToBeEmpty() = runTest {
+        val m = box(FakeEngineClient(Scenario.quiet)); m.loadComposer()
+        m.stageFile("empty.txt", 0) { ByteArray(0) }
+        assertEquals("That file is empty.", m.errorText)
+        assertTrue(m.stagedFiles.isEmpty() && m.coming.isEmpty())
+    }
+
     @Test fun sharedWordsAreNoCommand() {
         assertEquals("> /rename Mine", Handed("/rename Mine").words(first = true))
         assertEquals("/rename Mine", Handed("/rename Mine").words(first = false))
@@ -171,6 +201,13 @@ class HandedTest {
         assertTrue(ready.small.isNotEmpty())
         assertNull(reader.picture(sunset, 10))
         assertNull(reader.picture(other("sized/notes.txt"), 100_000))
+    }
+
+    /** A model on a Windows or Linux environment reads no HEIC or BMP: such a picture is written again, never sent as it is. */
+    @Test fun aPictureGoesAsItIsOnlyInAKindEveryEnvironmentShows() {
+        for (kind in listOf("image/jpeg", "image/png", "image/gif", "image/webp")) assertTrue(kind, HandedReader.goesAsItIs(kind, 100))
+        for (kind in listOf("image/heic", "image/heif", "image/bmp", "image/avif", null)) assertFalse("$kind", HandedReader.goesAsItIs(kind, 100))
+        assertFalse(HandedReader.goesAsItIs("image/png", com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES + 1))
     }
 
     @Test fun aTallPictureFitsTheChipAndAnOversizePictureIsScaledForSending() {
