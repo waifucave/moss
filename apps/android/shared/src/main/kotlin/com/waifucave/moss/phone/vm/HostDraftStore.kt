@@ -2,7 +2,9 @@ package com.waifucave.moss.phone.vm
 
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.AskQuestion
+import com.waifucave.moss.phone.model.EngineEvent
 
 /** What the person has picked and written on a question that waits ([QuestionRun], [CodeQuestionRun]). */
 interface WaitingAnswer { val question: AskQuestion }
@@ -28,6 +30,9 @@ class HostDraftStore {
         val id = key(hostID, sessionID)
         if (value == null) answers.remove(id) else answers[id] = value
     }
+
+    /** Words go when their message is sent, their session or bot is deleted, or the phone is unpaired: the last two are heard here. */
+    suspend fun follow(event: EngineEvent, client: EngineClient, hostID: String) {}
 
     private fun key(hostID: String, sessionID: String) = "$hostID\u0000$sessionID"
 
