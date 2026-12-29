@@ -259,6 +259,34 @@ describe("sessions' records across environments", () => {
     expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
   });
 
+  /** 40 records of half a million characters each: more than the link takes in one message. */
+  const LARGE = "x".repeat(512 * 1024);
+  const fill = (h: MemoryHost, n: number, of: string, epoch?: number) => { for (let i = 0; i < n; i++) h.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `${of} ${i} ${LARGE}` } }, epoch); };
+
+  test("a conversation of large records reaches an environment that links later, and so do the ones after it", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    fill(studio, 40, "large");
+    studio.open({ ...view("Studio"), id: "b_beta", bot: "beta" } as SessionView);
+    studio.record("b_beta", { type: "driver", event: { type: "assistant_message", text: "small" } });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 40 && w.h("Laptop").head("b_beta") === 1, 20_000);
+    expect(w.h("Laptop").bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  }, 30_000);
+
+  test("large records written at once reach the others live", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    studio.record("b_alpha", { type: "turn_started", origin: "user" });
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 1);
+    fill(studio, 40, "large");
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 41, 20_000);
+    expect(w.h("Laptop").bodies("b_alpha")).toEqual(studio.bodies("b_alpha"));
+  }, 30_000);
+
   test("the link is up before the sessions are, as an engine starts: it catches up at once, not when the link next drops", async () => {
     const w = await world(["Studio", "Laptop"], { later: ["Laptop"] });
     const studio = w.h("Studio");
@@ -532,6 +560,23 @@ describe("forks: two environments that wrote the same place", () => {
     expect((laptop.history("b_alpha")[10] as unknown as { event: { text: string } }).event.text).toBe("A10");
     expect(laptop.history("b_alpha")).toHaveLength(11);
   });
+
+  test("large records written on both while apart: the old main's go to the main, late, and both hold the same log", async () => {
+    const { w, studioDev, laptopDev } = await shared();
+    const studio = w.h("Studio"), laptop = w.h("Laptop"), text = "x".repeat(512 * 1024);
+    for (let i = 0; i < 40; i++) {
+      studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `A${i} ${text}` } }, 1);
+      laptop.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `B${i} ${text}` } }, 2);
+    }
+    w.c.net.heal(studioDev.key.publicKey, laptopDev.key.publicKey);
+    await reconnect(laptopDev, studioDev);
+    await waitFor(() => laptop.head("b_alpha") === 90 && studio.head("b_alpha") === 90, 20_000);
+    expect(laptop.history("b_alpha").map((r) => (r as { event?: { text?: string } }).event?.text?.split(" ")[0])).toEqual([
+      ...Array.from({ length: 10 }, () => "shared"), ...Array.from({ length: 40 }, (_, n) => `B${n}`), ...Array.from({ length: 40 }, (_, n) => `A${n}`),
+    ]);
+    expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
+    expect(studio.asides).toHaveLength(1);
+  }, 30_000);
 
   test("a grant and its copy are the same record, by their key (#297 S1)", () => {
     const at = { seq: 6, sessionId: "b_alpha", ts: 1_006, epoch: 1 };

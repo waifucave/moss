@@ -25,6 +25,8 @@
 //   host keeps what it set aside (`earlier`) until the writer has it (`ackEarlier`): what a restart or a lost link left
 //   undelivered goes again when the sync starts and whenever a link comes up (the writer adds nothing twice). A log
 //   is never mixed: no computer ends up with the old main's records under the new main's.
+// * **Pages:** a link takes no message over 16 MiB, and a page of large records (pictures, a command's whole output) can be
+//   more. A push is cut by its bytes; a pull whose answer didn't fit is asked again for half as many, whatever version answers.
 // * **Late, per record:** in a batch, only the records from an earlier lease are marked late.
 import type { SessionView } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -42,6 +44,8 @@ const PREFIX = "transcript:";
 const AGENT_STREAM_ID = /^agent_[A-Za-z0-9_-]{6,64}$/;
 /** Entries per push or pull. */
 const BATCH = 500;
+/** What one push carries at most in records, but for one that is larger by itself: far under what a link takes in one message (`MAX_FRAME`). */
+const PUSH_BYTES = 4 * 1024 * 1024;
 
 /** Lane D's host as the computer running sessions sees it (`DurableSessionHost`), structurally. */
 export interface SessionRecordSource {
@@ -343,15 +347,16 @@ export class SessionRecordSync {
   }
 
   /** What `peer` holds of a session beyond this computer's copy, up to `head` where it is known. */
-  async #pullRest(link: Awaited<ReturnType<LinkTransport["connect"]>>, peer: string, id: string, head = Number.POSITIVE_INFINITY): Promise<number> {
+  async #pullRest(link: Link, peer: string, id: string, head = Number.POSITIVE_INFINITY): Promise<number> {
     let taken = 0;
+    const pull = pullPages(link, id);
     for (;;) {
       const have = this.#o.host.head(id);
       // Even at the same length, the last record is compared: two logs of one length can still differ there.
       if (head < have - 1) break;
       // From the last record held here, so the first one overlaps and a fork shows.
       const after = Math.max(-1, have - 2);
-      const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream: `${PREFIX}${id}`, after, limit: BATCH });
+      const page = await pull(after, BATCH, 2);
       if (page.entries.length === 0) break;
       this.#mustBeComputer(peer);
       const r = this.#take(id, after, page.entries, peer);
@@ -416,21 +421,25 @@ export class SessionRecordSync {
         const first = box.records[0]!;
         const prev = first.seq > 0 ? this.#o.host.history(id, { afterSeq: first.seq - 2, limit: 1 })[0] : undefined;
         const records = prev !== undefined && prev.seq === first.seq - 1 ? [prev, ...box.records] : box.records;
-        const entries = records.map((r, i) => this.#entry(r, i === 0 ? box.view : undefined));
         const going = this.#pushing.get(peer) ?? new Set<Promise<void>>();
         this.#pushing.set(peer, going);
-        const p = this.#push(peer, id, records[0]!.seq - 1, entries, box.records.at(-1)!.seq);
+        const p = this.#push(peer, id, records, box.view);
         going.add(p);
         void p.finally(() => going.delete(p));
       }
     }
   }
 
-  async #push(peer: string, id: string, base: number, entries: Entry[], head: number): Promise<void> {
+  async #push(peer: string, id: string, records: SessionRecord[], view: SessionView): Promise<void> {
     try {
       const link = await this.#o.transport.connect(peer);
-      const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, base, entries, head });
-      if (!r.ok && r.reason === "stale_base") await this.#resendFrom(peer, id);
+      const head = records.at(-1)!.seq;
+      for (const page of overlapping(records)) {
+        const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, base: page[0]!.seq - 1, entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)), head });
+        if (r.ok) continue;
+        if (r.reason === "stale_base") await this.#resendFrom(peer, id);
+        return;
+      }
     } catch {
       // An offline peer catches up when its link comes back.
     }
@@ -455,9 +464,13 @@ export class SessionRecordSync {
       for (;;) {
         const records = this.#o.host.history(id, { afterSeq: Math.max(-1, after), limit: BATCH });
         if (records.length === 0) break;
-        const r = await link.request<{ ok: boolean }>("sync.push", { stream, base: Math.max(-1, after), head: last, entries: records.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)) });
+        const page = overlapping(records).next().value!;
+        const r = await link.request<{ ok: boolean }>("sync.push", { stream, base: Math.max(-1, after), head: last, entries: page.map((rec, i) => this.#entry(rec, i === 0 ? view : undefined)) });
         if (!r.ok) break;
-        after = records.at(-1)!.seq;
+        const sent = page.at(-1)!.seq;
+        if (sent >= last) break;
+        // The next page overlaps by one too.
+        after = sent - 1;
       }
     } finally {
       pending.delete(id);
@@ -562,15 +575,20 @@ export class SessionRecordSync {
     const done = Promise.withResolvers<void>();
     this.#forks.set(id, done.promise);
     try {
-      const stream = `${PREFIX}${id}`;
       const link = await this.#o.transport.connect(peer);
+      const pull = pullPages(link, id);
       let from = known ? at : at + 1;
       if (!known) {
         // The last seq where both hold the same record; everything after it is the fork.
         let hi = Math.min(at, this.#o.host.head(id) - 1);
         walk: while (hi >= 0) {
           const lo = Math.max(0, hi - BATCH + 1);
-          const theirs = (await link.request<{ entries: Entry[] }>("sync.pull", { stream, after: lo - 1, limit: hi - lo + 1 })).entries.map((e) => e?.payload?.record);
+          const theirs: (SessionRecord | undefined)[] = [];
+          while (theirs.length < hi - lo + 1) {
+            const page = await pull(lo - 1 + theirs.length, hi - lo + 1 - theirs.length);
+            if (page.entries.length === 0) break;
+            theirs.push(...page.entries.map((e) => e?.payload?.record));
+          }
           const mine = this.#o.host.history(id, { afterSeq: lo - 1, limit: hi - lo + 1, written: true });
           for (let seq = hi; seq >= lo; seq--) {
             if (sameRecord(mine[seq - lo], theirs[seq - lo])) break walk;
@@ -588,7 +606,7 @@ export class SessionRecordSync {
         const have = this.#o.host.head(id);
         // From the last record both now hold, overlapping by one, as every take does.
         const after = Math.max(-1, have - 2);
-        const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream, after, limit: BATCH });
+        const page = await pull(after, BATCH, 2);
         if (page.entries.length === 0) break;
         this.#mustBeComputer(peer);
         const r = this.#take(id, after, page.entries, peer);
@@ -647,7 +665,11 @@ export class SessionRecordSync {
               again = true;
               return;
             }
-            const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, late: true, earlierId: e.id, entries: records.map((rec) => this.#entry(rec, undefined)) });
+            let r: { ok: boolean; reason?: string } = { ok: true };
+            for (const page of pages(records)) {
+              r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, late: true, earlierId: e.id, entries: page.map((rec) => this.#entry(rec, undefined)) });
+              if (!r.ok) break;
+            }
             if (!r.ok) {
               this.#lateSaid(id, `session ${id}: ${view.computer} didn't take what this environment set aside (${r.reason ?? "refused"}); trying again: ${lateRefusalWhy(r.reason)}; kept and shown here meanwhile`);
               again = true;
@@ -738,6 +760,51 @@ export class SessionRecordSync {
 
   #log(line: string): void {
     this.#o.log?.(`[sync] ${line}`);
+  }
+}
+
+type Link = Awaited<ReturnType<LinkTransport["connect"]>>;
+
+/** Asks for a session's records a page at a time. An answer too large for the link comes back refused: the same is asked for half as many, down to
+ *  `least`, and the pages stay that small until some have fitted. */
+function pullPages(link: Link, id: string): (after: number, limit: number, least?: number) => Promise<{ entries: Entry[]; more: boolean }> {
+  let most = BATCH, fitted = 0;
+  return async (after, limit, least = 1) => {
+    for (;;) {
+      const asked = Math.max(least, Math.min(limit, most));
+      try {
+        const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream: `${PREFIX}${id}`, after, limit: asked });
+        if (most < BATCH && ++fitted % 8 === 0) most = Math.min(BATCH, most * 2);
+        return page;
+      } catch (e) {
+        if (!(e instanceof ContractError && e.code === "refused") || asked <= least) throw e;
+        most = Math.floor(asked / 2);
+        fitted = 0;
+      }
+    }
+  };
+}
+
+/** `records` in order, cut where a page would pass `PUSH_BYTES` or `BATCH`; at least one in each. */
+function* pages(records: readonly SessionRecord[], least = 1): Generator<SessionRecord[]> {
+  let page: SessionRecord[] = [], bytes = 0;
+  for (const r of records) {
+    const size = Buffer.byteLength(JSON.stringify(r));
+    if (page.length >= least && (bytes + size > PUSH_BYTES || page.length >= BATCH + 1)) { yield page; page = []; bytes = 0; }
+    page.push(r);
+    bytes += size;
+  }
+  if (page.length > 0) yield page;
+}
+
+/** The same, each page after the first beginning with the last record of the one before it: who takes them compares that one. */
+function* overlapping(records: readonly SessionRecord[]): Generator<SessionRecord[]> {
+  for (let at = 0; ;) {
+    const page = pages(records.slice(at), 2).next().value;
+    if (page === undefined) return;
+    yield page;
+    at += page.length - 1;
+    if (at >= records.length - 1) return;
   }
 }
 
