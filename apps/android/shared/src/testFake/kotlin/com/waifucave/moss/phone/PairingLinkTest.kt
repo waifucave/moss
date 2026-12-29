@@ -270,15 +270,18 @@ class PairingLinkIntentTest {
                 }
             }
         }
-        inbox.offer(view)
-        compose.waitUntil(5_000) { c.pairingDials == 1 }
-        assertNull(inbox.pending)
+        compose.runOnIdle { inbox.offer(view) }
+        compose.waitForIdle()
+        assertNull("the link was taken", inbox.pending)
+        assertEquals("and its environment dialled", 1, c.pairingDials)
         assertEquals(PairingModel.Step.Checking, m.step)
-        c.dialsUntil!!.complete(Unit)
-        compose.waitUntil(5_000) { m.step is PairingModel.Step.Confirming }
+        compose.runOnIdle { c.dialsUntil!!.complete(Unit) }
+        compose.waitForIdle()
+        assertTrue("the words: ${m.step}", m.step is PairingModel.Step.Confirming)
         compose.onNodeWithText("Waiting for Studio").assertExists()
         compose.onNodeWithTag("pair-cancel").performClick()
-        compose.waitUntil(5_000) { m.step == PairingModel.Step.Scanning }
+        compose.waitForIdle()
+        assertEquals(PairingModel.Step.Scanning, m.step)
         assertEquals(1, c.pairingDials)
     }
 
