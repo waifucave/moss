@@ -161,7 +161,8 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary)
+    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
 
 @Composable
@@ -170,7 +171,8 @@ private fun Done(icon: androidx.compose.ui.graphics.vector.ImageVector, title: S
     Spacer(Modifier.height(48.dp))
     Icon(icon, null, tint = c.text, modifier = Modifier.size(64.dp))
     Spacer(Modifier.height(16.dp))
-    if (title != null) Text(title, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text, modifier = Modifier.semantics { heading() })
+    if (title != null) Text(title, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp).semantics { heading() })
     Spacer(Modifier.height(8.dp))
     Text(text, style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
