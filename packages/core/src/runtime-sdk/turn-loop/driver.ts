@@ -423,6 +423,7 @@ export interface BotDriverDeps {
   /** The core tools the session gets: lane D's `SendMessage` and `ListAgents` (`BotSide.tools`), lane K's `Agent` and
    *  `TaskStop` (`agentToolDefs`), and `Glossary`. Read at each build. */
   settingsGranted?(ctx: BotSessionContext): boolean;
+  personZone?(): string;
   coreTools?(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, started?: () => TurnInput | undefined): readonly CoreToolDef[];
   /** The plugins' MCP servers for this session (lanes B and D's host, J's placement), and lane J's router
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
@@ -3041,7 +3042,7 @@ export class BotSessionDriver implements SessionDriver {
   #messageTools(): CoreToolDef[] {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
-      messages, session,
+      messages, session, personZone: this.#d.personZone,
       page: async (callId) => this.#d.mcpApps?.sent(session, callId),
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
@@ -3894,12 +3895,12 @@ export class BotSessionDriver implements SessionDriver {
       if (input.text.trimStart().startsWith("/")) return text;
       const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;
       this.#cutOffTold = cut?.id;
-      return [...(told ? [] : [cutOffLine(cut)]), personLine(input), `${BOT_TURN_LINE.slice(0, -1)} ${ONLY_SENT}]`, text].filter((l) => l !== "").join("\n");
+      return [...(told ? [] : [cutOffLine(cut)]), personLine(input, this.#d.personZone?.()), `${BOT_TURN_LINE.slice(0, -1)} ${ONLY_SENT}]`, text].filter((l) => l !== "").join("\n");
     }
     if (input.from !== "user" || this.#ctx.kind !== "bot") return text;
     const read = this.#d.small === undefined ? besideMessage(input.text, text) : text;
     // Which message it answers and what they reacted to is said to every model.
-    const about = input.text.trimStart().startsWith("/") ? "" : personLine({ ...input, id: undefined });
+    const about = input.text.trimStart().startsWith("/") ? "" : personLine({ ...input, id: undefined }, this.#d.personZone?.());
     return about === "" ? read : `${about}\n${read}`;
   }
 

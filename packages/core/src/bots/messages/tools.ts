@@ -10,6 +10,7 @@ import { replyImageTargets, type SentFileOutcome } from "../../sessions/reply-fi
 import type { Given, Shown } from "../../sessions/send-file-tool";
 import { takeFileForms } from "../file-forms";
 import type { BotMessage, Untold } from "./ledger";
+import { instantOf } from "../../routines/zone";
 import { messageLine, reactionWords, timeOf } from "./lines";
 import { messagesAround, searchMessages, type MessageLog } from "./search";
 import { uploadTool } from "./upload";
@@ -46,6 +47,7 @@ export interface PersonMessages {
 }
 
 export interface MessageToolsDeps {
+  personZone?: (() => string) | undefined;
   messages: PersonMessages;
   session: string;
   /** The page a call of this conversation's drew goes with a message: its connector's name; undefined where there is none (`McpAppsService.sent`). */
@@ -95,8 +97,15 @@ const ID_HELP = "Ids look like m412-k3f9z: they stand beside each message of the
 const whole = (v: unknown, least: number, most: number, otherwise: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(least, Math.floor(v))) : otherwise);
 const wrong = (text: string): CoreToolResult => ({ text, isError: true });
 
-/** A day ("2026-12-20") or a time as ms, by this environment's clock; `end`: a day's last moment. */
-export function momentOf(v: string, end: boolean): number | undefined {
+/** A day ("2026-12-20") or a time as ms, by the person's clock; `end`: a day's last moment. */
+export function momentOf(v: string, end: boolean, zone?: string): number | undefined {
+  const wall = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?$/.exec(v.trim());
+  if (zone && wall) {
+    const through = end && !wall[4];
+    const day = Date.UTC(Number(wall[1]), Number(wall[2]) - 1, Number(wall[3]) + Number(through), Number(wall[4] ?? 0), Number(wall[5] ?? 0), Number(wall[6] ?? 0));
+    const at = instantOf(day, zone);
+    return at === undefined ? undefined : at - Number(through);
+  }
   const day = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v.trim());
   const at = day === null ? Date.parse(v) : new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + (end ? 1 : 0)).getTime() - (end ? 1 : 0);
   return Number.isFinite(at) ? at : undefined;
@@ -109,7 +118,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
   const meanwhile = (): string[] => {
     const { messages: wrote, reactions } = messages.meanwhile(session);
     return [
-      ...(wrote.length === 0 ? [] : ["The person wrote meanwhile (it reaches you as your next message too, so answer it once):", ...wrote.map((m) => messageLine(m, { most: 2_000 }))]),
+      ...(wrote.length === 0 ? [] : ["The person wrote meanwhile (it reaches you as your next message too, so answer it once):", ...wrote.map((m) => messageLine(m, { timeZone: d.personZone?.(), most: 2_000 }))]),
       ...reactions.map((r) => `${reactionWords({ ...r, quoted: r.words ?? "" })}.`),
     ];
   };
@@ -159,14 +168,14 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
         if ("why" in r) return wrong(`Not sent: ${r.why}.`);
         id = r.message.id;
         noSuch ||= r.noSuch === true;
-        lines.push(`Sent: message ${id}, ${timeOf(r.message.at)}.`);
+        lines.push(`Sent: message ${id}, ${timeOf(r.message.at, d.personZone?.())}.`);
       }
       if (files.length > 0) {
         const r = await d.files(files, { ...(title === undefined ? {} : { title }), ...(id === undefined ? {} : { of: id }), ...(id !== undefined || replyTo === undefined ? {} : { replyTo }) });
         if (id === undefined && r.shown.length > 0) {
           const m = messages.latest(session);
           id = m?.id;
-          lines.push(m === undefined ? "Sent." : `Sent: message ${m.id}, ${timeOf(m.at)}.`);
+          lines.push(m === undefined ? "Sent." : `Sent: message ${m.id}, ${timeOf(m.at, d.personZone?.())}.`);
         }
         const named = (g: string): string => { const name = r.names.get(g) ?? g, file = r.ids.get(g); return file === undefined ? g : `${name} (${file})`; };
         if (r.notShown.length > 0) lines.push(`Not shown to the person: ${r.notShown.join("; ")}`);
@@ -249,7 +258,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     },
     async run(input) {
       const i = fields(input), query = said(i["query"]), from = said(i["from"]), to = said(i["to"]), before = said(i["before"]);
-      const since = from === undefined ? undefined : momentOf(from, false), until = to === undefined ? undefined : momentOf(to, true);
+      const since = from === undefined ? undefined : momentOf(from, false, d.personZone?.()), until = to === undefined ? undefined : momentOf(to, true, d.personZone?.());
       if ((from !== undefined && since === undefined) || (to !== undefined && until === undefined)) return wrong("from and to are days as 2026-12-20, or times as 2026-12-20T14:00.");
       const by = i["by"] === "person" ? "person" as const : i["by"] === "me" ? "bot" as const : undefined;
       const at = before === undefined ? undefined : messages.message(session, idIn(before) ?? before)?.seq;
@@ -259,7 +268,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (found.messages.length === 0) return { text: "No message like that in this conversation.", isError: false };
       return { text: [
         ...(found.loosely === true ? ["No message has all those words. These have most of them:"] : []),
-        found.messages.map((m) => messageLine(m, { most: 500, seen: seen(m) })).join("\n\n"),
+        found.messages.map((m) => messageLine(m, { timeZone: d.personZone?.(), most: 500, seen: seen(m) })).join("\n\n"),
         found.more === undefined ? "ReadConversation shows what stands around one of them." : `There are more: search again with before: "${found.messages.at(-1)!.id}". ReadConversation shows what stands around one of them.`,
       ].join("\n\n"), isError: false };
     },
@@ -286,7 +295,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (r.messages.length === 0) return { text: "Nothing was said yet.", isError: false };
       return { text: [
         ...(r.earlier ? ["[Earlier messages stand before these.]"] : []),
-        ...r.messages.map((x) => messageLine(x, { most: x.id === m?.id ? 20_000 : 3_000, seen: seen(x) })),
+        ...r.messages.map((x) => messageLine(x, { timeZone: d.personZone?.(), most: x.id === m?.id ? 20_000 : 3_000, seen: seen(x) })),
         ...(r.later ? ["[Later messages stand after these.]"] : []),
       ].join("\n\n"), isError: false };
     },
