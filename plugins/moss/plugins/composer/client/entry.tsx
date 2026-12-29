@@ -460,10 +460,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       keep.push({ id, name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
       item.bytes.then((b) => {
         if (beginsAsPicture(b) || !held.current.some((f) => f.id === id)) return;
-        if (b.length > 0 && takesFiles) held.current = held.current.map((f) => { if (f.id !== id) return f; const { mediaType: _, previewUrl: __, ...file } = f; return file; });
+        const files = held.current.filter((f) => f.mediaType === undefined || f.words !== undefined).length;
+        if (b.length > 0 && takesFiles && files < MAX_FILES) held.current = held.current.map((f) => { if (f.id !== id) return f; const { mediaType: _, previewUrl: __, ...file } = f; return file; });
         else {
           drop((f) => f.id === id);
-          setNotice(b.length === 0 ? S.attachUnread(item.name) : S.attachPicturesOnly);
+          setNotice(b.length === 0 ? S.attachUnread(item.name) : takesFiles ? S.attachTooManyFiles : S.attachPicturesOnly);
         }
       }, () => undefined);
     }

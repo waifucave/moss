@@ -1549,6 +1549,14 @@ describe("the composer entry", () => {
       expect([sent.files.map((f) => f.name), sent.images.length]).toEqual([["IMG_1.jpg", "note.png"], 1]);
     });
 
+    test("a picture that proves to be a file is a ninth file beside eight, and is said", async () => {
+      await mount(coding());
+      await paste(...Array.from({ length: 8 }, (_, i) => file(`${i}.txt`)));
+      await paste(new File(["words"], "note.png", { type: "image/png" }));
+      expect(document.querySelectorAll(".cl-composer__attachment")).toHaveLength(8);
+      expect(screen.getByRole("alert").textContent).toContain("8 files");
+    });
+
     test("elsewhere a picture too large to go as one is refused in a line", async () => {
       await mount();
       const big = png("scan.png");
