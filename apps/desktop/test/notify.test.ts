@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { appThere, behindDialog, bringWindowForward, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -324,6 +324,11 @@ describe("the person's own card in the window it is docked in", () => {
     // Not a device's (Settings asks it), nor what a session or a bot asks for itself.
     const here = { kind: "strip", program: "code", window: "main" };
     for (const card of [{ kind: "change", origin: "user", change: "device-add" }, { kind: "tool", origin: "user" }, { ...plugin, wantedByOther: true as const }]) expect(ownCardsOf("main", cards(here, card))).toEqual([]);
+  });
+
+  test("its whole page (the review, a plugin's boxes) is there when the person presses for it, and never by itself while MOSS's shell draws the card", () => {
+    expect(leftToTheWindow({ own: true, shellDraws: true, pressedFor: false })).toBe(true);
+    for (const o of [{ own: true, shellDraws: true, pressedFor: true }, { own: true, shellDraws: false, pressedFor: false }, { own: false, shellDraws: true, pressedFor: false }]) expect(leftToTheWindow(o)).toBe(false);
   });
 
   test("a session's card behind Settings, or behind the person's own card, gets no window of its own; in a window with nothing over it the safety net stays", () => {

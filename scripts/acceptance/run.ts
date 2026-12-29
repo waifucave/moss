@@ -2061,11 +2061,11 @@ let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
 /** Thrown by `pressApprove` when its `moved` check says the card is no longer where this press looks for it (a card the router moved from the window to the host's island while the window was searched: the caller presses where the card is now). */
 class CardMoved extends Error {}
-async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "fallback"> {
+async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "window" | "fallback"> {
   const back = await inFrontFor(card, appLog);
   try { return await pressApproveThere(cdp, card, appLog, moved, which); } finally { back(); }
 }
-async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "fallback"> {
+async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "window" | "fallback"> {
   const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
@@ -2182,11 +2182,12 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
       if (own !== undefined) return own;
       // A card can stand in two places at once (a hidden window's page that was drawn first, and the island's): the page that
       // says it is ready to answer is the one to press; a card whose pages all say no is pressed on the first, as before.
-      // Never the window's own frames (the conversation's `.cl-conv-approval`, as pressOnIsland; the person's own card over the window, which a hidden window shows nobody): a press there is a click in the window,
+      // What the person started is pressed where the window itself draws it, over itself (`.cl-settings__cards`).
+      // Never the conversation's own frames (`.cl-conv-approval`, as pressOnIsland): a press there is a click in the window,
       // which a person's click would have focused, and the router (lane RT) takes it only for a card placed in the window.
       const conv = new Set<string>();
       for (const d of docs) {
-        const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
+        const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
         for (const u of JSON.parse(String(v)) as string[]) conv.add(decodeURIComponent(u));
       }
       let first: (typeof docs)[number] | undefined;
@@ -2204,7 +2205,7 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
         const docs = (await cdp.documents()).filter((d) => decodeURIComponent(d.url).startsWith(cardUrl));
         const conv = new Set<string>();
         for (const d of await cdp.documents()) {
-          const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
+          const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
           for (const u of JSON.parse(String(v)) as string[]) conv.add(decodeURIComponent(u));
         }
         const rows: string[] = [];
@@ -2222,6 +2223,12 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
     });
     if (found === undefined) continue;
     const isOwn = found.url.startsWith(`${cardUrl}own`);
+    // What the person started: the window's own card, over itself (Settings' cards, with Settings open or not).
+    const overWindow = !isOwn && await (async () => {
+      for (const d of await cdp.documents()) if ((JSON.parse(String(await cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-settings__cards iframe')].map((f) => f.src))").catch(() => "[]"))) as string[]).some((u) => decodeURIComponent(u) === decodeURIComponent(found.url))) return true;
+      return false;
+    })();
+    const place = isOwn ? "fallback" as const : overWindow ? "window" as const : "island" as const;
     // The fallback can close as the island becomes visible. The same card's current page and button
     // are found again under the original deadline. A replacement fallback gets its own layout check.
     if (isOwn && checkedFallback !== found.session) {
@@ -2232,7 +2239,7 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
     }
     const s = found.session;
     const btn = await until("the card's Approve button", 10_000, () => cdp.centerOf(s, BUTTON), 300).catch(() => undefined);
-    if (btn === undefined) { tried.push(`${isOwn ? "fallback" : "island"}: no button`); continue; }
+    if (btn === undefined) { tried.push(`${place}: no button`); continue; }
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, s).catch(() => undefined);
     // The page says when it will take a press (body[data-ready], its own gates: visible, shown long enough, the pointer in);
     // the press waits for that, as a person's would. A page that never says (an older build) gets the fixed wait.
@@ -2242,15 +2249,15 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
     const readyWaitFrom = Date.now();
     const readySeen = await waitSealedReady(async () => { const v = await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").then((x) => String(x), () => undefined); return v; }, { timeoutMs: scaled(10_000), noneForMs: 3_000 });
     await sleep(readySeen === "none" ? 1_500 : 300);
-    say(`${card.kind} card press: ${isOwn ? "fallback" : "island"} page ready=${readySeen} after ${Date.now() - readyWaitFrom} ms (${Date.now() - cardSeenAt} ms after the card was first looked for)`);
+    say(`${card.kind} card press: ${place} page ready=${readySeen} after ${Date.now() - readyWaitFrom} ms (${Date.now() - cardSeenAt} ms after the card was first looked for)`);
     const state = await cdp.evaluate(s, "JSON.stringify({answering:document.body.dataset.answering??null,answered:document.body.dataset.answered??null,ready:document.body.dataset.ready??null,state:(document.querySelector('.state')||{}).textContent??null,w:innerWidth,h:innerHeight})").catch((err: unknown) => {
       if (FRAME_GONE.test(String(err))) return "gone";
       throw err;
     });
-    if (state === "gone") { tried.push(`${isOwn ? "fallback" : "island"}: page closed before the press`); continue; }
+    if (state === "gone") { tried.push(`${place}: page closed before the press`); continue; }
     const clickedAt = readLog(appLog).length;
     await cdp.click(s, btn.x, btn.y).catch(() => undefined);
-    tried.push(`${isOwn ? "fallback" : "island"} at ${Math.round(btn.x)},${Math.round(btn.y)} ready=${readySeen} after ${Date.now() - readyWaitFrom} ms ${String(state)}`);
+    tried.push(`${place} at ${Math.round(btn.x)},${Math.round(btn.y)} ready=${readySeen} after ${Date.now() - readyWaitFrom} ms ${String(state)}`);
     // The page says at once when it turned the press down as too early (the person is told to press again): the press is made
     // again then, not after the answer's whole wait (3 times as long on a runner, longer than the island keeps a card up).
     const verdict = await until(`the app's answer for the ${card.kind} card`, 5_000, () => {
@@ -2260,7 +2267,7 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
       if (refused !== undefined) return refused;
       return pressTurnedDownAsEarly(readLog(appLog).slice(clickedAt)) ? "again" : undefined;
     }, 300).catch(() => undefined);
-    if (verdict === "accepted") return isOwn ? "fallback" : "island";
+    if (verdict === "accepted") return place;
     if (verdict === "again") { tried[tried.length - 1] += " (turned down as too early: pressed again)"; continue; }
     if (verdict !== undefined) fail(`the press on the ${card.kind} card's Approve: ${verdict.trim()} [apps/desktop/src/main/index.ts sealedAnswer → packages/core/src/approvals/broker.ts #verify]`);
   }
@@ -2337,7 +2344,7 @@ async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.
   const inConversation = async (): Promise<Set<string>> => {
     const out = new Set<string>();
     for (const d of await cdp.documents()) {
-      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
+      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
       for (const u of JSON.parse(String(v)) as string[]) out.add(decodeURIComponent(u));
     }
     return out;
@@ -2474,7 +2481,7 @@ async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "ap
   const mine = async (): Promise<string[]> => {
     const srcs: string[] = [];
     for (const d of await cdp.documents()) {
-      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
+      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
       for (const u of JSON.parse(String(v)) as string[]) if (decodeURIComponent(u).startsWith(`${cardUrl}button:`)) srcs.push(decodeURIComponent(u));
     }
     return srcs;
@@ -2552,7 +2559,7 @@ async function pressInHerTab(cdp: Cdp, card: Card, appLog: string, narrow = fals
     if (probes !== undefined) for (const line of await probes) console.error(`acceptance: row 42 probe ${line}`);
   }
   const surface = await pressApprove(cdp, card, appLog, undefined, which);
-  const where = surface === "island" ? "island's" : "app's fallback";
+  const where = surface === "island" ? "island's" : surface === "window" ? "window's own" : "app's fallback";
   if (narrow) return `her conversation's buttons weren't ready, so pressed on the ${where} button with her tab open (the app signed, the broker checked the proof)${cardTiming(card, appLog)}`;
   return `her conversation drew no sealed card, so pressed on the ${where} button with her tab open (the app signed, the broker checked the proof)`;
 }
@@ -8414,7 +8421,7 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
     const place = await until("the router placing the card", 20_000, () => [...readLog(proc.log).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1], 200);
     if (place !== "strip") fail(`the card was placed ${place}, not in MOSS Code's open window`);
     const how = await pressApprove(appCdp, card, proc.log);
-    if (how !== "fallback") fail(`the card was pressed on the ${how}, not on the window's fallback card`);
+    if (how !== "window") fail(`the card was pressed on the ${how}, not where MOSS Code's window draws it`);
     await until("the plugin running after the press", 60_000, async () => ((await c!.request<{ plugin: { state: string } }>("plugin.get", { id: r.id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     record(n, "PASS", `the engine gave up on a host that never started; with no window in front the card was shown in MOSS Code's open window and a real press there answered it`);
   } catch (err) {

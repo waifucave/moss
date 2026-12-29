@@ -52,6 +52,12 @@ export function ownCardsOf(window: string | undefined, cards: readonly { id: str
   return cards.filter(({ card, place }) => isOwnChangeCard(card) && !isPairingCard(card) && window !== undefined && place?.kind === "strip" && place.program === "code" && place.window === window).map((c) => c.id);
 }
 
+/** Whether the app draws no page of its own for the person's card: MOSS's own shell draws it over its window. Its whole page (the review, the boxes of a
+ *  plugin that brings others) is the app's to draw, when the person presses for it. */
+export function leftToTheWindow(o: { own: boolean; shellDraws: boolean; pressedFor: boolean }): boolean {
+  return o.own && o.shellDraws && !o.pressedFor;
+}
+
 /** Whether a session's card stands behind what MOSS's own shell has over the window it is in (Settings, the search, the person's own card): it is in its place, a
  *  line over that says that it waits, and it is back when that closes. So it gets no window of its own meanwhile. */
 export function behindDialog(place: { kind: string; program?: string; window?: string } | undefined, dimmed: readonly (string | undefined)[]): boolean {

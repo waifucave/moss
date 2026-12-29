@@ -141,7 +141,7 @@ import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { notifierTells } from "@waifucave/moss-protocol/card-starter";
-import { appThere, behindDialog, bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -695,6 +695,7 @@ async function ready(): Promise<void> {
     }
     if (own !== undefined) clearTimeout(own.timer);
     fallbacks.set(cardId, { timer: setTimeout(() => undefined, 0), fired: true });
+    pagesAsked.add(cardId);
     await showFallbackCard(cardId);
     return true;
   };
@@ -989,7 +990,7 @@ async function ready(): Promise<void> {
       if (cardOfPress !== undefined && sealed.needsReview(token, option)) {
         log(`sealed: review opened for ${cardOfPress}`);
         if (!headless) void openMainWindow();
-        void armFallback(cardOfPress, true);
+        if (isOwnChange(cardOfPress)) void runtime.onCardPage?.(cardOfPress); else void armFallback(cardOfPress, true);
         return { accepted: false, opened: true, reason: "opened in MOSS's window" };
       }
       const key = answerKeyValue;
@@ -2136,6 +2137,8 @@ function scheduleSurfacesReport(): void {
  *  channel), shown without taking the focus (the user's own app in front stays). */
 /** The windows in which MOSS's own shell has something open over them, by their presence names. */
 const shellDimmedWindows = (): (string | undefined)[] => appWindows().filter((w) => dimmedWindows.has(w.id) && runtime.shellFrames(w.id).length > 0).map((w) => windowNameOf(w.id));
+/** The cards whose whole page the person pressed for ("Review", or the answer of a card with boxes). */
+const pagesAsked = new Set<string>();
 /** Whether the window a docked card would stand in is drawn by MOSS's own shell. */
 function shellDrawsOwn(): boolean {
   const w = frontAppWindow();
@@ -2149,7 +2152,7 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
   // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's. (A hidden test
   // window shows nobody anything: there it is drawn offscreen, to be pressed.)
-  if (own && !headless && shellDrawsOwn()) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
+  if (!headless && leftToTheWindow({ own, shellDraws: shellDrawsOwn(), pressedFor: pagesAsked.has(cardId) })) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
   if (!own && !headless && behindDialog(enginePlaces.get(cardId), shellDimmedWindows())) { fallbacks.delete(cardId); log(`card: ${cardId} waits behind what is open over its window`); return; }
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).
@@ -2367,7 +2370,7 @@ function makePair(): Pair {
         if (listed === undefined) return;
         const gone = sealed.dropUnlisted(knownBefore, listed);
         if (gone.length === 0) return;
-        for (const id of gone) { enginePlaces.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
+        for (const id of gone) { enginePlaces.delete(id); pagesAsked.delete(id); replacer.forget(id); disarmFallback(id); heldOffFallbacks.delete(id); cardArrived.delete(id); cardPlaces.delete(id); windowDraws.delete(id); }
         ownChangeNotices.settle((id) => sealed.isPending(id));
         log(`card: ${gone.length} card(s) resolved while the connection was down, dropped`);
         if (program === "host") tellSurfaces();
@@ -2646,6 +2649,7 @@ function makePair(): Pair {
         ownChangeNotices.settle((id) => sealed.isPending(id));
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);
+        pagesAsked.delete(parsed.data.id);
         tellGuideAside();
         // A replacement of this desktop's answer key waits on its card: on the yes, the app keeps the new key.
         const client = pair.client;
