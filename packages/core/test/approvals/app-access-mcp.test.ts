@@ -29,6 +29,8 @@ const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"):
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
 function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; apart?: boolean }) {
   const hellos: unknown[] = [], cancelled: unknown[] = [];
+  /** Calls that ask when the test says so (`later`). */
+  const later: (() => void)[] = [];
   /** Says something of its own accord, on the channel opened last. */
   let say: (m: Record<string, unknown>) => void = () => {};
   const open = async (): Promise<McpChannel> => {
@@ -51,10 +53,12 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; ap
         else if (m.method === "tools/call") {
           // (A script that goes on until it is stopped.)
           if (p!.arguments.goesOn === true) return;
+          if (p!.arguments.quick === true) return reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "quick" }] } });
           const id = next++;
           waiting.set(id, (a) => reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `told ${(a.result as { action: string }).action}` }] } }));
           const session = p!.arguments.as ?? p!._meta?.["moss/session"] ?? null;
-          reply({ jsonrpc: "2.0", id, method: "elicitation/create", params: { mode: "form", message: "Allow?", _meta: { [ACCESS_META]: { version: 1, kind: "app", id: "com.apple.TextEdit", name: "TextEdit", system: "mac", action: "click", session } } } });
+          const ask = () => reply({ jsonrpc: "2.0", id, method: "elicitation/create", params: { mode: "form", message: "Allow?", _meta: { [ACCESS_META]: { version: 1, kind: "app", id: "com.apple.TextEdit", name: "TextEdit", system: "mac", action: "click", session } } } });
+          if (p!.arguments.later === true) later.push(ask); else ask();
         } else if (m.method === undefined && waiting.has(m.id as number)) { waiting.get(m.id as number)!(m); waiting.delete(m.id as number); }
       },
       onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
@@ -62,7 +66,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; ap
       get closed() { return false; },
     } as unknown as McpChannel;
   };
-  return { open, hellos, cancelled, say: (m: Record<string, unknown>) => say(m) };
+  return { open, hellos, cancelled, later, say: (m: Record<string, unknown>) => say(m) };
 }
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
@@ -120,6 +124,33 @@ describe("the question over MCP", () => {
     expect(await w.broker.answer(card.id, { optionId: "always", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
     expect(await running).toContain("told accept");
     expect(heard).toEqual([["exec_1__n1", true], ["exec_1__n1", false]]);
+  });
+
+  test("two calls of one session at once: a card is for the one that still runs, whichever began last, and for both when it can't be told", async () => {
+    const w = await world({ confirms: true, apart: true, waits: true });
+    const heard: [string, boolean][] = [];
+    const { mcpServers } = withCardWaits({ mcpServers: { sky: { type: "sdk", name: "sky", instance: { listTools: () => [], callTool: (_tool: string, args: Record<string, unknown>) => w.js("s_alpha", args) } } } } as never, (extra) => extra?._meta?.id as string, (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { sky: { instance: { callTool(tool: string, args: Record<string, unknown>, extra: unknown): Promise<string> } } } };
+    const call = (id: string, args: Record<string, unknown>) => mcpServers.sky.instance.callTool("js", args, { _meta: { id } });
+    const answered = async () => {
+      for (let i = 0; i < 200 && w.broker.cards().length === 0; i++) await Bun.sleep(5);
+      const card = w.broker.cards()[0]!;
+      await w.broker.answer(card.id, { optionId: "once", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
+    };
+    /** Once `n` calls run that ask later, the one that began as `which` asks. */
+    const asks = async (n: number, which: number) => { for (let i = 0; i < 200 && w.sky.later.length < n; i++) await Bun.sleep(5); w.sky.later[which]!(); };
+    const first = call("first", { later: true });
+    expect(await call("second", { quick: true })).toBe("quick");
+    await asks(1, 0);
+    await answered();
+    expect(await first).toContain("told");
+    expect(heard).toEqual([["first", true], ["first", false]]);
+    heard.length = 0;
+    const third = call("third", { later: true });
+    void call("fourth", { later: true }).catch(() => {});
+    await asks(3, 1);
+    await answered();
+    expect(await third).toContain("told");
+    expect(heard.sort()).toEqual([["fourth", false], ["fourth", true], ["third", false], ["third", true]]);
   });
 
   test("a server of the build's own is told that this side answers; its question reaches the store with the calling session", async () => {

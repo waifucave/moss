@@ -579,11 +579,18 @@ export class TreeRouter {
     return tool === "Glob" || tool === "Grep" ? this.#onAttached(at) : LOCAL;
   }
 
-  /** A legacy target can confirm the attachment but never change it. */
+  /** Where a call runs. A file tool's path is read without the blanks around it, as the runtime's own tools read it, and goes on so. */
   route(tool: string, input: unknown, o: { computer?: string } = {}): TreeRoute {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
-    const i = input as Record<string, unknown>;
-    const named = environmentFieldRefusal(tool, input, (given) => {
+    const i = input as Record<string, unknown>, field = PATH_FIELD[tool], path = field === undefined ? undefined : i[field];
+    if (typeof path !== "string" || path === path.trim()) return this.#route(tool, i, o);
+    const trimmed = { ...i, [field!]: path.trim() }, r = this.#route(tool, trimmed, o);
+    return r.kind === "other" && r.input === undefined ? { ...r, input: trimmed } : r;
+  }
+
+  /** A legacy target can confirm the attachment but never change it. */
+  #route(tool: string, i: Record<string, unknown>, o: { computer?: string }): TreeRoute {
+    const named = environmentFieldRefusal(tool, i, (given) => {
       if (this.#shell !== "attached") return "A command picks where it runs with `cd home/<Environment>/…`, a file tool with a path that starts so.";
       const name = this.#d.directory.get(given)?.name ?? this.#phoneNamed(given)?.name ?? given;
       return name === this.#attached ? `You are attached to ${name} already.` : `Call attach_environment with ${name} first.`;

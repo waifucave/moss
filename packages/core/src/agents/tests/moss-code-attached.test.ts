@@ -292,3 +292,39 @@ test("NotebookEdit in an attached coding session changes the notebook of the att
     expect(await of(alpha)).toEqual(notebook);
   } finally { await s.stop(); }
 });
+
+test("a file that changes while the environment's card for an Edit, a Write or a NotebookEdit waits keeps that change: the call says it changed since it was read, and the next one goes", async () => {
+  if (process.platform === "win32") return;
+  const phone = await makePhone();
+  /** What another program does while the card is up. */
+  let meanwhile: (() => void) | undefined;
+  const ask: typeof phone.ask = async (need, ctx) => { meanwhile?.(); return phone.ask(need, ctx); };
+  cluster = new Cluster();
+  const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: () => ask });
+  const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => ask });
+  await cluster.join();
+  const at = (name: string) => join(beta.home, name), read = (name: string) => Bun.file(at(name)).text();
+  const notebook = (source: string) => JSON.stringify({ cells: [{ id: "a", cell_type: "code", metadata: {}, source, execution_count: null, outputs: [] }], metadata: {}, nbformat: 4, nbformat_minor: 5 });
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { root: alpha.home });
+  try {
+    for (const [id, name, before, theirs, tool, input] of [
+      ["c1", "e.txt", "one\ntwo\n", "one\ntwo\nthree\n", "Edit", { file_path: "e.txt", old_string: "one", new_string: "ONE" }],
+      ["c2", "w.txt", "old", "theirs", "Write", { file_path: "w.txt", content: "mine" }],
+      ["c3", "new.txt", undefined, "theirs", "Write", { file_path: "new.txt", content: "mine" }],
+      ["c4", "n.ipynb", notebook("1"), notebook("2"), "NotebookEdit", { notebook_path: "n.ipynb", cell_id: "a", new_source: "mine" }],
+    ] as const) {
+      if (before !== undefined) writeFileSync(at(name), before);
+      meanwhile = () => writeFileSync(at(name), theirs);
+      expect([name, toolResult(await preTool(options, tool, input, id))]).toMatchObject([name, { isError: true, content: expect.stringContaining("changed since it was read") }]);
+      expect(await read(name)).toBe(theirs);
+      meanwhile = undefined;
+      expect([name, toolResult(await preTool(options, tool, input, `${id}b`))?.isError]).toEqual([name, false]);
+      expect(await read(name)).toContain(tool === "Edit" ? "ONE\ntwo\nthree" : "mine");
+    }
+    // One that is gone meanwhile stays gone.
+    writeFileSync(at("gone.txt"), "one");
+    meanwhile = () => rmSync(at("gone.txt"));
+    expect(toolResult(await preTool(options, "Edit", { file_path: "gone.txt", old_string: "one", new_string: "ONE" }, "c5"))).toMatchObject({ isError: true, content: expect.stringContaining("changed since it was read") });
+    expect(await Bun.file(at("gone.txt")).exists()).toBe(false);
+  } finally { await s.stop(); }
+});

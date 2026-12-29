@@ -11,6 +11,7 @@
 // * A plain `mv A B` or `cp -r A B` whose ends are on different computers (no shell sees both: nothing is mounted)
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
+import { createHash } from "node:crypto";
 import { fenceParam, type ActFence } from "./fencing";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -18,13 +19,13 @@ import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
 import { backgroundTimeoutMs } from "../fence/command-timeout";
-import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer } from "@waifucave/moss-protocol";
+import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer, type TreeWas } from "@waifucave/moss-protocol";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
-import { notText, strictText, type LocalHolder } from "./holder";
+import { changedSinceRead, notText, strictText, type LocalHolder } from "./holder";
 import { editNotebook } from "./notebook";
 import { askedParam, type AskedOf, offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
@@ -437,14 +438,14 @@ export class TreeTools {
     // leading BOM is kept as U+FEFF, so the write puts it back.
     const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
     const { after, said } = change(editableText(raw, path));
-    // A read, then a separate write (lane XC's review): the file is read once more right before the write, and a
-    // change made meanwhile refuses the edit rather than being lost. A change in the instant between that read
-    // and the write is still possible (the holder has no conditional write yet): said here, not hidden.
+    // A read, then a separate write (lane XC's review), with a card for the person maybe in between: the holder looks again right at the write
+    // (`was`), and what changed meanwhile refuses the edit rather than being lost. One whose MOSS is from before that writes without a look, so
+    // the file is read once more here first; what changes there while its card waits is then still written over.
     if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
-      throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
+      throw changedSinceRead(path);
     }
     this.#fitsOneMessage(path, after);
-    await tree.write(path, { encoding: "utf8", text: after }, opts);
+    await tree.write(path, { encoding: "utf8", text: after }, { ...opts, was: { sha256: createHash("sha256").update(Buffer.from(base64Of(raw), "base64")).digest("hex") } });
     return said;
   }
 
@@ -508,7 +509,11 @@ export class TreeTools {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
           const content = str(i.content, "content", true);
           this.#fitsOneMessage(path, content);
-          await tree.write(path, { encoding: "utf8", text: content }, opts);
+          // What stands there now, so that a change made while the write waits for its card isn't written over. A place that only takes writes
+          // says nothing of it.
+          const st = await tree.stat(path, opts).catch(() => undefined);
+          const was: TreeWas | undefined = st === null ? { absent: true } : st?.type === "file" ? { size: st.size, modifiedAt: st.modifiedAt } : undefined;
+          await tree.write(path, { encoding: "utf8", text: content }, was === undefined ? opts : { ...opts, was });
           return { output: `Wrote ${path}`, isError: false, computer: where(path) };
         }
         case "Edit": {
@@ -526,7 +531,7 @@ export class TreeTools {
           return { output: `Edited ${path} (${said})`, isError: false, computer: where(path) };
         }
         case "NotebookEdit": {
-          const path = treePathFor(str(i.notebook_path, "notebook_path").trim(), ctx.cwd);
+          const path = treePathFor(str(i.notebook_path, "notebook_path"), ctx.cwd);
           const said = await this.#rewrite(path, opts, (before) => editNotebook(before, i, path));
           return { output: `Edited ${path} (${said})`, isError: false, computer: where(path) };
         }

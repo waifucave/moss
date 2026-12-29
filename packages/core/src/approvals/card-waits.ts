@@ -4,7 +4,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Options } from "@waifucave/clover-agent-sdk";
 
-const calls = new AsyncLocalStorage<(open: boolean) => void>();
+type Tell = (open: boolean) => void;
+const calls = new AsyncLocalStorage<Tell>();
 
 /** Waits for a card's answer; the call it is for, if one is known, hears that it opened and, however it ends, that it closed. */
 export async function whileCardWaits<T>(wait: () => Promise<T>): Promise<T> {
@@ -16,9 +17,22 @@ export async function whileCardWaits<T>(wait: () => Promise<T>): Promise<T> {
 
 /** The call this runs under now, kept for what happens for it later in another place's name: a message from another process (a plugin's, a
  *  server's) starts with no call of its own. */
-export function thisCall(): <T>(run: () => T) => T {
+export function thisCall(): Call {
   const tell = calls.getStore();
-  return tell === undefined ? (run) => run() : (run) => calls.run(tell, run);
+  return callOf(tell === undefined ? [] : [tell]);
+}
+
+/** Runs something under a call (or several: `eachOf`): a card raised in it is theirs. */
+export interface Call { <T>(run: () => T): T; readonly tells: readonly Tell[] }
+
+function callOf(tells: readonly Tell[]): Call {
+  const one: Tell = (open) => { for (const tell of tells) try { tell(open); } catch { /* a notice never fails the call */ } };
+  return Object.assign(<T>(run: () => T): T => (tells.length === 0 ? run() : calls.run(one, run)), { tells });
+}
+
+/** For a card that may be any of these calls': every one of them hears of it. */
+export function eachOf(of: Iterable<Call>): Call {
+  return callOf([...of].flatMap((c) => c.tells));
 }
 
 type Called = (name: string, args: Record<string, unknown>, extra?: { _meta?: Record<string, unknown> }) => unknown;
