@@ -227,6 +227,8 @@ final class CodeLayoutPictures: XCTestCase {
     func testSideAsk() throws {
         try launch("session", session: "c2", scenario: "branches")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        app.buttons["More"].firstMatch.tap()
         try capture("side-ask-menu", when: item("Side chats"))
         item("Side chats").tap()
         try capture("side-ask-first", when: identified("side-ask-field"))
@@ -244,6 +246,8 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("side-ask-begun", when: identified("side-chats-back"))
         try launch("session", session: "c1", scenario: "sideChats")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        app.buttons["More"].firstMatch.tap()
         try ready(item("Side chats"))
         item("Side chats").tap()
         try capture("side-ask-list", when: identified("side-ask-field"))
@@ -299,15 +303,15 @@ final class CodeLayoutPictures: XCTestCase {
         XCTAssertTrue(app.buttons["session-more"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         app.buttons["session-more"].tap()
         try capture("full-menu", when: item("Organize"))
-        stands(["New session", "Back", "Forward", "Pin", "Rename", "Organize", "Archive", "Delete", "Changes", "Files", "Folders", "Options", "Side chats", "More"])
+        stands(["New session", "Back", "Forward", "Pin", "Rename", "Organize", "Archive", "Delete", "Changes", "Files", "Folders", "Options", "More"])
         item("Organize").tap()
         try capture("full-menu-organize", when: item("Nest under"))
-        stands(["Organize", "Move", "Move to project", "Branch off", "Nest under", "Copy session ID"])
+        stands(["Organize", "Move", "Move to project", "Branch off", "Nest under", "Copy session ID", "Export session"])
         identified("session-menu-back").tap()
         try ready(identified("session-menu").buttons["More"].firstMatch)
         identified("session-menu").buttons["More"].firstMatch.tap()
         try capture("full-menu-more", when: item("Session controls"))
-        stands(["More", "Session tabs", "Screen", "Overview", "Go to message", "Voice conversation", "Device preview", "Export session", "Background tasks", "Panels", "Terminal", "Browser", "Session controls"])
+        stands(["More", "Side chats", "Session tabs", "Screen", "Overview", "Go to message", "Voice conversation", "Device preview", "Background tasks", "Panels", "Terminal", "Browser", "Session controls"])
     }
 
     /// With the largest letters the menu's entries don't all fit: it scrolls to the last one.

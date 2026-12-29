@@ -57,6 +57,7 @@ struct CodeSessionHeader: View {
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
         own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
+        if let board, board.offersPanels { own.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export }) }
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
         // What moves a session about stands together, one press further: all of it in the one menu went on under the message box.
         own.replaceSubrange(2..., with: Entry.folded(phoneText("Organize"), icon: .layers, Array(own[2...])))
@@ -75,7 +76,6 @@ struct CodeSessionHeader: View {
             if board.features.contains("simulator") {
                 panels.append(Entry(title: phoneText("Device preview"), icon: .phone) { board.showing = .simulator })
             }
-            panels.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export })
             panels.append(Entry(title: phoneText("Background tasks"), icon: .terminal) { board.showing = .tasks })
             panels.append(Entry(title: phoneText("Panels"), icon: .panel) { board.showing = .panels })
             if board.features.contains("terminals") { panels.append(Entry(title: phoneText("Terminal"), icon: .terminal) { board.showing = .terminal }) }
@@ -84,8 +84,9 @@ struct CodeSessionHeader: View {
                 panels.append(Entry(title: phoneText("Session controls"), icon: .list) { board.showing = .controls })
             }
         }
+        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.insert(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }, at: 0) }
         if let openTabs { panels.insert(Entry(title: phoneText("Session tabs"), icon: .tabGroup, act: openTabs), at: 0) }
-        // The menu's last row holds them all: thirteen rows are what an iPhone shows over the message box.
+        // The menu's last row holds them all: twelve rows are what every iPhone but the smallest shows over the message box.
         let further = Entry.folded(phoneText("More"), icon: .more, panels)
         panels = []
         // A chat has files of its own, and no changes to a project.
@@ -93,7 +94,6 @@ struct CodeSessionHeader: View {
         panels.append(Entry(title: phoneText("Files"), icon: .folder) { panel = .files })
         if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
         panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
-        if session.cards != nil, asksBeside || !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: phoneText(SideAsk.menu), icon: .chat) { side = Side(chat: nil) }) }
         panels += further
         let navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]
         var steps: [Entry] = []

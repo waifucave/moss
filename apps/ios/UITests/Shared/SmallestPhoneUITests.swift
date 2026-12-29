@@ -133,7 +133,7 @@ final class SmallestPhoneUITests: XCTestCase {
         try reach("session-more", first: "Session tabs", last: "Session controls", then: "More")
         XCTAssertTrue(app.buttons["Organize"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Organize"].firstMatch.tap()
-        try reach("session-organize", first: "Move", last: "Copy session ID")
+        try reach("session-organize", first: "Move", last: "Export session")
     }
 
     func testAHeldAnswer() throws {

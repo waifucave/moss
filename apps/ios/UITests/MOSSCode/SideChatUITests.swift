@@ -18,6 +18,8 @@ final class SideChatUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
         // The session's menu lists them too.
         app.buttons["session-more"].tap()
+        XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["More"].firstMatch.tap()
         let all = app.buttons["Side chats"].firstMatch
         XCTAssertTrue(all.waitForExistence(timeout: 10))
         all.tap()
@@ -44,6 +46,8 @@ final class SideChatUITests: XCTestCase {
     func testTheFirstOneIsBegunFromTheMenu() {
         let app = launch("c2")
         app.buttons["session-more"].tap()
+        XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["More"].firstMatch.tap()
         let entry = app.buttons["Side chats"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         entry.tap()
