@@ -164,10 +164,8 @@ struct SessionsSidebar: View {
                             if let back { Button(phoneText("Back"), menu: .arrowLeft, action: back).keyboardShortcut("[", modifiers: .command) }
                             if let forward { Button(phoneText("Forward"), menu: .arrowRight, action: forward).keyboardShortcut("]", modifiers: .command) }
                             Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
-                            if examples == nil {
-                                Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
-                                    .accessibilityIdentifier("new-project")
-                            }
+                            Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
+                                .accessibilityIdentifier("new-project")
                             Button(phoneText("Search"), menu: .search) { searching = true }.keyboardShortcut("f")
                                 .accessibilityIdentifier("sessions-search")
                             if cards.waitingCount > 0 {

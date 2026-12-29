@@ -1079,6 +1079,7 @@
 "Folders" = "Folders";
 "Folders and panels" = "Folders and panels";
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "Folders of your existing sessions come first. A path is the folder's place on your environment.";
+"Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing." = "Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing.";
 "Font of code" = "Font of code";
 "Footer" = "Footer";
 "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.";
@@ -1996,8 +1997,10 @@
 "Pages" = "Pages";
 "Pair" = "Pair";
 "Pair again" = "Pair again";
+"Pair an environment to change your bot’s settings and read its memory." = "Pair an environment to change your bot’s settings and read its memory.";
 "Pair an environment to create projects, use terminals and manage connections." = "Pair an environment to create projects, use terminals and manage connections.";
 "Pair another environment" = "Pair another environment";
+"Pair another environment to move a session." = "Pair another environment to move a session.";
 "Pair this phone" = "Pair this phone";
 "Pair this phone with an environment?" = "Pair this phone with an environment?";
 "Pair this phone with your own environment to see and control its screen. The demo has no live screen." = "Pair this phone with your own environment to see and control its screen. The demo has no live screen.";
@@ -2722,6 +2725,7 @@
 "Take over" = "Take over";
 "Takes effect from the next message." = "Takes effect from the next message.";
 "Taking a little longer" = "Taking a little longer";
+"Talk to your bots on Mac, Windows or Linux. Try the demo without pairing." = "Talk to your bots on Mac, Windows or Linux. Try the demo without pairing.";
 "Talk with your agents" = "Talk with your agents";
 "Talking" = "Talking";
 "Tall" = "Tall";
@@ -3344,7 +3348,6 @@
 "Your bots" = "Your bots";
 "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone." = "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone.";
 "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them." = "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them.";
-"Your bot’s settings and memory live on your paired environment." = "Your bot’s settings and memory live on your paired environment.";
 "Your choice wasn't sent." = "Your choice wasn't sent.";
 "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again." = "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again.";
 "Your devices" = "Your devices";

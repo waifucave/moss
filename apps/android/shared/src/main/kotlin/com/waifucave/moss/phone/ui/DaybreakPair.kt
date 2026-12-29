@@ -23,7 +23,10 @@ internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, s
     BackHandler(camera || manual) { camera = false; manual = false }
     if (start) {
         DaybreakPage(model.app, Daybreak.Welcome, phoneText("Welcome to {0}", appName),
-            if (model.app == PhoneApp.moss) phoneText("Pair with your environment to talk to your bots from this phone.")
+            if (com.waifucave.moss.phone.demo.LocalDemoDoor.current != null) {
+                if (model.app == PhoneApp.moss) phoneText("Talk to your bots on Mac, Windows or Linux. Try the demo without pairing.")
+                else phoneText("Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing.")
+            } else if (model.app == PhoneApp.moss) phoneText("Pair with your environment to talk to your bots from this phone.")
             else phoneText("Pair with your environment to follow your coding sessions from this phone."), foot = { com.waifucave.moss.phone.demo.DemoLink() }) {
             Button(onClick = { start = false }, modifier = Modifier.fillMaxWidth()) { Text(phoneText("Get started")) }
         }

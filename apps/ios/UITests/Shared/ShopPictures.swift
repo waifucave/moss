@@ -256,6 +256,31 @@ final class ShopPictures: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    func testDemoSessionPanels() throws {
+        guard code else { return }
+        launch(); enter()
+        session("Make the start page faster").tap()
+        XCTAssertTrue(says("It loaded every photo at once"))
+        for panel in ["Changes", "Files", "Options"] {
+            let menu = app.buttons["session-more"].firstMatch
+            XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 15))
+            menu.tap()
+            let entry = app.buttons[panel].firstMatch
+            if !entry.waitForExistence(timeout: 2), app.buttons["More"].firstMatch.exists { app.buttons["More"].firstMatch.tap() }
+            XCTAssertTrue(entry.waitForExistence(timeout: 10))
+            if !entry.isHittable { app.swipeUp() }
+            entry.tap()
+            XCTAssertTrue(says(panel == "Options" ? "Keep awake" : "gallery.ts"))
+            XCTAssertFalse(saysError)
+            try picture("demo-panel-\(panel.lowercased())-light")
+            app.navigationBars[panel].buttons["Done"].firstMatch.tap()
+        }
+    }
+
+    private var saysError: Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Try again' OR label CONTAINS 'Couldn’t' OR label CONTAINS 'Update MOSS'")).firstMatch.exists
+    }
+
     /// The way to the privacy policy, in Settings, About.
     func testAboutLeadsToThePrivacyPolicy() throws {
         for (dark, largest) in [(false, false), (true, false), (false, true)] {

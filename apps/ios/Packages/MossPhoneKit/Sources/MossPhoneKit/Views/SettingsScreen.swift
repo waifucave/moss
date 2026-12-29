@@ -62,7 +62,7 @@ public struct SettingsScreen: View {
         NavigationStack(path: $path) {
             Group {
                 if let bot, examples != nil {
-                    Text("Your bot’s settings and memory live on your paired environment.")
+                    Text("Pair an environment to change your bot’s settings and read its memory.")
                         .foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding()
                         .navigationTitle(bot.name)
                         .toolbar { ScreenClose { onDone() } }

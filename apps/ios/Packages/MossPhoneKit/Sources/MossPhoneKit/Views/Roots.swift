@@ -1336,9 +1336,18 @@ public struct MossCodeRoot: View {
                     .onDisappear { settingsAt = nil; selectedSetting = nil; pages.settings = [] }
                 }
                 .sheet(isPresented: $showNewProject) {
-                    ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
-                        showNewProject = false
-                        if let row { openRow(row) }
+                    if demo {
+                        NavigationStack {
+                            Text("Pair an environment to create projects, use terminals and manage connections.")
+                                .foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding()
+                                .navigationTitle("New project")
+                                .toolbar { ScreenClose { showNewProject = false } }
+                        }
+                    } else {
+                        ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
+                            showNewProject = false
+                            if let row { openRow(row) }
+                        }
                     }
                 }
                 .sheet(isPresented: $showNew) {

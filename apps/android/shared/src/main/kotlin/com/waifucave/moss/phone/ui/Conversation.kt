@@ -1102,7 +1102,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             }) { Text(phoneText("Close and delete"), color = c.destructive) }
         }, dismissButton = { TextButton({ closing = false }) { Text(phoneText("Keep open")) } })
     var moving by remember(session.id) { mutableStateOf(false) }
-    if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
+    if (moving && LocalDemoExamples.current != null) {
+        AlertDialog(onDismissRequest = { moving = false }, text = { Text(phoneText("Pair another environment to move a session.")) },
+            confirmButton = { TextButton({ moving = false }) { Text(phoneText("Done")) } })
+    } else if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
     var foldering by remember(session.id) { mutableStateOf(false) }
     if (foldering && sessions != null) FoldersSheet({ sessions.folders(session) }) { foldering = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
@@ -1179,9 +1182,9 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
-                if (LocalDemoExamples.current == null && sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
+                if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
                     onClick = { menu = false; moving = true })
-                if (LocalDemoExamples.current == null && sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
+                if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
                     onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
                 if (sessions != null) {
                     if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text(phoneText("Move to top level")) }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },

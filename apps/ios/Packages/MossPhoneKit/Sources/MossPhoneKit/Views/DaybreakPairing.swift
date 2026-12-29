@@ -63,12 +63,15 @@ struct DaybreakPairing: View {
 }
 
 struct DaybreakWelcome: View {
+    @Environment(\.demoDoor) private var door
     let app: PhoneApp
     let start: () -> Void
 
     var body: some View {
         DaybreakPage(app: app, phase: .welcome, title: phoneText("Welcome to {0}", app.displayName),
-                     detail: app == .moss ? phoneText("Pair with your environment to talk to your bots from this phone.") :
+                     detail: door != nil ? (app == .moss ? phoneText("Talk to your bots on Mac, Windows or Linux. Try the demo without pairing.") :
+                        phoneText("Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing.")) :
+                        app == .moss ? phoneText("Pair with your environment to talk to your bots from this phone.") :
                         phoneText("Pair with your environment to follow your coding sessions from this phone."),
                      foot: AnyView(DemoLink())) {
             DaybreakAction(title: phoneText("Get started"), action: start)

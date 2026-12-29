@@ -1079,6 +1079,7 @@
 "Folders" = "フォルダ";
 "Folders and panels" = "フォルダとパネル";
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "既存のセッションのフォルダが先に表示されます。パスは環境内のフォルダの場所です。";
+"Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing." = "Mac、Windows、Linux上のコーディングセッションを確認できます。ペアリングせずにデモを試せます。";
 "Font of code" = "コードのフォント";
 "Footer" = "フッター";
 "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "Claude Opus 5.6 を使うには、プロジェクトで Anthropic とのデータ共有を有効にします。有効でない場合、Google はこのモデルだけを拒否します。";
@@ -1368,7 +1369,7 @@
 "Less detail: another device is watching through a relay" = "別のデバイスが中継経由で表示しているため画質を下げています";
 "Less detail: the connection goes through a relay" = "中継接続のため画質を下げています";
 "Less time on reasoning for simple tasks." = "簡単な作業の思考時間を短くします。";
-"Lets Poppy check train prices." = "ポピーが列車の運賃を調べられます。";
+"Lets Poppy check train prices." = "Poppyが列車の運賃を調べられます。";
 "Level" = "レベル";
 "Library" = "ライブラリ";
 "Licence" = "ライセンス";
@@ -1996,8 +1997,10 @@
 "Pages" = "ページ";
 "Pair" = "ペアリング";
 "Pair again" = "再ペアリング";
+"Pair an environment to change your bot’s settings and read its memory." = "環境をペアリングすると、ボットの設定変更やメモリの確認ができます。";
 "Pair an environment to create projects, use terminals and manage connections." = "環境をペアリングすると、プロジェクトの作成、ターミナルの利用、接続の管理ができます。";
 "Pair another environment" = "別の環境をペアリング";
+"Pair another environment to move a session." = "セッションを移動するには、別の環境をペアリングしてください。";
 "Pair this phone" = "このスマートフォンをペアリング";
 "Pair this phone with an environment?" = "このスマートフォンを環境とペアリングしますか？";
 "Pair this phone with your own environment to see and control its screen. The demo has no live screen." = "ご自身の環境とこのスマートフォンをペアリングすると、画面を見たり操作したりできます。デモでは実際の画面は表示されません。";
@@ -2722,6 +2725,7 @@
 "Take over" = "操作を引き継ぐ";
 "Takes effect from the next message." = "次のメッセージから適用します。";
 "Taking a little longer" = "少し時間がかかっています";
+"Talk to your bots on Mac, Windows or Linux. Try the demo without pairing." = "Mac、Windows、Linux上のボットと話せます。ペアリングせずにデモを試せます。";
 "Talk with your agents" = "エージェントと話す";
 "Talking" = "通話中";
 "Tall" = "縦長";
@@ -3344,7 +3348,6 @@
 "Your bots" = "自分のボット";
 "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone." = "MOSSが開いている間、ボットとエージェントはこのフォルダ内のファイルを読み書きできます。このスマートフォンの他のデータは見えません。";
 "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them." = "ボットの会話を数分間最新に保ちます。MOSSを開いて確認してください。";
-"Your bot’s settings and memory live on your paired environment." = "ボットの設定とメモリはペアリングした環境に保存されます。";
 "Your choice wasn't sent." = "選択を送信できませんでした。";
 "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again." = "言語データを取得できませんでした。インターネット接続を確認し、もう一度マイクをタップしてください。";
 "Your devices" = "自分のデバイス";

@@ -213,6 +213,23 @@ class DemoTest {
     @Test fun itsAgents() = needsAComputer("Agents")
     @Test fun itsScreen() = needsAComputer("Screen")
 
+    @Test fun theSessionPanelsOpenOffline() {
+        first(code = true)
+        panel()
+        says("Make the start page faster")
+        compose.onAllNodes(hasContentDescription("Make the start page faster", substring = true) and hasClickAction()).onLast().performClick()
+        says("It loaded every photo at once")
+        for (page in listOf("Changes", "Files", "Options")) {
+            compose.onNodeWithContentDescription("Session actions").performClick()
+            compose.onNodeWithText(page).performClick()
+            says(if (page == "Options") "Keep awake" else "gallery.ts")
+            compose.onNodeWithText("Retry").assertDoesNotExist()
+            picture("demo-code-android-panel-" + page.lowercase() + "-light")
+            compose.onNodeWithText("Done").performClick()
+            compose.waitForIdle()
+        }
+    }
+
     @Test fun theDemoExplainsTheScreenAndReturns() {
         first(code = true)
         compose.onAllNodes(hasContentDescription("Environments") and hasClickAction()).onLast().performClick()

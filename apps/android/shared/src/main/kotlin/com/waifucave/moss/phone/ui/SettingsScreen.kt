@@ -69,7 +69,7 @@ fun SettingsScreen(
 ) {
     val examples = LocalDemoExamples.current
     if (examples != null && only == "plugins" && nav != null) return DemoExamplePage(examples, false, nav)
-    if (examples != null && bot != null) return DemoConnection(onBack, bot.name, phoneText("Your bot’s settings and memory live on your paired environment."))
+    if (examples != null && bot != null) return DemoConnection(onBack, bot.name, phoneText("Pair an environment to change your bot’s settings and read its memory."))
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()
