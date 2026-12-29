@@ -17,6 +17,7 @@ import { compareReleases, type AppInstallRecord, type MossHelloResult, type Rele
 import type { HostExitReason } from "@waifucave/moss-protocol";
 import type { Surface } from "@waifucave/moss-protocol";
 import type { ReleaseHome } from "../contracts/release-home";
+import { during } from "../loop-watch";
 import type { UpdateGate } from "./gate";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -221,7 +222,7 @@ export function defaultPlace(home: string, policy: CopyPolicy, beforeSwap?: () =
   return async (copy) => {
     const src = locateEngineIn(copy.from, policy.platform);
     if (src === undefined) throw new Error("no engine to find in that bundle");
-    await placeEngineAsync(home, { ...src, root: copy.from }, copy, policy.platform, (staged) => verifyStagedEngine(staged, copy.release, policy), (staged, file) => verifyStagedSidecar(staged, file, policy), beforeSwap);
+    await during("engine update: put the new engine in its place", () => placeEngineAsync(home, { ...src, root: copy.from }, copy, policy.platform, (staged) => verifyStagedEngine(staged, copy.release, policy), (staged, file) => verifyStagedSidecar(staged, file, policy), beforeSwap));
   };
 }
 

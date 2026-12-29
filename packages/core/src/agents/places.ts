@@ -23,6 +23,7 @@ import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { NOT_ASKED, NOT_CARRIED, OlderPlace } from "./older-place";
 import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
+import { during } from "../loop-watch";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
 import type { SentFiles } from "./sent-files";
@@ -498,19 +499,19 @@ export class AnyPlace {
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
         return call === "session.act" ? this.o.kept.act(params, from) : call === "agent.begin" ? this.o.kept.beginAgent(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(from, params) : call === "session.terminals" ? this.o.kept.terminals(from, params) : this.o.kept.told(from, params);
-      case "move.look": return this.o.moves.look(params);
-      case "move.pack": return this.o.moves.pack(params);
+      case "move.look": return during("session move: look at what goes", () => this.o.moves.look(params));
+      case "move.pack": return during("session move: pack", () => this.o.moves.pack(params));
       case "move.read": return this.o.moves.read(params);
-      case "move.same": return this.o.moves.same(params);
+      case "move.same": return during("session move: compare", () => this.o.moves.same(params));
       case "move.plan": return this.o.moves.plan(params);
       case "move.begin": return this.o.moves.begin(params);
       case "move.write": return this.o.moves.write(params);
-      case "move.place": return this.o.moves.place(params);
+      case "move.place": return during("session move: put it in its place", () => this.o.moves.place(params));
       case "move.keep": return this.o.moves.keep(params);
       case "move.drop": return this.o.moves.drop(params);
       case "move.session": return this.o.moves.session(params);
-      case "move.take": return this.o.moves.take(params);
-      case "move.settle": return this.o.moves.settle(params);
+      case "move.take": return during("session move: take it over", () => this.o.moves.take(params));
+      case "move.settle": return during("session move: settle", () => this.o.moves.settle(params));
       case "worktree.make": return here.makeWorktree(text("root"), maybe("base"), maybe("start"));
       case "worktree.drop": await here.dropWorktree({ root: text("root"), branch: text("branch") }); return { ok: true };
     }

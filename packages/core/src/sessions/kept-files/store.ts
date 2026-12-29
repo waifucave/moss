@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { KEPT_FILE_MAX, KeptFileId } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
+import { during } from "../../loop-watch";
 
 /** The largest file the library takes, and what it leaves free on the disk. */
 export const KEPT_LEAVES_FREE = 5 * 1024 ** 3;
@@ -240,7 +241,7 @@ export class KeptStore {
   }
 
   #copy(c: Copying, fill?: (part: string) => Promise<void>): Promise<Kept | undefined> {
-    const done = (async () => {
+    const done = during("library: keep a file", async () => {
       const part = join(this.#dir, "incoming", c.id);
       try {
         await mkdir(join(this.#dir, "incoming"), { recursive: true, mode: 0o700 });
@@ -259,7 +260,7 @@ export class KeptStore {
         });
         return undefined;
       } finally { this.#copying.delete(c.id); }
-    })();
+    });
     this.#copying.set(c.id, { of: c, done });
     return done;
   }
