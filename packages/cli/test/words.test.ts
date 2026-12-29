@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import en from "../src/locales/en.json" with { type: "json" };
 import ja from "../src/locales/ja.json" with { type: "json" };
-import { padColumns, pickLang, readByPrograms, wordsOf } from "../src/words";
+import { fitColumns, padColumns, pickLang, readByPrograms, wordsOf } from "../src/words";
 
 const homeWith = (text: string): string => {
   const home = mkdtempSync(join(tmpdir(), "moss-words-home-"));
@@ -30,8 +30,11 @@ test("the language: MOSS_LANG, then the apps' own setting, then the system's loc
 });
 
 test("a run other programs read is English; one a person reads is not", () => {
-  for (const c of ["task status agent:s1 --json", "autostart status", "autostart start", "daemon start", "engine prepare --app x", "sandbox status", "supervise", "mcp serve"]) expect(readByPrograms(c.split(" "))).toBe(true);
-  for (const c of ["status", "task status agent:s1", "autostart --help", "daemon -h", "mcp list", "sessions", ""]) expect(readByPrograms(c.split(" "))).toBe(false);
+  for (const c of ["task status agent:s1 --json", "autostart status", "autostart start", "daemon start", "engine prepare --app x", "sandbox status", "supervise", "mcp serve"]) expect(readByPrograms(c.split(" "), true)).toBe(true);
+  for (const c of ["status", "task status agent:s1", "autostart --help", "daemon -h", "mcp list", "sessions", ""]) expect(readByPrograms(c.split(" "), false)).toBe(false);
+  // A headless turn: read by whoever started it, unless a person watches it in a terminal.
+  expect(readByPrograms(["-p", "hello"], false)).toBe(true);
+  expect(readByPrograms(["-p", "hello"], true)).toBe(false);
 });
 
 test("a key Japanese lacks is said in English, with its values", () => {
@@ -68,4 +71,7 @@ test("a column is padded by what a terminal draws", () => {
   expect(padColumns("ab", 6)).toBe("ab    ");
   expect(padColumns("設定", 6)).toBe("設定  ");
   expect(padColumns("設定です", 6)).toBe("設定です");
+  expect(fitColumns("ab", 6)).toBe("ab    ");
+  expect(fitColumns("abcdefgh", 6)).toBe("abcde…");
+  expect(fitColumns("設定の一覧", 6)).toBe("設定… ");
 });

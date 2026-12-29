@@ -1,4 +1,4 @@
-import { NO_ANSWER } from "./command-failure";
+import { LOST, NO_ANSWER } from "./command-failure";
 import { REQUEST_CAP_BYTES } from "@waifucave/moss-core";
 import type { WritableSocket } from "@waifucave/moss-protocol";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
@@ -30,13 +30,13 @@ export async function openCliConnection(endpoint: string, token: string, clientN
       }
     },
     drain() { writer?.onDrain(); },
-    close() { closed = true; onClose?.(); for (const p of pending.values()) p.fail(new Error("MOSS closed the connection")); pending.clear(); },
+    close() { closed = true; onClose?.(); for (const p of pending.values()) p.fail(new Error(LOST)); pending.clear(); },
   } });
   // A socket takes only part of a long line at once: the writer keeps the rest for its drain.
   writer = new ConnWriter(socket as unknown as WritableSocket, REQUEST_CAP_BYTES);
   let next = 1;
   const request = <T>(method: string, params?: unknown) => new Promise<T>((ok, fail) => {
-    if (closed) return fail(new Error("MOSS closed the connection"));
+    if (closed) return fail(new Error(LOST));
     const id = next++;
     const timer = setTimeout(() => {
       pending.delete(id);

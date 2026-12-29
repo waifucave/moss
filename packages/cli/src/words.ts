@@ -3,8 +3,7 @@
 //
 // * `t(key, values)` gives the sentence, with `{name}` filled in. A key Japanese lacks is said in English.
 // * What another program reads stays English, whatever the language: a run `readByPrograms` names speaks English throughout, and
-//   elsewhere such a line never goes through `t` (`moss status`'s first line, the lines of a run whose output isn't a terminal, the
-//   texts a model reads).
+//   elsewhere such a line never goes through `t` (`moss status`'s first line, `--version`, the texts a model reads).
 // * The words a person types to confirm (DELETE, yes) are the same in every language.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -45,13 +44,14 @@ export function wordsOf<K extends string>(english: Readonly<Record<K, string>>, 
     (other?.[key] ?? english[key]).replace(/\{(\w+)\}/g, (whole, name: string) => (Object.hasOwn(values, name) ? String(values[name]) : whole));
 }
 
-/** Whether other programs read this run: `--json`, MOSS as an MCP server, and the commands the apps, the installers and the OS start
+/** Whether other programs read this run: `--json`, MOSS as an MCP server, a turn whose output is no terminal, and the commands the apps, the installers and the OS start
  *  (packages/app-release/src/engine-launch.ts reads the words of `autostart start` and `autostart status`). A person asking one of
  *  them for its help is a person. */
-export function readByPrograms(argv: readonly string[]): boolean {
+export function readByPrograms(argv: readonly string[], terminal: boolean): boolean {
   const [command, sub] = argv;
   if (command === "mcp" && sub === "serve") return true;
   if (argv.includes("--json")) return true;
+  if (!terminal && ["-p", "init", "resume"].includes(command ?? "")) return true;
   return ["autostart", "daemon", "engine", "sandbox", "supervise"].includes(command ?? "") && !argv.includes("--help") && !argv.includes("-h");
 }
 
@@ -59,7 +59,7 @@ let chosen: Lang | undefined;
 
 /** This run's language, looked up once. */
 export function lang(): Lang {
-  if (chosen === undefined && readByPrograms(process.argv.slice(2))) chosen = "en";
+  if (chosen === undefined && readByPrograms(process.argv.slice(2), process.stdout.isTTY === true)) chosen = "en";
   if (chosen === undefined) {
     let home: string | undefined;
     // A home that is refused is said by the command itself, not by its words.
@@ -88,4 +88,15 @@ export function usageOfCore(text: string): string {
 /** `padEnd` by the columns a terminal draws: a full-width character takes two. */
 export function padColumns(text: string, columns: number): string {
   return text + " ".repeat(Math.max(0, columns - stringWidth(text)));
+}
+
+/** Exactly `columns` wide: padded, or cut with a "…" where it is longer. */
+export function fitColumns(text: string, columns: number): string {
+  if (stringWidth(text) <= columns) return padColumns(text, columns);
+  let cut = "";
+  for (const { segment } of new Intl.Segmenter().segment(text)) {
+    if (stringWidth(cut + segment) > columns - 1) break;
+    cut += segment;
+  }
+  return padColumns(`${cut}…`, columns);
 }
