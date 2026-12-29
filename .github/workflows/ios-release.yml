@@ -10,6 +10,7 @@ on:
       - apps/ios/Scripts/release.sh
       - apps/ios/Scripts/check_archive.py
       - apps/ios/Scripts/test_check_archive.py
+      - apps/ios/Scripts/test_release.py
       - apps/ios/Apps/PrivacyInfo.xcprivacy
       - apps/ios/project*.yml
   workflow_dispatch:
@@ -36,8 +37,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: The check's own rows
-        run: python3 -I -m unittest discover -v -s apps/ios/Scripts -p 'test_check_archive.py'
+      - name: The check's own rows, and the script's
+        run: |
+          python3 -I -m unittest discover -v -s apps/ios/Scripts -p 'test_check_archive.py'
+          python3 -I -m unittest discover -v -s apps/ios/Scripts -p 'test_release.py'
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}

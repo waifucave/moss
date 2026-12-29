@@ -81,13 +81,13 @@ pictures is written before (names, descriptions, the reviewer's steps, privacy a
 
 ### iPhone and iPad: TestFlight
 
-At hand: the Apple account that already has an app on the App Store, a Mac with Xcode 27 signed in to it, Rust, and a clean checkout of the approved commit on `main`.
+At hand: an Apple Developer account, a Mac with Xcode 27 signed in to it, Rust, and a clean checkout of the approved commit on `main`.
 
 1. appstoreconnect.apple.com → **Business**: accept an agreement that waits, and see that the EU trader statement is given.
 2. developer.apple.com → **Identifiers**: register `com.waifucave.moss.ios` and `com.waifucave.moss.code.ios` each with Associated Domains on.
 3. App Store Connect → **Apps** → **+** → **New app**, twice: iOS, the shop text's name, primary language English (U.S.), the identifier from step 2, SKU `moss-ios` and `moss-code-ios`.
 4. In both apps, **App Privacy**: the policy's address `https://moss.waifucave.com/privacy/`, and the answers written for it. The site has to be deployed with that page first.
-5. In a terminal at the repository's root: `apps/ios/Scripts/release.sh --check`. It archives both apps signed and looks at them; nothing leaves the Mac.
+5. In a terminal at the repository's root: `apps/ios/Scripts/release.sh --check`. It archives both apps signed and looks at them. No app is sent, but Xcode signs in to Apple for it and may make certificates, identifiers and profiles in your team's account. (`--unsigned` asks Apple nothing.)
 6. The same without `--check`. It says what it will send and waits for a yes.
 7. App Store Connect → each app → **TestFlight**, once the build is there (minutes to an hour): answer the encryption question. MOSS uses standard encryption beside the system's own. Until Apple has given a code for the papers, the question comes with every build; the code then goes into `project.yml` as `ITSEncryptionExportComplianceCode`.
 8. For France, Apple asks for the French encryption declaration as well. Leave France out until it is there.

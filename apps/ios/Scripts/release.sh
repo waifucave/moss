@@ -2,10 +2,12 @@
 # MOSS and MOSS Code for iPhone and iPad: archived, checked and, after a yes, sent to App Store Connect. For the owner's own terminal, on a Mac with Xcode 27;
 # nobody else can answer the last question. TestFlight and the review are then opened by hand on appstoreconnect.apple.com.
 #
-#   apps/ios/Scripts/release.sh               all of it; stops and asks before anything leaves this Mac
-#   apps/ios/Scripts/release.sh --check       the same without the sending: signed archives, looked at
-#   apps/ios/Scripts/release.sh --unsigned    without any Apple account: archives without a signature, looked at (what CI runs)
+#   apps/ios/Scripts/release.sh               all of it; stops and asks before an app leaves this Mac
+#   apps/ios/Scripts/release.sh --check       the same without the sending: signed archives, looked at. No app leaves this Mac, but Xcode signs in to Apple and
+#                                             may make certificates, identifiers and profiles in the team's account
+#   apps/ios/Scripts/release.sh --unsigned    nothing goes to Apple: archives without a signature, looked at (what CI runs)
 #   --push                                    with notifications (project-real-push.yml), once services/push is set up
+# It works in a new folder under dist/, or in the one MOSS_IOS_WORK names, which must not be there yet: nothing is ever deleted.
 #
 # The team is services/site/site.json's phones.appleTeamId, or MOSS_APPLE_TEAM. Who signs: the account Xcode is signed in with (Settings, Accounts), or an App
 # Store Connect key by MOSS_ASC_KEY (its .p8 file), MOSS_ASC_KEY_ID and MOSS_ASC_ISSUER. No key is kept or printed.
@@ -17,7 +19,7 @@ for a in "$@"; do
     --check) MODE=check ;;
     --unsigned) MODE=unsigned ;;
     --push) SPEC=project-real-push.yml; EXTRA=(MOSS_PUSH_ENV=production MOSS_APS_ENV=production) ;;
-    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
   esac
 done
 stop() { echo "Nothing was sent. $*" >&2; exit 1; }
@@ -39,9 +41,12 @@ fi
 xcodebuild -version | head -1 | grep -q "Xcode 2[7-9]" || stop "Xcode 27 is needed ($(xcodebuild -version | head -1))."
 command -v cargo >/dev/null || stop "Rust is needed for the phone core: https://rustup.rs"
 VERSION="$(cat "$ROOT/VERSION")"
-WORK="${MOSS_IOS_WORK:-$ROOT/dist/ios-release}"; rm -rf "$WORK"; mkdir -p "$WORK"
+WORK="${MOSS_IOS_WORK:-$ROOT/dist/ios-release-$(date +%Y%m%d-%H%M%S)}"
+[ ! -e "$WORK" ] || stop "$WORK is already there: name a new folder in MOSS_IOS_WORK."
+mkdir -p "$WORK"
 export RUNNER_TEMP="${RUNNER_TEMP:-$WORK}"
 echo "MOSS and MOSS Code $VERSION for iPhone and iPad, $(git -C "$ROOT" rev-parse --short=8 HEAD). Working in $WORK."
+[ "$MODE" = unsigned ] || echo "Xcode signs in to Apple as it signs, and may make certificates, identifiers and profiles for the team $TEAM. No app is sent before your yes."
 
 echo "== The phone core"
 for t in aarch64-apple-ios aarch64-apple-ios-sim; do rustup target list --installed | grep -qx "$t" || rustup target add "$t"; done
