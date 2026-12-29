@@ -45,7 +45,7 @@ private enum class StartSheet { Place, Browse, Model, Environment, Level, Confir
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, client: EngineClient, open: () -> Unit, start: () -> Unit, openUnsent: () -> Unit,
-                      pending: Boolean, starting: Boolean, newProject: () -> Unit, noted: () -> Unit = {}) {
+                      pending: Boolean, starting: Boolean, newProject: () -> Unit, noted: () -> Unit = {}, resume: (SessionRow) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
@@ -107,6 +107,13 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                     PersonalShard(null, 64.dp, working = starting || (editing && model.prompt.isNotEmpty()))
                     Text(if (model.chat) chatGreeting(LocalNow.current?.let { 19 } ?: java.time.LocalTime.now().hour) else phoneText("What shall we work on?"),
                         style = MossType.name, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("start-words"))
+                    sessions.privates.lastOrNull()?.let { chat ->
+                        OutlinedButton({ resume(chat) }, Modifier.heightIn(min = 48.dp).testTag("resume-private")) { Text(phoneText("Resume private chat"), color = c.text) }
+                    }
+                    if (sessions.privateGone) {
+                        Text(phoneText("Your private chat was deleted: this phone was disconnected for more than a minute."), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("private-gone"))
+                        TextButton({ sessions.saidGone() }) { Text(phoneText("OK")) }
+                    }
                 }
             }
         }

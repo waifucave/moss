@@ -70,6 +70,9 @@ In the browser tab a phone watches, the person can point at a part of the page (
 it, so the page gets no press, and the part goes into the message as a picture with the page's own words as a file, each line marked as the page's.
 **Device** shows the page as a phone's or a tablet's, turned or at a size of their own (`browser.device`), while this phone watches it.
 
+A **private chat** is in no list and not kept on the phone (`SessionsListModel.privates`). When the phone was away for a moment it goes on as it was, and
+the start page offers it again; the environment deletes it after a minute without the phone, and the start page says so.
+
 ## Sharing and the icon's shortcuts
 
 On a hardware keyboard in either composer, Ctrl+Enter sends and Enter adds a line. While a coding agent takes

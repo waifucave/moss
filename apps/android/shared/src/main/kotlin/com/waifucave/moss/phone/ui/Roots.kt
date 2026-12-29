@@ -735,7 +735,7 @@ fun MossCodeApp(
                     if (page == next) openedSessions.remove(next)
                     page = next
                     val saved = openedSessions[next]
-                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id && it.archived != true }?.let { selectOnBar(stack, it) }
+                    if (saved != null) sessions.known(saved.id)?.takeIf { it.archived != true }?.let { selectOnBar(stack, it) }
                 }
                 /** Another version of the chat on the screen, at the message that has versions. */
                 fun openVersion(to: BoxPanel.Version) {
@@ -758,7 +758,8 @@ fun MossCodeApp(
                             val id = awaitingRow ?: newSession.start() ?: run { awaitingRow = newSession.made; return@launch }
                             awaitingRow = id
                             sessions.load()
-                            val row = sessions.sessions.firstOrNull { it.id == id } ?: return@launch
+                            sessions.hold(client.code.controls.value, computerName)
+                            val row = sessions.known(id) ?: return@launch
                             if (unsent) newSession.letGo() else if (!newSession.applyLevel(id)) return@launch
                             awaitingRow = null
                             newSession.noted()
@@ -792,7 +793,7 @@ fun MossCodeApp(
                 }
                 // The session chosen last, for what another app shares.
                 val recent = remember { RecentConversation(context, "code", hostID, sample == null) }
-                LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.let { recent.id = it.session.id; newSession.opened(it.session) } }
+                LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.takeUnless { it.session.isPrivate }?.let { recent.id = it.session.id; newSession.opened(it.session) } }
                 LaunchedEffect(page, top) {
                     val session = stack.filterIsInstance<CodeDest.Session>().lastOrNull()?.session?.id
                     val panel = when (top) {
@@ -907,7 +908,7 @@ fun MossCodeApp(
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
                                                 } else if (page == PhoneTab.Home) {
                                                     CodeHome(newSession, sessions, client, open, { startHomeSession() }, { startHomeSession(unsent = true) },
-                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject, noted = { newSession.noted(); awaitingRow = null })
+                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject, noted = { newSession.noted(); awaitingRow = null }) { selectOnBar(stack, it) }
                                                 } else CodeBrowser(page, browserState, sessions, client, open, ::startBeside) { selectOnBar(stack, it) }
                                             }
                                         }

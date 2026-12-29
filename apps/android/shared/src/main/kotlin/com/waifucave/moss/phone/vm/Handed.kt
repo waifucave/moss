@@ -62,6 +62,15 @@ class BoxPicture(val full: ByteArray, val small: ByteArray) {
             return Bitmap.createScaledBitmap(this, scaled(width), scaled(height), true)
         }
 
+        /** Every pixel of [bmp], as good as the message's size allows. */
+        fun whole(bmp: Bitmap): BoxPicture {
+            for (quality in listOf(92, 85, 75, 60, 40)) {
+                val full = ByteArrayOutputStream().also { check(bmp.compress(Bitmap.CompressFormat.JPEG, quality, it)) }
+                if (full.size() <= MAX_BYTES) return of(bmp, full.toByteArray())
+            }
+            return of(bmp)
+        }
+
         fun of(bmp: Bitmap, original: ByteArray? = null): BoxPicture {
             val full = original?.takeIf { it.size <= MAX_BYTES } ?: ByteArrayOutputStream().also {
                 check(bmp.fit(LONG_EDGE).compress(Bitmap.CompressFormat.JPEG, 85, it) && it.size() <= MAX_BYTES)
@@ -88,13 +97,16 @@ class HandedReader(private val resolver: ContentResolver) {
         About(clean(name) ?: clean(uri.lastPathSegment) ?: "File", size, resolver.getType(uri)?.startsWith("image/") == true)
     } ?: About("File", -1, false)
 
-    /** Drawn no larger than a message needs, the right way up. `null` too when it is over [limit]. */
-    suspend fun picture(uri: Uri, limit: Long): BoxPicture? {
+    /** Drawn no larger than a message needs, the right way up; [whole]: one that is too heavy as it is keeps its pixels. `null` too when it is over [limit]. */
+    suspend fun picture(uri: Uri, limit: Long, whole: Boolean = false): BoxPicture? {
         val data = bytes(uri, limit)?.takeIf { it.size <= limit } ?: return null
         return off {
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, size)
             val original = data.takeIf { it.size <= BoxPicture.MAX_BYTES && size.outMimeType in originalTypes }
+            if (original == null && whole) try {
+                return@off decoded(data, size, maxOf(size.outWidth, size.outHeight))?.let(BoxPicture::whole)
+            } catch (_: OutOfMemoryError) { /* More pixels than this phone can hold at once: as any other picture. */ }
             // When the original goes as it is, only decode enough pixels for the chip.
             val side = if (original != null) BoxPicture.THUMB else BoxPicture.LONG_EDGE
             decoded(data, size, side)?.let { BoxPicture.of(it, original) }
@@ -168,5 +180,19 @@ class HandedReader(private val resolver: ContentResolver) {
             return by
         }
         private fun clean(name: String?): String? = name?.substringAfterLast('/')?.filterNot { it.isISOControl() }?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
+    }
+}
+
+/** Where the camera app writes a photo for the message box: the app's cache, one file for each, gone once it is in the box. */
+internal object TakenPhoto {
+    private const val FOLDER = "taken"
+    fun name() = "photo-" + java.util.UUID.randomUUID() + ".jpg"
+    fun file(context: android.content.Context, name: String) = java.io.File(java.io.File(context.cacheDir, FOLDER), name)
+    fun uri(context: android.content.Context, name: String): Uri {
+        val file = file(context, name)
+        file.parentFile?.mkdirs()
+        // What a photo that never came back left behind.
+        file.parentFile?.listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 86_400_000L) it.delete() }
+        return androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
     }
 }

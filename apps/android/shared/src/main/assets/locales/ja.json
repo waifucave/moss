@@ -2823,6 +2823,7 @@
   "Your name in Documents": "Documentsで使う名前",
   "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.": "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。",
   "Your plan with {0} is used up for now. Try again later, or choose another model.": "{0}のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。",
+  "Your private chat was deleted: this phone was disconnected for more than a minute.": "このスマートフォンの接続が1分以上切れていたため、プライベートチャットは削除されました。",
   "Your reaction wasn't sent.": "リアクションを送信できませんでした。",
   "Your reaction: ": "自分のリアクション：",
   "Your reaction: {0}": "自分のリアクション：{0}",

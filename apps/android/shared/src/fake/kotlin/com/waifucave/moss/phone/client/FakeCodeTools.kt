@@ -139,6 +139,10 @@ class FakeCodeTools : CodeTools {
         controls.value = controls.value.copy(privateChats = controls.value.privateChats + id)
         return id
     }
+    /** The link is down: nothing is known of what the environment offers. [back]: it is up again, with the private chats it still holds. */
+    fun away() { before = controls.value; controls.value = PhoneControls() }
+    fun back(kept: Boolean) { controls.value = before.copy(privateChats = if (kept) before.privateChats else emptySet()) }
+    private var before = PhoneControls()
     override suspend fun closePrivate(id: String) {
         require(id in controls.value.privateChats)
         privateClose(id)

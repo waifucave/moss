@@ -3393,6 +3393,7 @@
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "Your plan with {0} is used up for now. Try again later, or choose another model.";
 "Your plan with %@ is used up for now. Try again later, or choose another model." = "Your plan with %1$@ is used up for now. Try again later, or choose another model.";
 "Your plan with %lld is used up for now. Try again later, or choose another model." = "Your plan with %1$lld is used up for now. Try again later, or choose another model.";
+"Your private chat was deleted: this phone was disconnected for more than a minute." = "Your private chat was deleted: this phone was disconnected for more than a minute.";
 "Your reaction wasn't sent." = "Your reaction wasn't sent.";
 "Your reaction: " = "Your reaction: ";
 "Your reaction: {0}" = "Your reaction: {0}";

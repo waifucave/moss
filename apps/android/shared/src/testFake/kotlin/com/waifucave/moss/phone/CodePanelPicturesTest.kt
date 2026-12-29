@@ -443,6 +443,34 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phonePrivateChat() = privateChat("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phonePrivateChatLargest() = privateChat("phone-largest", 2f)
+
+    /** A private chat is offered again on the start page, opens as it was, and is said when it was deleted meanwhile. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun privateChat(device: String, scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.home, scenario = Scenario.quiet).still()
+        val fake = launch.client()
+        kotlinx.coroutines.runBlocking { fake.code.startPrivate(SampleData.computerName, null, null) }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) } }
+        }
+        fun picture(name: String) { compose.waitForIdle(); captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-private-$name-${if (dark) "dark" else "light"}.png") }
+        fun there(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        there("resume-private")
+        picture("resume")
+        compose.onNodeWithTag("resume-private").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("session-title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { fake.code.away(); }
+        compose.waitForIdle()
+        compose.runOnIdle { fake.code.back(kept = false) }
+        there("private-gone")
+        picture("gone")
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminalProgram() = program("phone", 1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneTerminalProgramLargest() = program("phone-largest", 2f)

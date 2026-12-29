@@ -284,7 +284,8 @@ class TabBarModel(
             client,
             autoSend = autoSend,
             hostID = hostID,
-            draftStore = draftStore,
+            // Nothing of a private chat is kept on the phone.
+            draftStore = draftStore.takeUnless { row.isPrivate },
         )
         m.ownerDriven = true
         m.link = link
@@ -345,6 +346,7 @@ class TabBarModel(
         if (loop != null) return
         loop = scope.launch {
             val stream = client.events().produceIn(this)
+            launch { client.code.controls.collect { c -> for (id in sessions.hold(c, computer)) this@TabBarModel.apply(EngineEvent.SessionRemoved(id)) } }
             if (!sessions.loaded) sessions.load()
             reconcile()
             for (event in stream) this@TabBarModel.apply(event)

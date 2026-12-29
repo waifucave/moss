@@ -198,6 +198,27 @@ class HandedTest {
         assertTrue(m.send())
     }
 
+    @Test fun aPhotoTakenHereIsSentAsTheCameraWroteItAndAHeavierOneKeepsItsPixels() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c)
+        fun photo(width: Int, height: Int, noise: Boolean): java.io.File {
+            val file = com.waifucave.moss.phone.vm.TakenPhoto.file(context, com.waifucave.moss.phone.vm.TakenPhoto.name())
+            assertEquals("$own.replyfiles", com.waifucave.moss.phone.vm.TakenPhoto.uri(context, file.name).authority)
+            val random = java.util.Random(1)
+            val pixels = IntArray(width * height) { if (noise) random.nextInt() or (0xff shl 24) else 0xff336699.toInt() }
+            file.outputStream().use { Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 100, it) }
+            return file
+        }
+        suspend fun sent(file: java.io.File): ByteArray { m.addPhoto(Uri.fromFile(file), reader); assertNull(m.errorText); return requireNotNull(m.copy(m.staged.last().path)).readBytes() }
+        fun size(data: ByteArray) = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, it) }.let { it.outWidth to it.outHeight }
+        val plain = photo(4000, 3000, noise = false)
+        assertArrayEquals(plain.readBytes(), sent(plain))
+        val heavy = photo(3200, 2400, noise = true)
+        assertTrue(heavy.length() > com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES)
+        val sent = sent(heavy)
+        assertEquals(3200 to 2400, size(sent)); assertTrue(sent.size <= com.waifucave.moss.phone.vm.BoxPicture.MAX_BYTES)
+    }
+
     @Test fun aBigPictureIsReadSmaller() {
         assertEquals(1, HandedReader.sample(4000, 3000))
         assertEquals(4, HandedReader.sample(12000, 9000))

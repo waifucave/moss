@@ -3393,6 +3393,7 @@
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "{0}のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your plan with %@ is used up for now. Try again later, or choose another model." = "%1$@のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your plan with %lld is used up for now. Try again later, or choose another model." = "%1$lldのプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"Your private chat was deleted: this phone was disconnected for more than a minute." = "このスマートフォンの接続が1分以上切れていたため、プライベートチャットは削除されました。";
 "Your reaction wasn't sent." = "リアクションを送信できませんでした。";
 "Your reaction: " = "自分のリアクション：";
 "Your reaction: {0}" = "自分のリアクション：{0}";

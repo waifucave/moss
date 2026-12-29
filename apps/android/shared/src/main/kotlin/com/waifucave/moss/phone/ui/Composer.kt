@@ -2,7 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.saveable.rememberSaveable
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -62,7 +61,6 @@ import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.vm.CodeQuestionRun
-import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.HandedReader
 import com.waifucave.moss.phone.vm.PICTURES_MOST
 import com.waifucave.moss.phone.vm.ConversationModel
@@ -398,10 +396,6 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     var page by remember(open) { mutableStateOf(Page.rows) }
     val camera = remember { hasCamera(context) } || LocalStill.current
 
-    fun stage(bmp: Bitmap) {
-        val picture = BoxPicture.of(bmp)
-        scope.launch { model.stage(picture.full, picture.small) }
-    }
     fun picked(uris: List<android.net.Uri>, media: Boolean) {
         if (uris.isNotEmpty()) scope.launch { model.pick(uris, HandedReader(context.contentResolver), media) }
     }
@@ -409,12 +403,23 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     fun pickMedia() = photos.launch(PickVisualMediaRequest(
         if (offers.files) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly
     ))
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
+    // The camera app writes the whole photo into this file: named here so that it is found again when this app was ended behind the camera.
+    var taking by rememberSaveable { mutableStateOf<String?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val photo = taking?.let { TakenPhoto.file(context, it) }
+        taking = null
+        if (photo != null) scope.launch { try { if (taken) model.addPhoto(android.net.Uri.fromFile(photo), HandedReader(context.contentResolver)) } finally { photo.delete() } }
+    }
+    fun openCamera() {
+        val name = TakenPhoto.name()
+        taking = name
+        try { takePicture.launch(TakenPhoto.uri(context, name)) } catch (_: android.content.ActivityNotFoundException) { taking = null }
+    }
     // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
     // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) takePicture.launch(null) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) openCamera() }
     fun takePhoto() {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera()
         else askCamera.launch(android.Manifest.permission.CAMERA)
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it, false) }

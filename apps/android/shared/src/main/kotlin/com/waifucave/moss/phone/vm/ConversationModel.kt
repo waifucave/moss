@@ -1241,6 +1241,11 @@ class ConversationModel(
         }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That picture couldn't be added." }
     }
+    /** A photo the person just took, in all its pixels. */
+    suspend fun addPhoto(uri: android.net.Uri, from: HandedReader) = addingFiles {
+        val picture = from.picture(uri, FILE_MOST, whole = true)
+        if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
+    }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
     suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { addFile(name, size) { data() } }
     private suspend fun addFile(name: String, size: Long, data: suspend (Long) -> ByteArray?) {

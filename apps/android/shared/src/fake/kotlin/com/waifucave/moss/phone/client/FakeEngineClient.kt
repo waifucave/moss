@@ -24,7 +24,8 @@ class FakeEngineClient(
     override suspend fun phoneTalk() = voice
     override val code = FakeCodeTools().also { tools ->
         tools.createInLibrary = ::makeLibraryFile
-        tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
+        // (As an environment does: no list has it, and no event tells of it.)
+        tools.privateStart = { _, _, _ -> "private-${++privateChats}".also { conversations[it] = mutableListOf() } }
         tools.privateClose = { id -> removePrivate(id) }
     }
     enum class Scenario {
@@ -1560,7 +1561,8 @@ class FakeEngineClient(
     }
 
     /** Tests: a session was deleted on the computer. */
-    private fun removePrivate(id: String) { conversations.remove(id); removeSession(id) }
+    private var privateChats = 0
+    private fun removePrivate(id: String) { conversations.remove(id) }
 
     fun removeSession(id: String) {
         sessionList.removeAll { it.id == id }

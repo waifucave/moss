@@ -95,6 +95,31 @@ const val UNREACHABLE_TEXT = "Can't reach your environment."
 class BotsListModel(private val client: EngineClient, private val store: PinStore) {
     var rows by mutableStateOf<List<BotRow>>(emptyList())
         private set
+    /** The private chats the environment holds for this phone, the newest last. No list has them: the start page offers them again. */
+    var privates by mutableStateOf<List<SessionRow>>(emptyList())
+        private set
+    /** One was deleted while the phone was away for longer than the environment keeps it. */
+    var privateGone by mutableStateOf(false)
+        private set
+    private var away = false
+    fun saidGone() { privateGone = false }
+    /** A session by its id, a private chat too. */
+    fun known(id: String): SessionRow? = sessions.firstOrNull { it.id == id } ?: privates.firstOrNull { it.id == id }
+
+    /**
+     * What the environment says of this phone's private chats, each time the phone is connected. Without a connection it says nothing: they are
+     * still there for a minute, and stay here until it has answered again. Returns the ones that are gone.
+     */
+    fun hold(controls: PhoneControls, computer: String): List<String> {
+        if (controls.features.isEmpty()) { away = privates.isNotEmpty(); return emptyList() }
+        val gone = privates.map { it.id } - controls.privateChats
+        if (gone.isNotEmpty() && away) privateGone = true
+        away = false
+        privates = controls.privateChats.map { id -> privates.firstOrNull { it.id == id } ?:
+            SessionRow(id, computer = computer, status = SessionStatus.ready, startedAt = 0, updatedAt = 0, backend = NewSessionModel.MOSS_CODE, chat = true, isPrivate = true) }
+        return gone
+    }
+
     var loaded by mutableStateOf(false)
         private set
     var errorText by mutableStateOf<String?>(null)

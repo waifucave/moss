@@ -1086,7 +1086,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
-    val privateChat = session.id in model.engine.code.controls.collectAsState().value.privateChats
+    // (Without a connection nothing is said of it: it is one all the same.)
+    val privateChat = session.isPrivate || session.id in model.engine.code.controls.collectAsState().value.privateChats
     var deleting by remember(session.id) { mutableStateOf(false) }
     if (deleting && sessions != null) DeleteSessionDialog(session, sessions) { deleting = false }
     var closing by remember(session.id) { mutableStateOf(false) }
