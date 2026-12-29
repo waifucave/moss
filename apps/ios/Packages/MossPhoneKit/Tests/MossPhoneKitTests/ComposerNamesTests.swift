@@ -74,16 +74,23 @@ final class ComposerNamesTests: XCTestCase {
         host.view.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1; format.opaque = true
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in _ = host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        // A headless test host can return an all-black drawHierarchy image.
+        // Render its laid-out layer directly and reject a blank capture.
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
+            host.view.layer.render(in: context.cgContext)
+        }
         window.isHidden = true
         let cg = try XCTUnwrap(image.cgImage)
         let w = cg.width, h = cg.height
         var raw = [UInt8](repeating: 0, count: w * h * 4)
-        let ctx = CGContext(data: &raw, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        try raw.withUnsafeMutableBytes { pixels in
+            let ctx = try XCTUnwrap(CGContext(data: pixels.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
         var dark = [Double](repeating: 0, count: w * h)
         for i in 0..<(w * h) { dark[i] = 1 - (Double(raw[i * 4]) + Double(raw[i * 4 + 1]) + Double(raw[i * 4 + 2])) / (3 * 255) }
+        XCTAssertTrue(dark.contains { $0 < 0.05 } && dark.contains { $0 > 0.6 }, "the capture must contain both paper and letters")
         let ink = Ink(width: w, height: h, dark: dark)
         if !label.isEmpty {
             let profile = stride(from: 0, to: w, by: 6).map { x in String(format: "%.1f", strongest(ink, columns: x..<min(x + 6, w))) }.joined(separator: " ")
