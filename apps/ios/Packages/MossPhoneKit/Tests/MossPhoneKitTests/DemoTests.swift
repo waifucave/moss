@@ -46,6 +46,8 @@ final class DemoTests: XCTestCase {
                 XCTAssertEqual(asked, "a card")
                 let cards = await client.cards(), card = try XCTUnwrap(cards.first)
                 XCTAssertEqual(card.session, session)
+                let runs = await client.sessions().contains { $0.id == session && $0.status == .prompting }
+                XCTAssertFalse(runs)
                 try await client.answer(card: card, option: XCTUnwrap(card.options.first { $0.kind == kind }), children: [])
                 let last = await client.history(session: session, before: nil, limit: 60).messages.last?.text
                 XCTAssertEqual(last, said)

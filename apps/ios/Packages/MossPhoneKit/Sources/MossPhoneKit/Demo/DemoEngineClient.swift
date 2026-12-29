@@ -157,6 +157,11 @@ actor DemoEngineClient: EngineClient {
                         fields: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { SealedValue.text($0[1]) })),
                         options: [CardOption(id: "allow", kind: .approve, label: asks.allow), CardOption(id: "deny", kind: .deny, label: asks.deny)],
                         say: .init(ask: asks.ask.replacingOccurrences(of: "{bot}", with: bot?.name ?? ""), labels: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { $0[0] }))))
+        // A decision can wait indefinitely. End the work indication before presenting it.
+        working[session] = nil
+        emit(.turnStep(subject: session, text: nil))
+        emit(.statusLine(subject: session, line: nil))
+        change(session) { $0.status = .idle }
         asking[card.id] = (card, asks)
         emit(.cardRequested(card))
     }

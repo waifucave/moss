@@ -160,6 +160,10 @@ class DemoEngineClient(
             fields = names.zip(asks.fields.map { SealedValue.Text(it.second) }).toMap(),
             options = listOf(CardOption("allow", CardOption.Kind.approve, asks.allow), CardOption("deny", CardOption.Kind.deny, asks.deny)),
             say = CardSay(asks.ask.replace("{bot}", bot?.name.orEmpty()), labels = names.zip(asks.fields.map { it.first }).toMap()))
+        working.remove(session)
+        tell(EngineEvent.TurnStep(session, null))
+        tell(EngineEvent.StatusLine(session, null))
+        change(session) { it.copy(status = SessionStatus.idle) }
         asking[card.id] = card to asks
         tell(EngineEvent.CardRequested(card))
     }

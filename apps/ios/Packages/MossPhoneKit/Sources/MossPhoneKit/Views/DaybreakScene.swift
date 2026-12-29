@@ -36,9 +36,18 @@ struct DaybreakScene: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
-    @State private var raised = false
 
-    private var moving: Bool { !reduced && !Motion.stillForTests && scenePhase == .active }
+    @Environment(\.demoDoor) private var demoDoor
+    @State private var visible = false
+    private var moving: Bool { visible && demoDoor?.isOpen != true && !reduced && !Motion.stillForTests && scenePhase == .active }
+    @ViewBuilder private func character(_ time: Double?) -> some View {
+        if app == .moss {
+            BotFaceView(name: "MOSS", face: BotFaceSpec(shape: "tile", color: "coral", eyes: "round", material: "glow"),
+                        mood: phase.faceMood, size: compact ? 60 : 88, tracksScroll: false, initialElapsed: phase == .reaching ? 1.4 : 0.65)
+        } else {
+            ShardFrame(size: compact ? 58 : 84, time: time, previewMood: phase.shardMood)
+        }
+    }
     private var hill: Color { Theme.color(hex: scheme == .dark ? "#F7B243" : "#DD9825") }
     private var sunlight: RadialGradient {
         RadialGradient(colors: [.orange.opacity(0.35), .yellow.opacity(0.055)], center: .center, startRadius: 0, endRadius: compact ? 56 : 80)
@@ -76,21 +85,17 @@ struct DaybreakScene: View {
                     context.fill(path, with: .color(hill))
                 }
             }
-            Group {
-                if app == .moss {
-                    BotFaceView(name: "MOSS", face: BotFaceSpec(shape: "tile", color: "coral", eyes: "round", material: "glow"),
-                                mood: phase.faceMood, size: compact ? 60 : 88, tracksScroll: false, initialElapsed: phase == .reaching ? 1.4 : 0.65)
-                } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !moving)) { tick in
-                        ShardFrame(size: compact ? 58 : 84, time: moving ? tick.date.timeIntervalSinceReferenceDate : nil,
-                                   previewMood: phase.shardMood)
-                    }
+            if moving {
+                TimelineView(.animation(minimumInterval: 1.0 / 15)) { tick in
+                    let time = tick.date.timeIntervalSinceReferenceDate
+                    character(time).offset(y: 2.5 * (cos(time * .pi / 1.65) - 1))
                 }
+            } else if visible && demoDoor?.isOpen != true {
+                character(nil)
             }
-            .offset(y: moving && raised ? -5 : 0)
-            .animation(moving ? .easeInOut(duration: 1.65).repeatForever(autoreverses: true) : nil, value: raised)
-            .onChange(of: moving, initial: true) { _, active in raised = active }
         }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
         .aspectRatio(5.0 / 3.0, contentMode: .fit)
         .frame(maxWidth: compact ? 215 : 345)
         .accessibilityHidden(true)

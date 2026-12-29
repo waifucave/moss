@@ -367,6 +367,7 @@ struct SideAgents: View {
                     groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.map(\.updatedAt).max() ?? 0) > ($1.agents.map(\.updatedAt).max() ?? 0) }
                     failed = false
                 } else { failed = groups == nil }
+                if client is DemoEngineClient { break }
                 try? await Task.sleep(for: .seconds(5))
             }
         }

@@ -390,6 +390,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
         while (true) {
             try { groups = agentsByBot(client.bots(), client.sessions()); failed = false }
             catch (e: CancellationException) { throw e } catch (_: Exception) { failed = groups == null }
+            if (client is com.waifucave.moss.phone.demo.DemoEngineClient) break
             delay(5_000)
         }
     }

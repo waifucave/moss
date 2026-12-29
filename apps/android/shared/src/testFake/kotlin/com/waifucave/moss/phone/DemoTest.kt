@@ -70,6 +70,7 @@ class DemoTest {
                 answered()
                 val card = client.cards().single()
                 assertEquals(session, card.session)
+                assertTrue(client.sessions().none { it.id == session && it.status == com.waifucave.moss.phone.model.SessionStatus.prompting })
                 client.answer(card, card.options.first { it.kind == kind }, emptyList())
                 assertEquals(said, client.last(session).text)
                 assertTrue(client.cards().isEmpty())

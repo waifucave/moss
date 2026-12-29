@@ -9,9 +9,9 @@ final class ShopPictures: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(dark: Bool = false, largest: Bool = false, japanese: Bool = false, _ extra: [String] = [], scenario: String = "unpaired", screen: String = "home") {
+    private func launch(dark: Bool = false, largest: Bool = false, japanese: Bool = false, _ extra: [String] = [], scenario: String = "unpaired", screen: String = "home", animated: Bool = false) {
         app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", screen, "-scenario", scenario, "-stillMotion"] + extra
+        app.launchArguments = ["-screen", screen, "-scenario", scenario] + (animated ? [] : ["-stillMotion"]) + extra
         if dark { app.launchArguments.append("-dark") }
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         if japanese { app.launchArguments += ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"] }
@@ -107,13 +107,15 @@ final class ShopPictures: XCTestCase {
 
     /// The demo as the shops' reviewers are told to go through it, word for word.
     func testTheDemoAnswersWhatTheReviewersAreToldToType() throws {
-        launch(); enter()
+        launch(animated: code); enter()
         if code {
             try picture("demo-home-light")
             let prompt = app.textFields.firstMatch
             XCTAssertTrue(prompt.waitForExistence(timeout: 20)); prompt.tap(); prompt.typeText("Add a dark mode")
             app.buttons["Start and send"].firstMatch.tap()
             XCTAssertTrue(says("There is a dark look now")); try picture("demo-new-session-light")
+            XCTAssertFalse(app.activityIndicators.firstMatch.exists)
+            XCTAssertFalse(app.buttons["Stop"].firstMatch.exists)
             let row = session("Make the start page faster"); try picture("demo-list-light")
             row.tap()
             XCTAssertTrue(says("It loaded every photo at once")); try picture("demo-session-light")

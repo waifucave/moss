@@ -131,6 +131,7 @@ struct CodeHome: View {
                 }
                 if !model.firstMessage.isEmpty {
                     Button {
+                        focused = false
                         dictation?.letGo()
                         dictation?.end()
                         Task {
