@@ -1174,7 +1174,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     return [
       { name: `browser-settings${ja}`, go, run: row() },
       { name: `browser-settings${ja}-refused`, go, run: row(`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "http://name:password@proxy.example:3128");
-        field.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 200)); field.closest("form").requestSubmit();`) },
+        field.dispatchEvent(new Event("input", { bubbles: true }));`), press: "[data-item='browser.proxyAddress'] form button", after: `new Promise((r) => setTimeout(r, 800))` },
       { name: `browser-settings${ja}-bot`, go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 800))` },
     ];
   }

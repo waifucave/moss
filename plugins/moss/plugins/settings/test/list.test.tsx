@@ -339,6 +339,7 @@ describe("OpenSky's apps", () => {
       await settle();
       expect(of("settings.set")).toEqual([{ computer: "Studio", id: "browser.proxyAddress", value: "http://me:pw@proxy.test:1" }]);
       expect(screen.getByRole("alert").textContent).toBe(shown);
+      expect(screen.getByRole("alert").closest(".cl-settings__text")).not.toBeNull();
       // What was typed stays, to be corrected.
       expect((field as HTMLInputElement).value).toBe("http://me:pw@proxy.test:1");
     });

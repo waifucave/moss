@@ -167,12 +167,13 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   const set = (value: SettingInput): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value)), value);
   const value = change.state.value !== undefined ? change.state.value : entry.value;
   const busy = change.state.busy === true;
-  const row = (control: ReactNode, stacked = false, wraps = false) => (
+  // Under the row's name, not beside its control: the sentence is long, and there it would press the name together.
+  const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{change.state.why ?? S.choiceFailed(title)}</span> : undefined;
+  const row = (control: ReactNode, stacked = false, wraps = false, failure?: ReactNode) => (
     <Saves.Provider value={change.saves}>
-      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
+      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} failed={failure} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
-  const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{change.state.why ?? S.choiceFailed(title)}</span> : null;
   if (entry.id === "telemetry.preview") {
     const choices = door.environments.find(e => e.computer === computer)?.entries.filter(e => e.section === "telemetry").map(e => e.value);
     return <TelemetryPreview key={JSON.stringify([computer, choices])} title={title} computer={computer} door={door} detail={String(value)} />;
@@ -197,17 +198,16 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
         const all = entry.choices ?? [];
         return row(
           <>
-            {failed}
             <span className="cl-settings__value" role="status">{all.find((c) => c.value === entry.value)?.title}</span>
             {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
               ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
               : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
-          </>, false, true);
+          </>, false, true, failed);
       }
       if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
           <Pick entry={change.state.value !== undefined ? { ...entry, value } : entry} computer={computer} door={door} busy={busy} onPick={set}>
-            {(now, button) => row(<>{failed}<span className="cl-settings__value">{now}</span>{button}</>)}
+            {(now, button) => row(<><span className="cl-settings__value">{now}</span>{button}</>, false, false, failed)}
           </Pick>
         );
       }
@@ -220,20 +220,19 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
         />, long);
     }
     case "number":
-      return row(<>{failed}<Field label={title} type="number" value={typeof entry.value === "number" ? String(entry.value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
+      return row(<Field label={title} type="number" value={typeof entry.value === "number" ? String(entry.value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} />, false, false, failed);
     case "text":
       // The one setting of more than a line.
       if (entry.id === "coding.instructions") return row(<TextBox label={title} value={typeof entry.value === "string" ? entry.value : ""} placeholder={S.codingOwnEmpty} onSave={(text) => door.set(computer, entry.id, text)} />, true);
-      return row(<>{failed}<Field label={title} type="text" value={typeof entry.value === "string" ? entry.value : ""} busy={busy} onSave={set} /></>);
+      return row(<Field label={title} type="text" value={typeof entry.value === "string" ? entry.value : ""} busy={busy} onSave={set} />, false, false, failed);
     case "secret":
       return row(
         <>
-          {failed}
           {field !== null && door.openKey !== undefined
             ? <button type="button" className="cl-settings__button" onClick={() => change.run(() => door.openKey!(field[1]!, field[2]!).then(() => undefined))}>{entry.set ? S.keysReplace : S.keysAddKey}</button>
             : <Field label={title} type="password" value="" busy={busy} onSave={set} />}
           {entry.set && door.openKey === undefined ? <Sure label={S.keysRemove} name={`${S.keysRemove}: ${title}`} onYes={() => set(null)} /> : null}
-        </>);
+        </>, false, false, failed);
     default:
       return null;
   }
