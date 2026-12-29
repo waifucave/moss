@@ -27,7 +27,7 @@ import { rm, type FileHandle } from "node:fs/promises";
 import { inCompiledBinary, RELAY_ARG, SHIM_ARG } from "./linux-fence-args";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { usernsRefusal } from "./linux-userns-hint";
-import { BWRAP_PATHS, BwrapCheck, sessionBusAddress, type BwrapState } from "./linux-host-checks";
+import { BWRAP_PATHS, BwrapCheck, hostBwrap, sessionBusAddress, type BwrapState } from "./linux-host-checks";
 import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
 import { SessionSockets, closeQuiet, sendAll, sessionSockets, socketPair } from "./socket-table";
@@ -254,7 +254,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
   if (os === "linux") {
     // Asked at each use: a bubblewrap installed, or an AppArmor advice followed, since the last look is found without restarting MOSS
     // (a success is kept, a failed check stands for 30 s: `BwrapCheck`).
-    const check = new BwrapCheck({ ...(o.bwrap === undefined ? {} : { path: o.bwrap }), ...(o.bwrapPaths === undefined ? {} : { paths: o.bwrapPaths }), ...(o.now === undefined ? {} : { now: o.now }) });
+    const check = o.bwrap === undefined && o.bwrapPaths === undefined && o.now === undefined ? hostBwrap : new BwrapCheck({ ...(o.bwrap === undefined ? {} : { path: o.bwrap }), ...(o.bwrapPaths === undefined ? {} : { paths: o.bwrapPaths }), ...(o.now === undefined ? {} : { now: o.now }) });
     let bwrap = o.bwrap ?? BWRAP_PATHS[0]!; // the one the last successful check found
     // Never on the event loop, which a bubblewrap that hangs would hold for its whole limit: a run waits for the answer and starts nothing before
     // it; `available` is the last answer, and no until there is one (`look` asks).

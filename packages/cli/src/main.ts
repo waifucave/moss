@@ -2345,7 +2345,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           return;
         }
         const markerFile = installMarkerPath(programData, ownerSid);
-        const marker = await markerToRemove(markerFile, poolStateDir(programData, ownerSid));
+        const toRemove = await markerToRemove(markerFile, poolStateDir(programData, ownerSid));
+        const { marker } = toRemove;
         const gate = markerAllowsRemove(marker, ownerSid);
         // Another person of this computer with a setup of their own: what both use stays (the COM block, the launcher's key and folder).
         const others = otherOwners(await readdir(dirname(markerFile)).catch(() => []), ownerSid);
@@ -2407,7 +2408,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // on it leases no account (it refuses every command, "set up Bash"), and no account is leased after it is
         // deleted. Its contents stay in the pool's folder until the end, for a later run if this one stops part way.
         const poolDir = poolStateDir(programData, ownerSid);
-        try { await takeMarker(markerFile, poolDir, marker); } catch (e) {
+        try { await takeMarker(markerFile, poolDir, toRemove); } catch (e) {
           console.error(`sandbox remove: the install marker couldn't be taken away (${(e as Error).message}); nothing removed`);
           process.exitCode = 1;
           return;
@@ -2455,9 +2456,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         };
         await endAll();
         // The launcher's list of the system folders it shuts to its accounts: it takes one account's entries off them and empties the list, so
-        // the list is given back before each account, or the entries of all but the first would stay.
+        // the list is given back after each account but the last, or the entries of all but the first would stay.
         const shut = parseShutFolders((await runT(shutFoldersQuery)).out);
-        const accounts: { principal: string; sid: string; live: boolean }[] = [];
+        // With the accounts of an earlier setup that a removal took without finishing: their profiles and entries go at the end too.
+        const accounts: { principal: string; sid: string; live: boolean }[] = toRemove.earlier.map((m) => ({ principal: m.principal, sid: m.principalSid!, live: false }));
         for (const slot of pool) {
           const { principal, sublayer } = slot;
           // A bound on the whole (lane WS8): past it remove stops where it is and says so, rather than keep a person
@@ -2495,7 +2497,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           // The wait stays inside this member's lock: let go, a reset still running from before the task was
           // unregistered could take the account and start a process as it, which would have to be ended again; the
           // marker is gone, so no daemon can lease it either way. Before each try this account is checked once more.
-          if (principalExists && shut.length > 0) await runT([...shutFoldersArgs(shut)]);
           let { code, out } = await runT([...removeArgs(launcher, sublayer, principal)]);
           let retries = 0;
           for (let i = 0; code === SRT_SESSIONS_RUNNING_EXIT && i < 12; i++) {
@@ -2505,6 +2506,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             if (!(await endAccount(principal))) break;
             ({ code, out } = await runT([...removeArgs(launcher, sublayer, principal)]));
           }
+          if (shut.length > 0 && slot !== pool.at(-1)) await runT([...shutFoldersArgs(shut)]);
           step(retries === 0 ? "srt-win uninstall" : `srt-win uninstall (${retries} retries)`);
           if (code !== 0) {
             // Ended at its bound (lane WS8, the reviewer's nit): srt-win may have taken part of the account (its filters, or
