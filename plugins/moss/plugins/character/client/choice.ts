@@ -128,11 +128,15 @@ type SettingsPort = ReturnType<typeof usePluginApi>["settings"];
 /** The waits before what the engine refused or didn't answer is asked again: longer each time. */
 export const againMs = (tries: number): number => Math.min(1_000 * 2 ** tries, 30_000);
 
+/** A change is read at once; one that follows it within this waits for more of them. */
+const GATHER_MS = 300;
+
 /** This plugin's settings as its parts here share them: all of a bot's (or all that are nobody's) in one call, asked once for each change.
- *  (Each part asking for each key went over the calls a second a plugin's page has, and what was refused was lost.) */
+ *  (A bot's own keys all begin with "bot". Each part asking for each key went over the calls a second a plugin's page has, and what was refused was lost.) */
 class SharedSettings {
   readonly #values = new Map<string, Values>();
   readonly #asking = new Map<string, boolean>();
+  readonly #asked = new Map<string, number>();
   readonly #wanted = new Map<string, number>();
   readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #listeners = new Set<() => void>();
@@ -147,7 +151,7 @@ class SharedSettings {
     this.#listeners.add(heard);
     // The watch says that a key changed; the values are read again. Subscribe first, then read: a change between the first read's answer
     // and the subscription taking effect would be lost for good (the figure stayed on its old pick).
-    this.#stop ??= this.port.watch(null, () => { for (const bot of this.#wanted.keys()) this.#read(bot); });
+    this.#stop ??= this.port.watch(null, (key?: string) => { for (const bot of this.#wanted.keys()) if (key === undefined || key.startsWith("bot") === (bot !== "")) this.#changed(bot); });
     for (const bot of bots) {
       const n = this.#wanted.get(bot) ?? 0;
       this.#wanted.set(bot, n + 1);
@@ -166,6 +170,14 @@ class SharedSettings {
       }
       if (this.#wanted.size === 0) { this.#stop?.(); this.#stop = undefined; }
     };
+  }
+
+  /** Changes that come together (a character is chosen: her id, her portrait, what it was drawn from) are read together. */
+  #changed(bot: string): void {
+    const wait = GATHER_MS - (Date.now() - (this.#asked.get(bot) ?? 0));
+    if (wait <= 0) { this.#asked.set(bot, Date.now()); return this.#read(bot); }
+    clearTimeout(this.#timers.get(bot));
+    this.#timers.set(bot, setTimeout(() => { this.#asked.set(bot, Date.now()); this.#read(bot); }, wait));
   }
 
   #read(bot: string, tries = 0): void {

@@ -65,3 +65,21 @@ describe("a part that reads a value and follows it ends on the latest, whenever 
     expect(seen).toBe("new");
   });
 });
+
+test("its parts share one read of all the settings, asked once for each change, and only of the half the changed key is in", async () => {
+  const asked: string[] = [], hears = new Set<(key: string) => void>(), values: Record<string, unknown> = { figure: "a", botFigure: "b", botTopSize: "large" };
+  const api = fakeApi({ pluginId: "moss/character" } as never);
+  (api as unknown as { settings: unknown }).settings = {
+    get: async (key: string | null, at?: { bot?: string }) => { asked.push(`${key} ${at?.bot ?? "-"}`); return { ...values }; },
+    set: async () => undefined,
+    watch: (_k: string | null, l: (key: string) => void) => { hears.add(l); return () => hears.delete(l); },
+  };
+  function Probe(p: { of: string; bot?: string }) { return <p data-v={useSetting<string>(p.of, p.bot) ?? ""} />; }
+  mount(api, <><Probe of="figure" /><Probe of="onScreen" /><Probe of="botFigure" bot="juniper" /><Probe of="botTopSize" bot="juniper" /></>);
+  const said = () => [...document.querySelectorAll("[data-v]")].map((e) => e.getAttribute("data-v"));
+  await act(() => settle(6));
+  expect([asked.splice(0), said()]).toEqual([["null -", "null juniper"], ["a", "", "b", "large"]]);
+  values.botFigure = "c";
+  await act(async () => { for (const l of hears) l("botFigure"); await settle(6); });
+  expect([asked.splice(0), said()]).toEqual([["null juniper"], ["a", "", "c", "large"]]);
+});
