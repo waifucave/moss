@@ -132,6 +132,14 @@ final class BotScreenUITests: XCTestCase {
                 take.tap()
                 XCTAssertTrue(app.buttons["tab-give-back"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
                 try shot("tab-taken" + name)
+                // The same tab from the chat's Browser button, on a sheet of its own (MOSS Code's sessions open the same one).
+                app.launchArguments = ["-screen", "conversation", "-scenario", "browserTab", "-open", "alpha", "-stillMotion"] + dark + more
+                app.launch()
+                let browser = app.buttons["browser-button"].firstMatch
+                XCTAssertTrue(browser.waitForExistence(timeout: 60), app.debugDescription)
+                browser.tap()
+                XCTAssertTrue(take.waitForExistence(timeout: 60), app.debugDescription)
+                try shot("tab-sheet" + name)
             }
         }
         XCUIDevice.shared.orientation = .portrait

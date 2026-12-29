@@ -7,11 +7,11 @@ import { TabPictures, type SeenFrame } from "../../src/browser/tab-pictures";
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 const tab = (over: Partial<TabView> = {}) => ({ id: "t", url: "https://a.example/", loading: false, heldByUser: false, ...over }) as TabView;
 
-function setup(o: { asked?: () => Promise<string>; latest?: () => SeenFrame | undefined } = {}) {
+function setup(o: { asked?: () => Promise<string> } = {}) {
   const s = { now: 10_000, asks: 0, made: 0, latest: undefined as SeenFrame | undefined };
   const pictures = new TabPictures({
     ask: () => { s.asks++; return o.asked?.() ?? Promise.resolve(b64(`asked ${s.asks}`)); },
-    latest: () => s.latest, now: () => s.now,
+    latest: () => s.latest, now: () => s.now, askWaitMs: 20,
     shrink: async (bytes) => { s.made++; return { width: 10, height: 5, data: Buffer.from(bytes).toString() }; },
   });
   const look = async (after?: number, view = tab()) => { const p = await pictures.newest(view, after); return p === undefined ? undefined : `${p.number} ${p.data}`; };
@@ -75,6 +75,15 @@ describe("a watched tab's pictures", () => {
     fails = false;
     s.now += 5_000;
     expect([await Promise.all([look(), look()]), s.asks, s.made]).toEqual([["1 ok", "1 ok"], 2, 1]);
+  });
+
+  test("a tab that takes long to be pictured keeps nobody waiting; its picture is there at a later look", async () => {
+    const slow = Promise.withResolvers<string>();
+    const { s, look } = setup({ asked: () => slow.promise });
+    expect([await look(), await look(), s.asks]).toEqual([undefined, undefined, 1]);
+    slow.resolve(b64("late"));
+    await Bun.sleep(0);
+    expect([await look(), s.asks]).toEqual(["1 late", 1]);
   });
 
   test("a closed tab leaves nothing behind", async () => {

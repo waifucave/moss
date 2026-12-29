@@ -296,8 +296,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** `browser.picture`. */
     suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
         val image = try { call("browser.picture", p("id" to id, "after" to after, "computer" to on)) } catch (e: EngineRpcError) {
-            // An internal or parse error passes; any refusal but "no such tab" is an engine's that has no such call.
-            throw when (e.code) { -32004L -> TabGone(); -32603L, -32700L -> e; else -> TabPicturesNotOffered() }
+            // An engine that has no such call, or that says so of another environment, is told apart. Anything else (out of reach, a slip) passes: it is asked again.
+            throw when (e.code) { -32004L -> TabGone(); -32601L, -32600L, -32602L, -32010L, -32001L -> TabPicturesNotOffered(); else -> e }
         }["image"]
         return TabStill(image["number"].long() ?: return null, java.util.Base64.getDecoder().decode(image["data"].str() ?: return null))
     }

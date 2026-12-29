@@ -2439,8 +2439,8 @@ public actor CoreEngineClient: EngineClient {
             let image = try JSONDecoder().decode(Answer.self, from: Data(try await link().hostCall(method: "browser.picture", params: body).utf8)).image
             return image.map { TabPicture(number: $0.number, jpeg: $0.data) }
         } catch LinkError.rpc(let code, _, _) where code == -32004 { throw TabGone() }
-        // An internal or parse error passes; any other refusal is an engine's that has no such call.
-        catch LinkError.rpc(let code, _, _) where code != -32603 && code != -32700 { throw TabPicturesNotOffered() }
+        // An engine that has no such call, or that says so of another environment. Anything else (out of reach, a slip) passes: it is asked again.
+        catch LinkError.rpc(let code, _, _) where [-32601, -32600, -32602, -32010, -32001].contains(code) { throw TabPicturesNotOffered() }
     }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
