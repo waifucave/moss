@@ -1337,7 +1337,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const own = { ...ownFolder(input), self: () => runner.self, pathOf: (name: string) => homeTreePath({ userHome: input.userHome, computer: runner.self, dir: join(ownFolder(input).dir, name) }) };
         const library = new Library({
           own, others: otherComputers,
-          home: input.mossHome, self: () => runner.self, host: { list: () => s.host.list(), movedOf: (id) => s.host.movedOf(id), runsElsewhere: (id) => s.host.runsElsewhere(id) }, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
+          home: input.mossHome, self: () => runner.self, host: { list: () => s.host.list(), unsure: (id) => s.host.unsure(id), movedOf: (id) => s.host.movedOf(id), runsElsewhere: (id) => s.host.runsElsewhere(id) }, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
           kept: { list: () => keptFiles.list() }, botName: (id) => (s.bots.has(id) ? plainText(s.bots.effective(id).name) : undefined),
         });
         closers.push(() => library.close(), keptFiles.watch(() => library.keptChanged()));
@@ -1783,6 +1783,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
       moving.askAgain();
       arriving.tellAll();
+      // Sessions that couldn't be read until now: the others hear of them, and what waited for them goes on. What was put away meanwhile goes.
+      const offReturned = side!.host.onReturned((views) => {
+        void putAway?.again(views.map((v) => v.id));
+        for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
+        moving.askAgain();
+        arriving.tellAll();
+      });
+      closers.push(offReturned);
       closers.push(() => { offLinks(); offPaired(); offBots(); offRoutines?.(); told.close(); lists.close(); moving.close(); off(); p.close(); });
     }
     if (agents && side && projects) {

@@ -105,6 +105,9 @@ import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-li
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
+import { deletedUnread } from "../deletion/journal";
+import { wasDeleted } from "../deletion/tombstones";
+import { missing } from "./missing";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionFolder, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { copiedFields } from "./copied-fields";
 import { COMMANDS_MAX, cutCommandsNote, isKeptCommand, type KeptCommand } from "./cut-commands";
@@ -1248,6 +1251,7 @@ function errorText(err: unknown): string {
 export const sessionsDisk = { names: (dir: string): string[] => readdirSync(dir) };
 /** How long until the folders the drive couldn't list are looked at again. */
 const LIST_AGAIN_MS = 30_000;
+const UNREAD_AGAIN_MAX_MS = 10 * 60_000;
 
 export class DurableSessionHost implements SessionHost {
   readonly #home: string;
@@ -1270,22 +1274,56 @@ export class DurableSessionHost implements SessionHost {
   // local reattach nor a copy from another environment may replace the files in its place.
   readonly #newer = new Set<string>();
 
-  /** The sessions whose log couldn't be read at the start (the drive refused it): their files are left as they are, and nothing takes their place. */
-  readonly #unread = new Set<string>();
+  /** The sessions whose record or log couldn't be read (the drive refused it), by their files' name: their files are left as they are, and nothing takes
+   *  their place. Read again every `LIST_AGAIN_MS`, then ever less often (`UNREAD_AGAIN_MAX_MS`): a long log is read whole each time. */
+  readonly #unread = new Map<string, { at: string; file: string }>();
+  #unreadWait = LIST_AGAIN_MS;
+  /** What another environment said it keeps no longer while the copy here couldn't be read, by session: it goes once it can be. */
+  readonly #withdrawnUnread = new Map<string, string>();
+  /** Those the person deleted while they couldn't be read (`takeLeftDeleted`). */
+  readonly #leftDeleted: { id: string; bot?: string; kind: SessionKind }[] = [];
+  /** Of those, the ones whose record isn't removed yet: nothing opens in their place before. */
+  readonly #clearing = new Set<string>();
+  readonly #returned = new Listeners<SessionView[]>();
 
   /** The folders of sessions that couldn't be listed yet: which sessions are in them isn't known, so none is opened or copied into them before they are.
    *  Listed again when one is asked for, and every `LIST_AGAIN_MS`. */
   readonly #unlisted = new Set<string>();
   #listAgain: TimerHandle | undefined;
 
+  /** Whether a session that isn't in the list may be here all the same: its record or log can't be read now, it needs a newer MOSS, or a folder it may lie in
+   *  can't be listed. False for one that is in the list, and for one the person deleted. The one question before a missing session counts as gone
+   *  (missing.ts). */
+  unsure(id: string): boolean {
+    if (this.#sessions.has(id) || this.wholeList() || wasDeleted(this.#home, id)) return false;
+    const stem = sessionFileStem(id);
+    if (this.#unread.has(stem) || this.#newer.has(stem)) return true;
+    // (Which folder it lies in isn't known, but for a bot's own conversation.)
+    if (id.startsWith("b_")) return this.#unlisted.has(join(transcriptsDir(this.#home), id.slice(2)));
+    return this.#unlisted.size > 0;
+  }
+
+  /** Whether every session this environment has is in the list: none is unread now. */
+  wholeList(): boolean { return this.#unlisted.size === 0 && this.#unread.size === 0 && this.#newer.size === 0; }
+
+  /** Hears each time sessions that couldn't be read were looked at again and some are in the list now, or a folder could be listed. */
+  onReturned(fn: (views: SessionView[]) => void): Unsubscribe { return this.#returned.add(fn); }
+
+  /** Runs `then` once it is known whether `id` is here: now, unless it is unread. */
+  whenRead(id: string, then: () => void): void {
+    if (!this.unsure(id)) return then();
+    const off = this.#returned.add(() => { if (!this.unsure(id)) { off(); then(); } });
+  }
+
   /** `bot`: the session's, whose folder its files are in. */
   #checkFormat(id: string, bot: string | undefined): void {
     const folder = sessionFolder(this.#home, bot);
     if (!this.#sessions.has(id) && this.#unlisted.has(folder)) {
-      this.#restoreUnlisted();
+      this.#restoreUnread();
       if (this.#unlisted.has(folder)) throw new ContractError("conflict", `the folder of session ${id} can't be read now; its files are left as they are`);
     }
     if (this.#unread.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} couldn't be read when this MOSS started; its files are left as they are`);
+    if (this.#clearing.has(id)) throw new ContractError("conflict", `session ${id} was deleted, and its record is being removed`);
     if (this.#newer.has(sessionFileStem(id))) throw new ContractError("conflict", `session ${id} needs a newer MOSS`);
   }
   #projectEnds: Promise<void> = Promise.resolve();
@@ -1778,7 +1816,7 @@ export class DurableSessionHost implements SessionHost {
    *  computer's engine), whose id may carry `ENGINE_DELIVERY_PREFIX`; any other sender's may not. */
   async deliver(id: string, input: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
     const known = this.#sessions.get(id);
-    if (!known) throw new ContractError("not_found", `no session ${id}`);
+    if (!known) throw missing(this, id);
     // Never the user's: their messages come only through `sendUser` (review S2).
     if (!DELIVERED_FROM.has((input as { from?: unknown }).from as string)) {
       throw new ContractError("invalid", `deliver takes another session's, a routine's or a plugin's input, not "${String((input as { from?: unknown }).from).slice(0, 40)}"`);
@@ -2461,7 +2499,7 @@ export class DurableSessionHost implements SessionHost {
    *  look at what it wrote; nothing of it may go out before `settled`. */
   history(id: string, opts: { afterSeq?: number; limit?: number; written?: true } = {}): SessionRecord[] {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     const log = this.#logOf(s);
     const from = opts.afterSeq === undefined ? 0 : opts.afterSeq + 1;
     const end = opts.written === true ? log.length : log.told;
@@ -2470,7 +2508,7 @@ export class DurableSessionHost implements SessionHost {
 
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     return s.subscribers.add(fn);
   }
 
@@ -2586,15 +2624,19 @@ export class DurableSessionHost implements SessionHost {
     return left;
   }
 
+  /** The sessions the person deleted while they couldn't be read here, now that they can be: never opened, and removed by whoever asks (`clearDeleted`). */
+  takeLeftDeleted(): { id: string; bot?: string; kind: SessionKind }[] { return this.#leftDeleted.splice(0); }
+
   /** The record of a session that isn't open here, once what it names was read. */
   removeRecord(s: { id: string; bot?: string }): void {
     if (this.#sessions.has(s.id)) return;
     rmSync(sessionLogPath(this.#home, s.bot, s.id), { force: true });
     rmSync(sessionMetaPath(this.#home, s.bot, s.id), { force: true });
+    this.#clearing.delete(s.id);
   }
 
   async remove(id: string): Promise<{ id: string; bot?: string; kind: SessionKind }[]> {
-    if (!this.#sessions.has(id)) throw new ContractError("not_found", `no session ${id}`);
+    if (!this.#sessions.has(id)) throw missing(this, id);
     const order = this.#goesWith(id);
     const out: { id: string; bot?: string; kind: SessionKind }[] = [];
     for (const s of order) {
@@ -2663,7 +2705,7 @@ export class DurableSessionHost implements SessionHost {
   /** A session's streaming events (deltas), which are never recorded: the wire sends them to attached clients. */
   onTransient(id: string, fn: (event: { type: string; [key: string]: unknown }) => void): Unsubscribe {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     return s.transient.add(fn);
   }
 
@@ -2723,7 +2765,7 @@ export class DurableSessionHost implements SessionHost {
    *  first `assistant_message`). */
   recordCore(id: string, event: { type: string; [key: string]: unknown }): SessionRecord {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     const kept = this.#record(s, { type: "driver", event: structuredClone(event) });
     this.#trackSubagent(s, event, this.#clock.now());
     return kept;
@@ -2733,7 +2775,7 @@ export class DurableSessionHost implements SessionHost {
    *  follows its bot's settings). */
   update(id: string, patch: SessionSpecPatch): SessionView {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     if (this.#patchMeta(s, patch)) this.#emitView(s);
     return this.#viewOf(s);
   }
@@ -2956,7 +2998,7 @@ export class DurableSessionHost implements SessionHost {
    *  computer running the session (`appendLate` there), which puts them after its own, marked late. */
   setAside(id: string, fromSeq: number, opts: { from: string }): SessionRecord[] {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     // Refused while this computer runs the session, a turn of its included: a turn still running here (the old main's,
     // as the lease leaves) would go on writing past the cut. Losing the lease interrupts that turn (the bot side), and
     // the sync tries again on its next exchange, when it has ended.
@@ -2987,14 +3029,14 @@ export class DurableSessionHost implements SessionHost {
   /** The runs of this computer's records `setAside` kept for the session, oldest first. */
   earlier(id: string): EarlierLog[] {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     return structuredClone(s.meta.earlier ?? []);
   }
 
   /** The records of one set-aside run, as they were in this computer's log ([] if its file is gone). */
   readEarlier(id: string, earlierId: string): SessionRecord[] {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     if (!(s.meta.earlier ?? []).some((e) => e.id === earlierId)) throw new ContractError("not_found", `session ${id} has no earlier records ${earlierId}`);
     const file = readJson(this.#earlierPath(s, earlierId)) as { list?: unknown } | undefined;
     return Array.isArray(file?.list) ? (file.list as SessionRecord[]) : [];
@@ -3003,7 +3045,7 @@ export class DurableSessionHost implements SessionHost {
   /** The computer running the session took a set-aside run (its `appendLate` answered): it isn't sent again. */
   ackEarlier(id: string, earlierId: string): void {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     const list = s.meta.earlier ?? [];
     const at = list.findIndex((e) => e.id === earlierId);
     if (at < 0) throw new ContractError("not_found", `session ${id} has no earlier records ${earlierId}`);
@@ -3026,7 +3068,7 @@ export class DurableSessionHost implements SessionHost {
    *  tries again. How many records it appended (the notes not counted). */
   appendLate(id: string, records: SessionRecord[], opts: { from: string; computer: string; earlierId?: string }): number {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     // Only the computer running the session puts them in its log, so the others copy them from there. Its driver needn't be
     // open: they are history, and nothing runs for them (a bot side that hasn't opened the conversation yet takes them).
     if (!this.#runHere(s)) {
@@ -3125,7 +3167,7 @@ export class DurableSessionHost implements SessionHost {
    *  isn't shown. Never in `history`: the sync and every count read the log as it is. Newest last, runs oldest first. */
   shownEarlier(id: string): SessionRecord[] {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     return this.#shown(s).records;
   }
 
@@ -3432,6 +3474,7 @@ export class DurableSessionHost implements SessionHost {
     const gone: string[] = [];
     for (const id of ids) {
       const s = this.#sessions.get(id);
+      if (s === undefined && this.unsure(id)) { this.#withdrawnUnread.set(id, from); continue; }
       if (!s?.copy || s.meta.kept?.by.toLowerCase() !== from.toLowerCase() || s.meta.arriving !== undefined ||
           (s.meta.kind !== "coding" && s.meta.kind !== "agent")) continue;
       this.forget(id);
@@ -3648,7 +3691,7 @@ export class DurableSessionHost implements SessionHost {
 
   #must(id: string): Hosted {
     const s = this.#sessions.get(id);
-    if (s === undefined) throw new ContractError("not_found", `no session ${id}`);
+    if (s === undefined) throw missing(this, id);
     return s;
   }
 
@@ -3667,7 +3710,7 @@ export class DurableSessionHost implements SessionHost {
   /** How many records of the session's log may be told of (`history`). */
   length(id: string): number {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     return this.#logOf(s).told;
   }
 
@@ -3680,7 +3723,7 @@ export class DurableSessionHost implements SessionHost {
    *  bot, from their own meta or else their parent's. */
   callerOf(id: string): Extract<Caller, { kind: "session" }> {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     const bot = s.meta.bot ?? (s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent)?.meta.bot);
     return { kind: "session", sessionId: id, sessionKind: s.meta.kind, ...(bot === undefined ? {} : { bot }) };
   }
@@ -3753,7 +3796,7 @@ export class DurableSessionHost implements SessionHost {
    *  turn here; the bot service calls it as the lease arrives, so clients see it at once. How many calls it marked. */
   catchUp(id: string): number {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     return this.#catchUp(s);
   }
 
@@ -3869,7 +3912,7 @@ export class DurableSessionHost implements SessionHost {
 
   #live(id: string): Hosted {
     const s = this.#sessions.get(id);
-    if (!s) throw new ContractError("not_found", `no session ${id}`);
+    if (!s) throw missing(this, id);
     if (isEnded(s.view.status) || s.stopping) {
       const why = isEnded(s.view.status) ? this.endedWhy(id) : `it is stopping (${s.stopReason ?? "stopped"})`;
       throw new ContractError("closed", `session ${id} has ended${why === undefined ? "" : `: ${why}`}`);
@@ -4448,7 +4491,7 @@ export class DurableSessionHost implements SessionHost {
 
   owe(from: string, to: string, input: DeliveredInput & { deliveryId: string }): void {
     const s = this.#sessions.get(from);
-    if (s === undefined) throw new ContractError("not_found", `no session ${from}`);
+    if (s === undefined) throw missing(this, from);
     this.#owe(s, { to, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), input });
     this.#settleOwed(s);
   }
@@ -4492,7 +4535,10 @@ export class DurableSessionHost implements SessionHost {
           this.#owedDone(s, id, "approval no longer pending");
           continue;
         }
+        // One that can't be read now may take it once it can be: it stays owed (and goes at once then, `#restored`).
+        if (this.unsure(owed.to)) { failed = true; continue; }
         const target = this.#owedTarget(owed);
+        if (target === undefined && this.#owedBot(owed) !== undefined && this.unsure(mainSessionIdFor(this.#owedBot(owed)!))) { failed = true; continue; }
         if (target === undefined) {
           this.#warn(`session ${s.meta.id}: its delivery ${id} has nowhere to go (${owed.to} and its bot's conversation are gone); given up`);
           this.#owedDone(s, id, "nowhere to go");
@@ -4556,9 +4602,13 @@ export class DurableSessionHost implements SessionHost {
     const to = this.#sessions.get(owed.to);
     if (to !== undefined && !to.stopping && !isEnded(to.view.status)) return owed.to;
     if (to !== undefined && (seenDelivery(to.deliveryIds, owed.input.deliveryId) !== undefined || this.#tookFromLog(to, owed.input.deliveryId))) return owed.to;
-    const bot = owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
+    const bot = this.#owedBot(owed);
     const main = bot === undefined ? undefined : this.#sessions.get(mainSessionIdFor(bot));
     return main === undefined ? undefined : main.meta.id;
+  }
+  #owedBot(owed: Owed): string | undefined {
+    const to = this.#sessions.get(owed.to);
+    return owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
   }
 
   /** Whether an ended session's log holds a delivery (its own id or the link's): an ended session is restored without its
@@ -4808,28 +4858,34 @@ export class DurableSessionHost implements SessionHost {
     this.#out(s, () => running.folds.release(item.seq));
   }
 
-  /** The sessions of the folders that couldn't be listed, where they can be now. */
-  #restoreUnlisted(): void {
-    const had = new Set(this.#sessions.keys());
-    try { this.#restore(new Set(this.#unlisted)); } catch (err) { this.#warn(`the sessions' folders can't be listed now: ${errorText(err)}`); }
+  /** The sessions of the folders that couldn't be listed, where they can be now; `all`: those whose own files couldn't be read too. */
+  #restoreUnread(all = false): void {
+    const had = new Set(this.#sessions.keys()), folders = this.#unlisted.size, files = this.#unread.size;
+    try {
+      this.#restore(new Set(this.#unlisted), all);
+    } catch (err) { this.#warn(`the sessions' folders can't be listed now: ${errorText(err)}`); }
     this.#listLater();
     this.#recountCards();
-    for (const s of [...this.#sessions.values()]) if (!had.has(s.meta.id)) this.#emitView(s);
+    const back = [...this.#sessions.values()].filter((s) => !had.has(s.meta.id));
+    for (const s of back) this.#emitView(s);
+    if (back.length > 0 || this.#unlisted.size < folders || this.#unread.size < files) this.#returned.emit(back.filter((s) => this.#sessions.has(s.meta.id)).map((s) => this.#viewOf(s)));
   }
 
   #listLater(): void {
-    if (this.#unlisted.size === 0 || this.#listAgain !== undefined || this.#closed) return;
+    if ((this.#unlisted.size === 0 && this.#unread.size === 0) || this.#listAgain !== undefined || this.#closed) return;
     this.#listAgain = this.#clock.setTimeout(() => {
       this.#listAgain = undefined;
-      if (!this.#closed && this.#unlisted.size > 0) this.#restoreUnlisted();
-    }, LIST_AGAIN_MS);
+      if (this.#closed) return;
+      if (this.#unlisted.size === 0) this.#unreadWait = Math.min(this.#unreadWait * 2, UNREAD_AGAIN_MAX_MS);
+      this.#restoreUnread(this.#unlisted.size === 0);
+    }, this.#unlisted.size > 0 ? LIST_AGAIN_MS : this.#unreadWait);
   }
 
-  /** `only`: these folders alone, none of the others read again. */
-  #restore(only?: ReadonlySet<string>): void {
+  /** `only`: these folders alone, none of the others read again. `unread`: with them, the sessions whose own files couldn't be read. */
+  #restore(only?: ReadonlySet<string>, unread = false): void {
     const root = transcriptsDir(this.#home);
     if (!existsSync(root)) return;
-    const folders = readdirSync(root, { withFileTypes: true });
+    const folders = readdirSync(root, { withFileTypes: true }), gone = deletedUnread(this.#home);
     // (One that went meanwhile, with its bot, holds nothing.)
     for (const at of this.#unlisted) if (!folders.some((f) => f.isDirectory() && join(root, f.name) === at)) this.#unlisted.delete(at);
     for (const folder of folders) {
@@ -4844,40 +4900,9 @@ export class DurableSessionHost implements SessionHost {
         continue;
       }
       this.#unlisted.delete(at);
-      for (const file of files) {
-        if (!file.endsWith(".meta.json")) continue;
-        const path = join(root, folder.name, file);
-        const meta = readMeta(path);
-        if (meta === "newer") {
-          this.#newer.add(file.slice(0, -".meta.json".length));
-          this.#warn(`skipped ${path}: this session needs a newer MOSS`);
-          continue;
-        }
-        if (!meta) {
-          // (One the drive can't read now may be a session's all the same: nothing takes its place.)
-          const why = unreadable(path);
-          if (why !== undefined) this.#unread.add(file.slice(0, -".meta.json".length));
-          this.#warn(`skipped ${path}: ${why ?? "not a session's meta"}`);
-          continue;
-        }
-        if (sessionMetaPath(this.#home, meta.bot, meta.id) !== path) {
-          this.#warn(`skipped ${path}: it names session ${meta.id}, whose files live elsewhere`);
-          continue;
-        }
-        if (this.#sessions.has(meta.id)) continue;
-        if (meta.arriving !== undefined) {
-          try { this.#removeFiles(meta); } catch (err) { this.#warn(`session ${meta.id}: what had come of it before the stop wasn't removed: ${errorText(err)}`); }
-          continue;
-        }
-        if (meta.private === true) { this.#leftPrivate.push({ id: meta.id, ...(meta.bot === undefined ? {} : { bot: meta.bot }), kind: meta.kind }); continue; }
-        // One conversation that can't be read never keeps the others, or the engine, from starting.
-        try { this.#restoreOne(meta); this.#unread.delete(file.slice(0, -".meta.json".length)); }
-        catch (err) {
-          this.#warn(`session ${meta.id}: its conversation couldn't be read: ${errorText(err)}; it is left as it is`);
-          if (!this.#sessions.has(meta.id)) this.#unread.add(file.slice(0, -".meta.json".length));
-        }
-      }
+      for (const file of files) if (file.endsWith(".meta.json")) this.#restoreFile(at, file, gone);
     }
+    if (unread) for (const { at, file } of [...this.#unread.values()]) if (only?.has(at) !== true) this.#restoreFile(at, file, gone);
     this.#listLater();
     // A finish writes only the lead's meta. Reconcile after all folders are loaded,
     // before delivering any reports a restart found in an old member's log.
@@ -4886,8 +4911,52 @@ export class DurableSessionHost implements SessionHost {
       if (!id || id === s.meta.id || s.copy) continue;
       if (this.#projectOver(id)) this.#detachMember(s);
     }
-    // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
+    // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery); so is what waited for one that is read again.
     for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);
+  }
+
+  /** One session, by its record in the folder `at`. `gone`: those the person deleted while they couldn't be read here, and what goes with them. */
+  #restoreFile(at: string, file: string, gone: ReadonlySet<string>): void {
+    const path = join(at, file), stem = file.slice(0, -".meta.json".length);
+    const meta = readMeta(path);
+    if (meta === "newer") {
+      if (!this.#newer.has(stem)) this.#warn(`skipped ${path}: this session needs a newer MOSS`);
+      this.#newer.add(stem);
+      this.#unread.delete(stem);
+      return;
+    }
+    if (!meta) {
+      // (One the drive can't read now may be a session's all the same: nothing takes its place.)
+      const why = unreadable(path);
+      if (!this.#unread.has(stem) || why === undefined) this.#warn(`skipped ${path}: ${why ?? "not a session's meta"}`);
+      if (why !== undefined) this.#unread.set(stem, { at, file }); else this.#unread.delete(stem);
+      return;
+    }
+    if (sessionMetaPath(this.#home, meta.bot, meta.id) !== path) {
+      this.#unread.delete(stem);
+      this.#warn(`skipped ${path}: it names session ${meta.id}, whose files live elsewhere`);
+      return;
+    }
+    if (this.#sessions.has(meta.id)) { this.#unread.delete(stem); return; }
+    if (meta.arriving !== undefined) {
+      this.#unread.delete(stem);
+      try { this.#removeFiles(meta); } catch (err) { this.#warn(`session ${meta.id}: what had come of it before the stop wasn't removed: ${errorText(err)}`); }
+      return;
+    }
+    const left = { id: meta.id, ...(meta.bot === undefined ? {} : { bot: meta.bot }), kind: meta.kind };
+    if (meta.private === true) { this.#unread.delete(stem); this.#leftPrivate.push(left); return; }
+    if ([meta.id, meta.parent, meta.sideOf, meta.chat?.version?.root].some((id) => id !== undefined && gone.has(id))) { this.#unread.delete(stem); this.#leftDeleted.push(left); this.#clearing.add(meta.id); return; }
+    // One conversation that can't be read never keeps the others, or the engine, from starting.
+    try {
+      this.#restoreOne(meta);
+      this.#unread.delete(stem);
+    } catch (err) {
+      if (!this.#unread.has(stem)) this.#warn(`session ${meta.id}: its conversation couldn't be read: ${errorText(err)}; it is left as it is`);
+      if (!this.#sessions.has(meta.id)) this.#unread.set(stem, { at, file });
+      return;
+    }
+    const by = this.#withdrawnUnread.get(meta.id);
+    if (by !== undefined) { this.#withdrawnUnread.delete(meta.id); this.withdrawCopies(by, [meta.id]); }
   }
 
   #restoreOne(meta: SessionMeta): void {

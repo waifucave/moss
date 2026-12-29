@@ -65,7 +65,7 @@ import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-lo
 import type { EnvironmentNames } from "../tree/environment-names";
 import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
+import { clearDeleted, deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
 import type { HeldSteps } from "../platform/rename-retry";
 import { PrivateChats } from "../deletion/private-chats";
@@ -380,9 +380,13 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       if (v.kind === "bot" ? !main.runsHere() : host.runsElsewhere(sender)) return;
       host.recordCore(sender, { type: OUTBOUND_DELIVERY_EVENT, ...state, toSession: entry.session, delivery: entry.id });
     },
-    onUndeliverable: (entry, reason) => {
+    onUndeliverable: function undeliverable(entry, reason): void {
       if (entry.kind !== "deliver") return;
       const i = entry.input;
+      // Whoever sent it can't be read now: it hears of it once it can be.
+      const from = senderOfInput(i), of = i.from === "task-notification" ? host.get(i.agent)?.bot : undefined;
+      const unread = [...(from === undefined ? [] : [from]), ...(of === undefined ? [] : [mainSessionIdFor(of)])].find((id) => host.unsure(id));
+      if (unread !== undefined) return host.whenRead(unread, () => undeliverable(entry, reason));
       // An agent's report that won't reach the session it was for goes to its bot's main conversation, as the host's owed
       // report does when that session has ended (the host counted it delivered once the outbox held it). Never dropped
       // while the bot's conversation can take it.
@@ -641,6 +645,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
     }
   }, { private: true });
   let deletion: SessionDeletionMethodsDeps | undefined;
+  const clearUnwanted = async (): Promise<void> => {
+    await privateChats.clearLeft();
+    await clearDeleted({ home: o.home, host, bots, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+  };
   const privateChats = new PrivateChats({ home: o.home, host, bots, clock: o.clock, windowOpen: o.codeWindowOpen ?? (() => false), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
   return {
     gate, host, compaction, bots, privateChats,
@@ -749,8 +757,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
     modelsChanged: () => ownWork?.modelsChanged(),
     unasked: (id) => unaskedTurn(host, id, sentOffNow(id)),
     start: async (restored) => {
-      // Private chats never outlive the engine they were written in.
-      await privateChats.clearLeft();
+      // Private chats never outlive the engine they were written in, and what the person deleted stays deleted.
+      await clearUnwanted();
+      // The same for sessions that couldn't be read until now; the others among them go on as at a start.
+      closers.push(host.onReturned((views) => { void clearUnwanted().then(() => bots.returned(views)).catch((err: unknown) => o.warn?.(`sessions that can be read again: ${err instanceof Error ? err.message : String(err)}`)); }));
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });

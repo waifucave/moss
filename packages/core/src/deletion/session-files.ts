@@ -23,9 +23,8 @@
 // is finished at the next start (`finishSessionDeletions`); nothing here follows a link (each path is removed as itself). What couldn't be
 // removed stays in the journal, and whoever asked hears it (`LeftBehind`): nothing is said to be gone that is still there.
 import { removeOwnFolder } from "../fence/live-folder";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BotId, SessionId } from "@waifucave/moss-protocol";
 import { botPaths, sessionScratchDir } from "../bots/paths";
 import { meanwhilePath } from "../local-model/meanwhile";
 import { forgetReading, readingPaths } from "../local-model/reading";
@@ -34,23 +33,17 @@ import { agentRecordPath, beganSessions, readAgentRecord, removeAgentRecord, rem
 import { ContractError } from "../contracts/common";
 import { heldSteps, runHeldAsync, type HeldSteps } from "../platform/rename-retry";
 import { leftBehind, SAVED_ID } from "./agent-sessions";
+import { journalPath, readJournal, writeJournal, type DeletedSession } from "./journal";
 import { deletedHere } from "./tombstones";
 import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
 import { diffDirPath } from "../diffs/store";
 import { pagesDir } from "../mcp-apps/kept";
-import { transcriptsDir } from "../sessions/ids";
 import { chatFolderOf, receivedRootOf } from "../bots/staged-files";
 import { runtimeStderrPath } from "../runtime-sdk/turn-loop/runtime-stderr";
 
-export interface DeletedSession {
-  id: string;
-  bot?: string;
-  kind: string;
-  /** The runtime's saved sessions that go with it (`agentSessionsOf`), read before its record went. */
-  saved?: string[];
-}
+export type { DeletedSession } from "./journal";
 
 /** Part of what was to be deleted is still on the disk. The rest is gone, and this is tried again at the next start. */
 export class LeftBehind extends ContractError {
@@ -71,32 +64,7 @@ export interface SessionFileDeps {
   log?(line: string): void;
 }
 
-const JOURNAL = "deleting.json";
-const journalPath = (home: string) => join(transcriptsDir(home), JOURNAL);
 const driverStem = (id: string) => id.replace(/[^A-Za-z0-9._-]/g, "_");
-
-function readJournal(home: string): DeletedSession[] {
-  try {
-    const v = JSON.parse(readFileSync(journalPath(home), "utf8")) as unknown;
-    // Only entries shaped as the engine writes them: a session id, and a bot id when there is one. A hand-made or
-    // damaged entry is dropped, never turned into paths.
-    return Array.isArray(v) ? (v as DeletedSession[]).filter((x) => x && SessionId.safeParse(x.id).success && (x.bot === undefined || BotId.safeParse(x.bot).success) && typeof x.kind === "string")
-      .map(({ saved, ...x }) => ({ ...x, ...(Array.isArray(saved) ? { saved: saved.filter((s) => typeof s === "string" && SAVED_ID.test(s)) } : {}) })) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeJournal(home: string, sessions: DeletedSession[]): void {
-  if (sessions.length === 0) {
-    rmSync(journalPath(home), { force: true });
-    return;
-  }
-  mkdirSync(transcriptsDir(home), { recursive: true });
-  const tmp = `${journalPath(home)}.tmp`;
-  writeFileSync(tmp, JSON.stringify(sessions), { mode: 0o600 });
-  renameSync(tmp, journalPath(home));
-}
 
 /** Writes the sessions about to be deleted into the journal, before anything of theirs is removed. */
 export function journalSessionDeletion(home: string, sessions: DeletedSession[]): void {
@@ -199,13 +167,14 @@ export async function removeSessionFiles(deps: SessionFileDeps, sessions: Delete
 
 /** Tries again what a deletion of these sessions left (`LeftBehind`). */
 export async function removeWhatIsLeft(deps: SessionFileDeps, ids: readonly string[]): Promise<void> {
-  await removeSessionFiles(deps, readJournal(deps.home).filter((s) => ids.includes(s.id)));
+  await removeSessionFiles(deps, readJournal(deps.home).filter((s) => ids.includes(s.id) && s.unread !== true));
 }
 
 /** At start: finishes every session deletion a stop cut short. Never throws. */
 export async function finishSessionDeletions(deps: SessionFileDeps): Promise<number> {
   if (!existsSync(journalPath(deps.home))) return 0;
-  const left = readJournal(deps.home);
+  // (Those deleted while they couldn't be read go with their record, once it can be: session-rpc.ts `clearDeleted`.)
+  const left = readJournal(deps.home).filter((s) => s.unread !== true);
   try {
     // (Nothing of these runs any more, and the start doesn't wait.)
     await removeSessionFiles({ ...deps, held: heldSteps({ budgetMs: 0 }) }, left);

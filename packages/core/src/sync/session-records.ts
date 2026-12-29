@@ -68,6 +68,8 @@ export interface SessionRecordSource {
   handed?(id: string): { by: string; own?: true; listed?: unknown } | undefined;
   /** The whole conversation of a session that was only listed here has come (`DurableSessionHost.listAs`). */
   hasWhole?(id: string): void;
+  /** Sessions that couldn't be read until now are in the list (`DurableSessionHost.onReturned`). */
+  onReturned?(fn: () => void): Unsubscribe;
 }
 
 /** What lane D's host adds so the others' copies land in it (H's ask to D): the next seq it expects for a session it
@@ -252,6 +254,11 @@ export class SessionRecordSync {
       if (o.host.earlier(v.id).some((e) => e.delivered === undefined)) void this.#sendLate(v.id);
     });
     if (offWatch) this.#offs.push(offWatch);
+    // What was written elsewhere while a copy here couldn't be read wasn't taken: it comes now.
+    const offReturned = o.host.onReturned?.(() => {
+      for (const l of o.transport.links()) if (l.up && this.#isComputer(l.peer)) void this.catchUpFrom(l.peer).catch((e: unknown) => this.#log(`catching up from ${l.peer}: ${errText(e)}`));
+    });
+    if (offReturned) this.#offs.push(offReturned);
   }
 
   /** A computer that asks for every session's head has its sessions up now. Where it had none when this one asked (it was

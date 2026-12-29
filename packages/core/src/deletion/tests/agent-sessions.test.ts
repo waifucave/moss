@@ -2,7 +2,7 @@
 // every agent session it ever had, its side chats' and its agents' too, a chat's with its versions, a bot's. Another conversation's stay,
 // also where one was copied from the other. What can't be removed is said to be there still.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
@@ -133,6 +133,23 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
       await deleteSession(deps, first === "agent_one" ? "agent_copy" : "agent_one");
       expect(left(w.home)).toEqual([]);
     }
+  });
+
+  test("one copied from another whose record can't be read now: the saved session both name stays", async () => {
+    const w = world();
+    w.open("agent_one");
+    await w.host.stop("agent_one", "stopped");
+    w.ran("agent_one", uuid(1));
+    const again = new DurableSessionHost({ home: w.home, clock: w.clock, approvals: new FakeApprovalBroker({ clock: w.clock }), warn: () => {}, computer: "Studio" });
+    cleanups.push(() => again.close());
+    again.duplicate("agent_one", "agent_copy", "One (copy)");
+    const log = sessionLogPath(w.home, undefined, "agent_one");
+    renameSync(log, `${log}-aside`);
+    symlinkSync(log, log);
+    await deleteSession({ ...w.deps, host: again }, "agent_copy");
+    expect(left(w.home)).toEqual([uuid(1)]);
+    rmSync(log);
+    renameSync(`${log}-aside`, log);
   });
 
   test("a stop in the middle: the journal holds what only its record named, and the next start removes it", async () => {

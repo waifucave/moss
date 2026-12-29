@@ -1,0 +1,253 @@
+// A session whose folder or files the drive refuses isn't gone (`DurableSessionHost.unsure`, missing.ts): nothing of it is deleted or given up, nobody is told
+// that it is gone, and it goes on once the drive answers. What the person deleted meanwhile stays deleted.
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Caller } from "@waifucave/moss-protocol";
+import { boot as bootSide, removeTemps, tempDir } from "../../bots/tests/fixtures";
+import { ContractError } from "../../contracts/common";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import type { DeliveredInput } from "../../contracts/session-host";
+import { clearDeleted, deleteKeptHere } from "../../deletion/session-rpc";
+import { finishSessionDeletions } from "../../deletion/session-files";
+import { isDeletedSession } from "../../deletion/tombstones";
+import { outboxHooks } from "../../bots/wiring";
+import { chatsRootOf, receivedRootOf } from "../../bots/staged-files";
+import { DurableSessionHost, sessionsDisk } from "../durable-host";
+import { sessionFolder, sessionLogPath, sessionMetaPath } from "../ids";
+import { SessionLists } from "../kept-there";
+import { SessionWatches } from "../session-watches";
+
+const undo: (() => void)[] = [];
+afterEach(() => { for (const u of undo.splice(0).reverse()) u(); removeTemps(); });
+
+/** The drive refuses to list these folders until it is told to answer. */
+function refusing(...folders: string[]): () => void {
+  const names = sessionsDisk.names;
+  const disk = spyOn(sessionsDisk, "names").mockImplementation((dir) => {
+    if (folders.includes(dir)) throw Object.assign(new Error("EIO: i/o error, scandir"), { code: "EIO" });
+    return names(dir);
+  });
+  let on = true;
+  const answer = () => { if (on) disk.mockRestore(); on = false; };
+  undo.push(answer);
+  return answer;
+}
+/** The file can't be read until it is told to answer: a link that leads to itself in its place. */
+function refusingFile(path: string): () => void {
+  renameSync(path, `${path}-aside`);
+  symlinkSync(path, path);
+  return () => { rmSync(path); renameSync(`${path}-aside`, path); };
+}
+const home = () => { const h = mkdtempSync(join(tmpdir(), "moss-missing-")); undo.push(() => { for (const d of [h, receivedRootOf(h), chatsRootOf(h)]) rmSync(d, { recursive: true, force: true }); }); return h; };
+const spec = (id: string) => ({ id, kind: "coding", computer: "Studio", backend: "fake" }) as const;
+const code = (f: () => unknown): string => { try { f(); return "none"; } catch (e) { return (e as ContractError).code; } };
+const start = 1_800_000_000_000;
+
+describe("a session that isn't in the list", () => {
+  test("is unsure while its folder can't be listed, or its own files can't be read; gone when there is none; known again once the drive answers", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    for (const id of ["s_one", "s_two"]) first.open(spec(id), new FakeSessionDriver());
+    await first.close();
+    const answerFolder = refusing(sessionFolder(h, undefined));
+    const answerFile = refusingFile(sessionLogPath(h, undefined, "s_two"));
+    const host = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    const heard: string[][] = [];
+    host.onReturned((views) => void heard.push(views.map((v) => v.id)));
+    expect([host.unsure("s_one"), host.unsure("b_alpha"), host.wholeList()]).toEqual([true, false, false]);
+    expect(code(() => host.history("s_one"))).toBe("busy");
+    answerFolder();
+    clock.advance(30_000);
+    expect([host.get("s_one")?.id, host.unsure("s_one"), host.unsure("s_two"), host.unsure("s_none")]).toEqual(["s_one", false, true, false]);
+    expect([code(() => host.history("s_two")), code(() => host.history("s_none"))]).toEqual(["busy", "not_found"]);
+    // One that can't be read is read again too, by itself.
+    answerFile();
+    clock.advance(10 * 60_000);
+    expect([host.get("s_two")?.id, host.wholeList(), heard]).toEqual(["s_two", true, [["s_one"], ["s_two"]]]);
+    await host.close();
+  });
+
+  test("what is owed to it stays owed, and goes to it once it can be read", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    first.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    first.open(spec("s_from"), new FakeSessionDriver());
+    const owed = { from: "task-notification", agent: "s_from", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t", deliveryId: "engine:report:s_from:7" } as DeliveredInput;
+    first.recordCore("s_from", { type: "delivery_owed", to: "b_alpha", bot: "alpha", input: owed });
+    await first.close();
+    const answer = refusing(sessionFolder(h, "alpha"));
+    const host = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    const done = () => host.history("s_from").filter((r) => r.type === "driver" && r.event.type === "delivery_done").length;
+    await flush();
+    clock.advance(20_000);
+    await flush();
+    expect(done()).toBe(0);
+    answer();
+    clock.advance(20_000);
+    for (let i = 0; i < 10; i++) await flush();
+    expect(host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [r.input.text] : []))).toEqual(["The build passed."]);
+    expect(done()).toBe(1);
+    await host.close();
+  });
+
+  test("one the person deleted while it couldn't be read never comes back, and its files go once they can be read", async () => {
+    const h = home(), clock = new FakeClock({ start: Date.now() + 60_000 });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    for (const id of ["s_one", "s_stays"]) first.open(spec(id), new FakeSessionDriver());
+    // An agent of it, in a folder that can be listed all along.
+    first.open({ id: "a_helper", kind: "agent", bot: "alpha", parent: "s_one", computer: "Studio", backend: "fake" }, new FakeSessionDriver());
+    await first.close();
+    const answer = refusing(sessionFolder(h, undefined));
+    const host = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    const deps = { home: h, host, openCard: (async () => ({ allowed: Promise.resolve(false) })) as never, now: () => clock.now() };
+    expect(await deleteKeptHere(deps, "s_one")).toEqual({ ok: true });
+    expect([isDeletedSession(h, "s_one"), host.unsure("s_one"), host.unsure("s_stays")]).toEqual([true, false, true]);
+    answer();
+    clock.advance(30_000);
+    await clearDeleted(deps);
+    expect(host.list().map((v) => v.id)).toEqual(["s_stays"]);
+    expect([existsSync(sessionMetaPath(h, undefined, "s_one")), existsSync(sessionLogPath(h, undefined, "s_one"))]).toEqual([false, false]);
+    await host.close();
+    expect(existsSync(join(h, "transcripts", "deleting.json"))).toBe(false);
+    const next = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    expect(next.list().map((v) => v.id)).toEqual(["s_stays"]);
+    await next.close();
+  });
+
+  test("one the person deleted while it couldn't be read stays deleted over a restart in between", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    first.open(spec("s_one"), new FakeSessionDriver());
+    await first.close();
+    const answer = refusing(sessionFolder(h, undefined));
+    const second = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    const deps = (host: DurableSessionHost) => ({ home: h, host, openCard: (async () => ({ allowed: Promise.resolve(false) })) as never });
+    await deleteKeptHere(deps(second), "s_one");
+    await second.close();
+    answer();
+    const third = new DurableSessionHost({ home: h, clock, warn: () => {} });
+    expect(third.list()).toEqual([]);
+    await finishSessionDeletions({ home: h });
+    await clearDeleted(deps(third));
+    expect(existsSync(sessionLogPath(h, undefined, "s_one"))).toBe(false);
+    await third.close();
+  });
+});
+
+describe("the list another environment is told", () => {
+  test("isn't said to be the whole one while sessions can't be read here, so the other keeps their rows; it is once they can", async () => {
+    const h = home(), clock = new FakeClock({ start });
+    const first = new DurableSessionHost({ home: h, clock, warn: () => {}, computer: "Studio" });
+    for (const id of ["s_one", "s_two"]) first.open(spec(id), new FakeSessionDriver());
+    await first.close();
+    const answer = refusingFile(sessionLogPath(h, undefined, "s_two"));
+    const host = new DurableSessionHost({ home: h, clock, warn: () => {}, computer: "Studio" });
+    const told: { all?: string[] }[] = [];
+    const lists = new SessionLists({ host, up: () => ["Laptop"], offer: async (_c, p) => { told.push(p as never); return {}; } });
+    await lists.up("Laptop");
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.map((t) => t.all)).toEqual(told.map(() => undefined));
+    answer();
+    clock.advance(30_000);
+    told.length = 0;
+    await lists.up("Laptop");
+    expect([...(told.at(-1)?.all ?? [])].sort()).toEqual(["s_one", "s_two"]);
+    // One the person deletes is off the whole list, as ever.
+    await deleteKeptHere({ home: h, host, openCard: (async () => ({ allowed: Promise.resolve(false) })) as never }, "s_two");
+    told.length = 0;
+    await lists.up("Laptop");
+    expect(told.at(-1)?.all).toEqual(["s_one"]);
+    lists.close();
+    await host.close();
+  });
+});
+
+describe("a watched session that can't be read", () => {
+  test("isn't told as gone; what it came to is told once it can be read", async () => {
+    let unread = true;
+    const said: string[] = [], watched: Record<string, readonly string[]> = { me: ["other"] };
+    const views: Record<string, object> = { me: { id: "me", status: "idle", updatedAt: 1 } };
+    const watches = new SessionWatches({ host: {
+      list: () => Object.values(views) as never, get: (id) => views[id] as never, watch: () => () => {}, keptHere: () => true, unsure: (id) => unread && views[id] === undefined,
+      watchedSessions: (id) => watched[id] ?? [], setWatchedSessions: (id, s) => { watched[id] = [...s]; },
+      deliver: async (_id, input: DeliveredInput) => void said.push((input as { text: string }).text),
+    } });
+    watches.start();
+    await Bun.sleep(5);
+    expect([said, watched.me]).toEqual([[], ["other"]]);
+    unread = false;
+    watches.start();
+    await Bun.sleep(5);
+    expect(watched.me).toEqual(["other"]);
+    watches.close();
+  });
+});
+
+describe("the bot side at a start the drive refuses", () => {
+  const USER: Caller = { kind: "user", client: "app" };
+  const side = (h: string, clock: FakeClock) => bootSide({ home: h, clock, plugins: [], botSource: "records", modelOffer: () => "offered" });
+  type Side = Awaited<ReturnType<typeof side>>;
+  const call = (b: Side, name: string, params: unknown) => b.side.methods({ localDevice: "studio0000000000000" })[name]!(params, { caller: USER } as never) as Promise<Record<string, unknown>>;
+  const settle = async () => { for (let i = 0; i < 40; i++) { await flush(); await Bun.sleep(1); } };
+
+  test("a bot whose conversation's folder can't be listed opens once it can be, with what was said in it", async () => {
+    const h = tempDir(), clock = new FakeClock();
+    let b = await side(h, clock);
+    await call(b, "bot.create", { name: "Nova" });
+    await b.host.sendUser("b_nova", { text: "remember the tea", device: "studio0000000000000", sentAt: 1, clientMessageId: "m1" });
+    await b.shutdown();
+    const answer = refusing(sessionFolder(h, "nova"));
+    b = await side(h, clock);
+    expect(b.host.isAttached("b_nova")).toBe(false);
+    answer();
+    clock.advance(30_000);
+    await settle();
+    expect(b.host.isAttached("b_nova")).toBe(true);
+    expect(b.host.history("b_nova").some((r) => r.type === "input" && r.input.from === "user" && r.input.text === "remember the tea")).toBe(true);
+    await b.shutdown();
+  });
+
+  test("the files a phone sent to a coding session stay while the session can't be read, and go once it is known to be gone", async () => {
+    const h = tempDir(), clock = new FakeClock();
+    let b = await side(h, clock);
+    b.host.open(spec("c_phone0000001"), new FakeSessionDriver());
+    const bytes = Buffer.from("tea, bread");
+    const sent = await b.side.methods({ localDevice: "studio0000000000000" })["session.stageFile"]!({ id: "c_phone0000001", name: "notes.txt", size: bytes.length, dataBase64: bytes.toString("base64") }, { caller: { kind: "user", client: "ios", device: "phone00000000000000a" } } as never) as { path: string };
+    const file = join(receivedRootOf(h), "c_phone0000001", sent.path.split("/").slice(-2).join("/"));
+    expect(readFileSync(file, "utf8")).toBe("tea, bread");
+    await b.shutdown();
+    undo.push(() => rmSync(receivedRootOf(h), { recursive: true, force: true }));
+    const answer = refusing(sessionFolder(h, undefined));
+    b = await side(h, clock);
+    await call(b, "session.list", {});
+    await settle();
+    expect(existsSync(file)).toBe(true);
+    answer();
+    clock.advance(30_000);
+    await settle();
+    expect(b.host.get("c_phone0000001")?.id).toBe("c_phone0000001");
+    expect(readFileSync(file, "utf8")).toBe("tea, bread");
+    await b.shutdown();
+  });
+
+  test("a report nobody could take waits for its bot's conversation while that can't be read", async () => {
+    const h = tempDir(), clock = new FakeClock();
+    let b = await side(h, clock);
+    await call(b, "bot.create", { name: "Nova" });
+    b.host.open({ id: "a_one", kind: "agent", bot: "nova", parent: "s_far1", computer: "Studio", backend: "fake" }, new FakeSessionDriver());
+    await b.shutdown();
+    const answer = refusing(sessionFolder(h, "nova"));
+    b = await side(h, clock);
+    const report = { from: "task-notification", agent: "a_one", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t" } as DeliveredInput;
+    outboxHooks(b.host, b.gate.main, "Studio").onUndeliverable!({ kind: "deliver", id: "d_givenUp00000000000001", computer: "Laptop", session: "s_far1", input: report, at: 0 }, "s_far1 has ended");
+    await settle();
+    answer();
+    clock.advance(30_000);
+    await settle();
+    expect(b.host.history("b_nova").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [r.input.text] : []))).toEqual(["The build passed."]);
+    await b.shutdown();
+  });
+});

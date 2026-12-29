@@ -71,6 +71,12 @@ export class PutAway {
     if (its.length > 0) await this.#take(its);
   }
 
+  /** Copies that couldn't be read when they were put away, and can be now. */
+  async again(ids: readonly string[]): Promise<void> {
+    const its = ids.filter((id) => this.has(id));
+    if (its.length > 0) await this.o.remove(its);
+  }
+
   /** A link to `computer` is up. */
   up(computer: string): void {
     const all = this.#now();

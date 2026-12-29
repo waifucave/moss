@@ -1,3 +1,4 @@
+import { missing, type TellsMissing } from "../sessions/missing";
 import { attachFirst } from "../tree/attach-first";
 // The agent manager: what the `Agent` and `TaskStop` tools, lane D's session hooks, the bridge and the `agent.*` methods do
 // (spec §9.3, plan §4 K-M1). It owns no session state of its own beyond each agent's wiring; the session host keeps
@@ -1230,6 +1231,8 @@ export class AgentManager {
     const before = await this.#madeBefore(req);
     if (before !== undefined) return before;
     const id = req.id ?? this.newSessionId();
+    // (Made before, and it can't be read now: its folder is that chat's, and stays.)
+    if (req.id !== undefined && (this.#o.host as TellsMissing).unsure?.(id) === true) throw missing(this.#o.host as TellsMissing, id);
     const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, id, req.id !== undefined);
     try {
       const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
