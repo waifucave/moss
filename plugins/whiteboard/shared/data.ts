@@ -1,8 +1,10 @@
 // A data page keeps its last complete table. Only an explicit refresh reads a source again.
 export type Cell = string | number | boolean | null;
 export interface Table { columns: string[]; rows: Cell[][] }
-/** `behind`: the program that keeps this database may have rows in a file beside it that weren't read. */
-export interface Source { name: string; path?: string; table?: string; tables?: string[]; behind?: true }
+/** `behind`: this database's newest rows go to a file beside it, which isn't read. True: that file is there and holds something;
+ *  "unknown": nobody could look (a file chosen with the picker).
+ *  `encoding`: the text was read as this, not as UTF-8. */
+export interface Source { name: string; path?: string; table?: string; tables?: string[]; behind?: true | "unknown"; encoding?: "shift_jis" }
 export const charts = ["bar", "line", "none"] as const;
 export const comparisons = ["contains", "equals", "above", "below"] as const;
 export interface Options {
@@ -30,7 +32,7 @@ export function dataPage(input: unknown): DataPage {
     || !d.rows.every(row => Array.isArray(row) && row.length === d.columns.length && row.every(cell))) throw new Error("Expected named columns and a value for each column in every row.");
   const source = d.source;
   if (source !== undefined && (!source || typeof source.name !== "string" || source.path !== undefined && typeof source.path !== "string"
-    || source.table !== undefined && typeof source.table !== "string" || source.tables !== undefined && (!Array.isArray(source.tables) || source.tables.some(t => typeof t !== "string")))) throw new Error("Check the source name and table.");
+    || source.encoding !== undefined && source.encoding !== "shift_jis" || source.table !== undefined && typeof source.table !== "string" || source.tables !== undefined && (!Array.isArray(source.tables) || source.tables.some(t => typeof t !== "string")))) throw new Error("Check the source name and table.");
   if ((d.filter && (!comparisons.includes(d.filter.op) || typeof d.filter.value !== "string" || !d.columns.includes(d.filter.column))) ||
     (d.sort && (!d.columns.includes(d.sort.column) || d.sort.descending !== undefined && typeof d.sort.descending !== "boolean")) ||
     (d.chart !== undefined && !charts.includes(d.chart)) || [d.search, d.question].some(v => v !== undefined && typeof v !== "string") ||
@@ -75,21 +77,32 @@ export function records(input: unknown): Table {
   return { columns, rows: input.map(v => columns.map(k => !Object.hasOwn(v, k) ? null : cell(v[k]) ? v[k] : JSON.stringify(v[k]))) };
 }
 
-/** A page read from a database that writes ahead: nothing is missing where no such file lies beside it. One that can't be asked about stays told. */
+/** A page read from a database that writes ahead, with what is known of the file beside it: none or an empty one, nothing is missing. */
 export async function whetherBehind(page: DataPage, stat: ((path: string) => Promise<{ size: number } | null>) | undefined): Promise<DataPage> {
   const { behind, ...source } = page.source ?? { name: "" };
-  if (behind === undefined || source.path === undefined || stat === undefined) return page;
-  const log = await stat(source.path + "-wal").catch(() => undefined);
-  return log === null || log?.size === 0 ? { ...page, source } : page;
+  if (behind === undefined) return page;
+  const log = source.path === undefined ? undefined : await stat?.(source.path + "-wal").catch(() => undefined);
+  return log === null || log?.size === 0 ? { ...page, source } : { ...page, source: { ...source, behind: log === undefined ? "unknown" : true } };
 }
 
-/** A text source's words. One saved in another way than UTF-8 is said: guessed at, its letters could be read as others. */
-export function textOf(bytes: Uint8Array): string {
+const isCsv = (source: Source) => source.name.toLowerCase().endsWith(".csv");
+const decoded = (encoding: "utf-8" | "shift_jis", bytes: Uint8Array): string | undefined => {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
   } catch {
-    throw new Error("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
+    return undefined;
   }
+};
+
+/** A text source as a page. UTF-8 first; a CSV that isn't, and is Shift_JIS throughout as Excel saves it in Japan, is read as that
+ *  and says so. Anything else is refused: guessed at, its letters could be read as others. */
+export function fromBytes(source: Source, bytes: Uint8Array): DataPage {
+  const text = decoded("utf-8", bytes);
+  if (text !== undefined) return fromText(source, text);
+  const japanese = isCsv(source) ? decoded("shift_jis", bytes) : undefined;
+  // A pair that is no character decodes to a private one: another encoding's text, not Japanese.
+  if (japanese !== undefined && !/[\uE000-\uF8FF]/.test(japanese)) return fromText({ ...source, encoding: "shift_jis" }, japanese);
+  throw new Error("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
 }
 const parsed = (text: string): unknown => {
   try {
@@ -100,7 +113,7 @@ const parsed = (text: string): unknown => {
 };
 
 export function fromText(source: Source, text: string): DataPage {
-  return fromTable(source.name.toLowerCase().endsWith(".csv") ? csv(text) : records(parsed(text)), source);
+  return fromTable(isCsv(source) ? csv(text) : records(parsed(text)), source);
 }
 
 export function fromTable(table: Table, source?: Source): DataPage {

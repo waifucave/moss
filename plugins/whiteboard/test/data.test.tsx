@@ -7,11 +7,13 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { fakeApi, fakeFiles, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { disk } from "../../creative/test/world";
 import { DataEdit } from "../client";
-import { csv, dataPage, fromTable, fromText, query, records, refreshed } from "../shared/data";
+import { csv, dataPage, emptyPage, fromTable, fromText, query, records, refreshed, whetherBehind } from "../shared/data";
 import { bytesOf, decode } from "../shared/files";
 import { runTool } from "../host/tools";
 import { readSource } from "../host/source";
-import { displayedError } from "../locales/words";
+import { L, displayedError } from "../locales/words";
+import ja from "../locales/ja.json" with { type: "json" };
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 
 afterEach(cleanup);
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -101,10 +103,47 @@ test("rows another program hasn't put in the database's own file yet are said to
   expect(await read()).not.toContain("may be missing");
 });
 
+test("a CSV as Excel saves it in Japan is read, and which encoding it was is said to the bot and on the page; UTF-8 stays UTF-8", async () => {
+  // 月,金額,担当 / 1月,1200,髙橋① / ﾒﾓ,,"表, 裏" in Shift_JIS (with letters of Windows' own: 髙, ①, and 表 whose second byte is a backslash).
+  const excel = new Uint8Array([
+    0x8c, 0x8e, 0x2c, 0x8b, 0xe0, 0x8a, 0x7a, 0x2c, 0x92, 0x53, 0x93, 0x96, 0x0d, 0x0a,
+    0x31, 0x8c, 0x8e, 0x2c, 0x31, 0x32, 0x30, 0x30, 0x2c, 0xfb, 0xfc, 0x8b, 0xb4, 0x87, 0x40, 0x0d, 0x0a,
+    0xd2, 0xd3, 0x2c, 0x2c, 0x22, 0x95, 0x5c, 0x2c, 0x20, 0x97, 0xa0, 0x22, 0x0d, 0x0a,
+  ]);
+  const d = disk({ "work/売上.csv": excel, "work/utf8.csv": encode("月,金額\n1月,1200\n") });
+  const ctx = { files: fakeFiles(d), current: async () => { throw new Error("no panel"); } };
+  const read = async (path: string) => ((await runTool(ctx, "DataPageRead", { path })).content[0] as { text: string }).text;
+  expect(readSource({ name: "売上.csv" }, excel)).toMatchObject({ columns: ["月", "金額", "担当"], rows: [["1月", "1200", "髙橋①"], ["ﾒﾓ", "", "表, 裏"]], source: { encoding: "shift_jis" } });
+  expect(await read("work/売上.csv")).toContain("it was read as Shift_JIS");
+  expect(await read("work/utf8.csv")).not.toContain("Shift_JIS");
+  await runTool(ctx, "DataPageEdit", { path, source: "work/売上.csv" });
+  const api = fakeApi({ pluginId: "whiteboard", files: fakeFiles(d) });
+  render(<TestLayer pluginId="whiteboard" runtime={runtimeWith({ api: () => api })}><DataEdit props={{ id: "data", extension: "datapage", path }} /></TestLayer>);
+  await act(() => settle());
+  expect(screen.getByRole("note").textContent).toBe("Read as Shift_JIS");
+  // Saved as UTF-8 since: a refresh reads that, and says nothing more.
+  d.store.set("work/売上.csv", encode("月,金額,担当\n2月,5,林\n"));
+  await runTool(ctx, "DataPageEdit", { path, refresh: true });
+  expect(dataPage(decode(d.store.get(path)!))).toMatchObject({ rows: [["2月", "5", "林"]], source: { name: "売上.csv" } });
+  expect(dataPage(decode(d.store.get(path)!)).source!.encoding).toBeUndefined();
+});
+
+test("of a database chosen with the picker, whose folder nobody can look into, only what is known is said", async () => {
+  const page = { ...emptyPage(), columns: ["a"], source: { name: "a.db", behind: true as const } };
+  const there = async () => ({ size: 9 }), gone = async () => null, off = async () => { throw new Error("away"); };
+  expect((await whetherBehind(page, there)).source!.behind).toBe("unknown");
+  const own = { ...page, source: { ...page.source, path: "work/a.db" } };
+  expect([await whetherBehind(own, there), await whetherBehind(own, gone), await whetherBehind(own, off)].map(p => p.source!.behind)).toEqual([true, undefined, "unknown"]);
+  setWindowStrings(ja);
+  expect([L.behind, L.maybeBehind].map(s => s.includes("最新の行が含まれていない可能性"))).toEqual([true, true]);
+  setWindowStrings(EMPTY_STRINGS);
+  expect(L.maybeBehind).toStartWith("If another app is using this database");
+});
+
 test("a source of the wrong kind is said in plain words, for a bot and for the person", () => {
   const said = (name: string, bytes: Uint8Array) => { try { readSource({ name }, bytes); return "read"; } catch (e) { return displayedError((e as Error).message); } };
-  // 月,金額 as Excel saves it in Japan.
-  expect(said("a.csv", new Uint8Array([0x8c, 0x8e, 0x2c, 0x8b, 0xe0, 0x8a, 0x7a, 0x0a, 0x31, 0x2c, 0x32]))).toBe("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
+  // "Año,Café" as Windows saves it in the West: no Shift_JIS either.
+  expect(said("a.csv", new Uint8Array([0x41, 0xf1, 0x6f, 0x2c, 0x43, 0x61, 0x66, 0xe9, 0x0a, 0x31, 0x2c, 0x32]))).toBe("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
   expect(said("a.json", encode("{oops"))).toBe("This isn't valid JSON.");
   expect(said("a.db", encode("not a database"))).toBe("This isn't a SQLite file.");
   const db = new Database(":memory:");
