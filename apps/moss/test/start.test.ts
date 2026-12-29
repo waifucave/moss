@@ -37,7 +37,7 @@ test("an app that is ready at once opens with no leaving, and nothing is left", 
   expect(host.isConnected).toBe(false);
 });
 
-test("the page says nothing at first; a long wait raises the card, and closing it keeps it away until the state changes", async () => {
+test("the page says nothing at first; a long wait raises the card, and closing it keeps it away until the state changes; one with a way on can't be closed", async () => {
   const host = place();
   const start = startConnection(host, "MOSS Code", actions);
   expect(card(host).hasAttribute("data-up")).toBe(false);
@@ -46,15 +46,14 @@ test("the page says nothing at first; a long wait raises the card, and closing i
   expect(card(host).hasAttribute("data-up")).toBe(true);
   expect(host.querySelector("h1")?.textContent).toBe("Still starting");
   const same = card(host);
+  expect(host.querySelector<HTMLButtonElement>(".start-close")!.hidden).toBe(false);
   host.querySelector<HTMLButtonElement>(".start-close")!.click();
   expect(card(host).hasAttribute("data-up")).toBe(false);
   start.fail();
   start.fail();
   expect(card(host)).toBe(same);
   expect(card(host).hasAttribute("data-up")).toBe(true);
-  host.querySelector<HTMLButtonElement>(".start-close")!.click();
-  start.fail();
-  expect(card(host).hasAttribute("data-up")).toBe(false);
+  expect(host.querySelector<HTMLButtonElement>(".start-close")!.hidden).toBe(true);
   start.stop();
   expect(host.isConnected).toBe(false);
 }, 10_000);
@@ -74,14 +73,12 @@ test("any other message stands on the same card: a title, a sentence, its button
   start.say({ ...notice, action: { label: "Install", run: () => { asked.push("later"); } } });
   buttons()[0]!.click();
   expect(asked.at(-1)).toBe("later");
-  // Closed, it stays away while only its sentence changes; another matter brings it back.
-  host.querySelector<HTMLButtonElement>(".start-close")!.click();
+  // What it says still holds: nothing on it puts it, and its button, away.
+  expect(host.querySelector<HTMLButtonElement>(".start-close")!.hidden).toBe(true);
   start.say({ ...notice, line: "Still 1.4.0." });
-  expect([card(host).hasAttribute("data-up"), host.querySelector(".start-card p")?.textContent]).toEqual([false, "Still 1.4.0."]);
-  start.say({ title: "A newer MOSS Code is ready", line: "It waits.", wait: true });
-  expect([card(host).hasAttribute("data-up"), buttons().map((b) => b.textContent)]).toEqual([true, ["Keep waiting"]]);
-  buttons()[0]!.click();
-  expect(card(host).hasAttribute("data-up")).toBe(false);
+  expect([card(host).hasAttribute("data-up"), host.querySelector(".start-card p")?.textContent]).toEqual([true, "Still 1.4.0."]);
+  start.say({ title: "A newer MOSS Code is ready", line: "It waits.", action: { label: "Switch now", run: noop } });
+  expect([card(host).hasAttribute("data-up"), buttons().map((b) => b.textContent)]).toEqual([true, ["Switch now"]]);
   // Nothing to say any more: the page waits as at first; and an engine that isn't there is said as ever.
   start.say(undefined);
   expect(host.dataset.phase).toBe("starting");

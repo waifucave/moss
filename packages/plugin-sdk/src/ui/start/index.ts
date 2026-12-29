@@ -13,8 +13,6 @@ export interface StartNotice {
   line: string;
   /** The filled button. */
   action?: { label: string; run(): void };
-  /** "Keep waiting", which puts the card away. */
-  wait?: boolean;
   /** Another environment, and the settings. */
   others?: boolean;
 }
@@ -63,8 +61,8 @@ export function startHost(host: HTMLElement, product: Product): HTMLElement {
   return host;
 }
 
-/** What there is to say, as a card in the window's bottom centre. It stays up while its words change; closed by the person it stays
- *  away until the state does. */
+/** What there is to say, as a card in the window's bottom centre. It stays up while its words change. Only "Still starting" can be closed, and stays
+ *  away until the state changes: every other card says what the window waits for, and may hold the one button that helps. */
 export function startCard(host: HTMLElement, product: Product, actions: Actions) {
   const card = element("section", "start-card");
   const words = element("div");
@@ -93,20 +91,20 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
   ];
   return {
     down,
-    /** `raise`: the card comes up, also where the person had closed it. */
-    tell(n: StartNotice, raise: boolean) {
+    tell(n: StartNotice) {
+      close.hidden = true;
       title.textContent = n.title;
       line.textContent = n.line;
       buttons.replaceChildren(
         ...(n.action !== undefined ? [action(n.action.label, () => n.action!.run(), "start-primary")] : []),
-        ...(n.wait === true ? [action(kitText("moss.kit.setup.wait"), () => down(), "start-wide")] : []),
         ...(n.others === true ? others() : []),
       );
-      if (raise) card.setAttribute("data-up", "");
+      card.setAttribute("data-up", "");
     },
     say(phase: Phase, reason?: string) {
       if (phase === "starting") { down(); return; }
       const failed = phase === "failed";
+      close.hidden = failed;
       title.textContent = failed ? kitText("moss.kit.setup.reach", { name: actions.environment?.() || kitText("moss.kit.setup.here") }) : kitText("moss.kit.setup.starting");
       line.textContent = failed ? reason ?? kitText("moss.kit.setup.failed", { product }) : kitText("moss.kit.setup.waiting");
       buttons.replaceChildren(...(failed ? [
@@ -151,18 +149,17 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
   begin();
   return {
     fail(reason?: string) { cancel(); draw("failed", reason); },
-    /** Says `n` on the card; undefined: nothing any more, and the page waits as at first. The same matter told again changes its words in place,
-     *  and a card the person closed stays away. */
+    /** Says `n` on the card; undefined: nothing any more, and the page waits as at first. */
     say(n: StartNotice | undefined) {
       if (n === undefined) { if (phase === "told") begin(); return; }
       cancel();
       const was = phase === "told" ? told : undefined;
-      const same = was !== undefined && was.title === n.title && was.action?.label === n.action?.label;
       told = n;
-      if (same && was.line === n.line) return;
+      // Told again with the same words: a button under the keyboard's focus stays the same one.
+      if (was !== undefined && was.title === n.title && was.line === n.line && was.action?.label === n.action?.label && was.others === n.others) return;
       phase = host.dataset.phase = "told";
       // The button runs what was said last, also where the words stayed the same.
-      card.tell(n.action === undefined ? n : { ...n, action: { label: n.action.label, run: () => told?.action?.run() } }, !same);
+      card.tell(n.action === undefined ? n : { ...n, action: { label: n.action.label, run: () => told?.action?.run() } });
     },
     /** `connected`: the app is there under the page. */
     stop(connected = false) {

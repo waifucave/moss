@@ -259,7 +259,7 @@ async function render(): Promise<void> {
       if (release !== undefined) {
         // Behind or ahead of the engine's release: that, and not "Starting MOSS…", is what the window is waiting for.
         const { text, action } = releaseWords(release, t);
-        note({ title: releaseTitle(release, t), line: text, wait: release.kind === "waiting", ...(action !== undefined ? { action: { label: action.label, run: () => void root.call(action.call) } } : {}) });
+        note({ title: releaseTitle(release, t), line: text, ...(action !== undefined ? { action: { label: action.label, run: () => void root.call(action.call) } } : {}) });
         syncDrag();
         return;
       }

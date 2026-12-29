@@ -44,7 +44,7 @@
 .start-card p { margin:3px 0 0; color:var(--start-soft); text-wrap:balance; overflow-wrap:anywhere; -webkit-user-select:text; user-select:text; }
 .start-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; }
 .start-card button { font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; color:inherit; background:var(--start-pill); border:0; border-radius:18px; min-height:36px; padding:6px 10px; cursor:pointer; -webkit-app-region:no-drag; }
-.start-actions button:only-child,.start-actions .start-primary,.start-actions .start-wide { grid-column:1/-1; }
+.start-actions button:only-child,.start-actions .start-primary { grid-column:1/-1; }
 .start-actions:empty { display:none; }
 /* A Japanese line breaks between phrases, never inside a word. */
 .start-card:lang(ja) { word-break:auto-phrase; }
@@ -52,4 +52,6 @@
 .start-card button:hover { opacity:.84; }
 .start-card button:focus-visible { outline:2px solid var(--start-soft); outline-offset:2px; }
 .start-card .start-close { position:absolute; right:10px; top:10px; width:26px; height:26px; min-height:0; padding:0; border-radius:50%; display:grid; place-items:center; color:var(--start-soft); }
+.start-card .start-close[hidden] { display:none; }
+.start-card:has(.start-close[hidden]) h1 { padding:0; }
 .start-close svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; }
