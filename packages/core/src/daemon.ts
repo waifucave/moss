@@ -229,7 +229,7 @@ import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
-import { phoneSpeakers, planSender } from "./plugin-host/offers";
+import { phoneSpeakers, planSender, simulatorOffer } from "./plugin-host/offers";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
@@ -4732,16 +4732,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const view = daemonParts?.bots?.host.get(id);
     if (process.platform !== "darwin" || !plugin ||
         view?.kind !== "coding" || view.computer !== daemonParts?.node?.registry.self().name) return undefined;
-    const panels = plugin.registry.list().filter((r) => r.enabled && RUNNING_STATES.has(r.state) &&
-      r.manifest?.contributes?.ui?.some((part) => part.spot === "panel" && part.key === "preview"));
-    if (panels.length !== 1) return undefined;
-    const pluginId = panels[0]!.id;
-    const call = (handler: "status" | "phoneOpen" | "phoneInput" | "close", args: Record<string, unknown>) =>
+    const offer = simulatorOffer(plugin.registry.list());
+    if (!offer) return undefined;
+    const { pluginId, handlers } = offer;
+    const call = (handler: string, args: Record<string, unknown>) =>
       plugin.host.invoke({ pluginId, handler, ui: true, args, caller: { kind: "core" }, timeoutMs: 20_000 });
     return {
-      pluginId, hub: plugin.streams, status: () => call("status", {}),
-      input: (owner, input) => call("phoneInput", { owner, input }),
-      open: (owner, udid) => call("phoneOpen", { owner, udid }), close: (owner) => call("close", { owner }),
+      pluginId, hub: plugin.streams, status: () => call(handlers.status, {}),
+      input: (owner, input) => call(handlers.input, { owner, input }),
+      open: (owner, udid) => call(handlers.open, { owner, udid }), close: (owner) => call(handlers.close, { owner }),
     };
   }));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
