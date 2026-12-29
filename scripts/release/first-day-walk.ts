@@ -264,7 +264,7 @@ async function main(): Promise<void> {
     await run("PowerShell: words in other alphabets come back as written", `Write-Output '${WORDS}'`, [WORDS]);
     await run("PowerShell: a file named in other alphabets is listed by its name", "Get-ChildItem -Name", ["отчёт 報告.txt"]);
     await run("PowerShell: a UTF-8 file's words are read", "Get-Content -Encoding UTF8 'отчёт 報告.txt'", [WORDS]);
-    await run("PowerShell: an error names the file as written", "Get-Item 'нет 無い.txt' 2>&1 | Out-String", ["нет 無い.txt"]);
+    await run("PowerShell: an error names the file as written", "Get-Item 'нет 無い.txt' 2>&1 | Out-String; 'asked'", ["нет 無い.txt", "asked"]);
     await run("cmd: its own words come back", `cmd /c echo ${WORDS}`, [WORDS]);
     await run("cmd: dir names the file", "cmd /c dir /b", ["отчёт 報告.txt"]);
     await run("Git Bash, the Bash tool: words and names come back as written", `echo '${WORDS}'; ls`, [WORDS, "отчёт 報告.txt"], "Bash");
