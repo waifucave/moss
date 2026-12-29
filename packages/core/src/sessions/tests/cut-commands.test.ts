@@ -14,6 +14,15 @@ const spec = { id: "s_code", kind: "coding", computer: "Studio" } as const;
 const stopped = (host: DurableSessionHost) => host.history("s_code").flatMap((r) => (r.type === "driver" && r.event.type === "bg_task_exited" ? [r.event] : []));
 const text = (input: unknown): string => (input as { text: string }).text;
 
+/** A driver that asks, as an agent's does, for what was stopped since its agent last heard. */
+class Hearing extends FakeSessionDriver {
+  readonly heard: string[] = [];
+  override turn(...[input, ctl]: Parameters<FakeSessionDriver["turn"]>): ReturnType<FakeSessionDriver["turn"]> {
+    this.heard.push(ctl.takeStopped?.() ?? "");
+    return super.turn(input, ctl);
+  }
+}
+
 async function running() {
   const home = mkdtempSync(join(tmpdir(), "cut-commands-"));
   const clock = new FakeClock();
@@ -39,20 +48,21 @@ test("a command still running when the engine stopped is said stopped, once, and
   await flush();
   expect(stopped(third).filter((e) => e["taskId"] === "task_server")).toHaveLength(1);
 
-  const next = new FakeSessionDriver({ canFold: false });
+  const next = new Hearing({ canFold: false });
   third.open(spec, next);
   await third.sendUser("s_code", said("Is it still up?"));
   await flush();
-  expect(text(next.turns[0]!.input)).toContain("Run the dev server");
-  expect(text(next.turns[0]!.input)).not.toContain("Run the tests");
-  expect(text(next.turns[0]!.input)).toEndWith("\n\nIs it still up?");
+  expect(next.heard[0]).toContain("Run the dev server");
+  expect(next.heard[0]).not.toContain("Run the tests");
+  // Beside the message, never inside it: what is read of the person's words (the go-back list's line) is theirs alone.
+  expect(text(next.turns[0]!.input)).toBe("Is it still up?");
   // The conversation keeps the person's own words, and the next message has no line.
   expect(third.history("s_code").flatMap((r) => (r.type === "input" ? [text(r.input)] : []))).toEqual(["Start the server.", "Is it still up?"]);
   next.end({ text: "No, I will start it." });
   await flush();
   await third.sendUser("s_code", said("Thanks."));
   await flush();
-  expect(text(next.turns[1]!.input)).toBe("Thanks.");
+  expect(next.heard[1]).toBe("");
 });
 
 test("a command that went with its agent's runtime is said stopped", async () => {
@@ -88,7 +98,7 @@ test("an agent whose turn was cut off before it finished hears of it again", asy
   const { home, clock } = await running();
   const again = new DurableSessionHost({ home, clock });
   await flush();
-  const next = new FakeSessionDriver({ canFold: false });
+  const next = new Hearing({ canFold: false });
   again.open(spec, next);
   await again.sendUser("s_code", said("Is it still up?"));
   await flush();
@@ -96,5 +106,5 @@ test("an agent whose turn was cut off before it finished hears of it again", asy
   await flush();
   await again.sendUser("s_code", said("Well?"));
   await flush();
-  expect(text(next.turns.at(-1)!.input)).toContain("Run the dev server");
+  expect(next.heard.at(-1)).toContain("Run the dev server");
 });

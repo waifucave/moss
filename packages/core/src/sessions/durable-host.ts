@@ -1917,6 +1917,21 @@ export class DurableSessionHost implements SessionHost {
     this.#keepCommands(s, commands.map((c) => (cut.includes(c) ? { ...c, cut: true as const } : c)));
   }
 
+  /** `TurnControl.takeStopped` for the running turn of `id`: for an agent that starts its runtime again inside the turn. */
+  takeCut(id: string): string | undefined {
+    const s = this.#sessions.get(id);
+    return s?.running === undefined ? undefined : this.#takeCut(s, s.running);
+  }
+
+  /** What was cut off and this turn hasn't been given yet, as the line its agent reads. */
+  #takeCut(s: Hosted, running: Running): string | undefined {
+    const told = running.toldCut ?? [];
+    const cut = s.running === running ? (s.meta.commands?.filter((c) => c.cut === true && !told.includes(c.id)) ?? []) : [];
+    if (cut.length === 0) return undefined;
+    running.toldCut = [...told, ...cut.map((c) => c.id)];
+    return cutCommandsNote(cut);
+  }
+
   /** A boundary inside a turn is the runtime's own. For a host request the outcome below owns the single ending. */
   compacted(id: string, preTokens?: number): void {
     const s = this.#sessions.get(id);
@@ -1986,7 +2001,8 @@ export class DurableSessionHost implements SessionHost {
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
     const s = this.#sessions.get(id);
-    // (A host that is closing leaves them to the next start, which says them.)
+    // (An ordinary engine stop closes the agents before the host, so theirs are said right then; what only the host's own closing lets go
+    // is left to the next start, which says it.)
     if (s !== undefined && !this.#closed) this.#cutCommands(s, false);
     for (const t of this.tasks.list(id)) if (t.endedAt === undefined) this.#agentEnded(id, t.id, true);
     const on = this.tasks.gone(id);
@@ -3980,6 +3996,7 @@ export class DurableSessionHost implements SessionHost {
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
       ...(keeps ? { takeNotes: () => (running.notes?.splice(0) ?? []).map((n) => structuredClone(n.input)) } : {}),
+      takeStopped: () => this.#takeCut(s, running),
       record: (event) => this.#recordDriver(s, running, event),
       written: (tokens) => {
         if (s.running !== running || !Number.isInteger(tokens) || tokens <= 0 || tokens === running.written) return;
@@ -4002,11 +4019,7 @@ export class DurableSessionHost implements SessionHost {
       .then(() => {
         // The brake's depth of this turn, set before the session can send anything (a turn's input puts it at one).
         this.depths.turnStarted(s.meta.id, input);
-        // What was cut off since its agent last heard goes ahead of the message, never of a command of the agent's own ("/…").
-        const given = this.#named(s, running.start), cut = s.meta.commands?.filter((c) => c.cut === true) ?? [];
-        if (cut.length === 0 || !("text" in given) || typeof given.text !== "string" || given.text.trimStart().startsWith("/")) return driver.turn(given, ctl);
-        running.toldCut = cut.map((c) => c.id);
-        return driver.turn({ ...given, text: `${cutCommandsNote(cut)}\n\n${given.text}` }, ctl);
+        return driver.turn(this.#named(s, running.start), ctl);
       })
       .then(
         (end) => this.#completed(s, running, end),
