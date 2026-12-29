@@ -4766,7 +4766,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }, (preferred, actual) => {
     const from = pluginNameOf(preferred), to = pluginNameOf(actual);
     void uiLanguage(mossHome).then(lang => engineNotices.add({
-      kind: "phone-voice-fallback",
+      kind: "phone-talk-fallback",
       text: lang.startsWith("ja") ? `${from} が応答しないため、スマートフォンの通話には ${to} を使います。`
         : `${from} isn't responding. ${to} is handling the phone call.`,
     })).catch(err => console.error("[talk] voice notice failed", err));

@@ -81,13 +81,13 @@ test("Settings chooses each competing provider and restores the bundled default 
   };
   const api = registry as unknown as PluginRegistry;
   const pick = commandListMethods(api)["point.active.set"]!;
-  for (const point of ["desktop.notifier", "phone.simulator", "phone.voice"]) {
+  for (const point of ["desktop.notifier", "phone.simulator", "phone.talk"]) {
     const current = () => oneAtATimeViews(api).find(p => p.point === point);
     expect(current()?.active?.pluginId).toBe("shipped");
     const { pluginId, entryId } = current()!.fillers.find(f => f.pluginId === "other")!;
     await pick({ point, entry: { pluginId, entryId } }, { caller: { kind: "user", client: "app" } });
     expect(current()?.active?.pluginId).toBe("other");
-    if (point === "phone.voice") expect(phoneSpeakers(api)[0]).toBe("other");
+    if (point === "phone.talk") expect(phoneSpeakers(api)[0]).toBe("other");
     if (point === "phone.simulator") expect(simulatorOffer(api)?.pluginId).toBe("other");
     if (point === "desktop.notifier") {
       const sent: string[] = [];
@@ -112,7 +112,7 @@ test("Settings can pick a conversation button with only a positional id", async 
   registry.points = () => [];
   registry.chosen = () => picked;
   registry.choose = (_point, ref) => { picked = ref; };
-  const row = oneAtATimeViews(registry).find(p => p.point === "phone.voice")!;
+  const row = oneAtATimeViews(registry).find(p => p.point === "phone.talk")!;
   expect(row.fillers[1]!.entryId).toBe("0");
   await commandListMethods(registry)["point.active.set"]!({ point: row.point, entry: { pluginId: "speaker", entryId: "0" } }, { caller: { kind: "user", client: "app" } });
   expect(phoneSpeakers(registry)[0]).toBe("speaker");
