@@ -67,12 +67,17 @@ export class SecretPrompts {
 
   async keep(name: string, purpose: string, value: string): Promise<void> {
     await this.store.set(ref(name), JSON.stringify({ value, purpose }));
-    await this.store.delete(used(name));
+    await this.#forgetUse(name);
+  }
+
+  /** Only a note of when it was used: what was saved or removed stays so when the note can't be taken away. */
+  async #forgetUse(name: string): Promise<void> {
+    await this.store.delete(used(name)).catch(() => undefined);
   }
 
   async remove(name: string): Promise<void> {
     await this.store.delete(ref(name));
-    await this.store.delete(used(name));
+    await this.#forgetUse(name);
   }
 
   methods(phoneMay: PhoneMay, changed: () => void = () => {}) {

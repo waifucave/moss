@@ -165,3 +165,10 @@ test("one saved secret that can't be read hides none of the others, and can be r
   expect((await m.call({ action: "command", name: "mail", command: "x", variable: "KEY" })).text).toContain("no saved secret mail here that can be read");
   expect((await m.methods["secret.remove"]!({ name: "mail" }, m.app) as typeof save).secrets.map((s) => s.name)).not.toContain("mail");
 });
+
+test("a secret saved or removed is told so, also when the note of its last use couldn't be taken away", async () => {
+  const m = mishaps(), remove = m.store.delete.bind(m.store);
+  m.store.delete = async (ref) => { if (ref.name.startsWith("chat-used:")) throw new Error("the store is busy"); return remove(ref); };
+  expect((await m.enter("calendar", "test-value-1")).text).toStartWith("Saved");
+  expect(await m.call({ action: "remove", name: "calendar" })).toMatchObject({ isError: false, text: expect.stringMatching(/^Removed/) });
+});
