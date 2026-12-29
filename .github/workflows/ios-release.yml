@@ -1,0 +1,60 @@
+name: iPhone release
+
+# The iPhone and iPad apps as they go to App Store Connect, up to the sending: apps/ios/Scripts/release.sh --unsigned archives both for a device without any Apple
+# account, and check_archive.py looks at what the shop refuses a build without. Nothing here can sign or send: that is the owner's own terminal.
+on:
+  push:
+    branches: ["lane/**"]
+    paths:
+      - .github/workflows/ios-release.yml
+      - apps/ios/Scripts/release.sh
+      - apps/ios/Scripts/check_archive.py
+      - apps/ios/Scripts/test_check_archive.py
+      - apps/ios/Apps/PrivacyInfo.xcprivacy
+      - apps/ios/project*.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  archive:
+    name: both apps archived for a device, unsigned, and looked at
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The check's own rows
+        run: python3 -I -m unittest discover -v -s apps/ios/Scripts -p 'test_check_archive.py'
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-phone-ios-xcode-27
+          workspaces: native/phone-core -> target
+          save-if: false
+      - name: Archive both and look at them
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          apps/ios/Scripts/release.sh --unsigned
+      - name: Without a person at a terminal, or without an account, it sends nothing and says why
+        run: |
+          said() { if apps/ios/Scripts/release.sh "${@:2}" < /dev/null > "$RUNNER_TEMP/said" 2>&1; then cat "$RUNNER_TEMP/said"; exit 1; fi; cat "$RUNNER_TEMP/said"; grep -qF "$1" "$RUNNER_TEMP/said"; }
+          said "The last step asks for a yes"
+          MOSS_APPLE_TEAM=none said "No Apple team" --check
+          MOSS_ASC_KEY_ID=ABC said "MOSS_ASC_KEY is missing" --check
