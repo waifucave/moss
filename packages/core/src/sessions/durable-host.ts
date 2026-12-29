@@ -4200,8 +4200,8 @@ export class DurableSessionHost implements SessionHost {
     if (s.running !== running) return;
     // A release can arrive before the queued completion. Keep the actual answer.
     end = running.completed ?? end;
-    // Its agent has heard of what was cut off, unless the turn never reached it (which `held` and `unread` say, as a failure may).
-    if (running.toldCut !== undefined && end.held !== true && end.unread !== true && end.reason !== "failed") {
+    // Its agent has heard of what was cut off once a turn that told it finished; one cut off, held or failed may never have reached it.
+    if (running.toldCut !== undefined && (end.reason === "end_turn" || end.reason === "refusal")) {
       const told = running.toldCut;
       delete running.toldCut;
       this.#keepCommands(s, (s.meta.commands ?? []).filter((c) => c.cut !== true || !told.includes(c.id)));

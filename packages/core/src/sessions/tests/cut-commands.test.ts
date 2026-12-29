@@ -83,3 +83,18 @@ test("a command that ended while the engine ran is not said again after a restar
   await flush();
   expect(stopped(again)).toHaveLength(before);
 });
+
+test("an agent whose turn was cut off before it finished hears of it again", async () => {
+  const { home, clock } = await running();
+  const again = new DurableSessionHost({ home, clock });
+  await flush();
+  const next = new FakeSessionDriver({ canFold: false });
+  again.open(spec, next);
+  await again.sendUser("s_code", said("Is it still up?"));
+  await flush();
+  next.end({ reason: "interrupted" });
+  await flush();
+  await again.sendUser("s_code", said("Well?"));
+  await flush();
+  expect(text(next.turns.at(-1)!.input)).toContain("Run the dev server");
+});
