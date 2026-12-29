@@ -22,3 +22,9 @@ for (const [id, pin] of Object.entries(pins.editors)) {
     }
   });
 }
+
+test("Slides carries an emoji fallback after Japanese text and ships its OFL", () => {
+  const assets = pins.editors.deckcraft!.assets;
+  expect(assets?.files["crates/fonts/moss-fonts/NotoEmoji.ttf"]?.from).toBe("ofl/notoemoji/NotoEmoji[wght].ttf");
+  expect(assets?.notices?.["OFL-NotoEmoji.txt"]).toBe("crates/fonts/moss-fonts/OFL-NotoEmoji.txt");
+});
