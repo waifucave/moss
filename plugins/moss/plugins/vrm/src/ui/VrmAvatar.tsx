@@ -59,6 +59,9 @@ export interface VrmAvatarProps {
   happy?: number;
   surprised?: number;
   framing?: Framing;
+  /** What its textures may take of the graphics memory, in MiB (16 to 256; without it, what the checks let through). They are made smaller to fit; one that
+   *  can't be is refused, and its portrait or the bot's face stands. */
+  textureBudget?: number;
   /** The host's own reason to stop (the tab behind another). */
   paused?: boolean;
   reducedMotion?: boolean;
@@ -296,7 +299,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     (async () => {
       try {
         const bytes = typeof src === "string" ? await (latest.current.fetchBytes ?? ((url: string) => fetchCapped(url)))(src) : src;
-        const loaded = await made.load(bytes);
+        const loaded = await made.load(bytes, latest.current.textureBudget === undefined ? {} : { textureBudget: Math.min(256, Math.max(16, latest.current.textureBudget)) });
         if (!alive) return;
         const rect = view.current?.getBoundingClientRect();
         made.setSize(rect?.width || 300, rect?.height || 400, ratio());
