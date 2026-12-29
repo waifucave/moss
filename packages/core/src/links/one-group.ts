@@ -230,6 +230,41 @@ export class OneGroup {
     return this.#goneHere(id, this.#state(), this.#read());
   }
 
+  /** Whether `id` was removed, here or by the group's word: it comes back with a new key only. Not one that left by itself, nor one this computer is no longer
+   *  with because it was the one that went. */
+  wasRemoved(id: string): boolean {
+    const s = this.#state();
+    if (this.#o.registry.get(id)?.revokedAt === undefined && !this.isOut(id)) return false;
+    if ((s.leftBehind ?? s.parted?.from ?? []).includes(id)) return false;
+    const about = s.outs.filter((o) => o.device === id);
+    return about.length === 0 || about.some((o) => deviceIdOf(o.key) !== id);
+  }
+
+  /** The outs about `id` held here: what a removed device is shown when it comes to pair, to check for itself. */
+  outsAbout(id: string): unknown[] {
+    return this.#state().outs.filter((o) => o.device === id).slice(-64);
+  }
+
+  /** `host` says, as this device comes to pair with it, that this one was removed. By the outs it shows when they can be followed here; and with none of those,
+   *  only while this device has no other of the person's: nothing is dropped on a word alone. Whether it is out now. */
+  async toldOut(host: string, outs: unknown): Promise<boolean> {
+    if (await this.door.turnedAway(host, { outs })) return true;
+    return this.#serial(async () => {
+      const me = this.#o.key.id;
+      const read = (Array.isArray(outs) ? outs : []).slice(0, 64).map(readOut).filter((o): o is OutStatement => o !== undefined && o.device === me);
+      const s = this.#state();
+      this.#take(s, { outs: read });
+      if (!this.#read(s).selfOut && this.#o.registry.list().some((d) => d.id !== me && d.id !== host && d.addedBy !== "account")) return false;
+      await this.#alone("removed", read);
+      return true;
+    });
+  }
+
+  /** The account says that this device was removed from it. */
+  removedByAccount(): Promise<void> {
+    return this.#serial(() => this.#alone("removed", []));
+  }
+
   /** Out, and not by outs a pairing here came after (one with an older MOSS, for which nothing is signed). */
   #goneHere(id: string, s: BelongState, r: GroupReading): boolean {
     if (!r.gone.has(id)) return false;
@@ -290,6 +325,7 @@ export class OneGroup {
       if (d === undefined || d.revokedAt !== undefined) return;
       const s = this.#state();
       s.cut = s.cut.filter((x) => x !== device);
+      if (s.leftBehind !== undefined) s.leftBehind = s.leftBehind.filter((x) => x !== device);
       if (s.parted) {
         // With a device of its own again. What it signed as it left goes on being said, for a member that hasn't heard.
         s.outs.push(...s.parted.outs.filter((o) => !s.outs.some((x) => x.sig === o.sig)));
@@ -316,6 +352,7 @@ export class OneGroup {
       const keeps = this.#signedBy(id, s, r);
       for (const gen of gens) s.outs.push(signOut(this.#o.key, s.stay, id, gen, known, keeps));
       if (!s.cut.includes(id)) s.cut.push(id);
+      if (s.leftBehind !== undefined) s.leftBehind = s.leftBehind.filter((x) => x !== id);
       delete s.opened[id];
       delete s.where[id];
     }
@@ -588,6 +625,7 @@ export class OneGroup {
     if (out.length > 0) {
       const cut = this.#state();
       cut.cut = [...new Set([...cut.cut, ...out])];
+      if (cut.leftBehind !== undefined) cut.leftBehind = cut.leftBehind.filter((x) => !out.includes(x));
       for (const id of out) delete cut.opened[id];
       this.#save(cut);
       for (const id of out) if (reg.get(id)?.revokedAt === undefined) kept.push(reg.revokeAlone(id, "removed from your devices"));
@@ -625,7 +663,7 @@ export class OneGroup {
     const computers = gone.filter((d) => d.runsCore).map((d) => d.id);
     const s = this.#state();
     this.#leftOver.clear();
-    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
+    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, leftBehind: [...new Set([...(s.leftBehind ?? s.parted?.from ?? []), ...gone.map((d) => d.id)])].slice(-1024), parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
     this.#told.clear();
     this.#refusedAt.clear();
     const kept = reg.partFrom(gone.map((d) => d.id));

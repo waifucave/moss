@@ -31,7 +31,7 @@
 // Devices without an account also form one group per user for the lease: the host's group if it has one, else the
 // joiner's, else a new one the host founds; the device not yet in it joins, admitted by the other.
 import { hkdfSync } from "node:crypto";
-import { AnswerKeyHolder, DeviceKind, DeviceOs, PhoneApp, type PairingView as PairingViewSchema } from "@waifucave/moss-protocol";
+import { AnswerKeyHolder, DeviceKind, DeviceOs, PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE, PhoneApp, type PairingView as PairingViewSchema } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { ContractError, isContractError, Listeners, type Unsubscribe } from "../contracts/common";
@@ -135,6 +135,8 @@ const JOINER_REFUSED: Record<PairRefusal, string> = {
 };
 /** What the joining device's person reads when the host's own record is one it turns away. */
 const HOST_REFUSED: Record<PairRefusal, string> = Object.fromEntries(PAIR_REFUSALS.map((c) => [c, `this device turned the other one away: ${REFUSAL_CORE[c]}`])) as Record<PairRefusal, string>;
+/** What a device that comes with the key it was removed with is told, before any words. */
+const REMOVED_CORE = "this device was removed: it comes back with a new key";
 const isRefusal = (v: unknown): v is PairRefusal => typeof v === "string" && (PAIR_REFUSALS as readonly string[]).includes(v);
 
 /** Whether what a phone says of itself is what its entry here holds, but for its name: the same key, system, app and answer key. */
@@ -220,7 +222,13 @@ export interface PairingServiceOptions {
     stayFor(device: string, says: unknown, left: unknown): { gen: number; after: string[]; named: boolean };
     opens(device: string, stay: { gen: number; after: string[] }, mine?: number): void;
     paired(device: string): Promise<void>;
+    wasRemoved(id: string): boolean; outsAbout(id: string): unknown[];
   } | undefined;
+  /** Whether the account says that `id` was removed, for one this device never had. */
+  removedByAccount?(id: string): boolean;
+  /** This device's own new key (devices/new-key.ts). `due`: it was removed, and gets one at its next start. `told`: the one it is pairing with says that it was
+   *  removed; whether it takes it, and gets a new key. */
+  newKey?: { due(): boolean; told(host: string, outs: unknown): Promise<boolean> };
   /** A plain line for the daemon's log: that a device came to pair, and what became of it. Fixed words only: never a
    *  code, a key, a name or anything the other device sent. None said when left out. */
   log?(line: string): void;
@@ -274,6 +282,7 @@ export class PairingService {
    *  computer's takes as long as the VM needs to boot, `computers/cloud-join.ts`); the service's own by default.
    *  `qrOnly`: no short code and no rendezvous slot, only the QR's text (nobody types it). */
   async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean } = {}): Promise<PairingView> {
+    if (this.#o.newKey?.due() === true) throw new ContractError("refused", PAIRING_NEW_KEY);
     const id = toBase64Url(randomBytes(16));
     const expiresAt = this.#o.clock.now() + (opts.ttlMs ?? this.#o.ttlMs ?? PAIRING_TTL_MS);
     const target = await this.#o.selfTarget();
@@ -302,6 +311,7 @@ export class PairingService {
 
   /** Joins another device's pairing by its code or QR (`device.pair.join`): dials it, and both show the same words. */
   async join(input: string, opts: { appJoin?: boolean } = {}): Promise<PairingView> {
+    if (this.#o.newKey?.due() === true) throw new ContractError("refused", PAIRING_NEW_KEY);
     const offer = await this.#parse(input.trim());
     if (offer.expiresAt <= this.#o.clock.now()) throw new ContractError("refused", "the pairing has expired");
     if (offer.hostKey.length !== 32) throw new ContractError("invalid", "not a pairing code");
@@ -333,9 +343,14 @@ export class PairingService {
     }]).catch(turnedAway);
     const reply = await this.#next(p).catch(turnedAway);
     if (reply[0] === "refused") {
-      const said = reply[1] as { reason?: string; code?: unknown } | undefined;
+      const said = reply[1] as { reason?: string; code?: unknown; outs?: unknown } | undefined;
+      if (said?.code === "out") {
+        // It answers with the key the code names. This device looks for itself whether it is out, and has a new key soon where it is.
+        this.#fail(p, (await this.#o.newKey?.told(await deviceIdFor(conn.peerKey), said.outs)) === true ? PAIRING_NEW_KEY : PAIRING_REMOVED_THERE);
+        throw new ContractError("refused", p.error!);
+      }
       // A peer can put anything in free text, including the code. Only show known reasons.
-      const known = [UPDATE_PAIRING, "no such pairing", "the pairing is taken", "the pairing has expired", "already paired", "this device was revoked: pair it with a new key"];
+      const known = [UPDATE_PAIRING, "no such pairing", "the pairing is taken", "the pairing has expired", "already paired"];
       const reason = known.find((line) => line === said?.reason) ?? "the other device refused the pairing";
       this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : reason);
       throw new ContractError("refused", p.error ?? "the other device refused");
@@ -370,6 +385,13 @@ export class PairingService {
       conn.close(CLOSE_NORMAL, UPDATE_PAIRING);
       throw new ContractError("refused", UPDATE_PAIRING);
     }
+    // It was removed here, and comes with the key it had: it is told so, and gets a new one by itself.
+    if (this.#removed(host.record.id)) {
+      await this.#send(p, ["cancel", "out", { outs: this.#o.oneGroup?.()?.outsAbout(host.record.id) ?? [] }]).catch(() => undefined);
+      this.#fail(p, PAIRING_OTHER_REMOVED);
+      setTimeout(() => conn.close(CLOSE_NORMAL, "out"), 50);
+      throw new ContractError("refused", PAIRING_OTHER_REMOVED);
+    }
     p.peer = host;
     p.t = w.t;
     p.group = w.group;
@@ -380,6 +402,12 @@ export class PairingService {
     await this.#send(p, ["reveal", { nonce: p.nonce, ...(p.peerStay?.named === true ? { yours: p.peerStay.gen } : {}) }]);
     this.#agreed(p, finalTranscript(transcript, p.nonce));
     return { ...p.view };
+  }
+
+  /** Whether `id` was removed from the person's devices: it is paired with a new key only, whichever side shows the code. */
+  #removed(id: string): boolean {
+    const group = this.#o.oneGroup?.();
+    return (group !== undefined ? group.wasRemoved(id) : this.#o.registry.get(id)?.revokedAt !== undefined) || this.#o.removedByAccount?.(id) === true;
   }
 
   /** The user saw the same words on both devices (`device.pair.confirm`). The device is added once both confirmed. */
@@ -544,9 +572,9 @@ export class PairingService {
       setTimeout(() => conn.close(CLOSE_NORMAL, "sent"), 5000);
       return;
     }
-    const refuse = (reason: string, code?: PairRefusal | "out") => {
+    const refuse = (reason: string, code?: PairRefusal | "out", outs?: unknown[]) => {
       this.#say(`a device came to pair and was turned away: ${reason}`);
-      void stream.write(frame(encode(["refused", { reason, ...(code ? { code } : {}) }]))).catch(() => undefined);
+      void stream.write(frame(encode(["refused", { reason, ...(code ? { code } : {}), ...(outs ? { outs } : {}) }]))).catch(() => undefined);
       stream.finish();
       setTimeout(() => conn.close(CLOSE_NORMAL, reason), 50);
     };
@@ -590,12 +618,13 @@ export class PairingService {
     // A phone that has a pairing with this environment by this very key, whose link doesn't come up, says so: while the key is in, the person pairs
     // it once more and its entry stays as it is (`#finish`). Out, it is told so before any words, and comes with a new key by the same code.
     if (h.again === true && proven && joiner.record.kind === "phone" && p.companion === undefined && known !== undefined) {
-      if (known.revokedAt !== undefined || this.#o.oneGroup?.()?.isOut(known.id) === true) return refuse("this phone was removed from the person's devices", "out");
+      if (known.revokedAt !== undefined || this.#removed(known.id)) return refuse("this phone was removed from the person's devices", "out");
       if (!sameButName(known, joiner.record)) return refuse("already paired");
       p.again = true;
     }
-    // A device that was removed comes back only this way: by the code's secret, the words and the person's yes, like a new one.
-    if (known?.revokedAt !== undefined && (!proven || p.companion !== undefined)) return refuse("this device was revoked: pair it with a new key");
+    // A device that was removed comes back with a new key only; this one is told why, for itself to check, once it has shown that it holds the code.
+    if (this.#removed(joiner.record.id)) return refuse(REMOVED_CORE, "out", proven ? this.#o.oneGroup?.()?.outsAbout(joiner.record.id) ?? [] : undefined);
+    if (known?.revokedAt !== undefined && (!proven || p.companion !== undefined)) return refuse(REMOVED_CORE);
     if (known !== undefined && known.revokedAt === undefined && p.again !== true) return refuse("already paired");
     if (joinerPart === undefined) return refuse("not a pairing");
     if (!proven) return badProof();
@@ -639,6 +668,11 @@ export class PairingService {
     } catch {
       this.#fail(p, "the other device went away");
       conn.close(CLOSE_NORMAL, "no reveal");
+      return;
+    }
+    if (reveal[0] === "cancel" && reveal[1] === "out") {
+      this.#fail(p, (await this.#o.newKey?.told(joiner.record.id, (reveal[2] as { outs?: unknown } | undefined)?.outs)) === true ? PAIRING_NEW_KEY : PAIRING_REMOVED_THERE);
+      conn.close(CLOSE_NORMAL, "out");
       return;
     }
     const nonce = (reveal[1] as { nonce?: unknown } | undefined)?.nonce;
@@ -767,6 +801,8 @@ export class PairingService {
         // Removed meanwhile: a removed key never comes back by this.
         if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       } else {
+        // Removed while the words were shown: with this key it stays out.
+        if (this.#removed(peer.record.id)) await this.#endAsRevoked(p, []);
         this.#o.registry.clearRemoved(peer.record.id);
         // The host admitted it with its confirm: its key belongs to this group from here.
         await this.#o.registry.add(peer.record, p.proof!, this.#groupExchange(p) && !this.#isNewcomer(p) ? toBase64Url(peer.groupKey) : undefined);
@@ -889,7 +925,11 @@ export class PairingService {
       if (isContractError(err, "failed")) {
         this.#fail(p, err.message);
         p.conn?.close(CLOSE_NORMAL, "pairing failed");
-        if (p.again !== true && !this.#revokedNow(p)) await this.#o.registry.revokeAlone(p.peer!.record.id, "the pairing couldn't be saved").catch(() => undefined);
+        if (p.again !== true && !this.#revokedNow(p)) {
+          await this.#o.registry.revokeAlone(p.peer!.record.id, "the pairing couldn't be saved").catch(() => undefined);
+          // (Nobody removed it: the person can pair it once more as it is.)
+          this.#o.registry.clearRemoved(p.peer!.record.id);
+        }
       }
       throw err;
     });

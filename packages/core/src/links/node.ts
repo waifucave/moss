@@ -17,7 +17,8 @@ import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { AccountClient } from "../identity/account";
 import { BoxKey } from "../identity/box-key";
 import { DeviceKey } from "../identity/device-key";
-import { endAfterCut, retryRevokes, syncAccountDevices, type RevokeOptions } from "../devices/account-devices";
+import { endAfterCut, retryRevokes, syncAccountDevices, syncRemoved, type RevokeOptions } from "../devices/account-devices";
+import { newKeyDue, noteNewKeyDue } from "../devices/new-key";
 import { startMainComputer, type MainComputerHandle, type MainComputerOptions, type UpdateRestartGate } from "../lease/main";
 import { AccountLeaseScope, GroupLeaseScope, type LeaseScope } from "../lease/scope";
 import { SharedClock, type TimeSource } from "../clock/shared-clock";
@@ -91,6 +92,10 @@ export interface DeviceLinksOptions {
   memory?: false | Pick<MemorySyncOptions, "mailbox" | "mailDelayMs" | "entitled" | "limits">;
   /** The person's devices as one group (links/one-group.ts). False plays an older MOSS, for tests: it names nothing of it and asks by card. */
   oneGroup?: false;
+  /** This computer was removed: it gets a new key at its next start (devices/new-key.ts), which is due now. */
+  onNewKeyDue?(): void;
+  /** How long the links wait at the start for the account's word on who was removed (`ACCOUNT_FIRST_MS`), for tests. */
+  accountFirstMs?: number;
   /** The daemon's update gate (`RunningDaemon.updateGate`, lane M's #198): the lease renews just before an update's
    *  restart, so the bots stay here through it (`MainComputerHandle.beforeUpdateRestart`). */
   updateGate?: UpdateRestartGate;
@@ -189,6 +194,12 @@ export const MAIL_BUDGET_MS = 10_000;
 /** How long after the link starts a pairing's code waits for this device's relay. */
 export const RELAY_WAIT_MS = 6_000;
 
+/** How long the links wait at the start for the account to say who was removed, before anybody is let in. Its answer is taken whenever it comes. */
+export const ACCOUNT_FIRST_MS = 500;
+
+/** How long a computer that was removed waits for its own signing out; its session here goes with its old key in any case. */
+const SIGN_OUT_MS = 5_000;
+
 /** What the log says when a connection was turned away: what happened and what helps, never who. */
 const REFUSED_LINE = {
   unpaired: "links: a device this environment isn't paired with dialled in and was turned away; if it is yours, pair it again",
@@ -207,6 +218,20 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   registry.setBoxKey(key.id, boxKey.publicKeyBase64Url);
   o.onRegistry?.(registry);
   const signedIn = o.account ? (await o.account.accountId()) !== null : false;
+  // Who the account says was removed is out here before the link process lets anybody in. Without an answer in time (no internet, a slow one) the links start as they
+  // are, and the answer counts when it comes.
+  let one: OneGroup | undefined;
+  let removedByAccount: ReadonlySet<string> = new Set();
+  let removedFirst: string[] | undefined = [];
+  if (o.account && signedIn) {
+    const from = performance.now();
+    const asked = syncRemoved({ registry, account: o.account, heard: (ids) => { removedByAccount = ids; }, group: { signRemoved: (ids) => { if (one) one.signRemoved(ids); else removedFirst?.push(...ids); }, tellAll: () => one?.tellAll() } })
+      .then((out) => (out.length > 0 ? `${out.length} device(s) removed on the account are out here` : "nobody new was removed on the account"), () => "the account didn't answer");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const said = await Promise.race([asked, new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), o.accountFirstMs ?? ACCOUNT_FIRST_MS); })]);
+    clearTimeout(timer);
+    o.log?.(`[links] asked the account who was removed before the links start: ${Math.round(performance.now() - from)} ms (${said ?? "no answer yet: it counts when it comes"})`);
+  }
   let sidecar: SidecarWire | undefined;
   let wire: WireEndpoint;
   // Without a test's own `bind`, the link asks for the port this home had last time (link-port.ts).
@@ -350,7 +375,6 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     : undefined;
   // A device of the account is found through the account channel, an account-less peer through its pair's; either
   // way the key alone is the fallback, which n0's lookup resolves for account-less devices.
-  let one: OneGroup | undefined;
   /** With what the device itself last said, through another member: all there is for one never paired with here by a code. */
   const withSaid = (id: string, t: DialTarget | undefined): DialTarget | undefined => {
     const w = t === undefined ? undefined : one?.where(id);
@@ -414,6 +438,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // A merge in a confirmed pairing (R18): the old group's computers are asked to follow, each by its card.
     onMerged: (old, via) => groups?.merged(old, via),
     oneGroup: () => one,
+    removedByAccount: (id) => removedByAccount.has(id),
+    newKey: { due: () => newKeyDue(o.home) !== undefined, told: async (host, outs) => (await one?.toldOut(host, outs)) === true },
   });
 
   // Peers learn this device's name and answer key over the link, so they can check what its app signs (lane D's relay).
@@ -572,14 +598,26 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       whereNow: () => ({ ...(local.relay ? { relay: local.relay } : {}), direct: local.direct }),
       onOut: (ids) => void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined),
       onAlone: async (how, had) => {
+        // Written down first: whatever comes between, its next start has a new key.
+        if (how === "removed") noteNewKeyDue(o.home, key.id);
         alone.emit({ peer: had[0], how });
         await endAfterCut({ ...revokeOptions(), removeGroupMember: async () => undefined }, registry.pairs().map((p) => p.peer).filter((id) => registry.get(id)?.revokedAt !== undefined), o.clock.now()).catch(() => undefined);
         await groups?.leave().catch(() => undefined);
+        if (how !== "removed") return;
+        // Its session with the account would bring the new key in by itself: the person signs in here again.
+        registry.forgetAccountDevices();
+        await Promise.race([o.account?.signOut().catch(() => undefined), new Promise((r) => { (setTimeout(r, SIGN_OUT_MS) as { unref?: () => void }).unref?.(); })]);
+        o.onNewKeyDue?.();
       },
       ...(o.log ? { log: o.log } : {}),
     });
     offs.push(() => one?.close());
+    if (removedFirst!.length > 0) {
+      one.signRemoved(removedFirst!);
+      one.tellAll();
+    }
   }
+  removedFirst = undefined;
 
   const refresh = async () => {
     await readNet().catch(() => undefined);
@@ -601,7 +639,11 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   driver = o.driver === false ? undefined : new DirectoryDriver({
     registry, ...(directory ? { pairs: directory } : {}), ...(accountDirectory ? { account: accountDirectory } : {}),
     signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
-    ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({ registry, account: o.account!, device: key, boxKey })) } : {}),
+    ...(o.account ? { syncAccount: async () => void (await syncAccountDevices({
+      registry, account: o.account!, device: key, boxKey, heard: (ids) => { removedByAccount = ids; },
+      ...(one ? { group: one, selfRemoved: () => one!.removedByAccount() } : {}),
+      ended: (ids) => void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined),
+    })) } : {}),
     refresh,
     ...(o.driver ?? {}),
   });

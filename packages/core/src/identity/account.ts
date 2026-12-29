@@ -13,7 +13,7 @@
 //
 // The account service is lane I's to run; until it exists its wire is lane H's proposal (`account-fake.ts` speaks it):
 //   POST   /v1/devices           {device, t, sig}   registers this device (sig over `registerStatement`)
-//   GET    /v1/devices                               {devices: [...]}, revoked ones with `revokedAt`
+//   GET    /v1/devices                               {devices: [...], removed: [id, ...]}, revoked ones with `revokedAt`; `removed`: without a row
 //   DELETE /v1/devices/:id                           revokes a device of the account
 //   POST   /v1/tokens            {aud, dev, t, sig} {token, expiresAt} (sig over `mintStatement`, which names the account)
 //   POST   /v1/devices/leave     {dev, t, sig}      this device leaves at sign-out (sig over `leaveStatement`)
@@ -327,8 +327,10 @@ export class AccountClient {
     return ((await (await this.#service("POST", "/v1/devices", body)).json()) as { device: AccountDevice }).device;
   }
 
-  async listDevices(): Promise<AccountDevice[]> {
-    return ((await (await this.#service("GET", "/v1/devices")).json()) as { devices: AccountDevice[] }).devices;
+  /** The account's devices, and the ids of the removed ones that have no row there (`removed`; an older service names none). */
+  async listDevices(): Promise<{ devices: AccountDevice[]; removed: string[] }> {
+    const r = (await (await this.#service("GET", "/v1/devices")).json()) as { devices: AccountDevice[]; removed?: unknown };
+    return { devices: r.devices, removed: Array.isArray(r.removed) ? r.removed.filter((x): x is string => typeof x === "string") : [] };
   }
 
   async revokeDevice(id: string): Promise<void> {

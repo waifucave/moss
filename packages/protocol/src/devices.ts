@@ -691,6 +691,12 @@ export const DeviceChangedEvent = coreEvent("device_changed", { device: DeviceVi
 export const DeviceRemovedEvent = coreEvent("device_removed", { id: DeviceId, revoked: z.boolean() });
 export const LeaseChangedEvent = coreEvent("lease_changed", { lease: LeaseView });
 export const LinkChangedEvent = coreEvent("link_changed", { link: LinkView });
+/** Why a pairing with an environment that was removed didn't go on: `reason` in `pairing_changed`, and what `device.pair.begin` and `join` are refused with.
+ *  Settings says each in the person's language. */
+export const PAIRING_NEW_KEY = "This environment was removed from your devices. MOSS restarts here once to give it a new key. Then pair it again.";
+export const PAIRING_REMOVED_THERE = "The other environment says that this one was removed, and this one still has other devices. Leave your devices here first, then pair it again.";
+export const PAIRING_OTHER_REMOVED = "The other environment was removed from your devices. It gets a new key by itself once it hears of that. Then show a new code there.";
+
 export const PairingChangedEvent = coreEvent("pairing_changed", {
   pairingId: utf16(128, 1),
   step: z.enum(["waiting", "words", "card", "done", "failed", "expired"]),
