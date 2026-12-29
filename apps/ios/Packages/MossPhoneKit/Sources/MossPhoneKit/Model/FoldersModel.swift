@@ -33,7 +33,7 @@ final class FoldersModel {
     private func read() async {
         do {
             let box = try await client.messageBox(session: row.id)
-            if let folders = box.folders { given = folders } else { given = []; refused = "This \(row.chat ? "chat" : "session") can't be given folders." }
+            if let folders = box.folders { given = folders } else { given = []; refused = row.chat ? phoneText("This chat can't be given folders.") : phoneText("This session can't be given folders.") }
         } catch {
             if given == nil { given = []; refused = phoneText("{0} can't be reached right now.", row.computer) }
         }

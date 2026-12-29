@@ -426,6 +426,7 @@
 "Cancel edit" = "Cancel edit";
 "Cancel reply" = "Cancel reply";
 "Cancelled" = "Cancelled";
+"Cancelling" = "Cancelling";
 "Canvas" = "Canvas";
 "Can’t be found." = "Can’t be found.";
 "Can’t be reached." = "Can’t be reached.";
@@ -2124,6 +2125,7 @@
 "Project lead" = "Project lead";
 "Project name" = "Project name";
 "Projects" = "Projects";
+"Prompting" = "Prompting";
 "Provider" = "Provider";
 "Provides" = "Provides";
 "Pull requests" = "Pull requests";
@@ -2655,6 +2657,7 @@
 "Step" = "Step";
 "Steps" = "Steps";
 "Still awake?" = "Still awake?";
+"Still open" = "Still open";
 "Still pictures: that environment can't make video" = "Still pictures: that environment can't make video";
 "Stop" = "Stop";
 "Stop all" = "Stop all";
@@ -2918,6 +2921,7 @@
 "This card can’t be approved. %lld" = "This card can’t be approved. %1$lld";
 "This card changed while it was shown. Read it again before you answer." = "This card changed while it was shown. Read it again before you answer.";
 "This card expired before it was answered." = "This card expired before it was answered.";
+"This chat can't be given folders." = "This chat can't be given folders.";
 "This chat is still too long. Send just the details you need in a new chat." = "This chat is still too long. Send just the details you need in a new chat.";
 "This chat is too long for the model. Shorten it to make room." = "This chat is too long for the model. Shorten it to make room.";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it.";
@@ -2992,6 +2996,7 @@
 "This pushes the branch to GitHub. Uncommitted changes stay in your folder." = "This pushes the branch to GitHub. Uncommitted changes stay in your folder.";
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "This replaces the listed files and removes new ones. The conversation and commits stay.";
 "This screen can't be watched right now." = "This screen can't be watched right now.";
+"This session can't be given folders." = "This session can't be given folders.";
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";
 "This source couldn’t be read." = "This source couldn’t be read.";
