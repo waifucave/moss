@@ -26,16 +26,21 @@ concurrency:
 
 jobs:
   iphone:
-    name: iPhone and iPad
+    name: ${{ matrix.device }}
     runs-on: xcode-27
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: iPhone, draw: "phone=iPhone 17" }
+          - { device: iPad, draw: "ipad=iPad Pro 13-inch (M5):testTheListing,testTheDemoAnswersWhatTheReviewersAreToldToType,testEveryTabOfTheDemo" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Draw them
         run: |
           export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-          xcrun simctl list devicetypes | grep -E "iPhone|iPad" | tail -30
-          apps/ios/Scripts/shop-pictures.sh "phone=iPhone 17" "ipad=iPad Pro 13-inch (M5):testTheListing,testTheDemoAnswersWhatTheReviewersAreToldToType,testEveryTabOfTheDemo"
+          apps/ios/Scripts/shop-pictures.sh "${{ matrix.draw }}"
 
   android:
     name: Android

@@ -21,7 +21,7 @@ for one in "$@"; do
   xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
   for s in MOSS MOSSCode; do
     TEST_RUNNER_SHOTS="$OUT" TEST_RUNNER_SHOTS_DEVICE="${one%%=*}" xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/dd/Build/Products/"$s"_*.xctestrun)" -destination "id=$SIM" \
-      $(if [ -z "$TEST" ]; then echo "-only-testing:${s}UITests/ShopPictures"; else for t in ${TEST//,/ }; do echo "-only-testing:${s}UITests/ShopPictures/$t"; done; fi) 2>&1 | tee "$RUNNER_TEMP/$s.log" | grep -E "Test Case|error:|Executed|Failed to" || true
+      $(if [ -z "$TEST" ]; then echo "-only-testing:${s}UITests/ShopPictures"; else for t in ${TEST//,/ }; do echo "-only-testing:${s}UITests/ShopPictures/$t"; done; fi) 2>&1 | tee "$RUNNER_TEMP/$s.log" | grep -E "Test Case|error:|Executed|Failed to|^ +t = .*(Tap|Swipe|Press|Type|idle|notification|animation)" | cut -c1-200 || true
     grep -qE "Executed [1-9][0-9]* tests?, with 0 failures" "$RUNNER_TEMP/$s.log" || { echo "::error::$s on $NAME: not every row passed"; bad=1; }
   done
   xcrun simctl shutdown "$SIM" || true

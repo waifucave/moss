@@ -77,18 +77,21 @@ final class ShopPictures: XCTestCase {
         }
     }
     /// MOSS Code opens on its start page; the sessions stand in the side panel.
-    private func session(_ title: String, japanese: Bool = false) -> XCUIElement {
+    private func session(_ title: String) -> XCUIElement {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        let panel = app.buttons[japanese ? "サイドパネルを開く" : "Open the side panel"].firstMatch
-        if !row.waitForExistence(timeout: 4) || !row.isHittable, panel.waitForExistence(timeout: 20) { panel.tap() }
+        if !row.waitForExistence(timeout: 4) || !row.isHittable { opener.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         return row
     }
-    /// The side panel, where it isn't there already (an iPad keeps the bots in sight).
+    /// What opens the side panel: on a session's page it is named after the sessions.
+    private var opener: XCUIElement {
+        let button = app.buttons.matching(NSPredicate(format: "label IN %@", ["Open the side panel", "Sessions", "サイドパネルを開く", "セッション"])).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
+        return button
+    }
+    /// The side panel; an iPad keeps the bots in sight.
     private func panel() {
-        if app.buttons["rail-settings"].firstMatch.exists, app.buttons["rail-settings"].firstMatch.isHittable { return }
-        let open = app.buttons["Open the side panel"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 20)); open.tap()
+        if code || UIDevice.current.userInterfaceIdiom != .pad { opener.tap() }
         XCTAssertTrue(app.buttons[code ? "sessions-more" : "rail-settings"].firstMatch.waitForExistence(timeout: 20))
     }
     /// Its buttons wait a moment, so that nobody answers by accident.
@@ -158,7 +161,7 @@ final class ShopPictures: XCTestCase {
             launch(dark: dark, largest: largest, japanese: japanese)
             if largest, !app.buttons["try-demo"].isHittable { app.swipeUp() }
             enter()
-            if code { _ = session(japanese ? "トップページを速くする" : "Make the start page faster", japanese: japanese) }
+            if code { _ = session(japanese ? "トップページを速くする" : "Make the start page faster") }
             else { XCTAssertTrue(says(japanese ? "今朝下がりました" : "They fell this morning")) }
             try picture("demo-first-\(largest ? "largest-" : "")\(japanese ? "ja-" : "")\(dark ? "dark" : "light")")
         }
@@ -178,6 +181,7 @@ final class ShopPictures: XCTestCase {
             let report = app.buttons["Report this answer"].firstMatch
             XCTAssertTrue(report.waitForExistence(timeout: 10)); try picture("report-menu-\(look)")
             report.tap()
+            if largest { XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 20)); try picture("report-\(look)-top"); app.swipeUp(); app.swipeUp() }
             XCTAssertTrue(says("This answer and your words go to reports.example.")); try picture("report-\(look)")
             app.buttons["Cancel"].firstMatch.tap()
         }
@@ -192,7 +196,7 @@ final class ShopPictures: XCTestCase {
             let send = say("Send", "送信")
             if code {
                 let title = say("Make the start page faster", "トップページを速くする")
-                let row = session(title, japanese: japanese); try shot("1-sessions")
+                let row = session(title); try shot("1-sessions")
                 row.tap()
                 XCTAssertTrue(says(say("It loaded every photo at once", "すべての写真を一度に"))); try shot("2-session")
                 write(say("Make the title larger", "タイトルを大きくして"), send: send)
