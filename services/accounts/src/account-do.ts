@@ -8,8 +8,11 @@
 //   device's key if it ever tries to register again (its Supabase session may outlive the revoke: the project's refresh
 //   tokens don't end on their own).
 // * The other services that run hear of a revoke from here (`deletion.ts`): at once, then retried by the alarm until each confirms,
-//   for a month at most (`revoke_calls`), so a device of this list is off at each of them whoever removed it, and whether or not that computer reached
-//   them itself. (A phone is never on the list: `revoke` answers 404 for it and tells nobody.)
+//   for a month at most (`revoke_calls`), so a removed device is off at each of them whoever removed it, and whether or not that computer reached
+//   them itself.
+// * A device that never registered here (a phone, or a computer paired without the account) is removed the same way: its id is written down
+//   (`removed_unlisted`), the services are told, and `list` names it, so the account's other computers hear of it at their next sync. Those ids have a bound
+//   of their own, so however many there are, no id of a device that was on the list is forgotten for one.
 // * A device leaves at sign-out (`leave`): its row goes, so it can register again at its next sign-in.
 // * The account's deletion (`deleteAccount`): every row here goes at once and a mark (`meta.deleting`) refuses every call
 //   of the account; the other services and the sign-in are told by `deletion.ts`, retried by the alarm until each
@@ -87,6 +90,7 @@ export class AccountDO extends DurableObject<Env> {
       device TEXT NOT NULL, aud TEXT NOT NULL, last_t INTEGER NOT NULL, PRIMARY KEY (device, aud)
     ) WITHOUT ROWID`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS revoked_ids (id TEXT PRIMARY KEY, revoked_at INTEGER NOT NULL) WITHOUT ROWID");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS removed_unlisted (id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL) WITHOUT ROWID");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS revoke_calls (
       device TEXT NOT NULL, service TEXT NOT NULL, account TEXT NOT NULL, tries INTEGER NOT NULL, next INTEGER NOT NULL, PRIMARY KEY (device, service)
     ) WITHOUT ROWID`);
@@ -148,6 +152,7 @@ export class AccountDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM devices");
     this.sql.exec("DELETE FROM mints");
     this.sql.exec("DELETE FROM revoked_ids");
+    this.sql.exec("DELETE FROM removed_unlisted");
     this.sql.exec("DELETE FROM revoke_calls");
     const d: Deleting = { account, since: now, done: [], tries: 0, next: now };
     this.setDeleting(d);
@@ -203,6 +208,23 @@ export class AccountDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM devices WHERE revoked_at IS NOT NULL AND revoked_at <= ?", cutoff);
     const over = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM revoked_ids").one().n - LIMITS.maxRevokedIds;
     if (over > 0) this.sql.exec("DELETE FROM revoked_ids WHERE id IN (SELECT id FROM revoked_ids ORDER BY revoked_at LIMIT ?)", over);
+  }
+
+  /** Whether `id` was removed and only its id is kept: a listed device's whose row went, or one that never was on the list. */
+  private removedId(id: string): boolean {
+    return this.sql.exec("SELECT 1 AS x FROM revoked_ids WHERE id = ? UNION ALL SELECT 1 FROM removed_unlisted WHERE id = ?", id, id).toArray().length > 0;
+  }
+
+  /** Writes down the removal of a device that never was on the list. Past `maxRemovedUnlisted` the one removed longest ago is forgotten, with what was still to
+   *  be told of it, so the newest always fits. */
+  private removeUnlisted(id: string, now: number): void {
+    this.sql.exec("INSERT INTO removed_unlisted (id, removed_at) VALUES (?, ?)", id, now);
+    const over = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM removed_unlisted").one().n - LIMITS.maxRemovedUnlisted;
+    if (over <= 0) return;
+    for (const old of this.sql.exec<{ id: string }>("SELECT id FROM removed_unlisted WHERE id <> ? ORDER BY removed_at, id LIMIT ?", id, over).toArray()) {
+      this.sql.exec("DELETE FROM removed_unlisted WHERE id = ?", old.id);
+      this.sql.exec("DELETE FROM revoke_calls WHERE device = ?", old.id);
+    }
   }
 
   /** Tells the services that run of each removed device they haven't confirmed yet and whose turn it is. */
@@ -278,7 +300,7 @@ export class AccountDO extends DurableObject<Env> {
   async register(device: DeviceInput, t: number, now: number): Promise<Reply<{ device: AccountDevice }>> {
     if (this.gone()) return AccountDO.GONE;
     this.trimRevoked(now);
-    if (this.sql.exec("SELECT 1 AS x FROM revoked_ids WHERE id = ?", device.id).toArray().length > 0) return { status: 403, error: "revoked" };
+    if (this.removedId(device.id)) return { status: 403, error: "revoked" };
     const existing = this.row(device.id);
     if (existing) {
       if (existing.revoked_at !== null) return { status: 403, error: "revoked" };
@@ -294,8 +316,9 @@ export class AccountDO extends DurableObject<Env> {
     if (active >= LIMITS.maxDevices) return { status: 409, error: "full" };
     const rows = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM devices").one().n;
     if (rows >= LIMITS.maxRows) {
-      // Makes room by forgetting the longest-revoked device; there is always one, since the active ones are fewer.
-      this.sql.exec("DELETE FROM devices WHERE id = (SELECT id FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at LIMIT 1)");
+      // Makes room by cutting the longest-revoked device down to its id; there is always one, since the active ones are fewer.
+      this.sql.exec("INSERT OR REPLACE INTO revoked_ids (id, revoked_at) SELECT id, revoked_at FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at, id LIMIT 1");
+      this.sql.exec("DELETE FROM devices WHERE id = (SELECT id FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at, id LIMIT 1)");
     }
     this.sql.exec(
       "INSERT INTO devices (id, public_key, box_key, name, kind, os, added_at, revoked_at, last_t) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
@@ -304,20 +327,24 @@ export class AccountDO extends DurableObject<Env> {
     return { status: 201, body: { device: view(this.row(device.id)!) } };
   }
 
-  async list(now: number = Date.now()): Promise<Reply<{ devices: AccountDevice[] }>> {
+  /** The account's devices, and `removed`: the ids of the removed ones that have no row (any more), newest first. */
+  async list(now: number = Date.now()): Promise<Reply<{ devices: AccountDevice[]; removed: string[] }>> {
     if (this.gone()) return AccountDO.GONE;
     this.trimRevoked(now);
-    return { status: 200, body: { devices: this.sql.exec<DeviceRow>("SELECT * FROM devices ORDER BY added_at, id").toArray().map(view) } };
+    const removed = this.sql.exec<{ id: string }>(
+      "SELECT id FROM (SELECT id, revoked_at AS at FROM revoked_ids UNION SELECT id, removed_at AS at FROM removed_unlisted) ORDER BY at DESC, id").toArray().map((r) => r.id);
+    return { status: 200, body: { devices: this.sql.exec<DeviceRow>("SELECT * FROM devices ORDER BY added_at, id").toArray().map(view), removed } };
   }
 
-  /** Revokes a device of the account; revoking again changes nothing. One whose row was trimmed is still revoked. The other services are told
-   *  before the answer where they are quick (`revokeAnswerMs`); the revoke itself waits on none of them. */
+  /** Removes a device: one of the account's list, or by its id one that never was on it. Removing it again changes nothing, and one whose row was trimmed
+   *  is still revoked. The other services are told before the answer where they are quick (`revokeAnswerMs`); the revoke itself waits on none of them. */
   async revoke(account: string, id: string, now: number): Promise<Reply> {
     if (this.gone()) return AccountDO.GONE;
     const existing = this.row(id);
-    if (!existing) return this.sql.exec("SELECT 1 AS x FROM revoked_ids WHERE id = ?", id).toArray().length > 0 ? { status: 204 } : { status: 404, error: "not_found" };
-    if (existing.revoked_at === null) {
-      this.sql.exec("UPDATE devices SET revoked_at = ? WHERE id = ?", now, id);
+    if (!existing && this.removedId(id)) return { status: 204 };
+    if (!existing || existing.revoked_at === null) {
+      if (existing) this.sql.exec("UPDATE devices SET revoked_at = ? WHERE id = ?", now, id);
+      else this.removeUnlisted(id, now);
       for (const service of revokeStepsOf(this.env)) this.sql.exec("INSERT OR REPLACE INTO revoke_calls (device, service, account, tries, next) VALUES (?, ?, ?, 0, 0)", id, service, account);
     }
     this.sql.exec("DELETE FROM mints WHERE device = ?", id);
