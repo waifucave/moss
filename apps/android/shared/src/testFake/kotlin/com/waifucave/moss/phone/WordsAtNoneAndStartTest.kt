@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import com.waifucave.moss.phone.client.EngineClient
@@ -39,11 +40,12 @@ class WordsAtNoneAndStartTest {
         compose.setContent { MossApp(client, start.launch) }
         compose.onNodeWithTag("composer-input").performTextInput("keep me")
         val computer = runBlocking { fake.pairedComputer() }!!
-        // The engine says "none in use" also when others remain but the next can't be opened.
+        fun box() = compose.onAllNodesWithTag("composer-input").fetchSemanticsNodes().isNotEmpty()
+        // The engine says "none in use" also when others remain but the next can't be opened. (Each change of screen is waited for.)
         compose.runOnIdle { said.tryEmit(EngineEvent.HostChanged(null)) }
-        compose.waitForIdle()
+        compose.waitUntil(10_000) { !box() }
         compose.runOnIdle { said.tryEmit(EngineEvent.HostChanged(computer)) }
-        compose.waitForIdle()
+        compose.waitUntil(10_000) { box() }
         compose.onNodeWithTag("composer-input").assertTextContains("keep me", substring = true)
     }
 
