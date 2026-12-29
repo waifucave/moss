@@ -139,6 +139,8 @@ export class FakePdf extends FakeBase {
   asks = false;
   /** The build has the command for a copy (`file.saveCopy`); an older one doesn't know it. */
   copies = true;
+  /** So many times it doesn't answer whether it has it. */
+  mute = 0;
   #waiting?: () => void;
   answer(save: boolean): void {
     const go = this.#waiting;
@@ -200,12 +202,13 @@ export class FakePdf extends FakeBase {
       case "file.saveCopy": {
         if (!this.copies) break;
         const d = this.shown;
+        if (this.mute > 0) { this.mute--; throw new Error("file.saveCopy: no answer in 22 s"); }
         if (p.path === undefined) return { ok: false, error: "file.saveCopy: missing string parameter path" };
         if (d === undefined) return { ok: false, error: "no document" };
         this.calls.push(method);
         const bytes = pdfFile(d.content);
         this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:save`, { detail: { name: p.path, id: "asked", saveAs: true, bytes: bytes.buffer } }));
-        return { path: p.path, bytes: bytes.length };
+        return { ok: true, result: { path: p.path, bytes: bytes.length } };
       }
       case "ui.inspect":
         this.#tree = true;

@@ -166,8 +166,17 @@ export class PanelController {
     }));
   }
 
-  /** The editor gives copies: an older build of PDF's and Photo's has no command for it, and their documents go without. */
-  #gives = false;
+  /** The editor gives copies: an older build of PDF's and Photo's has no command for it, and their documents go without. Asked when the first is due, and
+   *  again while it doesn't say. */
+  #gives?: boolean;
+  #asking = false;
+  #copies(): boolean {
+    if (this.#gives === undefined && !this.#asking) {
+      this.#asking = true;
+      void this.#o.editor.givesCopies().then((yes) => { this.#gives = yes; }, () => undefined).finally(() => { this.#asking = false; });
+    }
+    return this.#gives === true;
+  }
   #keeping(): KeptWork {
     const o = this.#o, a = o.app;
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -175,7 +184,7 @@ export class PanelController {
       app: a.id, ...(doc !== undefined ? { doc } : {}), ...(o.now !== undefined ? { now: o.now } : {}),
       unsaved: () => this.view.dirty,
       empty: () => o.awaits !== true && this.#arriving === 0 && this.view.target === undefined && this.view.name === undefined && !this.view.dirty,
-      ready: () => this.#gives && this.view.editor === "ready" && this.view.busy === undefined && this.view.sheet === undefined && this.#relaying === 0 && this.#arriving === 0,
+      ready: () => this.view.editor === "ready" && this.view.busy === undefined && this.view.sheet === undefined && this.#relaying === 0 && this.#arriving === 0 && this.#copies(),
       take: () => this.#serial(async () => {
         if (!this.view.dirty) return undefined;
         const format = a.copies[0]!, name = baseName(this.view.name ?? a.untitled), target = this.view.target;
@@ -219,7 +228,6 @@ export class PanelController {
   /** The editor is up and the host half answers: work that wasn't saved in this tab comes back. */
   #back(): void {
     if (this.#work === undefined || this.#channel === undefined || this.view.editor !== "ready") return;
-    if (!this.#gives) void this.#o.editor.givesCopies().then((yes) => { this.#gives = yes; }, () => undefined);
     void this.#work.connected().then((at) => { if (at !== undefined) this.#update({ note: { text: keptBack(at) } }); }, () => undefined);
   }
 

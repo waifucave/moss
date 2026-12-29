@@ -41,7 +41,7 @@ export interface EditorLike {
   /** The same as a copy named `name` (what a Save as… or a bot's path writes). */
   /** `aside`: a copy that becomes no file of the document (plugins/office/client/kept.ts). */
   copy(format: string, name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }>;
-  /** Whether the editor can give a copy `aside`: asked once it is up. */
+  /** Whether the editor can give a copy `aside`; rejects when it didn't say. */
   givesCopies(): Promise<boolean>;
   /** The file was stored under `name`: the editor is told, and its report of the shown document is read again. */
   saved(name: string): Promise<void>;
@@ -562,16 +562,19 @@ type PdfApi = { request(method: string, params?: unknown): Promise<unknown> };
 let asides = 0;
 const asideName = (format: string): string => `moss-copy-${++asides}.${format}`;
 
-/** What `file.saveCopy` without a path says: an editor that has the command asks for the path, an older one doesn't know it. */
+/** What `file.saveCopy` without a path says: an editor that has the command asks for the path, an older one doesn't know it. Anything else (no answer in
+ *  time) is no word on it: rejects. */
 async function knowsCopies(said: Promise<unknown>): Promise<boolean> {
   const r = await said.catch((e: unknown) => ({ ok: false, error: msg(e) })) as { ok?: unknown; error?: unknown } | null;
-  return r?.ok === false && /path/i.test(String(r.error)) && !/unknown method/i.test(String(r.error));
+  if (/unknown method/i.test(String(r?.error))) return false;
+  if (r?.ok === false && /missing/i.test(String(r.error))) return true;
+  throw new Error(String(r?.error ?? "no answer"));
 }
 
 function checkedCopy(format: string, said: unknown, bytes: Uint8Array): Uint8Array {
-  const r = said as { ok?: unknown; error?: unknown; bytes?: unknown } | null;
+  const r = said as { ok?: unknown; error?: unknown; result?: { bytes?: unknown }; bytes?: unknown } | null, size = r?.result?.bytes ?? r?.bytes;
   if (r?.ok === false) throw new Error(String(r.error ?? "the editor made no copy"));
-  if (!looksLike(format, bytes) || (typeof r?.bytes === "number" && r.bytes !== bytes.length)) throw new Error(`the editor's copy isn't a whole .${format} file`);
+  if (!looksLike(format, bytes) || size !== bytes.length) throw new Error(`the editor's copy isn't a whole .${format} file`);
   return bytes;
 }
 

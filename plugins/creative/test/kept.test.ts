@@ -156,6 +156,16 @@ for (const [id, ext, make, own] of [["pdfcraft", "pdf", pdfFile, "file.save"], [
   });
 });
 
+test("a PDF editor that doesn't answer at first whether it gives copies is asked again", async () => {
+  const w = await world("pdfcraft", {}, { tab: "s1/t" });
+  (w.craft as FakePdf).mute = 2;
+  w.craft.add("New", "x");
+  w.craft.edit("+edit");
+  await w.editor.refresh();
+  await w.rest();
+  expect([w.ctl.view.copied, (w.craft as FakePdf).mute]).toEqual(["current", 0]);
+}, 15_000);
+
 test("a photo's first copy waits until the person is away from it, as it may hold the page for seconds", async () => {
   const w = await world("photocraft", {}, { tab: "s1/t" });
   w.craft.add("New", "x");
