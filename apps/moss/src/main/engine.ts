@@ -1787,7 +1787,7 @@ export class MossEngine {
   }
 
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
-    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list");
+    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string; labels?: string[] }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
     const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
@@ -1809,7 +1809,7 @@ export class MossEngine {
       });
       toolsOf.set(p.pluginId, [...(toolsOf.get(p.pluginId) ?? []), ...rows]);
     }
-    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
+    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, labels: p.labels, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
   }
 
   async setAvailability(server: string, tool: string, availability: ToolRow["availability"]): Promise<boolean> {

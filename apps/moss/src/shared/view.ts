@@ -472,6 +472,7 @@ export interface ToolRow {
 }
 
 export interface PluginRow {
+  labels?: string[] | undefined;
   id: string;
   name: string;
   enabled: boolean;

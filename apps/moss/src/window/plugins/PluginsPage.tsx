@@ -1,3 +1,5 @@
+import { chip } from "../../../../../plugins/moss/plugins/plugin-index/client/chip";
+import { S } from "../../../../../plugins/moss/plugins/plugin-index/client/strings";
 import { windowText } from "../window-text";
 // The Plugins page (spec §6.10, §6.7, G10): the installed plugins and, for each tool, two separate settings side by side:
 // whether bots have it at all (off / on demand / always on, the plugin's declared default marked) and what happens when a
@@ -92,7 +94,8 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
         {Array.isArray(plugins) ? plugins.map((p) => (
           <section key={p.id} className="plugin ma2-plugin" data-plugin={p.id}>
             <h2>{p.name}{!p.enabled ? <span className="chip chip--paused">{windowText("moss.bots.turnedOff")}</span> : null}</h2>
-            {p.tools.length === 0 && p.unconnected === undefined ? <p className="muted">{windowText("moss.bots.noToolsItsModelsVoicesOrParts")}</p> : null}
+            {p.labels?.length ? <div data-labels className="ma2-labels" aria-label={S.brings}>{p.labels.map(label => <span className="chip" key={label}>{chip(label)}</span>)}</div> : null}
+            {p.tools.length === 0 && !p.labels?.length && p.unconnected === undefined ? <p className="muted">{windowText("moss.bots.noToolsItsModelsVoicesOrParts")}</p> : null}
             {(p.unconnected ?? []).map((name) => <p key={name} className="muted" data-unconnected>{(p.services ?? []).length + (p.unconnected ?? []).length > 1 ? windowText("moss.bots.named.pluginParts", { name }) : windowText("moss.bots.its")} {windowText("moss.bots.toolsShowHereOnceItSConnected")}</p>)}
             {p.tools.length === 0 ? null : (
               <ul className="ma2-tools">

@@ -217,6 +217,7 @@ describe("the Plugins page", () => {
     await until(() => !!r.container.querySelector("[data-plugin=whiteboard]"));
     const plugin = r.container.querySelector("[data-plugin=whiteboard]")!;
     expect(plugin.querySelector("h2")?.textContent).toBe("Whiteboard and data page");
+    expect(plugin.querySelector("[data-labels]")?.textContent).toContain("Tools");
     for (const t of ["WhiteboardRead", "WhiteboardEdit", "WhiteboardExport", "DataPageRead", "DataPageEdit"]) {
       expect(plugin.querySelector(`[data-tool="${t}"] [data-setting=availability] [aria-checked=true]`)?.getAttribute("data-value")).toBe("on-demand");
     }
