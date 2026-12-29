@@ -2,48 +2,69 @@
 // there again. The rows are the editors' own units' (office-step.ts, creative-step.ts, media-step.ts).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { fail, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames } from "./ui-steps";
 import { shot } from "./window-open";
 
 export interface KeptPanel { plugin: string; /** The panel's root in the plugin's page. */ root: string; title: string }
 
+/** A page's answer, or nothing when it gives none in a moment: one whose process ended keeps its session and never answers there. */
+const said = (ctx: ExampleCtx, page: string, js: string): Promise<unknown> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([ctx.cdp.evaluate(page, js).catch(() => undefined), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), 5_000); })]).finally(() => clearTimeout(timer));
+};
+
 /** The plugin's page that holds the panel. */
 export async function pageOf(ctx: ExampleCtx, p: KeptPanel): Promise<string | undefined> {
-  for (const d of await layerDocs(ctx.cdp, p.plugin)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(p.root)})`).catch(() => false)) === true) return d.session;
-  return undefined;
+  const at = [...ctx.cdp.frames.values()].filter((f) => f.type === "iframe" && f.url.startsWith(`moss-plugin://${p.plugin}/`)).map((f) => f.session);
+  const has = await Promise.all(at.map((page) => said(ctx, page, `!!document.querySelector(${JSON.stringify(p.root)})`)));
+  return at.find((_, i) => has[i] === true);
+}
+
+/** The process a page runs in: the one that worked while the page did nothing but count. */
+async function processOf(ctx: ExampleCtx, page: string): Promise<number> {
+  const worked = async () => new Map((await ctx.cdp.send<{ processInfo: { type: string; id: number; cpuTime: number }[] }>("SystemInfo.getProcessInfo")).processInfo.filter((x) => x.type === "renderer").map((x) => [x.id, x.cpuTime]));
+  for (let i = 0; i < 5; i++) {
+    const before = await worked();
+    await ctx.cdp.evaluate(page, "(() => { const end = performance.now() + 1500; while (performance.now() < end); return 1; })()");
+    const by = [...await worked()].map(([pid, t]) => ({ pid, t: t - (before.get(pid) ?? t) })).sort((a, b) => b.t - a.t);
+    if (by[0] !== undefined && by[0].t > 0.7 && (by[1]?.t ?? 0) < by[0].t / 2) return by[0].pid;
+  }
+  return fail("the page's process couldn't be told from the others");
 }
 
 /** The unsaved work has its copy as it stands. How long it took from now. */
 export async function copied(ctx: ExampleCtx, p: KeptPanel): Promise<number> {
   const from = Date.now();
-  let said = "";
+  let is = "";
   await until(`${p.title}: a copy of the unsaved work`, 180_000, async () => {
     const page = await pageOf(ctx, p);
-    said = page === undefined ? "no page" : String(await ctx.cdp.evaluate(page, `document.querySelector(${JSON.stringify(p.root)}).getAttribute("data-kept")`).catch(() => "no answer"));
-    return said === "current" ? true : undefined;
-  }, async () => `it says ${said}`);
+    is = page === undefined ? "no page" : String(await said(ctx, page, `document.querySelector(${JSON.stringify(p.root)}).getAttribute("data-kept")`));
+    return is === "current" ? true : undefined;
+  }, async () => `it says ${is}`);
   return Date.now() - from;
 }
 
-/** The panel's page ends, as when its process does, and another one stands in its place. */
+/** The panel's process ends, and another page stands in its place. */
 export async function stopPage(ctx: ExampleCtx, p: KeptPanel): Promise<void> {
-  const page = (await pageOf(ctx, p)) ?? fail(`the ${p.title} panel has no page to stop`);
-  // The page that ends gives no answer.
-  void ctx.cdp.send("Page.crash", {}, page).catch(() => undefined);
-  await until(`another page for ${p.title} after its own was stopped`, 60_000, async () => { const now = await pageOf(ctx, p); return now !== undefined && now !== page ? true : undefined; }, () => dumpFrames(ctx.cdp));
+  const page = (await pageOf(ctx, p)) ?? fail(`the ${p.title} panel has no page to stop`), pid = await processOf(ctx, page);
+  await ctx.cdp.evaluate(page, "(window.__before = true)");
+  const log = ctx.appLog().length, from = Date.now();
+  process.kill(pid, "SIGKILL");
+  await until(`another page for ${p.title} after its own was stopped`, 60_000, async () => { const now = await pageOf(ctx, p); return now !== undefined && (await said(ctx, now, "window.__before === undefined")) === true ? true : undefined; }, async () => `the app says: ${ctx.appLog().slice(log).split("\n").filter((l) => /layer|window/.test(l)).slice(-6).join(" | ")}; ${await dumpFrames(ctx.cdp)}`);
+  console.error(`kept: ${p.title}'s process ended, and another page was there after ${Date.now() - from} ms`);
 }
 
 /** What the panel says once the work is back by itself; the picture is kept. */
 export async function cameBack(ctx: ExampleCtx, p: KeptPanel, note: string, label: string): Promise<string> {
   let last = "";
-  const said = await until(`${p.title}: the unsaved changes back by themselves`, 240_000, async () => {
+  const words = await until(`${p.title}: the unsaved changes back by themselves`, 240_000, async () => {
     const page = await pageOf(ctx, p);
-    last = page === undefined ? "no page" : String(await ctx.cdp.evaluate(page, `(document.querySelector(${JSON.stringify(note)}) || {}).textContent || ""`).catch(() => ""));
+    last = page === undefined ? "no page" : String(await said(ctx, page, `(document.querySelector(${JSON.stringify(note)}) || {}).textContent || ""`));
     return /^Your changes from .+ are back\. They aren't saved yet\.$/.test(last.trim()) ? last.trim() : undefined;
   }, async () => `it says "${last}"; ${await dumpFrames(ctx.cdp)}`);
   await shot(ctx, `kept-back-${label}`);
-  return said;
+  return words;
 }
 
 async function pressIn(ctx: ExampleCtx, session: string, what: string, selector: string): Promise<void> {
@@ -71,7 +92,7 @@ export async function offeredInLibrary(ctx: ExampleCtx, o: { app: string; file: 
     }, () => dumpFrames(ctx.cdp));
     await ctx.cdp.click(c.session, c.c.x, c.c.y);
   };
-  const is = async (js: string): Promise<boolean> => { const page = await pageOf(ctx, p); return page !== undefined && (await ctx.cdp.evaluate(page, js).catch(() => false)) === true; };
+  const is = async (js: string): Promise<boolean> => { const page = await pageOf(ctx, p); return page !== undefined && (await said(ctx, page, js)) === true; };
   const open = () => until(`${o.file} open in its editor`, 240_000, async () => ((await is(`!!document.querySelector('${p.root}[data-office-state=ready] [data-quiet-main]:not([disabled])') && document.querySelector('${p.root} .office__name')?.textContent === ${JSON.stringify(o.file)}`)) ? true : undefined), () => dumpFrames(ctx.cdp));
   const change = async (mark: string) => {
     await ctx.cdp.evaluate((await pageOf(ctx, p))!, `(void ${o.edit(mark)}, true)`);

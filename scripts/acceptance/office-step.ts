@@ -1803,7 +1803,7 @@ export async function officeKeptStep(ctx: ExampleCtx): Promise<string> {
   await tool(ctx, "WhiteboardEdit", { diagram: ["KEPT-START -> KEPT-END"] });
   const drawn = await copied(ctx, board);
   await stopPage(ctx, board);
-  await until("the drawing back on the whiteboard", 60_000, async () => { for (const d of await layerDocs(ctx.cdp, "whiteboard")) if ((await ctx.cdp.evaluate(d.session, "(document.querySelector('[data-whiteboard]') || {}).textContent?.includes('KEPT-END') === true").catch(() => false)) === true) return true; return undefined; }, () => dumpFrames(ctx.cdp));
+  await until("the drawing back on the whiteboard", 120_000, async () => { for (const d of await layerDocs(ctx.cdp, "whiteboard")) if ((await ctx.cdp.evaluate(d.session, "(document.querySelector('[data-whiteboard]') || {}).textContent?.includes('KEPT-END') === true").catch(() => false)) === true) return true; return undefined; }, () => dumpFrames(ctx.cdp));
   await closeOwnPanel(ctx.cdp, "Whiteboard", 30_000, "whiteboard#whiteboard");
   await pressInTree(ctx, "Close anyway", `${CONFIRM} button`, "=Close anyway", 15_000);
   out(`kept whiteboard copied_after_ms=${drawn}`);
