@@ -97,7 +97,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         if (n === undefined) return no("Name the secret in name.");
         if (p.action === "request") {
           if (!p.purpose) return no("Say what it is for in purpose: the person reads it on the card.");
-          return await use.prompts.ask(d.bot, n, p.purpose, d.granted, signal) ? ok("Saved. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
+          return await use.prompts.ask(d.bot, n, p.purpose, d.granted, signal) ? ok("Saved, but nothing uses it yet: provider signs a model provider in with it, setting puts it in a setting. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
         }
         if (p.action === "remove") {
           if (changePolicy["secret.remove"] === "ask" && !await confirmChange(d, "Delete this saved secret?", { Name: n }, signal)) return NOT_ALLOWED;
