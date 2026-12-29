@@ -4,8 +4,10 @@
 # taken off the computer.
 #
 #   pwsh scripts/release/first-day-win.ps1 -Dist <the build's folder>
-param([Parameter(Mandatory)][string]$Dist, [string]$AsUser = "", [string]$Stage = "")
+param([Parameter(Mandatory)][string]$Dist, [string]$AsUser = "", [string]$Stage = "", [string]$Actions = "", [string]$Hosted = "")
 $ErrorActionPreference = "Stop"
+# The person's own process starts with a fresh environment: the runner's two variables come to it as arguments.
+if ($AsUser -ne "") { $env:GITHUB_ACTIONS = $Actions; $env:RUNNER_ENVIRONMENT = $Hosted }
 if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_ENVIRONMENT -ne "github-hosted") { throw "first-day: refusing to run off a GitHub-hosted runner" }
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $root = "D:\first-day"
@@ -29,7 +31,7 @@ if ($AsUser -eq "") {
     $out = "$root\$stage.out"; $err = "$root\$stage.err"
     $p = Start-Process -FilePath (Get-Command pwsh).Source -Credential $cred -LoadUserProfile -UseNewEnvironment -WorkingDirectory $root -PassThru `
       -RedirectStandardOutput $out -RedirectStandardError $err `
-      -ArgumentList "-NoProfile", "-NonInteractive", "-File", "`"$repo\scripts\release\first-day-win.ps1`"", "-Dist", $root, "-AsUser", $name, "-Stage", $stage
+      -ArgumentList "-NoProfile", "-NonInteractive", "-File", "`"$repo\scripts\release\first-day-win.ps1`"", "-Dist", $root, "-AsUser", $name, "-Stage", $stage, "-Actions", $env:GITHUB_ACTIONS, "-Hosted", $env:RUNNER_ENVIRONMENT
     $null = $p.Handle
     if (-not $p.WaitForExit(900000)) { Write-Host "first-day: FAILED: the stage $stage ran for 15 minutes"; taskkill /PID $p.Id /T /F | Out-Null; $script:fails++ }
     Write-Host "---- stage $stage (exit $($p.ExitCode))"
@@ -52,7 +54,6 @@ if ($AsUser -eq "") {
 
 # ---- as the person
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$env:GITHUB_ACTIONS = "true"; $env:RUNNER_ENVIRONMENT = "github-hosted"
 $installers = @{ "moss-code" = (Get-ChildItem "$Dist\*.exe" | Where-Object { $_.Name -like 'MOSS-Code-Setup-*' } | Select-Object -First 1)
                  "moss" = (Get-ChildItem "$Dist\*.exe" | Where-Object { $_.Name -like 'MOSS-Setup-*' } | Select-Object -First 1) }
 $engine = "$apps\moss-code\resources\daemon\moss-core.exe"
