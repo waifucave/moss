@@ -336,6 +336,7 @@
     "moss.bots.checkAgain": "Check again",
     "moss.bots.repairSignIn": "Repair sign-in",
     "moss.bots.keysAndSignInsYouAddHere": "Keys and sign-ins you add here also work on your other environments.",
+    "moss.bots.guide.defaultModel": "New conversations use {model}. You can change it in Settings › Models.",
     "moss.bots.newConversationsUseThisModel": "New conversations use this model.",
     "moss.bots.giveMeALook": "Give me a look",
     "moss.bots.botName": "Bot name",

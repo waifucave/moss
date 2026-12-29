@@ -213,7 +213,7 @@ export class SetupService {
   }
 
   /** The person removed a provider (`credential.remove`, a plugin's sign-out): when it served the named default, the
-   *  next complete read replaces it (the one provider's recommended model) or takes it away. */
+   *  next complete read replaces it (the first available recommendation) or takes it away. */
   async providerRemoved(provider: string): Promise<SetupState> {
     this.#removed.add(provider);
     return this.refresh();
@@ -230,7 +230,7 @@ export class SetupService {
       try {
         if (action.kind === "write") {
           this.deps.writeModel(action.model, action.effort);
-          this.deps.log(`[setup] the default model is now ${action.model}${action.effort !== undefined ? ` at ${action.effort}` : ""}, the one provider's recommended model`);
+          this.deps.log(`[setup] the default model is now ${action.model}${action.effort !== undefined ? ` at ${action.effort}` : ""}, the first available recommendation`);
         } else {
           this.deps.clearModel();
           this.deps.log("[setup] the default model's provider was removed: there is no default model until one is picked");

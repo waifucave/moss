@@ -12,7 +12,7 @@
 //   (iii) the person removed the named model's provider in this run (`credential.remove`, a plugin's sign-out);
 //   (iv)  once per home: the named model is a family's older default at the effort the engine wrote with it, and the owner gave
 //         the family another (`MOVED_DEFAULTS`, 2026-12-23: Opus 5.5 to 5.6). A bot or session with a model of its own keeps it.
-// In (i) to (iii) the default becomes the one provider's recommended model, or none when there isn't exactly one provider.
+// In (i) to (iii) the default becomes the first recommendation in the setup guide's provider order, if any.
 // Otherwise a named model whose provider isn't seen stays on disk: the state says the default's provider isn't signed
 // in (not ready), turns are refused with the sentence that leads back, and once the credential is there again the
 // named model is simply the default again. A read that isn't complete honours a named model (it may be one whose
@@ -124,7 +124,7 @@ export interface DefaultAnswer {
   model?: string;
   /** Its effort: the settings' for a named one, the recommendation's for a computed one. */
   effort?: string;
-  /** `chosen`: the settings file names it; `computed`: the one provider's recommended model, not written yet. */
+  /** `chosen`: the settings file names it; `computed`: a provider's recommended model, not written yet. */
   source?: DefaultSource;
   /** A named model kept on disk whose provider a complete read didn't see (no `model` then). */
   signedOut?: string;
@@ -177,12 +177,13 @@ export function aloneDefault(provider: string): Recommendation | undefined {
   return own === undefined ? undefined : { model: own.model, ...(own.effort === undefined ? {} : { effort: own.effort }) };
 }
 
-/** The one provider's recommended model, or none. */
+/** Use SetupService.state's stable provider order, independent of the order sign-ins finish. */
 function computed(present: ReadonlySet<string>, recommend: (provider: string) => Recommendation | undefined): DefaultAnswer {
-  if (present.size !== 1) return {};
-  const only = [...present][0]!;
-  const rec = recommend(only) ?? aloneDefault(only);
-  return rec === undefined ? {} : { model: rec.model, source: "computed", ...(rec.effort !== undefined ? { effort: rec.effort } : {}) };
+  for (const id of [...present].sort()) {
+    const rec = recommend(id) ?? (present.size === 1 ? aloneDefault(id) : undefined);
+    if (rec) return { ...rec, source: "computed" };
+  }
+  return {};
 }
 
 /** The default now (see the header). `signedOut` names a named model kept on disk whose provider a complete read didn't
@@ -198,7 +199,7 @@ export function effectiveDefault(stored: string | undefined, present: ReadonlySe
 
 /** What the engine writes as the default after a read, or `undefined` to write nothing. `removed`: providers the
  *  person removed in this run (exception iii). Only a complete read writes; `clear` takes the named model away when
- *  its provider was removed and no single provider's recommendation replaces it. */
+ *  its provider was removed and no provider's recommendation replaces it. */
 export type SettleAction = { kind: "write"; model: string; effort?: string } | { kind: "clear" };
 
 export function settledDefault(stored: string | undefined, read: ProvidersRead, recommend: (provider: string) => Recommendation | undefined, removed: ReadonlySet<string> = new Set()): SettleAction | undefined {

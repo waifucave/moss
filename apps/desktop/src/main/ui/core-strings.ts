@@ -150,6 +150,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.local-stopped": "{provider} isn't running: start it, then check again.",
   "moss.core.welcome.check-again": "Check again",
   "moss.core.welcome.model-title": "Your default model",
+  "moss.core.welcome.model-picked": "New sessions use {model}. You can change it in Settings › Models.",
   "moss.core.welcome.model-intro": "Bots and new sessions use this model unless you pick another for them.",
   "moss.core.welcome.model-chosen": "MOSS Code will use {model} ({provider}).",
   "moss.core.welcome.model-pick": "You added more than one provider: pick the model MOSS Code uses by default.",
