@@ -405,16 +405,16 @@ describe("the helper's life", () => {
   }, 20_000); // its 2 waits are bounded at 5 s each by until: the test's own timeout must sit above them
 
   test("a computer that slept for longer than the check of the helper lasts: the helper still has its time to answer, and only that page's tab is lost", async () => {
-    const r = rig({ sendTimeoutMs: 100 });
+    const r = rig({ sendTimeoutMs: 100, probeMs: HEADLESS_TIMEOUTS.probe });
     const gone: Array<[string, string]> = [];
     r.pool.onTabGone((k, why) => gone.push([k, why]));
     const ok = await r.pool.createTab({ sessionId: "s1", url: "https://a.example/" });
     const other = await r.pool.createTab({ sessionId: "s2", url: "https://b.example/" });
     const stuck = await r.pool.createTab({ sessionId: "s1", url: "http://wedge.test/" });
     for (let i = 0; i < HEADLESS_WEDGED_AFTER_TIMEOUTS; i++) await failure(r.pool.send(stuck.tabKey, "Page.enable"));
-    // The check is on its way. Asleep: neither the helper nor the engine runs until long after the check's 300 ms.
+    // The check is on its way. Asleep: neither the helper nor the engine runs until the check's 3 s are over.
     process.kill(r.pool.pid!, "SIGSTOP");
-    Bun.sleepSync(2_500);
+    Bun.sleepSync(HEADLESS_TIMEOUTS.probe + 200);
     process.kill(r.pool.pid!, "SIGCONT");
     await until("a tab lost", () => gone.length > 0);
     expect({ gone, logs: r.logs.slice(-1) }).toEqual({ gone: [[stuck.tabKey, "crashed"]], logs: [expect.stringContaining("the browser itself still answers")] });

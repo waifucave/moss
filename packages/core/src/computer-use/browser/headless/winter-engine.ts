@@ -286,7 +286,7 @@ export class WinterHeadlessProcess {
       const stopTimer = afterRunning(timeoutMs, () => {
         this.pending.delete(cmdId);
         reject(new TransportError("timeout", `MOSS's headless browser did not answer ${op} in time`));
-      });
+      }, undefined, timeoutMs / 10);
       this.pending.set(cmdId, { op, resolve, reject, stopTimer });
       if (!this.child.write(line)) {
         stopTimer();
