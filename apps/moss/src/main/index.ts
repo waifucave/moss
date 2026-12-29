@@ -47,7 +47,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
-import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken, smallerCopy } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
@@ -987,12 +987,17 @@ function pickedPreview(image: Electron.NativeImage): string | undefined {
   return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
 }
 /** A pasted picture too large to send, made smaller: the long edge a model looks at it with. */
-function smallerPicture(bytes: Buffer): Buffer | undefined {
+function smallerPicture(bytes: Buffer, flat?: boolean): Buffer | undefined {
   const image = nativeImage.createFromBuffer(bytes);
   if (image.isEmpty()) return undefined;
   const { width, height } = image.getSize();
   const side = IMAGE_ATTACH_MAX_LONG_EDGE;
-  return (Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side })).toJPEG(85);
+  const sized = Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side });
+  return smallerCopy(bytes, {
+    seeThrough: () => { const px = sized.toBitmap(); for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) return true; return false; },
+    png: () => sized.toPNG(),
+    jpeg: () => sized.toJPEG(85),
+  }, flat);
 }
 const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 /** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
@@ -1212,7 +1217,7 @@ function wireBridge(): void {
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
-    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture);
+    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture, text);
     if (fitted === undefined) {
       if (alongside !== undefined) attachments.release([alongside]);
       return { ok: false, why: windowText("moss.bots.engine.imagesTooLarge") };

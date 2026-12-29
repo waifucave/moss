@@ -25,6 +25,7 @@ import { setLanguage, setTranslator } from "../src/strings";
 import { NOW, LAST_KNOWN, SAMPLE_PLANS, sampleRows } from "../src/fixtures";
 import { UsageTab } from "../src/ui/UsageTab";
 import { UsageView } from "../src/ui/UsageView";
+import { REREAD } from "../src/ui/data";
 import { UsageHostContext, UsageSection, UsageTabEntry } from "../src/ui/host";
 import manifest from "../moss.json" with { type: "json" };
 import * as client from "../client/index";
@@ -276,7 +277,7 @@ test("the page and the island's tab draw a window that is over and an app never 
 describe("the Usage section of Settings", () => {
   const use = (id: string, model: string, costUsd?: number) => ({ id, computer: "Studio", source: "moss" as const, provider: model.split("/")[0]!, model, at: NOW - 3_600_000, inputTokens: 1200, outputTokens: 300, ...(costUsd === undefined ? {} : { costUsd }) });
   const CLOUD = use("c:1", "moss-cloud/claude-haiku-5-5", 0);
-  const page = async (rows: ReturnType<typeof use>[], by: "source" | "model" = "model") => {
+  const page = async (rows: ReturnType<typeof use>[], by: "source" | "model" | "bot" = "model") => {
     const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by={by} />);
     await settle();
     const said = { hero: container.querySelector(".cl-usage__hero")?.textContent, totals: container.querySelector(".cl-usage__totals")?.textContent, costs: [...container.querySelectorAll(".cl-usage__table tbody td:nth-child(4)")].map((c) => c.textContent), all: container.textContent ?? "" };
@@ -354,6 +355,39 @@ describe("the Usage section of Settings", () => {
     expect(container.querySelector('.cl-usage__plan[data-stale="true"]')).toBeTruthy();
   });
 
+  test("a model without a price makes the sum a floor whatever it is grouped by", async () => {
+    const rows = [use("p:1", "anthropic/claude-sonnet-5-5", 0.5), use("u:1", "studio/text")];
+    for (const by of ["source", "model", "bot"] as const) {
+      const said = await page(rows, by);
+      expect([by, said.hero, said.all.includes("Some of it is not priced")]).toEqual([by, "$0.50", true]);
+    }
+  });
+
+  test("a page left open: a plan that starts anew is seen, and one read that fails takes nothing away", async () => {
+    const real = REREAD.ms;
+    REREAD.ms = 10;
+    try {
+      let at = NOW, broken = false;
+      const window = { ...SAMPLE_PLANS[0]!, usedPercent: 100, resetsAt: NOW + 5 * 60_000 };
+      const api = memoryUsage([use("p:1", "anthropic/claude-sonnet-5-5", 0.5)], []);
+      const plans = async () => { if (broken) throw new Error("not now"); return at < window.resetsAt ? { readings: [{ ...window, readAt: at }] } : { readings: [{ ...window, usedPercent: 0, readAt: at, resetsAt: at + 5 * HOUR }] }; };
+      const { container, unmount } = render(<UsageView api={{ ...api, plans }} now={() => at} timeZone="UTC" />);
+      const plan = () => container.querySelector(".cl-usage__plan")?.textContent;
+      await settle();
+      expect([plan()?.includes("Limit reached"), plan()?.includes("Resets in 5 min")]).toEqual([true, true]);
+      at += 4 * 60_000;
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+      expect(plan()).toContain("Resets in 1 min");
+      broken = true;
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+      expect(plan()).toContain("Resets in 1 min");
+      broken = false; at += 2 * 60_000;
+      await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+      expect(plan()).toContain("0% used");
+      unmount();
+    } finally { REREAD.ms = real; }
+  });
+
   test("a slow or failed month never shows the week's totals under 30 days", async () => {
     const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
     const month = Promise.withResolvers<UsageGroup[]>();
@@ -405,7 +439,8 @@ describe("the Usage section of Settings", () => {
       await settle();
       expect([...container.querySelectorAll(".cl-usage__day")].at(-1)!.getAttribute("aria-label")).toBe(words);
       expect(container.querySelector(".cl-usage__axis")!.lastElementChild!.textContent).toBe("Dec 25");
-      expect(asked).toEqual([["day", zone], ["source", undefined]]);
+      // (The models tell whether all of it had a price.)
+      expect(asked).toEqual([["day", zone], ["source", undefined], ["model", undefined]]);
       unmount();
     }
   });

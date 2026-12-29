@@ -83,6 +83,12 @@ func modelWords(_ said: String) -> String {
     return said
 }
 
+/// Why an environment doesn't keep a coding routine (`code-routines/service.ts`). Any other line stays as it is said.
+func routineWords(_ said: String) -> String {
+    if let m = said.wholeMatch(of: #/There is a routine named (.+) on (.+) already\./#) { return phoneText("There is a routine named {0} on {1} already.", String(m.1), String(m.2)) }
+    return phoneText(said)
+}
+
 public extension View {
     /// LocalizedStringKey literals read the same generated tables from the app bundle.
     /// Keep the view tree, active sheet and draft intact when changing languages.

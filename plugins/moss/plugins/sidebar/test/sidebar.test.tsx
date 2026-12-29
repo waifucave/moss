@@ -116,6 +116,10 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     const now = 1_000_000;
     expect(fullest([{ usedPercent: 99, resetsAt: now - 1 }, { usedPercent: 20 }, { usedPercent: 61, resetsAt: now + 1 }], now)).toEqual({ usedPercent: 61, resetsAt: now + 1 });
     expect(fullest([], now)).toBeUndefined();
+    // What everybody together uses isn't the person's.
+    expect(fullest([{ usedPercent: 81, window: "other:everyone, this month" }, { usedPercent: 20, window: "other@1440" }], now)?.usedPercent).toBe(20);
+    // A day of the week names one within the week alone.
+    expect(planLine({ usedPercent: 5, resetsAt: Date.UTC(2026, 11, 24, 12) }, Date.UTC(2026, 11, 3, 12))).toBe("5% · resets Dec 24");
     expect(planLine({ usedPercent: 60.6, resetsAt: now + 200_000_000 }, now)).toMatch(/^61% · resets \S+$/);
   });
 });
