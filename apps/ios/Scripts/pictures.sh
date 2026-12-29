@@ -1325,6 +1325,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${pad_tests[@]}" > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
+  grep -E "swift:[0-9]+: error:" "$DD/code-ipad.log" | cut -c1-400
   right_device "$DD/code-ipad.log" iPad
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
   alone "$PAD" "$SIM"

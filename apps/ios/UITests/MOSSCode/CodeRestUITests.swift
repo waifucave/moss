@@ -249,7 +249,10 @@ final class CodeRestUITests: XCTestCase {
         let width = app.textFields["Width"].firstMatch
         XCTAssertTrue(width.waitForExistence(timeout: 10))
         try shot("page-size-\(look)")
-        width.tap(); width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
+        // Behind its last digit: in the middle of the number the keys would leave some of it.
+        width.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
+        XCTAssertEqual(width.value as? String, "412", "the new width stands there")
         app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
         press("Fit"); says("Fit")
     }
