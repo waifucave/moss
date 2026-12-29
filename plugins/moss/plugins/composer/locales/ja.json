@@ -146,6 +146,7 @@
     "moss.composer.attachFileTooBig": "20 MBを超えるファイルは添付されませんでした。",
     "moss.composer.attachNoFolders": "フォルダは添付できません。中のファイルを添付するか、フォルダ名をメッセージに書いてください。",
     "moss.composer.attachUnread": "{name}は空か読み取れないため添付されませんでした。",
+    "moss.composer.sendRefusedArchived": "このセッションはアーカイブ済みです。先に「アーカイブ済み」で「元に戻す」を選んでください。",
     "moss.composer.sendRefusedGesture": "送信できませんでした。「送信」かEnterキーをもう一度押してください。",
     "moss.composer.sendRefusedStopped": "MOSSが起動していないため送信できませんでした。メッセージはここに残っています。",
     "moss.composer.sendRefused": "送信できませんでした。メッセージはここに残っています。",

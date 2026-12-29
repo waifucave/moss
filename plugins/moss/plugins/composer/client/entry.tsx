@@ -270,6 +270,8 @@ const shortTime = (at: number): string => {
  *  the composer's line for the app's reason. */
 function sendRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
+  // The desktop bridge adds a fixed prefix even when the window is in Japanese.
+  if (text.endsWith("the engine said: This session is archived. Restore it first.")) return S.sendRefusedArchived;
   const at = text.indexOf(S.engineSaid);
   const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
   return said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused;
