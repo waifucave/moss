@@ -1,5 +1,7 @@
-// An engine in a process of its own, for a test that is its app: `bun --preload test/preload.ts home-engine.ts <MOSS home> <user's home>`.
-// It says where it listens on its first line, gives every plugin's OK (the person's click), and stops when its stdin ends.
+// An engine in a process of its own, for a test that is its app: `bun --preload test/preload.ts home-engine.ts <MOSS home> <user's home> <stop file>`.
+// It says where it listens on its first line, gives every plugin's OK (the person's click), and stops once the stop file is
+// there (no stdin: on Windows an engine that waits on a pipe of its own can't name who connects to it).
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { catalogPointDecl } from "../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../src/auth/secret-store";
@@ -8,7 +10,7 @@ import { FakePluginRegistry } from "../../src/contracts/fakes/plugin-registry";
 import { startDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
 
-const [home, userHome] = process.argv.slice(2) as [string, string];
+const [home, userHome, stop] = process.argv.slice(2) as [string, string, string];
 const app = process.ppid;
 const net = new MemoryNetwork();
 const daemon = await startDaemon({
@@ -35,6 +37,6 @@ setInterval(() => {
   }
 }, 20);
 console.log(`listening ${JSON.stringify(daemon.socketPath)}`);
-for await (const _ of Bun.stdin.stream()) { /* until it ends */ }
+while (!existsSync(stop)) await Bun.sleep(50);
 await daemon.stop();
 process.exit(0);

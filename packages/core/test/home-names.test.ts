@@ -20,10 +20,10 @@ const win = process.platform === "win32";
 const NAMES = ["jo", "Jo Smith", "Zoë Müller", "山田 太郎", "Conor O'Brien", "Team [A] (1)", "R&D 100% x"];
 
 const made: string[] = [];
-let engine: Bun.Subprocess<"pipe", "pipe", "inherit"> | undefined;
+let engine: { process: Bun.Subprocess<"ignore", "pipe", "inherit">; stop: string } | undefined;
 afterEach(async () => {
-  engine?.stdin.end();
-  await engine?.exited;
+  if (engine !== undefined) writeFileSync(engine.stop, "");
+  await engine?.process.exited;
   engine = undefined;
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
@@ -141,9 +141,11 @@ test.each(NAMES)("an engine whose home is %s's: a plugin starts in it and answer
   writeFileSync(join(folder, "moss.json"), JSON.stringify({ manifest: 1, id: "tarot", name: "Tarot", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.js" }, capabilities: [] }));
   writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module" }));
   writeFileSync(join(folder, "host", "index.js"), "export const ui = { draw: async (args) => `the ${args.card}` };\n");
-  engine = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "preload.ts"), join(import.meta.dir, "helpers", "home-engine.ts"), home, user], { cwd: join(import.meta.dir, ".."), stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true });
+  const stop = join(user, "stop");
+  const started = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "preload.ts"), join(import.meta.dir, "helpers", "home-engine.ts"), home, user, stop], { cwd: join(import.meta.dir, ".."), stdin: "ignore", stdout: "pipe", stderr: "inherit", windowsHide: true });
+  engine = { process: started, stop };
   let said = "", at = "";
-  for await (const chunk of engine.stdout) {
+  for await (const chunk of started.stdout) {
     said += Buffer.from(chunk).toString();
     const line = /^listening (".*")$/m.exec(said);
     if (line !== null) { at = JSON.parse(line[1]!) as string; break; }
