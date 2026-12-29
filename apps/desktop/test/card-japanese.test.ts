@@ -10,6 +10,7 @@ import { CARD_FIELD_LABELS, pairWordsHtml, unlockEntryHtml } from "@waifucave/mo
 import * as moss from "../../moss/src/main/sealed-pages";
 import * as code from "../src/main/sealed-pages";
 import { BOT_SWITCHES, SWITCHES, cardSentence, cardWord } from "../../../packages/app-release/src/card-language";
+import { ADDS } from "../../../packages/core/src/registry/ok-words";
 import { ACTION_ASKS, LABELS, TOOLS_ASK } from "../../../packages/core/src/settings-list/change-words";
 import { changeSaid, confirmChange } from "../../../packages/core/src/settings-list/bot-tools";
 import { LEVEL_TITLES } from "../../../packages/core/src/settings-list/entries";
@@ -231,9 +232,22 @@ test("what stands for a name or a value in a sentence is never changed, and a se
   // Whoever asks is said first, then what for: the words for who asks never take the whole sentence.
   for (const [who, said] of [["The routine Morning", "ルーチン「Morning」"], ["The bot Fern", "ボット「Fern」"], ["Fern's agent", "Fernのエージェント"], ["Fern, at the task Post,", "Fern（タスク：Post）"], ["A session of yours", "あなたのセッション"]] as const)
     expect(cardSentence(`${who} wants to raise the approval level.`, "ja")).toStartWith(`${said}が確認を求めています：承認レベルを引き上げ`);
+  // The engine's own titles say more than a name, and a thing without a name it can say has the engine's words for it.
+  for (const [english, japanese] of [
+    ["Start Codex without a sandbox?", "サンドボックスなしでCodexを開始しますか？"], ["Start Codex, a version MOSS hasn't tested?", "MOSSで動作を確認していないバージョンのCodexを開始しますか？"], ["Start an untested Codex?", "動作を確認していないCodexを開始しますか？"],
+    ["Connect Safari to MOSS?", "SafariをMOSSに接続しますか？"], ["Fern wants to use add note from notes on Studio.", "Fernが確認を求めています：Studioでnotesのadd noteを使う。"],
+    ["Fern wants to add this device to your devices again.", "Fernが確認を求めています：このデバイスをもう一度デバイスに追加する。"], ["Fern wants to start Codex with Claude Opus, with your Anthropic key.", "Fernが確認を求めています：Claude OpusとあなたのAnthropicのキーでCodexを開始する。"],
+    ["Fern wants to turn on Weather, which adds tools, skills and a line in the island.", "Fernが確認を求めています：Weatherをオンにする（追加されるもの：ツール、スキル、アイランドの行）"],
+    ["Fern wants to change Fern: name to this device.", "Fernが確認を求めています：「Fern: name」を「this device」に変更する。"],
+  ] as const) expect(cardSentence(english, "ja")).toBe(japanese);
+  expect(cardSentence("Fern wants it to tidy the notes. It runs with Claude Opus, with your Anthropic key.", "ja", true)).toBe("Fernがエージェントに頼もうとしています：tidy the notes。Claude OpusとあなたのAnthropicのキーで実行します。");
   // What the asker wrote of its own call.
   expect(cardSentence("Fern wants to use the big brush.", "ja", true)).toBe("Fernが確認を求めています：use the big brush。");
   expect(cardSentence("use the big brush", "ja")).toBe("use the big brush");
+});
+
+test("everything a plugin can add has its Japanese on the card that turns it on", () => {
+  expect(Object.values(ADDS).filter((t) => /[a-z]{3}/.test(cardSentence(`This will turn on Weather, which adds ${t}.`, "ja").replace(/Weather|MOSS/g, "")))).toEqual([]);
 });
 
 test("the settings a card knows as on or off are the engine's own switches, no more and no fewer", () => {

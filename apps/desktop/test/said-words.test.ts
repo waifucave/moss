@@ -27,28 +27,46 @@ beforeAll(() => setWindowStrings({ lang: "ja", strings: {} }));
 afterAll(() => setWindowStrings({ lang: "en", strings: {} }));
 
 const plain = (text: string): string => (text.slice(0, 1).toLowerCase() + text.slice(1)).replace(/\{\w*\}/g, "{}").replace(/\.$/, "").trim();
-const MOST = 64;
-/** What a piece of code can say, a value in it as `{}`: each branch of a choice for itself. */
-function says(n: ts.Expression): string[] {
+const MOST = 64, JAPANESE = /[ぁ-んァ-ヶ一-龠]/;
+/** What a piece of code can say, a value in it as `{}`: each branch of a choice for itself. `whole`: only the texts it can really be, no choice left as a value. */
+function says(n: ts.Expression, whole = false): string[] {
   if (ts.isStringLiteralLike(n)) return [n.text];
-  if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return says(n.expression);
-  if (ts.isConditionalExpression(n)) return [...says(n.whenTrue), ...says(n.whenFalse)];
+  if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return says(n.expression, whole);
+  if (ts.isConditionalExpression(n)) return [...says(n.whenTrue, whole), ...says(n.whenFalse, whole)];
   if (ts.isBinaryExpression(n)) {
     const op = n.operatorToken.kind;
-    if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) return [...says(n.left), ...says(n.right)];
-    if (op === ts.SyntaxKind.PlusToken) return says(n.left).flatMap((a) => says(n.right).map((b) => a + b)).slice(0, MOST);
+    if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) return [...says(n.left, whole), ...says(n.right, whole)];
+    if (op === ts.SyntaxKind.PlusToken) return says(n.left, whole).flatMap((a) => says(n.right, whole).map((b) => a + b)).slice(0, MOST);
   }
   if (ts.isTemplateExpression(n)) return n.templateSpans.reduce<string[]>((all, span) => {
-    const of = ts.isStringLiteralLike(span.expression) || ts.isConditionalExpression(span.expression) || ts.isParenthesizedExpression(span.expression) || ts.isBinaryExpression(span.expression) ? [...new Set(["{}", ...says(span.expression)])] : ["{}"];
+    const of = ts.isStringLiteralLike(span.expression) || ts.isConditionalExpression(span.expression) || ts.isParenthesizedExpression(span.expression) || ts.isBinaryExpression(span.expression) ? [...new Set([...(whole ? [] : ["{}"]), ...says(span.expression, whole)])] : ["{}"];
     return all.flatMap((a) => of.map((b) => a + b + span.literal.text)).slice(0, MOST);
   }, [n.head.text]);
   return ["{}"];
 }
 
+/** The questions, the sentences and what is wanted, as the engine writes them for a card. */
+function forCards(file: ts.SourceFile): [text: string, line: number][] {
+  const out: [string, number][] = [];
+  const take = (n: ts.Expression): void => { for (const t of says(n, true)) if (/[a-z]{3}/i.test(t.replaceAll("{}", ""))) out.push([t, file.getLineAndCharacterOfPosition(n.getStart()).line + 1]); };
+  const visit = (n: ts.Node): void => {
+    // A question, wherever it is put together.
+    if ((ts.isTemplateExpression(n) || ts.isStringLiteralLike(n)) && says(n).some((t) => /^[A-Z{][^\n]{0,120}\?$/.test(t) && !/^[A-Z]{3,}\b/.test(t))) take(n);
+    if (ts.isPropertyAssignment(n)) {
+      const name = n.name.getText(file), beside = ts.isObjectLiteralExpression(n.parent) ? n.parent.properties.map((p) => p.name?.getText(file) ?? "") : [];
+      if (name === "says") take(ts.isStringLiteralLike(n.initializer) || ts.isTemplateExpression(n.initializer) ? n.initializer : ts.factory.createStringLiteral(""));
+      if (name === "does" || (name === "line" && beside.some((p) => ["title", "acts"].includes(p)))) take(n.initializer);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(file);
+  return out;
+}
+
 interface Refusal { text: string; code: string; at: string }
 /** Every sentence of the sources, and every refusal among them with its place. */
-function read(): { all: Set<string>; refusals: Refusal[] } {
-  const all = new Set<string>(), refusals: Refusal[] = [];
+function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
+  const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
   const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
   for (const g of globs) for (const path of new Glob(g).scanSync(root)) {
     if (/\/(tests?|fakes|testing|conformance|cowork)\/|\.test\.|locales/.test(path)) continue;
@@ -62,9 +80,10 @@ function read(): { all: Set<string>; refusals: Refusal[] } {
       ts.forEachChild(n, visit);
     };
     visit(file);
+    if (path.startsWith("packages/core/src/")) if (!/plugin-host\/own-tools|computers\/stdio-mcp/.test(path)) for (const [text, line] of forCards(file).filter(([t]) => !JAPANESE.test(t))) onCards.push({ text, code: "", at: `${path}:${line}` });
   }
   for (const g of ["plugins/*/moss.json", "plugins/moss/plugins/*/moss.json"]) for (const path of new Glob(g).scanSync(root)) JSON.parse(readFileSync(join(root, path), "utf8"), (_, v: unknown) => { if (typeof v === "string") all.add(plain(v)); return v; });
-  return { all, refusals };
+  return { all, refusals, cards: onCards };
 }
 const source = read();
 /** What the engine puts together from pieces, by the engine's own functions. */
@@ -109,7 +128,7 @@ const JOINED: ReadonlySet<string> = new Set([
   "Always: {} may use {} on {}, whatever it is given",
   "Always: {} may use {} from {}, whatever it is given",
   "Always: {} may use {} from {} on {}, whatever it is given",
-  "edit {} on {}",
+  "edit {} on {}", "turn on {}, which adds {}", "start {} with {}, with your {} key", "start {} with {} of {}, with a key of yours", "start {} with {}, with your {} key, on {}", "start {} with {} of {}, with a key of yours, on {}", "It runs with {}.", "It runs with {}, with your {} key.", "It runs with {} of {}, with a key of yours.",
   "delete this and everything in it{}",
   "request permission{}",
   "(asked as {})",
@@ -171,6 +190,14 @@ const NOT_FOR_A_PERSON: ReadonlySet<string> = new Set([
 ].map(plain));
 const written = (table: Readonly<Record<string, unknown>>, prefix: string): [string, string][] => Object.entries(table).flatMap(([k, v]) => (k.startsWith(prefix) && typeof v === "string" ? [[k, v] as [string, string]] : []));
 
+/** Questions and lines that no card draws, or that hold a value the engine puts together elsewhere. */
+const NOT_ON_A_CARD: ReadonlySet<string> = new Set([
+  "{} a routine?", "{} {}, which starts by itself", "{} a routine, which starts by itself", "start {}{}", "turn on {}{}", "run {}{}", "run this plugin{}", "run this command with {}", "send {} to this address", // Each of the values is a row of the table with its own words.
+  "The folder {} couldn't be made in your home. Is there a file of that name?", "What should change?",
+  "{} agents have started on this task. Go on with more?", "{}% of your plan's current window is used. Start more agents?", "This task has used about {} million tokens so far. Start more agents?", // A question in the conversation.
+  "A plugin on another environment may write this file on {}, replacing it whole. Allow it?", "A plugin on another environment may write this file on {}, replacing it whole, and make the folders on the way. Allow it?", // A tool's card: its `what` stays.
+].map(plain));
+
 test("both languages hold the same sentences, with the same names in them", () => {
   const ja: Readonly<Record<string, string>> = saidJa.strings;
   expect(Object.keys(ja).sort()).toEqual(Object.keys(said.strings).sort());
@@ -198,8 +225,16 @@ test("every sentence of a card with a name in it is still written that way in th
   const all = written(cards.strings, "moss.card.s.");
   expect(all.length).toBeGreaterThan(200);
   // Where it happens stands behind it, in a value of its own ("run a command" + " on Studio"); a routine's verb stands before it.
-  const act = (v: string): string => v.replace(/^\{\w+\} wants to /, "").replace(/ on \{\w+\}$/, "").replace(/^(?:edit|write|read) a file$/, "{a} a file").replace(/^(?:make|change|delete) a routine$/, "This coding session wants to {a} a routine{b}");
+  const act = (v: string): string => v.replace(/^\{\w+\} wants to /, "").replace(/,? on \{\w+\}$/, "").replace(/^(?:edit|write|read) a file$/, "{a} a file").replace(/^(?:make|change|delete) a routine$/, "This coding session wants to {a} a routine{b}");
   expect(all.filter(([, v]) => ![v, act(v), `${act(v)}{x}`].some(there)).map(([, v]) => v)).toEqual([]);
+});
+
+test("every question and sentence the engine writes for a card has a sentence of its own, never only a shorter one that happens to fit", () => {
+  const own = new Set(written(cards.strings, "moss.card.").map(([, v]) => plain(v)));
+  // "sign in" after "Fern " is "Fern wants to …" or a sentence that starts with who asks.
+  const standIn = new RegExp(`\\b(?:${written(cards.strings, "moss.card.f.").map(([, v]) => v).sort((a, b) => b.length - a.length).join("|")})\\b`, "gi");
+  const known = (text: string): boolean => [text, text.replace(/\{\}$/, ""), text.replace(standIn, "{}"), text.replace(standIn, "{}").replace(/\{\}$/, "")].some((t) => own.has(plain(t)) || own.has(plain(`${t}?`)) || own.has(plain(`{who} ${t}`)) || own.has(plain(`{who} wants to ${t}`)));
+  expect([...new Set(source.cards.filter((c) => !known(c.text) && !NOT_ON_A_CARD.has(plain(c.text))).map((c) => `${c.at} ${c.text}`))]).toEqual([]);
 });
 
 test("the settings list's own Japanese and the Plugins page's stand for sentences the engine and the manifests still have", () => {
@@ -210,7 +245,6 @@ test("the settings list's own Japanese and the Plugins page's stand for sentence
   expect([...list, ...known].filter(([k, v]) => k !== "moss.settings.list.noticesHelp" && !there(v) && !source.all.has(`{}: ${v}`)).map(([, v]) => v)).toEqual([]);
 });
 
-const JAPANESE = /[ぁ-んァ-ヶ一-龠]/;
 /** A sentence with a word for each value, as a window gets it. */
 const filled = (text: string): string => text.replace(/\{\}/g, "Fern");
 

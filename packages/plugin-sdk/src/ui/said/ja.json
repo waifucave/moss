@@ -1087,7 +1087,7 @@
     "moss.kit.said.theFileCouldntBeReadSo2": "ファイルを読み取れなかったため、ルールを表示していません。",
     "moss.kit.said.hasEndedAnswersFromNowOn": "{a}の提供が終了しました。これからは{b}が回答します。",
     "moss.kit.said.hasEndedItsProviderNamesNo": "{a}の提供が終了しました。後継モデルの案内がないため、MOSSが{b}を選びました。これからは{b}が回答します。",
-    "moss.kit.said.hasEnded": "{a}の提供が終了しました",
+    "moss.kit.said.hasEnded": "{a}は終了しました",
     "moss.kit.said.answersFromNowOn": "これからは{a}が回答します。",
     "moss.kit.said.itsProviderNamesNoSuccessorSo": "後継モデルの案内がないため、MOSSが{a}を選びました。これからは{a}が回答します。",
     "moss.kit.said.notConfirmed2": "未確認：{a}",

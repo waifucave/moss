@@ -9,10 +9,16 @@ import ja from "./locales/ja.json" with { type: "json" };
 const japanese = new Map<string, string>();
 /** What a setting is or would be, where that can only be the engine's own word. Apart from the labels: "Ask" or "On" can be a name anywhere else. */
 const values = new Map<string, string>();
+/** What a plugin adds, as the engine lists it on the card that turns it on. */
+const adds = new Map<string, string>();
+/** What the engine writes where a thing has no name it can say ("this device"). */
+const standIns = new Map<string, string>();
 /** What an app adds after a tool call's question, in its own words. */
 const notes = new Map<string, string>();
 for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
   if (key.startsWith("moss.card.s.") || key.startsWith("moss.card.a.")) continue;
+  if (key.startsWith("moss.card.p.")) { adds.set(en.strings[key], ja.strings[key]); continue; }
+  if (key.startsWith("moss.card.f.")) { standIns.set(en.strings[key], ja.strings[key]).set(en.strings[key].replace(/^./, (c) => c.toUpperCase()), ja.strings[key]); continue; }
   (key.startsWith("moss.card.v.") ? values : key.startsWith("moss.card.n.") ? notes : japanese).set(en.strings[key], ja.strings[key]);
 }
 const isJapanese = (language?: string): boolean => language !== undefined && /^ja(?:-|$)/i.test(language);
@@ -30,8 +36,10 @@ const asker = (who: string): string => {
   // The table takes a small first letter for a capital one; a name is written its own way.
   return found === undefined || !found.sure ? who : formatString(ja.strings[found.key], "ja", found.names);
 };
+/** "tools, skills and looks": each is one of the engine's own words, or the list stays as it is. */
+const added = (list: string): string => { const all = list.split(/, | and /); return all.every((t) => adds.has(t)) ? all.map((t) => adds.get(t)).join("、") : list; };
 /** The parts of a sentence that are the engine's own sentences again: what is wanted, and why. Every part but these and who asks is a name or a
- *  value: it is drawn as it came, since a card shows what will be saved. */
+ *  value: it is drawn as it came, since a card shows what will be saved; only the engine's own words for a thing without a name are said. */
 const AGAIN: ReadonlySet<string> = new Set(["does", "why"]);
 const said = (text: string, theirs: boolean, inside: boolean): string => {
   const fixed = japanese.get(text);
@@ -43,7 +51,7 @@ const said = (text: string, theirs: boolean, inside: boolean): string => {
   // A name with the sentence's own words in it can't be told from them: such a sentence stays as the engine wrote it. So does a line that is only
   // what somebody wants to do: that is known where a sentence says who wants it.
   if (found === undefined || !found.sure || (!inside && /^[a-z]/.test(en.strings[found.key]))) return text;
-  return endedAs(text, formatString(ja.strings[found.key], "ja", Object.fromEntries(Object.entries(found.names).map(([n, v]) => [n, n === "who" ? asker(v) : AGAIN.has(n) && !(theirs && n === "does") ? said(v, theirs, true) : v]))));
+  return endedAs(text, formatString(ja.strings[found.key], "ja", Object.fromEntries(Object.entries(found.names).map(([n, v]) => [n, n === "who" ? asker(v) : n === "adds" ? added(v) : AGAIN.has(n) && !(theirs && n === "does") ? said(v, theirs, true) : n === "setting" || n === "value" || theirs ? v : standIns.get(v) ?? v]))));
 };
 
 /** A sentence the engine wrote for a card, with the names in it as they are ("Fern wants to delete Morning for good."). `theirs`: what it wants to

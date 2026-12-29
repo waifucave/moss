@@ -289,8 +289,9 @@ const CARDED: ReadonlySet<Action> = new Set(["plugin.auth.signOut", "plugin.remo
 const NEIGHBOURS: ReadonlySet<Action> = new Set(["cli.path.set", "device.relay.set", "point.active.set", "plugin.index.add", "plugin.index.remove", "plugin.pin", "plugin.grant.remove", "plugin.dev.renew", "plugin.dev.remove", "signins.renewHere"]);
 const ok = (text: string) => ({ text, isError: false });
 const show = (v: unknown) => ok(JSON.stringify(v));
-/** The plugin a setting is of, the person's or one bot's own of it: a card names it, so its value isn't taken for one of MOSS's words. */
-const pluginOf = (id: string): { Plugin?: string } => { const m = /(?:^|\.)plugin:(.+)\.[^.]+$/.exec(id); return m === null ? {} : { Plugin: m[1]! }; };
+/** The plugin a setting is of, the person's or one bot's own of it: a card names it, so its value isn't taken for one of MOSS's words. (A plugin's id has no
+ *  dot; the name of its setting can have one.) */
+const pluginOf = (id: string): { Plugin?: string } => { const m = /(?:^|\.)plugin:([^.]+)\./.exec(id); return m === null ? {} : { Plugin: m[1]! }; };
 /** What a setting is and would be, in the words its control shows. */
 const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; title: string }[] }, to: SettingValue) => {
   const words = (v: unknown) => e.choices?.find((c) => c.value === v)?.title ?? said(v);
