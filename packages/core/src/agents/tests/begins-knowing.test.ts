@@ -79,7 +79,8 @@ describe("another program's agent", () => {
     expect(heard.indexOf("Your task is only this:")).toBeLessThan(heard.indexOf("Write the wood into the list."));
     await t.say(made, "And the legs?");
     await t.idle(made, 2);
-    expect(t.w.report("prompt").map((r) => String(r["text"])).at(-1)).toBe("And the legs?");
+    // The person's words reach it as they are, once. (The report on its first turn reaches the other session around then, before or after.)
+    expect(t.w.report("prompt").map((r) => String(r["text"])).filter((p) => p.includes("And the legs?"))).toEqual(["And the legs?"]);
     // The first one keeps its own, and hears what came of it.
     expect(readAgentRecord(t.w.mossHome, id)!.agentSessionId).toBe(sid);
     await waitFor(() => t.host.history(id).length > before || undefined, "the report");
