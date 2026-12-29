@@ -69,7 +69,10 @@ interface Known {
   failed?: string;
 }
 
-const WHERE = `MOSS shows them "Sign in" here; it is also in Settings, Keys and sign-ins. Tell them in a few words, and don't call it again before they have.`;
+const SHOWN = 'MOSS shows them "Sign in" here; it is also in';
+/** The same sentence where no card is raised: where they sign in, and nothing of one shown. */
+export const withoutCard = (sentence: string): string => sentence.replace(SHOWN, "They sign in under");
+const WHERE = `${SHOWN} Settings, Keys and sign-ins. Tell them in a few words, and don't call it again before they have.`;
 
 const keyOf = (pluginId: string, server: string): string => `${pluginId}\u0000${server}`;
 

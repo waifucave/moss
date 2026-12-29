@@ -40,6 +40,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
+import { withoutCard } from "../../agent/mcp/connector-sign-in";
 import { afterRunning, type WaitClock } from "../../clock/running-time";
 import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
 import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
@@ -524,7 +525,7 @@ export interface PluginMcpOptions {
   /** A remote server of a plugin's was listed: how it introduced itself (`plugin-host/connector-icons.ts` takes its icon from there). */
   onIntroduced?(at: { pluginId: string; server: string; info: unknown }): void;
   /** A call of a session's ran into it: the session is shown the sign-in (once; `connector-sign-in-card.ts`). */
-  onSignInNeeded?(at: { pluginId: string; server: string; as: Caller }): void;
+  onSignInNeeded?(at: { pluginId: string; server: string; as: Caller }): boolean | void;
   /** Why a `host` server can't work in this build, when it can't (its plugin needs `net.fetch`, which can't cross the
    *  plugin host yet: `NET_FETCH_CROSSES_PLUGIN_HOST`). Such a server is neither started nor listed nor waited for;
    *  the reason is logged once, here and in its plugin's own log (`pluginLog`, shown on its Settings page). */
@@ -2137,8 +2138,7 @@ export class PluginMcp {
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
     if (l.signIn !== undefined) {
-      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
-      throw new ContractError("refused", l.signIn);
+      throw new ContractError("refused", this.#showSignIn(l, l.signIn, as));
     }
     if (!allTools(l).some((t) => t.name === tool)) throw new ContractError("not_found", `the MCP server ${server} has no tool ${tool}`);
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
@@ -2180,8 +2180,7 @@ export class PluginMcp {
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
-      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
-      throw new ContractError("refused", signIn);
+      throw new ContractError("refused", this.#showSignIn(l, signIn, as));
     } finally {
       if (end !== undefined) { const all = this.#running.get(session!); all?.delete(end); if (all?.size === 0) this.#running.delete(session!); }
       running?.over();
@@ -2241,9 +2240,13 @@ export class PluginMcp {
     } catch (err) {
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
-      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
-      throw new ContractError("refused", signIn);
+      throw new ContractError("refused", this.#showSignIn(l, signIn, as));
     }
+  }
+
+  /** The caller's session is shown the sign-in; what the call then says, which promises a card only where one is there. */
+  #showSignIn(l: { plugin: string; name: string }, sentence: string, as: Caller): string {
+    return this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as }) === false ? withoutCard(sentence) : sentence;
   }
 
   /** One more request about a call of this session's that the server didn't answer at once (`connector-tasks.ts`). */

@@ -138,7 +138,7 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
   let note: () => string | undefined = () => undefined;
   mcp = new PluginMcp({
     tasks: () => tasks, registry, host: host.host, http, self: () => "Studio", log, signInNeeded: (id, server) => signIns.waits(id, server),
-    onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") cards.offer(as.sessionId, pluginId, server); },
+    onSignInNeeded: ({ pluginId, server, as }) => (as.kind === "session" ? cards.missed(as.sessionId, pluginId, server) : undefined),
   });
   ends.push(async () => { tasks.close(); mcp!.close(); doors.dispose(); await host.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   await mcp.refresh();
@@ -375,8 +375,11 @@ describe("the session's card", () => {
     const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
     await w.call().catch(() => undefined);
     await press(w, "later");
-    await w.call().catch(() => undefined);
+    const again = await w.call().then(() => "", (e: Error) => e.message);
     expect(w.broker.cards()).toHaveLength(0);
+    // With no card, the call doesn't say one is shown.
+    expect(again).toContain("They sign in under Settings, Keys and sign-ins.");
+    expect(again).not.toContain("MOSS shows them");
     expect(w.opened).toEqual([]);
     await w.signedIn();
     await until("signed in", async () => ((await w.auth.list(ID))[0]?.state === "signed-in" ? true : undefined));

@@ -2929,8 +2929,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     dropped: (id, name) => connectorCards.dropped(id, name),
   });
   oauthStoreForThisDaemon.onChange((account) => connectorSignIns.synced(account));
+  // When a turn nobody asked for last brought something up by itself (a proposed connector, its sign-in card): one a day, over every bot here.
+  const ownSuggested = join(mossHome, "run", "own-suggestion");
+  const lastOwn = {
+    get: () => { try { return Number(readFileSync(ownSuggested, "utf8")) || undefined; } catch { return undefined; } },
+    set: (at: number) => { try { mkdirSync(join(mossHome, "run"), { recursive: true }); writeFileSync(ownSuggested, String(at), { mode: 0o600 }); } catch { /* It may bring one up again sooner. */ } },
+  };
   const connectorCards = new ConnectorSignInCards({
     broker: () => offlineParts?.broker,
+    unasked: (id) => { const origin = offlineParts?.side()?.host.turnOrigin(id); return origin !== undefined && origin !== "user"; },
+    own: lastOwn,
     sessionOf: (id) => { const v = offlineParts?.side()?.host.get(id); return v === undefined ? undefined : v.bot === undefined ? {} : { bot: v.bot }; },
     waiting: (id, name) => { const site = connectorSignIns.siteOf(id, name); return site === undefined || connectorSignIns.waits(id, name) === undefined ? undefined : { name: pluginNameOf(id), site }; },
     signIn: async (session, id, name) => openPage(programOf(session), (await connectorSignIns.signIn(id, name)).authorizeUrl),
@@ -2940,7 +2948,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const pluginWaits = (session: string | undefined, pluginId: string, ask = false): string | undefined => {
     const wait = pluginMcp?.waitsFor(pluginId);
     if (wait === undefined) return undefined;
-    const card = ask && wait.why === "sign-in" && session !== undefined && connectorCards.offer(session, pluginId, wait.server);
+    const card = ask && wait.why === "sign-in" && session !== undefined && connectorCards.missed(session, pluginId, wait.server);
     // A key or a setting by the title the person reads on its page, where the plugin gives it one.
     const title = wait.why === "value" ? (partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[wait.name] as { title?: string | { en: string } } | undefined)?.title : undefined;
     return waitingLine(pluginNameOf(pluginId), wait.why === "value" && title !== undefined ? { ...wait, name: plainText(title) } : wait, card);
@@ -3238,6 +3246,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
    *  could exist, so it keeps the bare records hook. */
   const onSessionDeleted = (sessionId: string): void => {
     void mossDrivers.evict(sessionId);
+    connectorCards.sessionEnded(sessionId);
     mcpApps.detach(sessionId);
     onStoredSessionDeleted(sessionId);
     // ComputerV2: the session's automation worker ends with it, and the helper releases its targets.
@@ -5258,7 +5267,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // One browser tool where OpenSky runs: capabilities.list reports the Browser capability not live then.
     browserLink: computerUseRuntime.browserLink,
     // The session's wake triggers end before its agent tabs close (`ComputerUseRuntime.sessionArchived`).
-    onSessionArchived: (sid) => { void pluginHost?.preview?.ended(sid); computerUseRuntime.sessionArchived(sid); },
+    onSessionArchived: (sid) => { connectorCards.sessionEnded(sid); void pluginHost?.preview?.ended(sid); computerUseRuntime.sessionArchived(sid); },
     // A client's `session.interrupt` is the user's stop (the Mac's stop button, a terminal's Esc, the phone).
     onUserInterrupt: (sid) => dispatchChildren?.noteStop(sid, { kind: "user" }),
     connectorPermissions,
@@ -6035,17 +6044,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
     };
     const wishOf = (session: string, wish: { why: string; about?: string[] }) => { const bot = suggestHost()?.get(session)?.bot; return { by: wisher(session), session, ...(bot === undefined ? {} : { bot }), ...wish }; };
-    // When a turn nobody asked for last proposed something: one a day, over every bot here.
-    const ownSuggested = join(mossHome, "run", "own-suggestion");
     suggestions = new Suggestions({
       connectPart: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => partConnects!.card(plugin)); },
       setUp: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => setUpCards.card(plugin)); },
       said: (session) => lastSaid(suggestHost()?.history(session) ?? []),
       turn: (session) => { const h = suggestHost(), origin = h?.turnOrigin(session); return { side: h?.get(session)?.kind === "side-thread", own: origin !== undefined && origin !== "user" }; },
-      lastOwn: {
-        get: () => { try { return Number(readFileSync(ownSuggested, "utf8")) || undefined; } catch { return undefined; } },
-        set: (at) => { try { mkdirSync(join(mossHome, "run"), { recursive: true }); writeFileSync(ownSuggested, String(at), { mode: 0o600 }); } catch { /* It may propose again sooner. */ } },
-      },
+      lastOwn,
       tell: (session, text) => void suggestHost()?.deliver(session, { from: "notice", label: "Connected", text }).catch((err: unknown) => console.error(`[plugins] a conversation wasn't told of a connector: ${err instanceof Error ? err.message : String(err)}`)),
       sessions: {
         refusedSuggestions: (id) => suggestHost()?.refusedSuggestions(id) ?? [], refuseSuggestion: (id, key) => suggestHost()?.refuseSuggestion(id, key),
@@ -6263,7 +6267,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       awake: (id) => id === openskyPlugin && ownBrowser.on,
       kept: keptListings(mossHome, () => registryMacKey(contractSecrets), (line) => console.error(`[plugins] ${line}`)),
       onIntroduced: ({ pluginId, info }) => void connectorIcons?.introduced(pluginId, info),
-      onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") connectorCards.offer(as.sessionId, pluginId, server); },
+      onSignInNeeded: ({ pluginId, server, as }) => (as.kind === "session" ? connectorCards.missed(as.sessionId, pluginId, server) : undefined),
       // The plugin host's registry (the one it runs the plugins from; the same as `opened.registry` in production), as
       // the model plugins take it.
       registry: host.registry, host: host.host, self: thisComputer, log: (line) => console.error(`[plugins] ${line}`),
@@ -6459,7 +6463,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
-          if (e.type === "session_removed") { talks.sessionRemoved(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          if (e.type === "session_removed") { talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -6471,6 +6475,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (view.status === "idle") { appAccess.turnEnded(view.id); browserChoice.turnEnded(view.id); accessLink?.turnEnded(view.id); }
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          connectorCards.sessionEnded(view.id);
           appAccess.sessionEnded(view.id);
           screenLock.sessionEnded(view.id);
           browserChoice.sessionEnded(view.id);
