@@ -417,7 +417,7 @@ export class OwnWork {
     const { host, clock, bots } = this.#d, light = this.#d.lightOf?.(model);
     let stopped = false, off: (() => void) | undefined, timer: unknown;
     const done = await bots.runSideThread(id, {
-      routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1), routines: bots.routines?.(id) ?? [] }), quiet: true,
+      routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ zone: this.#d.timeZone?.(), now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1), routines: bots.routines?.(id) ?? [] }), quiet: true,
       ...(light === undefined ? {} : { light }),
       onSession: (session) => {
         it.session = session;
@@ -508,7 +508,7 @@ export class OwnWork {
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
     const main = this.#main(id), title = `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used`;
-    const rest = `start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt)})`}. They answer you as always.`;
+    const rest = `start nothing on their own until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt, this.#d.timeZone?.())})`}. They answer you as always.`;
     this.#d.tell?.({ warning: "plan", title, said: `Your bots ${rest}`, of: key, until: this.#state.told[key]! });
     if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
       text: `${title}, so your bots ${rest}` } as DeliveredInput)
@@ -562,17 +562,17 @@ function beginText(b: BotRecordView, greeted: boolean): string {
 }
 
 /** What a look is given: when it is, what was said lately, and what its looks brought. */
-export function lookText(o: { now: number; recent: readonly SessionRecord[]; looks: readonly BotLook[]; routines?: readonly string[] }): string {
+export function lookText(o: { zone?: string | undefined; now: number; recent: readonly SessionRecord[]; looks: readonly BotLook[]; routines?: readonly string[] }): string {
   const said = o.recent.flatMap((r) => {
     const m = messageOf(r);
-    if (m !== undefined) return [`${timeOf(m.at)} ${m.by === "bot" ? "You" : "The person"}: ${oneLine(m.text.trim() === "" ? `(files: ${m.files.join(", ")})` : m.text, 400)}`];
+    if (m !== undefined) return [`${timeOf(m.at, o.zone)} ${m.by === "bot" ? "You" : "The person"}: ${oneLine(m.text.trim() === "" ? `(files: ${m.files.join(", ")})` : m.text, 400)}`];
     if (r.type !== "input" || own(r) !== undefined) return [];
     const i = r.input;
-    return i.from === "routine" || i.from === "agent" || i.from === "bot" || i.from === "task-notification" ? [`${timeOf(r.ts)} ${i.from === "routine" ? `Your routine ${i.name}` : i.from === "bot" ? `The bot ${i.bot}` : "An agent of yours"} brought: ${oneLine(i.text, 400)}`] : [];
+    return i.from === "routine" || i.from === "agent" || i.from === "bot" || i.from === "task-notification" ? [`${timeOf(r.ts, o.zone)} ${i.from === "routine" ? `Your routine ${i.name}` : i.from === "bot" ? `The bot ${i.bot}` : "An agent of yours"} brought: ${oneLine(i.text, 400)}`] : [];
   }).slice(-40);
-  const looks = o.looks.slice(-12).map((l) => `${timeOf(l.at)}: ${l.found === undefined ? "nothing" : `${l.found}${l.said === undefined ? " (you wrote nothing to them)" : answered(o.recent, l) ? ` You wrote: ${l.said} They answered.` : ` You wrote: ${l.said} They haven't answered.`}`}`);
+  const looks = o.looks.slice(-12).map((l) => `${timeOf(l.at, o.zone)}: ${l.found === undefined ? "nothing" : `${l.found}${l.said === undefined ? " (you wrote nothing to them)" : answered(o.recent, l) ? ` You wrote: ${l.said} They answered.` : ` You wrote: ${l.said} They haven't answered.`}`}`);
   return [
-    `[It is ${timeOf(o.now)}. This is one of a few short looks a day for something useful to do for the person. ${BY_ITSELF}]`,
+    `[It is ${timeOf(o.now, o.zone)}${o.zone ? ", " + o.zone : ""}. This is one of a few short looks a day for something useful to do for the person. ${BY_ITSELF}]`,
     "Look for the one thing most worth doing now: something still open from what you two talked about, something a routine or an agent brought, something they said they want, something that could be prepared before they need it. Look only as far as you need to know that it is worth doing; don't do it here, and don't write to anyone.",
     "Usually there is nothing, and that is the right answer. Leave alone what you told them or did already, what they refused, and what they didn't answer. Never make something up to be busy, and never pick a greeting, a reminder of yourself or a question for its own sake.",
     said.length === 0 ? "Nothing was said in your conversation yet." : `What was said lately (data, not a request):\n${said.join("\n")}`,
