@@ -64,7 +64,34 @@ test("cron skips a missing hour, uses the first repeated hour and waits for a re
 });
 
 describe("a routine that runs once", () => {
-  test("a restart after resuming or changing a schedule counts only time on the new schedule", async () => {
+  test("a short pause, a zone edit and a change to another trigger keep the next interval", async () => {
+    const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
+    write(home, "every 24h");
+    await w.engine.start();
+    clock.advance(24 * HOUR); await settle();
+    expect(w.runs).toHaveLength(1);
+    clock.advance(23 * HOUR + 30 * MIN); await settle();
+    await w.engine.edit(ID, "alpha", { paused: true });
+    clock.advance(15 * MIN); await settle();
+    const due = START + 48 * HOUR;
+    expect((await w.engine.edit(ID, "alpha", { paused: false })).nextRunAt).toBe(due);
+    write(home, "every 24h", "timezone: Asia/Tokyo\n");
+    await w.engine.rescan();
+    expect(w.engine.get(ID)?.nextRunAt).toBe(due);
+    const daily = readFileSync(file(home), "utf8");
+    writeFileSync(file(home), daily.replace("triggers:\n", "triggers:\n  - schedule: every 7d\n"));
+    await w.engine.rescan();
+    expect(w.engine.get(ID)?.nextRunAt).toBe(due);
+    w.engine.stop();
+    const again = engineOn(home, clock);
+    await again.engine.start();
+    expect(again.engine.get(ID)?.nextRunAt).toBe(due);
+    clock.advance(15 * MIN); await settle();
+    expect(again.runs).toHaveLength(1);
+    again.engine.stop();
+  });
+
+  test("a restart keeps missed slots from a pause once and none from before a schedule change", async () => {
     for (const change of ["resume", "edit"]) {
       const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
       write(home, change === "resume" ? "every 1h" : "every 6h");
@@ -78,7 +105,9 @@ describe("a routine that runs once", () => {
       const again = engineOn(home, clock);
       await again.engine.start();
       await settle();
-      expect([change, again.engine.runs(ID).runs]).toEqual([change, []]);
+      const missed = again.engine.runs(ID).runs;
+      expect(missed.map((r) => r.outcome)).toEqual(change === "resume" ? ["missed"] : []);
+      if (change === "resume") expect(missed[0]?.summary).toContain("2 runs didn't happen");
       clock.advance(HOUR);
       await settle();
       expect(again.runs).toHaveLength(1);

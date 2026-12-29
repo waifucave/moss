@@ -97,6 +97,22 @@ test("after a missed reminder's notice the list and its detail still say that it
   engine.stop();
 });
 
+test("a slot that passed during a pause is skipped even within the grace, with one notice after resume", async () => {
+  const { engine, clock, told, ran, write, pass } = setup();
+  write("every 1h");
+  await engine.start();
+  await engine.edit(ID, BOT, { paused: true });
+  clock.stall(HOUR + MIN);
+  await engine.edit(ID, BOT, { paused: false });
+  await pass(TELL_MS);
+  expect(ran).toEqual([]);
+  expect(told).toEqual([expect.stringContaining("paused")]);
+  await engine.wake();
+  await pass(TELL_MS);
+  expect([ran.length, told.length]).toEqual([0, 1]);
+  engine.stop();
+});
+
 test("one-time reminders beyond the first notice stay due across restart, each told once", async () => {
   const { engine, boot, clock, told, write, pass } = setup();
   const ids = Array.from({ length: 31 }, (_, i) => `r_reminder${i}`);
