@@ -1,6 +1,8 @@
 package com.waifucave.moss.phone.vm
 
+import android.app.ActivityManager
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -82,7 +84,8 @@ class BoxPicture(val full: ByteArray, val small: ByteArray) {
 }
 
 /** Reads what was handed over from the app that has it, away from the screen's thread. What can't be read is `null`. */
-class HandedReader(private val resolver: ContentResolver) {
+class HandedReader(private val resolver: ContentResolver, /** The memory this phone has to spare, in bytes. */ private val spare: () -> Long = { Long.MAX_VALUE }) {
+    constructor(context: Context) : this(context.contentResolver, { spareMemory(context) })
     /** `size` below 0: that app doesn't say. */
     class About(val name: String, val size: Long, val picture: Boolean)
 
@@ -97,7 +100,8 @@ class HandedReader(private val resolver: ContentResolver) {
         About(clean(name) ?: clean(uri.lastPathSegment) ?: "File", size, resolver.getType(uri)?.startsWith("image/") == true)
     } ?: About("File", -1, false)
 
-    /** Drawn no larger than a message needs, the right way up; [whole]: one that is too heavy as it is keeps its pixels. `null` too when it is over [limit]. */
+    /** Drawn no larger than a message needs, the right way up; [whole]: one that is too heavy as it is keeps its pixels, or as
+     *  many as this phone has the memory for. `null` too when it is over [limit]. */
     suspend fun picture(uri: Uri, limit: Long, whole: Boolean = false): BoxPicture? {
         val data = bytes(uri, limit)?.takeIf { it.size <= limit } ?: return null
         return off {
@@ -105,8 +109,9 @@ class HandedReader(private val resolver: ContentResolver) {
             BitmapFactory.decodeByteArray(data, 0, data.size, size)
             val original = data.takeIf { it.size <= BoxPicture.MAX_BYTES && size.outMimeType in originalTypes }
             if (original == null && whole) try {
-                return@off decoded(data, size, maxOf(size.outWidth, size.outHeight))?.let(BoxPicture::whole)
-            } catch (_: OutOfMemoryError) { /* More pixels than this phone can hold at once: as any other picture. */ }
+                val by = roomy(size.outWidth, size.outHeight, spare())
+                if (maxOf(size.outWidth, size.outHeight) / by > BoxPicture.LONG_EDGE) return@off decoded(data, size, 0, by)?.let(BoxPicture::whole)
+            } catch (_: OutOfMemoryError) { /* More pixels than this phone can hold at once after all: as any other picture. */ }
             // When the original goes as it is, only decode enough pixels for the chip.
             val side = if (original != null) BoxPicture.THUMB else BoxPicture.LONG_EDGE
             decoded(data, size, side)?.let { BoxPicture.of(it, original) }
@@ -142,13 +147,13 @@ class HandedReader(private val resolver: ContentResolver) {
         }
     }
 
-    private fun decoded(data: ByteArray, size: BitmapFactory.Options, side: Int): Bitmap? {
+    private fun decoded(data: ByteArray, size: BitmapFactory.Options, side: Int, by: Int? = null): Bitmap? {
         if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            d.setTargetSampleSize(sample(info.size.width, info.size.height, side * 2))
+            d.setTargetSampleSize(by ?: sample(info.size.width, info.size.height, side * 2))
         }
         if (size.outWidth <= 0) return null
-        val options = BitmapFactory.Options().apply { inSampleSize = sample(size.outWidth, size.outHeight, side * 2) }
+        val options = BitmapFactory.Options().apply { inSampleSize = by ?: sample(size.outWidth, size.outHeight, side * 2) }
         val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size, options) ?: return null
         if (size.outMimeType != "image/jpeg") return bitmap
         val orientation = runCatching { data.inputStream().use {
@@ -174,6 +179,15 @@ class HandedReader(private val resolver: ContentResolver) {
 
     companion object {
         private val originalTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/bmp")
+        /** By how much a picture's sides are cut so that it takes no more than half of [spare]: a phone with less ends an app that asks for more. */
+        internal fun roomy(width: Int, height: Int, spare: Long): Int {
+            // Four bytes a pixel, and as much again where one is turned after it is read.
+            val each = if (Build.VERSION.SDK_INT >= 28) 4L else 8L
+            var by = 1
+            while ((width / by).toLong() * (height / by) * each > spare / 2 && by < 64) by *= 2
+            return by
+        }
+        private fun spareMemory(context: Context): Long = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.let { it.availMem - it.threshold }
         internal fun sample(width: Int, height: Int, longestSide: Int = 4096): Int {
             var by = 1
             while (maxOf(width, height) / by > longestSide) by *= 2

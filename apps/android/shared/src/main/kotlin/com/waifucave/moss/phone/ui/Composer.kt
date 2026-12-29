@@ -411,7 +411,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val photo = taking?.let { TakenPhoto.file(context, it) }
         taking = null
-        if (photo != null) scope.launch { try { if (taken) model.addPhoto(android.net.Uri.fromFile(photo), HandedReader(context.contentResolver)) } finally { photo.delete() } }
+        if (photo != null) scope.launch { try { if (taken) model.addPhoto(android.net.Uri.fromFile(photo), HandedReader(context)) } finally { photo.delete() } }
     }
     fun openCamera() {
         val name = TakenPhoto.name()
