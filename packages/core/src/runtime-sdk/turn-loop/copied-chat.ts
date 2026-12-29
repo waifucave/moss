@@ -63,7 +63,7 @@ export const copyWords = (name: string): string => [
  *  reads those out of the cache too: what it is, and that nobody is there, stands here alone. `computer`: where its shell and file tools begin. */
 export const aloneWords = (name: string, computer: string): string => [
   `[This is a run of your routine ${JSON.stringify(name)}, beside your conversation with the person. Nothing of that conversation is here: you know your instructions, your memory and what stands below.`,
-  `Only a question can go to the person, through your main conversation. You begin on ${computer}, whatever your conversation is attached to. Do what the routine says until it is done or really can't be.`,
+  `The person isn't here. Only a question can reach them through your main conversation. You begin on ${computer}, whatever your conversation is attached to. Do what the routine says until it is done or really can't be.`,
   `${ASK_FROM_BESIDE} End with your report, short and complete. That last text is all that reaches your conversation, where you decide what to tell them.]`,
 ].join(" ");
 /** What a run is told that was to know the conversation, where this environment doesn't have it. */
