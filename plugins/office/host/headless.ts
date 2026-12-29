@@ -185,8 +185,7 @@ export class Headless extends Desks<Copy> {
   #now = () => this.d.now?.() ?? Date.now();
 
   // What the tools call: each waits for its session's one before it.
-  // (`_` was whether a download might be asked for; the tools still pass it.)
-  open(app: OfficeApp, path: string, discard: boolean, _ = true, by = ""): Promise<string> { return this.inTurn(app.id, by, () => this.#open(app, path, discard, by)); }
+  open(app: OfficeApp, path: string, discard: boolean, by = ""): Promise<string> { return this.inTurn(app.id, by, () => this.#open(app, path, discard, by)); }
   execute(app: OfficeApp, command: string, params: unknown, path: unknown, by = "", author?: string): Promise<string> { return this.inTurn(app.id, by, () => this.#execute(app, command, params, path, by, author)); }
   inspect(app: OfficeApp, path: unknown, by = "", cells?: Record<string, unknown>): Promise<string> { return this.inTurn(app.id, by, () => this.#inspect(app, path, by, cells)); }
   commands(app: OfficeApp, search: string, path: unknown, by = ""): Promise<string> { return this.inTurn(app.id, by, () => this.#commands(app, search, path, by)); }

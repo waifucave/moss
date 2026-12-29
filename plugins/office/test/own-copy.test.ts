@@ -46,7 +46,7 @@ async function world(names: string[] = ["A", "B"]) {
   const frames = new Frames(), guards = new SaveGuards(), tmpRoot = mkdtempSync(join(root, "w-"));
   const headless = new Headless({ files, guards, run: program, tmpRoot, now: () => clock, program: async () => ({ path: "/p" }) });
   const as = (session: string) => async (tool: string, args: Record<string, unknown> = {}) => {
-    const d: ToolDeps = { frames, files, guards, headless, checkWaitMs: 0, downloads: { status: async () => ({ state: "absent", size: 1 }) }, caller: async () => session };
+    const d: ToolDeps = { frames, files, guards, headless, checkWaitMs: 0, caller: async () => session };
     const r = await runTool(d, tool, { app: "sheets", ...args });
     return `${r.isError === true ? "error: " : ""}${r.content.map((c) => (c.type === "text" ? c.text : "[picture]")).join("\n")}`;
   };

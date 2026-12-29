@@ -88,7 +88,7 @@ function setup(app: AppId, o: { missing?: boolean; files?: Record<string, Uint8A
   const guards = new SaveGuards();
   const headless = new Headless({ files, guards, program: moss.program, run: o.run ?? r.run, tmpRoot: o.tmpRoot ?? temp(), ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) });
   const frames = o.frames ?? new Frames();
-  const d: ToolDeps = { frames, files, guards, checkWaitMs: 0, downloads: { status: async () => { throw new Error("no download is asked about"); } }, headless };
+  const d: ToolDeps = { frames, files, guards, checkWaitMs: 0, headless };
   return { d, files, asked: moss.asked, ran: r.ran, headless, frames };
 }
 

@@ -138,6 +138,6 @@ export const mcp = {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
     }),
 };
