@@ -33,7 +33,7 @@ export const mainUsage = (version: string): string => `moss ${version} — comma
   settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment
   device key reset <moss|code|host>   let an app here whose answer key was lost register a new one
   plugin validate [<folder>] [--json] [--upgrade]   check a plugin folder
-  plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | dev | logs | new
+  plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | review | dev | logs | new
   bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>
   routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt>
     | routines delete <id> | routines enable <id> | routines disable <id>       legacy schedules (separate from Settings)
