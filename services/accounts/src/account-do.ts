@@ -7,8 +7,9 @@
 //   next sync; then its row is cut down to its id and the time (`revoked_ids`), which is all it takes to refuse the
 //   device's key if it ever tries to register again (its Supabase session may outlive the revoke: the project's refresh
 //   tokens don't end on their own).
-// * The other services that run hear of a revoke from here (`deletion.ts`): at once, then retried by the alarm until each confirms
-//   (`revoke_calls`), so a removed device is off everywhere whoever removed it, and whether or not that computer reached them itself.
+// * The other services that run hear of a revoke from here (`deletion.ts`): at once, then retried by the alarm until each confirms,
+//   for a month at most (`revoke_calls`), so a device of this list is off at each of them whoever removed it, and whether or not that computer reached
+//   them itself. (A phone is never on the list: `revoke` answers 404 for it and tells nobody.)
 // * A device leaves at sign-out (`leave`): its row goes, so it can register again at its next sign-in.
 // * The account's deletion (`deleteAccount`): every row here goes at once and a mark (`meta.deleting`) refuses every call
 //   of the account; the other services and the sign-in are told by `deletion.ts`, retried by the alarm until each
@@ -213,6 +214,11 @@ export class AccountDO extends DurableObject<Env> {
     const calls = due.filter((c) => {
       // A service that no longer runs has nothing to be told.
       if (!running.includes(c.service)) { done(c); return false; }
+      if (c.tries >= LIMITS.revokeTries) {
+        console.error(`accounts: ${c.service} never confirmed a removed device`);
+        done(c);
+        return false;
+      }
       // The next try stands before the call goes out: the object can go away during it.
       this.sql.exec("UPDATE revoke_calls SET tries = tries + 1, next = ? WHERE device = ? AND service = ?", now + (c.tries === 0 ? LIMITS.revokeFirstRetryMs : retryDelayMs(c.tries - 1)), c.device, c.service);
       return true;

@@ -33,6 +33,9 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
   const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
 
   const schedule = specOf(time);
+  // Something typed and not kept: the window stays for it through Escape and a press beside it, as Settings does. Its cross and Cancel still close it.
+  const typed = name !== (r?.name ?? "") || told !== (opened?.instructions ?? "") || (time.every === "own" && schedule !== specOf(timeOf(r?.schedule ?? "0 9 * * 1-5")));
+  const leave = () => { if (!busy && !typed) onClose(); };
   const ready = name.trim() !== "" && told.trim() !== "" && schedule !== "" && !busy && cloning === "" && (r !== undefined || (root !== undefined && agentOk && pick !== undefined));
   const save = () => {
     if (!ready) return;
@@ -57,8 +60,8 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
   const place = root !== undefined ? { name: root.folder.name, environment: root.environment } : r !== undefined ? placeOf(r.root) : undefined;
 
   return (
-    <Over onAside={() => { if (!busy) onClose(); }}>
-      <WindowOver title={r === undefined ? S.newRoutine : S.editRoutine} closeLabel={S.close} className="cv-project" onSubmit={save} onClose={() => { if (!busy) onClose(); }}
+    <Over onAside={leave}>
+      <WindowOver title={r === undefined ? S.newRoutine : S.editRoutine} closeLabel={S.close} className="cv-project" onSubmit={save} onClose={() => { if (!busy) onClose(); }} onEscape={leave}
         foot={<>
           <StartPills at={at} busy={busy} />
           <span className="cv-start__push" />

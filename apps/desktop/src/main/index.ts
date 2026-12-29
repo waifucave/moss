@@ -119,7 +119,7 @@ import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs }
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_POLL_MS, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
@@ -1205,7 +1205,7 @@ async function ready(): Promise<void> {
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
       // More pictures than its one call carries go as files do, each on its own.
-      if ((files.length > 0 || images.length > 4) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      if ((files.length > 0 || !fitsOneCall(images)) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { attachDmg, attachedImages, BUSY_WAITS, createDmg, detachDmg, detachLeftover, diskImageState, diskutilAttachCommand, hdiutilAttachCommand, mountDmg, runWhileBusy, spawnRunner, unmountDmg, whileBusy, whileBusyCommand, type Runner } from "./disk-image";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 
@@ -95,6 +95,37 @@ describe("mounting a dmg (scripts/release/disk-image.ts)", () => {
       expect(unmountDmg("/var/w/m", run, { force: true, ...(image === undefined ? {} : { image }) }, () => now, gone)).toEqual({ ok: true, why: "", tries: 1 });
       expect(asked).toEqual(["diskutil eject /var/w/m", "hdiutil detach /var/w/m -force", "hdiutil detach /dev/disk4 -force"]);
     }
+  });
+
+  test.skipIf(process.platform === "win32")("the image and the mount point are the same by whatever path they are given: through a link, relative, or with the image's file gone", () => {
+    const work = realpathSync(mkdtempSync(join(tmpdir(), "moss-disk-image-paths-"))), dist = join(work, "dist"), link = join(work, "link");
+    try {
+      mkdirSync(join(dist, "m"), { recursive: true });
+      writeFileSync(join(dist, "a.dmg"), "x");
+      symlinkSync(dist, link);
+      symlinkSync(join(dist, "a.dmg"), join(work, "latest.dmg"));
+      /** What letting go asks for when the eject only takes the volume away. */
+      const letGo = (mountpoint: string, image?: string, named = join(dist, "a.dmg")) => {
+        const asked: string[] = [];
+        let now = table(entry(named, "/dev/disk4", join(dist, "m")), entry(join(dist, "other.dmg"), "/dev/disk6"));
+        const run: Runner = (cmd) => {
+          asked.push(cmd.slice(0, 3).join(" "));
+          if (cmd[1] === "eject") { now = now.replace(`Apple_HFS\t${join(dist, "m")}`, "Apple_HFS\t"); return { ok: true, why: "" }; }
+          now = table();
+          return { ok: true, why: "" };
+        };
+        return [unmountDmg(mountpoint, run, image === undefined ? {} : { image }, () => now).ok, asked.at(-1)];
+      };
+      const done = [true, "hdiutil detach /dev/disk4"];
+      for (const image of [join(link, "a.dmg"), relative(process.cwd(), join(dist, "a.dmg")), join(work, "latest.dmg")]) expect([image, letGo(join(dist, "m"), image)]).toEqual([image, done]);
+      for (const at of [join(link, "m"), relative(process.cwd(), join(dist, "m"))]) expect([at, letGo(at)]).toEqual([at, done]);
+      expect(letGo(join(dist, "m"), join(dist, "a.dmg"), join(link, "a.dmg"))).toEqual(done);
+      // Another image of the machine is another, whatever its name.
+      expect(letGo(join(dist, "m"), join(dist, "other.dmg"))[1]).toBe("hdiutil detach /dev/disk6");
+      expect(letGo(join(dist, "m"), join(work, "a.dmg"))[1]).toStartWith("diskutil eject");
+      rmSync(join(dist, "a.dmg"));
+      expect(letGo(join(dist, "m"), join(link, "a.dmg"))).toEqual(done);
+    } finally { rmSync(work, { recursive: true, force: true }); }
   });
 
   test("an image that stays attached is said, one that went by itself meanwhile is done, and one mounted elsewhere is left alone", () => {

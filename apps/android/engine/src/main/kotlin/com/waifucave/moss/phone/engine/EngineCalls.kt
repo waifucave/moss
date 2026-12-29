@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phonecore.CoreException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
@@ -290,6 +292,23 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         clean(requireNotNull(call("coding.get", p("project" to project, "note" to name))["text"].str()))
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
         check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
+    }
+    override suspend fun pointAt(tab: String, on: String?): PageReading {
+        val o = call("browser.point", p("id" to tab, "computer" to on))
+        fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)
+        val width = number(o["width"]); val height = number(o["height"])
+        require(width > 0 && height > 0)
+        return PageReading(clean(o["title"].str().orEmpty()), clean(o["url"].str().orEmpty()), width, height,
+            o["parts"].arr().map { PagePart(PageArea(number(it["x"]), number(it["y"]), number(it["width"]), number(it["height"])), it["kind"].str().orEmpty(), clean(it["name"].str().orEmpty())) },
+            java.util.Base64.getDecoder().decode(requireNotNull(o["picture"]["data"].str())))
+    }
+    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords {
+        val what = when (of) { is PageChoice.Part -> JsonPrimitive(of.index); is PageChoice.Marked -> p("x" to of.at.x, "y" to of.at.y, "width" to of.at.width, "height" to of.at.height) }
+        val o = call("browser.point", p("id" to tab, "of" to what, "computer" to on))
+        return PartWords(requireNotNull(o["words"].str()), o["place"].str().orEmpty())
+    }
+    override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) {
+        check(call("browser.device", p("id" to tab, "stream" to stream, "device" to device?.let { p("kind" to it.kind.name, "width" to it.width, "height" to it.height) }, "computer" to on))["ok"].bool() == true)
     }
     private fun routineOf(o: JsonElement?) = CodingRoutine(requireNotNull(o["id"].str()), clean(requireNotNull(o["computer"].str())),
         clean(o["name"].str().orEmpty()), clean(o["schedule"].str().orEmpty()), clean(o["root"].str().orEmpty()),
@@ -728,8 +747,13 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
 
     suspend fun saveFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
-        val o = call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
-            "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
+        val o = try {
+            call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
+                "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
+        // It may still wait for the person's answer to a card there, and be written after it.
+        catch (_: CoreException.Timeout) { return FileSaved.Unanswered }
         return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
             else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
     }

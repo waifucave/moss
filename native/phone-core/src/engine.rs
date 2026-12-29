@@ -3541,8 +3541,10 @@ pub const PRIVATE_CALLS: [&str; 4] = ["secret.submit", "secret.save", "plugin.au
 
 /// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
 /// How long a call may take: the app's own time, and longer where the engine first asks a plugin whether what starts a routine can work,
-/// which it gives two minutes. 0: no end.
+/// which it gives two minutes. A file saved into a folder on another environment may wait there for the person's answer to a card, which the
+/// engine gives ten minutes. 0: no end.
 pub fn patience_ms(method: &str, params: &Value, usual: u64) -> u64 {
+    if method == "session.saveFile" { return if usual > 0 { usual.max(630_000) } else { usual } }
     let trigger = match method { "routine.edit" => "/patch/trigger", "routine.create" => "/trigger", _ => return usual };
     if usual > 0 && params.pointer(trigger).is_some() { usual.max(130_000) } else { usual }
 }

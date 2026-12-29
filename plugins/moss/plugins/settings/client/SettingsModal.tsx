@@ -347,7 +347,7 @@ export function RenameField({ name, onKeep, onCancel }: { name: string; onKeep: 
   const [draft, setDraft] = useState(name);
   const ready = draft.trim() !== "";
   return (
-    <form className="cl-settings__control" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (draft.trim() !== name) onKeep(draft.trim()); else onCancel(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <form className="cl-settings__control" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (draft.trim() !== name) onKeep(draft.trim()); else onCancel(); }} onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.stopPropagation(); onCancel(); } }}>
       <input className="cl-settings__input" autoFocus {...unsaved(draft !== name)} aria-label={S.renameFor(name)} maxLength={63} value={draft} spellCheck={false} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
       <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
       <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>
@@ -1075,7 +1075,7 @@ export function SettingsModal(input: SettingsModalProps) {
         <PageBoundary key={section}>
           {shard !== undefined ? (
             <div ref={editor} role="group" aria-label={S.shard} onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
+              if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.stopPropagation();
               if (!e.currentTarget.querySelector("fieldset:disabled")) setEditing(false);
             }}>

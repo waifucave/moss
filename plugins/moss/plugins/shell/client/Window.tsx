@@ -231,7 +231,7 @@ function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside:
   });
   useEffect(() => {
     const onDocKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || close.current === undefined) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || close.current === undefined) return;
       if (e.target instanceof Node && layer.current?.contains(e.target)) return;
       e.preventDefault();
       close.current();
@@ -242,7 +242,7 @@ function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside:
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The dialog handled it itself (an inner menu closing, say).
     if (e.defaultPrevented) return;
-    if (e.key === "Escape" && close.current) {
+    if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && close.current) {
       e.preventDefault();
       close.current();
       return;

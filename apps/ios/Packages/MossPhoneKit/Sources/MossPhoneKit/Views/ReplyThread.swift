@@ -222,13 +222,13 @@ struct ThreadOver: View {
     private func waysBack() -> [String: CGFloat] {
         let all = model.messages.map(\.id), page = UIScreen.main.bounds.height, chat = model.flight.places
         let firstSeen = all.firstIndex { chat[$0]?.frame != nil } ?? all.endIndex
-        return Dictionary(uniqueKeysWithValues: messages.compactMap { m in
+        return Dictionary(messages.compactMap { m in
             guard let to = seats.places[m.id]?.frame else { return nil }
             let above = -to.height - 24, below = page + 24
             // One the chat doesn't draw is far away: it comes from beyond the edge it is behind.
             let from = chat[m.id]?.frame?.minY ?? ((all.firstIndex(of: m.id) ?? 0) < firstSeen ? above : below)
             return (m.id, min(max(from, above), below) - to.minY)
-        })
+        }, uniquingKeysWith: { a, _ in a })
     }
     /// How far down the page's soft edge reaches, from the top of the screen, where the scroll begins.
     static let edge: CGFloat = 142

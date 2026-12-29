@@ -22,13 +22,14 @@ export type Begun =
   | { ok: true }
   | { ok: false; why: "used" }
   | { ok: false; why: "busy"; retrySeconds: number }
-  | { ok: false; why: "deleted" };
+  | { ok: false; why: "deleted" }
+  | { ok: false; why: "removed" };
 
 /** What one answer cost. `measured`: the upstream said what it read. Otherwise the input is reckoned at full price, and an account whose earlier answers show how much of
  *  its input is usually read already is counted at that. */
 export interface Spent { measured: boolean; inputTokens: number; inputCost: number; outputCost: number }
 
-/** After the account is deleted, how long the mark that refuses its last tokens is kept (as the push service's). */
+/** After the account is deleted, how long the mark that refuses its last tokens is kept (as the push service's); the same for a removed device. */
 export const ERASED_KEEP_MS = 24 * 3600_000 + 10 * 60_000;
 const DAY = 86_400_000;
 
@@ -43,6 +44,7 @@ export class AccountUseDO extends DurableObject<Env> {
 
   private migrate(): void {
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID");
     if (this.sql.exec("SELECT 1 AS x FROM meta WHERE k = 'schema'").toArray().length > 0) return;
     // Frozen at the first deploy: any later change needs a new schema version and a step that migrates to it.
     this.sql.exec(`
@@ -70,8 +72,10 @@ export class AccountUseDO extends DurableObject<Env> {
     }
   }
 
-  async begin(id: string, amount: number, midTurn: boolean, l: AccountLimits, now: number): Promise<Begun> {
+  /** `device`: whose token asks. */
+  async begin(id: string, amount: number, midTurn: boolean, l: AccountLimits, now: number, device?: string): Promise<Begun> {
     if (this.meta("erased") !== undefined) return { ok: false, why: "deleted" };
+    if (device !== undefined && this.isRemoved(device)) return { ok: false, why: "removed" };
     this.endLost(now, l.lostMs);
     const day = dayOf(now), used = this.spent(day);
     const limit = l.share + (midTurn ? l.grace : 0);
@@ -108,17 +112,29 @@ export class AccountUseDO extends DurableObject<Env> {
     return first;
   }
 
-  /** What was used today; null for an account that was deleted. */
-  async today(now: number, lostMs: number): Promise<number | null> {
-    if (this.meta("erased") !== undefined) return null;
+  /** What was used today; or why that isn't said: the account was deleted, or `device`, whose token asks, was removed. */
+  async today(now: number, lostMs: number, device?: string): Promise<number | "deleted" | "removed"> {
+    if (this.meta("erased") !== undefined) return "deleted";
+    if (device !== undefined && this.isRemoved(device)) return "removed";
     this.endLost(now, lostMs);
     return this.spent(dayOf(now)) ?? 0;
+  }
+
+  private isRemoved(device: string): boolean {
+    return this.sql.exec("SELECT 1 AS x FROM removed WHERE id = ?", device).toArray().length > 0;
+  }
+
+  /** A device the person removed (the account service's revoke token for it alone): its id is kept until the last token it may hold has ended, and refused. */
+  async remove(device: string, now: number): Promise<void> {
+    if (this.meta("erased") !== undefined) return;
+    this.sql.exec("INSERT INTO removed (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at", device, now);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + DAY);
   }
 
   /** The account's deletion (the account service's erase token alone): every amount goes, and a mark refuses the account's last tokens until they have ended. */
   async erase(now: number): Promise<void> {
     if (this.meta("erased") !== undefined) return;
-    for (const table of ["days", "holds", "starts"]) this.sql.exec(`DELETE FROM ${table}`);
+    for (const table of ["days", "holds", "starts", "removed"]) this.sql.exec(`DELETE FROM ${table}`);
     this.sql.exec("DELETE FROM meta WHERE k = 'rate'");
     this.sql.exec("INSERT INTO meta (k, v) VALUES ('erased', ?)", String(now));
     await this.ctx.storage.setAlarm(now + ERASED_KEEP_MS);
@@ -131,7 +147,8 @@ export class AccountUseDO extends DurableObject<Env> {
     if (erased === undefined) {
       this.endLost(now, DAY);
       this.sql.exec("DELETE FROM days WHERE day <= ?", dayOf(now - keepDays(this.env) * DAY));
-      if (this.sql.exec("SELECT 1 AS x FROM days UNION ALL SELECT 1 FROM holds LIMIT 1").toArray().length > 0) return void (await this.ctx.storage.setAlarm(now + DAY));
+      this.sql.exec("DELETE FROM removed WHERE at <= ?", now - ERASED_KEEP_MS);
+      if (this.sql.exec("SELECT 1 AS x FROM days UNION ALL SELECT 1 FROM holds UNION ALL SELECT 1 FROM removed LIMIT 1").toArray().length > 0) return void (await this.ctx.storage.setAlarm(now + DAY));
     }
     await this.ctx.storage.deleteAll();
     this.migrate();

@@ -19,7 +19,13 @@ public enum FetchedFiles {
     /// A file's name as one of a folder's: an engine's words never make a path.
     static func safe(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" || $0 == ":" || $0 == "\0" }).last.map(String.init) ?? ""
-        return last.isEmpty || last.allSatisfy({ $0 == "." }) ? "file" : String(last.suffix(180))
+        if last.isEmpty || last.allSatisfy({ $0 == "." }) { return "file" }
+        // A folder here takes 255 bytes of a name, and one letter can be three: the end of the stem goes, never the ending.
+        let kind = (last as NSString).pathExtension
+        let ending = kind.isEmpty || kind.utf8.count > 20 ? "" : "." + kind
+        var stem = String(last.dropLast(ending.count))
+        while !stem.isEmpty, stem.utf8.count + ending.utf8.count > 200 { stem.removeLast() }
+        return stem + ending
     }
     private static func place(_ id: String) -> URL { folder.appendingPathComponent(safe(id), isDirectory: true) }
     private static let part = "part"

@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import CoreVideo
+import os
 import OSLog
 import UIKit
 import VideoToolbox
@@ -54,8 +55,12 @@ final class H264TabDecoder: @unchecked Sendable {
     private var format: CMVideoFormatDescription?
     private var sps: Data?
     private var pps: Data?
-    /// The next frame must be a keyframe: at the start, and after any frame that was dropped.
-    private(set) var needsKey = true
+    /// The next frame must be a keyframe: at the start, after any frame that was dropped, and once a new session was asked for.
+    var needsKey: Bool { waitsForKey || anew.withLock { $0 } }
+    private var waitsForKey = true
+    /// `reset` comes from the main thread while a picture is decoded on another. The session is let go by the decoding side alone: two that let it go at
+    /// once release it twice, which ends the app.
+    private let anew = OSAllocatedUnfairLock(initialState: false)
 
     /// What the decoder is asked for. The display layer draws only pictures that lie in an IOSurface (AVSampleBufferDisplayLayer.h), so they are asked for by
     /// name: a decoder that isn't told may give plain memory, which is taken, counted and never seen.
@@ -70,6 +75,7 @@ final class H264TabDecoder: @unchecked Sendable {
         var newSPS: Data?, newPPS: Data?
         var pictures: [Data] = []
         var idr = false
+        if anew.withLock({ asked in defer { asked = false }; return asked }) { dropSession() }
         for n in AnnexB.nalUnits(annexB) {
             switch AnnexB.type(n) {
             case 7: newSPS = n
@@ -82,12 +88,12 @@ final class H264TabDecoder: @unchecked Sendable {
         if let s = newSPS, let p = newPPS, session == nil || s != sps || p != pps {
             rebuild(sps: s, pps: p)
         }
-        if needsKey {
+        if waitsForKey {
             // Waits for a keyframe the decoder has its parameter sets for.
             guard key || idr, session != nil else { return nil }
         }
         guard let session, let format, !pictures.isEmpty, let sample = Self.sample(avcc: AnnexB.avcc(pictures), format: format, timestampUs: timestampUs) else {
-            needsKey = true
+            waitsForKey = true
             return nil
         }
         let image = await Self.decode(sample, in: session)
@@ -96,7 +102,7 @@ final class H264TabDecoder: @unchecked Sendable {
             // let go, so the next keyframe builds a new one even when its parameter sets are the same.
             dropSession()
         } else {
-            needsKey = false
+            waitsForKey = false
         }
         return image
     }
@@ -105,19 +111,19 @@ final class H264TabDecoder: @unchecked Sendable {
     private func dropSession() {
         if let s = session { VTDecompressionSessionInvalidate(s) }
         session = nil; format = nil
-        needsKey = true
+        waitsForKey = true
     }
 
     /// The app came back to the front: the session may have been invalidated while away. A new one is built at the next
     /// keyframe.
-    func reset() { dropSession() }
+    func reset() { anew.withLock { $0 = true } }
 
     /// For tests: invalidates the session as the system does in the background.
     func invalidateSessionForTest() { if let s = session { VTDecompressionSessionInvalidate(s) } }
 
     private func rebuild(sps: Data, pps: Data) {
         if let s = session { VTDecompressionSessionInvalidate(s) }
-        session = nil; format = nil; needsKey = true
+        session = nil; format = nil; waitsForKey = true
         self.sps = sps; self.pps = pps
         var desc: CMVideoFormatDescription?
         let made: OSStatus = sps.withUnsafeBytes { (sb: UnsafeRawBufferPointer) -> OSStatus in

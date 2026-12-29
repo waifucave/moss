@@ -141,6 +141,7 @@
 "Add %lld, %@" = "%1$lld、%2$@を追加";
 "Add %lld, %lld" = "%1$lld、%2$lldを追加";
 "Added" = "追加";
+"Added to your message." = "メッセージに追加しました。";
 "Additional folders" = "追加のフォルダ";
 "Address" = "アドレス";
 "Advanced" = "詳細設定";
@@ -499,6 +500,7 @@
 "Choose a different AWS Region or change where Claude runs." = "別の AWS リージョンを選ぶか、Claude の実行場所を変更してください。";
 "Choose a folder" = "フォルダを選択";
 "Choose a folder instead" = "代わりにフォルダを選択";
+"Choose a part of the page, or drag over an area. It goes into your message." = "ページの一部を選ぶか、ドラッグして範囲を指定してください。メッセージに追加されます。";
 "Choose a recent folder or enter a path relative to your home folder." = "最近のフォルダを選ぶか、ホームフォルダからの相対パスを入力してください。";
 "Choose a session" = "セッションを選択";
 "Choose an icon" = "アイコンを選択";
@@ -647,6 +649,7 @@
 "Cost" = "費用";
 "Cost per day" = "日別の費用";
 "Couldn't change the mode." = "モードを変更できませんでした。";
+"Couldn't change the page's size." = "ページのサイズを変更できませんでした。";
 "Couldn't get it. Press to go on." = "取得できませんでした。押すと続行します。";
 "Couldn't load choices." = "選択肢を読み込めませんでした。";
 "Couldn't read them. Try again." = "読み込めませんでした。もう一度お試しください。";
@@ -888,6 +891,11 @@
 "Drop mine and load the new one" = "自分の変更を破棄して新しい内容を読み込む";
 "Each run starts a session in this folder, with the environment’s time and approval level." = "毎回このフォルダでセッションを開始します。時刻と承認レベルは実行環境の設定に従います。";
 "Each runs with only the OKs you gave it. Turn one off to stop everything it adds." = "許可した範囲でのみ動作します。オフにすると、そのプラグインの機能がすべて停止します。";
+"Each side is between {0} and {1}." = "各辺は{0}から{1}の間で指定してください。";
+"Each side is between %@ and %@." = "各辺は%1$@から%2$@の間で指定してください。";
+"Each side is between %@ and %lld." = "各辺は%1$@から%2$lldの間で指定してください。";
+"Each side is between %lld and %@." = "各辺は%1$lldから%2$@の間で指定してください。";
+"Each side is between %lld and %lld." = "各辺は%1$lldから%2$lldの間で指定してください。";
 "Each tool" = "個別のツール";
 "Earlier" = "以前";
 "Earlier conversation" = "以前の会話";
@@ -1484,6 +1492,7 @@
 "Mark seen" = "確認済みにする";
 "Mark unread" = "未読にする";
 "Mark unseen" = "未確認に戻す";
+"Marked area" = "指定範囲";
 "Material" = "素材";
 "Max" = "最大";
 "Measure" = "集計対象";
@@ -1638,6 +1647,7 @@
 "Newest first" = "新しい順";
 "Next" = "次へ";
 "Next Bot" = "次のボット";
+"Next bot" = "次のボット";
 "Next entries" = "次の項目";
 "Next question" = "次の質問";
 "Next run · " = "次回の実行・";
@@ -1647,6 +1657,7 @@
 "No" = "いいえ";
 "No access" = "アクセス不可";
 "No answer" = "未回答";
+"No answer came yet: this save may still wait for yours. Your changes are still here." = "まだ回答がありません。この保存はあなたの回答を待っている可能性があります。変更内容はここに残っています。";
 "No answer to copy." = "コピーできる回答はありません。";
 "No app can open this file." = "このファイルを開けるアプリがありません。";
 "No apps yet" = "アプリはまだありません";
@@ -2091,6 +2102,7 @@
 "Plugin log" = "プラグインのログ";
 "Plugin updated." = "プラグインを更新しました。";
 "Plugins" = "プラグイン";
+"Point at a part of the page" = "ページの一部を指定";
 "Prepare export" = "書き出しを準備";
 "Presentation" = "プレゼンテーション";
 "Presentation · PPTX" = "プレゼンテーション · PPTX";
@@ -2106,6 +2118,7 @@
 "Preview: %lld" = "プレビュー：%1$lld";
 "Previous" = "前へ";
 "Previous Bot" = "前のボット";
+"Previous bot" = "前のボット";
 "Previous question" = "前の質問";
 "Previous tab" = "前のタブ";
 "Previous version" = "前のバージョン";
@@ -2578,6 +2591,7 @@
 "Signed out" = "サインアウト済み";
 "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name." = "次にDocumentsを開いたときから、コメントと変更履歴にこの名前を表示します。空欄の場合はエディタの名前を使います。";
 "Site" = "サイト";
+"Size" = "サイズ";
 "Skill" = "スキル";
 "Skills" = "スキル";
 "Skip" = "スキップ";
@@ -2864,6 +2878,7 @@
 "The oldest changes are no longer available." = "最初の変更はすでに削除されています。";
 "The other environment did not confirm deletion." = "もう一方の環境から削除の確認が届きませんでした。";
 "The page can’t be shown now." = "このページは現在表示できません。";
+"The page couldn't be read. Try again." = "ページを読み取れませんでした。もう一度お試しください。";
 "The page isn't taking input right now." = "現在、このページに入力できません。";
 "The page isn't taking your input right now." = "現在、このページに入力できません。";
 "The part that matters" = "注目する部分";
@@ -2964,6 +2979,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。";
 "This page couldn't load." = "ページを読み込めませんでした。";
+"This part couldn't be read. Choose it again." = "この部分を読み取れませんでした。もう一度選んでください。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
 "This phone can now see %@ and answer cards from it." = "このスマートフォンで%1$@を確認し、カードに回答できます。";
@@ -2999,6 +3015,7 @@
 "This program uses plain text input and output." = "このプログラムは標準のテキスト入出力を使います。";
 "This pushes the branch to GitHub. Uncommitted changes stay in your folder." = "ブランチをGitHubにプッシュします。未コミットの変更はフォルダに残ります。";
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "一覧のファイルを置き換え、新しいファイルを削除します。会話とコミットは残ります。";
+"This save waits for your answer." = "この保存はあなたの回答を待っています。";
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";
@@ -3269,6 +3286,7 @@
 "What starts it" = "開始条件";
 "What the agent may do without asking you" = "エージェントが確認なしにできること";
 "What the bot does" = "ボットの役割";
+"What the page says.txt" = "ページの内容.txt";
 "What this session changed in its folder" = "このセッションがフォルダ内で変更した内容";
 "What you copied there couldn't be put on this phone's clipboard." = "コピーした内容をこの端末のクリップボードに保存できませんでした。";
 "What your bots and agents make shows here" = "ボットやエージェントの作成物がここに表示されます";
@@ -3298,6 +3316,7 @@
 "Whose" = "作成者";
 "Whose and order" = "作成者と並び順";
 "Why" = "理由";
+"Width" = "幅";
 "Will summarise after this turn" = "このターンの後で要約します";
 "Windows key" = "Windowsキー";
 "Wink" = "ウインク";
@@ -3381,6 +3400,7 @@
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がセッションのメッセージになります。承認にはタップが必要です。この画面を離れると通話が終了します。";
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックすると、Android によってマイクが一時停止することがあります。";
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がチャットのメッセージになります。画面をロックしたり、別のアプリを使ったりしても通話は続きます。この画面を閉じると通話が終了します。";
+"Your message has no room for this. Send it first." = "メッセージにこれ以上追加できません。先に送信してください。";
 "Your message wasn't sent. It is still here." = "送信できませんでした。メッセージはここに残っています。";
 "Your name in Documents" = "Documentsで使う名前";
 "Your own address" = "自分のアドレス";
@@ -3388,6 +3408,7 @@
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "{0}のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your plan with %@ is used up for now. Try again later, or choose another model." = "%1$@のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your plan with %lld is used up for now. Try again later, or choose another model." = "%1$lldのプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
+"Your private chat was deleted: this phone was disconnected for more than a minute." = "このスマートフォンの接続が1分以上切れていたため、プライベートチャットは削除されました。";
 "Your proxy's address" = "プロキシのアドレス";
 "Your reaction wasn't sent." = "リアクションを送信できませんでした。";
 "Your reaction: " = "自分のリアクション：";
@@ -3864,6 +3885,11 @@
 "{0} · Off" = "{0}・オフ";
 "%@ · Off" = "%1$@・オフ";
 "%lld · Off" = "%1$lld・オフ";
+"{0} × {1}" = "{0} × {1}";
+"%@ × %@" = "%1$@ × %2$@";
+"%@ × %lld" = "%1$@ × %2$lld";
+"%lld × %@" = "%1$lld × %2$@";
+"%lld × %lld" = "%1$lld × %2$lld";
 "{0}% at {1}" = "{1}時点で{0}%";
 "%@%% at %@" = "%2$@時点で%1$@%%";
 "%@%% at %lld" = "%2$lld時点で%1$@%%";
