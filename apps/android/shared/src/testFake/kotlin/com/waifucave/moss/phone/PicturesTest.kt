@@ -378,6 +378,7 @@ val PICTURES = listOf(
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
     moss("17-pair-words", FakeLaunch.of(Screen.pairWords)),
+    moss("17-pair-words-largest", FakeLaunch.of(Screen.pairWords), fontScale = 2f),
     moss("18-unreachable", FakeLaunch.of(scenario = Scenario.unreachable)),
     moss("19-loading", FakeLaunch.of(scenario = Scenario.loading)),
     moss("20-empty", FakeLaunch.of(scenario = Scenario.empty)),
