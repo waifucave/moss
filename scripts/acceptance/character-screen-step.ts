@@ -63,7 +63,12 @@ export async function characterScreenStep(o: {
   const drag = await until("the end of the drag", 10_000, () => /window: moved by its title area, from \((-?\d+), (-?\d+)\) to \((-?\d+), (-?\d+)\)/.exec(o.hostLog().slice(from)) ?? undefined, 200);
   const [x0, y0, x1, y1] = drag.slice(1).map(Number) as [number, number, number, number];
   if (x1 >= x0 || y1 !== y0) fail(`the drag to the left took it from (${x0}, ${y0}) to (${x1}, ${y1}): it slides along the lower edge`);
-  if ((await part())?.focus === true) fail("the press gave its window the keyboard");
+  // By the window itself and the host: a press sent over DevTools makes its page say it has the focus, whatever the window has.
+  from = o.hostLog().length;
+  await o.play(`surface-focus ${REF}`);
+  const keys = /surface: the test seam reads a window: ([^\n]*)/.exec(o.hostLog().slice(from))?.[1] ?? "nothing";
+  if (!/can take the keyboard no, has it no/.test(keys)) fail(`the press gave its window the keyboard, or it can take it (${keys})`);
+  const pageSays = `${drawn.focus ? "yes" : "no"} before the press, ${(await part())?.focus === true ? "yes" : "no"} after`;
 
   // Its menu; the size picked there (the run's stand-in for the native menu answers with the largest).
   from = o.hostLog().length;
@@ -95,5 +100,5 @@ export async function characterScreenStep(o: {
   await set(false);
   await until("its window gone once it is off", 20_000, () => (stands() ? undefined : true), 200);
   cdp.close();
-  return `its window opened by its switch (${drawn.w}x${drawn.h}, never with the keyboard), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off`;
+  return `its window opened by its switch (${drawn.w}x${drawn.h}, the keyboard after the press: ${keys}; its page says focused: ${pageSays}), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off`;
 }

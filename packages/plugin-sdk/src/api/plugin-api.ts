@@ -676,9 +676,9 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 /** The plugin's own settings, from its host half or its components alike; a plugin changes only its own values. A
  *  `bot`-scoped setting has one value per bot. */
 export interface SettingsApi {
-  /** Every setting that has a value, by key, a bot's own with `{ bot }`; a secret only as `{ set }`. One call for a part that needs several. */
-  get(key: null, opts?: { bot?: string }): Promise<Record<string, unknown>>;
-  get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
+  /** `null` for the key gives every setting that has a value, by key (`get<Record<string, unknown>>(null)`), a bot's own with `{ bot }`; a
+   *  secret only as `{ set }`. One call for a part that needs several. */
+  get<T = unknown>(key: string | null, opts?: { bot?: string }): Promise<T | undefined>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;
   set(key: string, value: unknown, opts?: { bot?: string }): Promise<void>;
 }

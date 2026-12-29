@@ -1424,6 +1424,12 @@ async function ready(): Promise<void> {
           log(`test: notification ${m[3]} ${press === undefined ? "isn't there" : "pressed"}`);
           press?.();
         }
+        // Who has the keyboard, by the windows themselves: what a page says of its own focus is true after a press sent over DevTools.
+        else if (command === "surface-focus") {
+          const s = surfaces.get(m[3] ?? ""), yes = (v: boolean): string => (v ? "yes" : "no");
+          if (s === undefined || s.win.isDestroyed()) log("surface: the test seam reads a window: none");
+          else log(`surface: the test seam reads a window: shown ${yes(s.win.isVisible())}, can take the keyboard ${yes(s.win.isFocusable())}, has it ${yes(s.win.isFocused())}, a window of this program has it ${yes(BrowserWindow.getFocusedWindow() !== null)}`);
+        }
         else continue;
         log(`test: screen seam ${command}`);
       }

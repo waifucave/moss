@@ -128,6 +128,7 @@ const KEPT: string[] = [
   "window: the test seam reads the main window: shown no, minimized no, focused no, offscreen yes, painting yes, frame rate 60, throttled no, bounds 236,77 1032x775, display 1512x982 at 0,0 scale 2",
   "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
   "window: the test seam reads the main window: none",
+  "surface: the test seam reads a window: shown yes, can take the keyboard no, has it no, a window of this program has it no",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: a session window was not opened (12 are open)",
   "window: session window session.3 opened",
@@ -539,7 +540,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 230, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 232, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

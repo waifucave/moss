@@ -185,8 +185,8 @@ class SharedSettings {
     clearTimeout(this.#timers.get(bot));
     this.#timers.delete(bot);
     this.#asking.set(bot, false);
-    void this.port.get(null, bot === "" ? undefined : { bot }).then((v) => {
-      if (this.#wanted.has(bot)) this.#values.set(bot, v);
+    void this.port.get<Values>(null, bot === "" ? undefined : { bot }).then((v) => {
+      if (this.#wanted.has(bot)) this.#values.set(bot, v ?? {});
       return true;
     }, () => false).then((ok) => {
       const changed = this.#asking.get(bot) === true;
