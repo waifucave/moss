@@ -40,6 +40,9 @@ extension ProjectUITests {
         let menu = app.buttons["session-more"]
         XCTAssertTrue(menu.waitForExistence(timeout: 15))
         menu.tap()
+        let organize = app.buttons["Organize"].firstMatch
+        XCTAssertTrue(organize.waitForExistence(timeout: 10))
+        organize.tap()
         let finish = app.buttons["Finish project"].firstMatch
         XCTAssertTrue(finish.waitForExistence(timeout: 10))
         finish.tap()
@@ -49,6 +52,10 @@ extension ProjectUITests {
         XCTAssertTrue(action.waitForNonExistence(timeout: 10))
         menu.tap()
         XCTAssertTrue(app.buttons["Rename"].firstMatch.waitForExistence(timeout: 10))
+        if organize.exists {
+            organize.tap()
+            XCTAssertTrue(app.buttons["Copy session ID"].firstMatch.waitForExistence(timeout: 10))
+        }
         XCTAssertFalse(finish.exists)
     }
 }

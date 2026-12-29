@@ -266,4 +266,17 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
       (CONNECTORS as (typeof entry)[]).pop();
     }
   }, 120_000);
+
+  test("removed while its Sign in card waits, the card goes with it", async () => {
+    const tool = `mcp__${id}-made-up__whoami`;
+    await say("Glossary", { load: tool });
+    await app.request("tool.setPermission", { server: tool.split("__")[1]!, tool: "whoami", permission: "allow" });
+    service.expireAllAccessTokens();
+    service.forgetRegistrations();
+    await say(tool);
+    const asks = async () => (await cards()).filter((c) => c.change === "connector-sign-in");
+    await until("the card in the session", async () => (await asks())[0]);
+    await app.request("plugin.remove", { id });
+    await until("no card left", async () => (await asks()).length === 0, 10_000);
+  }, 120_000);
 });

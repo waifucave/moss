@@ -2,7 +2,7 @@
 // Each instance mints its own id, so each gets its own mount and its own frame; it lets them go when it unmounts, and an
 // answer that lands after it unmounted is let go too; a frame placed away from the screen holds no document until it comes near.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import type { LayerBridge, LayerMessage, MountInfo, SpotView } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { readUiEntry, readUiPlugins, type UiPlugin } from "../src/main/ui/model";
 import { UiRuntime, type FrameRef } from "../src/main/ui/runtime";
@@ -20,6 +20,11 @@ afterAll(async () => {
   cleanup();
   await GlobalRegistrator.unregister();
 });
+
+// The rows run on a clock of their own, so none waits for real time: a row that outlives its limit leaves React's `act` open, and then nothing is drawn any
+// more in any row after it, in this file and in those that follow in the process.
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
 
 // IntersectionObserver as the frames see it: it answers once for each element observed, from the test's own say on where each is.
 let isNear: (el: Element) => boolean = () => true;
@@ -43,7 +48,7 @@ const scrollTo = () => { for (const o of observed) o.cb([{ isIntersecting: isNea
 
 let pid = 9000;
 const frameAt = (url: string, parent: FrameRef | null = null): FrameRef => ({ processId: ++pid, routingId: ++pid, url, osPid: pid, parent });
-const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const wait = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
 /** Waits (in act, so the layer draws) until `done` holds, at most `ms`. */
 const until = async (done: () => boolean, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end && !done(); ) await wait(10); };
 

@@ -352,6 +352,9 @@ export class McpOAuthDoors {
     entry.timer.unref?.();
     void login.done.then((outcome) => {
       clearTimeout(entry.timer);
+      // Ended by the person's own newer act (another press of "Sign in", a sign-out): that act says what is so now, and this one
+      // has no ending of its own to report. One whose time ran out has its state already.
+      const dropped = entry.state === "pending" && !outcome.ok && (outcome.reason === "login_superseded" || outcome.reason === "login_cancelled");
       if (entry.state === "pending") {
         if (outcome.ok) entry.state = "done";
         else if (outcome.reason === "login_timeout") entry.state = "expired";
@@ -363,7 +366,7 @@ export class McpOAuthDoors {
       this.deps.log?.(`mcp: sign-in to '${server.name}' ${entry.state}${entry.error !== undefined ? ` (${entry.error})` : ""}`);
       const forget = setTimeout(() => this.logins.delete(loginId), SETTLED_LOGIN_RETENTION_MS);
       forget.unref?.();
-      this.deps.onLoginEnded?.(server.url, outcome.ok ? "done" : entry.state === "failed" ? { failed: entry.error ?? "failed" } : "unfinished");
+      if (!dropped) this.deps.onLoginEnded?.(server.url, outcome.ok ? "done" : entry.state === "failed" ? { failed: entry.error ?? "failed" } : "unfinished");
       if (outcome.ok) this.track(this.deps.onSignInChanged?.(server.url));
     });
     this.deps.log?.(`mcp: sign-in to '${server.name}' started (authorization server ${login.issuerOrigin})`);
