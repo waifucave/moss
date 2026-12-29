@@ -255,11 +255,8 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
-    val usesComputer = busy && model.computer.uses
+    val usesComputer = model.computer.uses
     var showsScreen by remember(model) { mutableStateOf(false) }
-    // Its pictures while the turn runs and the conversation is looked at; when the turn is over the card is gone.
-    val looksOn = inFront() && !showsScreen
-    LaunchedEffect(model, busy, looksOn) { if (!busy) model.computer.ends() else if (looksOn) model.computer.follow() }
     if (showsScreen) ComputerScreen(model, bot) { showsScreen = false }
     // A bot's answer, a card or a question stands instead of its line.
     val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
@@ -835,7 +832,7 @@ fun ConversationScreen(
                                         groupShown = group != null)
                                 }
                             }
-                            Item.Computer -> ComputerCard(speaker, model.computer, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else 0.dp).moves(room, 0)) { showsScreen = true }
+                            Item.Computer -> ComputerCard(speaker, bot?.face, model.computer, !showsScreen, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else 0.dp).moves(room, 0)) { showsScreen = true }
                         }
                     }
                 }

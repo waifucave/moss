@@ -63,40 +63,6 @@ import UIKit
         #expect(BotScreenPage.title(Bot(id: "i", name: "Iris", mainSession: "s")) == "Iris’s screen")
     }
 
-    /// The card's bar: who uses which computer, or who has it.
-    @Test func theCardNamesTheComputerAndWhoHasIt() async {
-        let (c, bot) = await client(), m = BotScreenModel(bot: bot, client: c), here = SampleData.computerName
-        func line(_ now: BotScreenNow) async -> String { await c.setBotScreen(now, bot: bot.id); await m.look(); return m.line("Ember") }
-        #expect(m.line("Ember").isEmpty)
-        #expect(await line(BotScreenNow(whole: true)) == "Ember is using \(here)")
-        #expect(await line(BotScreenNow(browser: true)) == "Ember is using a browser")
-        #expect(await line(BotScreenNow(taken: true)) == "You have control of \(here)")
-        #expect(await line(BotScreenNow(taken: true, holder: "Your iPad")) == "Your iPad has control of \(here)")
-    }
-
-    /// A coding session's card, under its agent's name; an environment that says nothing of it has none, and none is left when the turn is over.
-    @Test func aCodingSessionHasTheCardWhereItsEnvironmentTellsOfIt() async {
-        let (c, _) = await client(), row = try! await c.sessions().first { $0.id == "c2" }!
-        let m = ConversationModel(source: .session(row), client: c).computer
-        await m.look()
-        #expect(m.now == nil && m.read)
-        await c.setSessionScreen(BotScreenNow(whole: true, doing: "Opening the page", number: 1, picture: picture()), session: "c2")
-        await m.look()
-        #expect(m.image != nil)
-        #expect(m.line(m.bot.name) == "\(AgentLook.of(row.backend).name) is using \(SampleData.computerName)")
-        m.ends()
-        #expect(m.now == nil && m.image == nil)
-    }
-
-    /// An answer that comes when the turn is over shows nothing any more.
-    @Test func anAnswerAfterTheTurnShowsNothing() async {
-        let (c, bot) = await client(), m = BotScreenModel(bot: bot, client: c)
-        await c.setBotScreen(BotScreenNow(app: "Notes"), bot: bot.id)
-        await c.holdNextScreenReply { await m.ends() }
-        await m.look()
-        #expect(m.now == nil)
-    }
-
     @Test func anEnvironmentThatIsAwayIsSaid() async {
         let c = FakeEngineClient(scenario: .settingsOff), bot = Bot(id: "alpha", name: "Alpha", mainSession: "s_alpha")
         let m = BotScreenModel(bot: bot, client: c)

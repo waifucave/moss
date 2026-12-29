@@ -1185,28 +1185,52 @@ public actor FakeEngineClient: EngineClient {
             return now
         }
         guard scenario == .everything || scenario == .computer && bot == "ember", on == nil, let b = botList.first(where: { $0.id == bot }) else { return nil }
-        let now = await MainActor.run { FakeMac.of(bot: b).now }
-        return scenario == .computer ? Self.used(now) : now
+        return await MainActor.run { FakeMac.of(bot: b).now }
     }
-    /// What a coding session does on the screen, as a test sets it.
-    private var sessionScreens: [String: BotScreenNow] = [:]
-    public func setSessionScreen(_ now: BotScreenNow?, session: String) { sessionScreens[session] = now }
-    public func sessionScreen(session: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
-        try reaches(on)
-        if var now = sessionScreens[session] { if now.number == after { now.picture = nil }; return now }
-        guard scenario == .computer, session == "c2", on == nil, let s = sessionList.first(where: { $0.id == session }) else { return nil }
-        return Self.used(await MainActor.run { FakeMac.of(bot: Bot(id: s.id, name: AgentLook.of(s.backend).name, mainSession: s.id)).now })
+    /// The computers in use, as a test sets them; Ember's and c2's in `computer`.
+    private var works: [ScreenWork] = [], workPictures: [UInt64: Data] = [:]
+    /// How often they were asked for, and the numbers each picture was asked with.
+    public private(set) var workLists = 0, workAsks: [UInt64?] = []
+    /// An older environment, which doesn't know the calls.
+    public private(set) var olderScreens = false
+    public func setOlderScreens(_ on: Bool) { olderScreens = on }
+    public func setWork(_ work: ScreenWork, jpeg: Data? = nil) {
+        if let n = work.picture, let jpeg { workPictures[n] = jpeg }
+        works.removeAll { $0.worker == work.worker && $0.computer == work.computer }
+        works.insert(work, at: 0)
+        emit(.screenWorkChanged(work.worker, computer: work.computer, work))
     }
-    private static func used(_ now: BotScreenNow) -> BotScreenNow {
-        var now = now
+    public func endWork(_ worker: ScreenWorker, computer: String) {
+        works.removeAll { $0.worker == worker && $0.computer == computer }
+        emit(.screenWorkChanged(worker, computer: computer, nil))
+    }
+    public func screenWorks() async throws -> [ScreenWork] {
+        workLists += 1
+        if olderScreens { throw ScreenNotOffered() }
+        guard scenario == .computer else { return works }
+        return await [sampleWork(.bot("ember")), sampleWork(.session("c2"))].compactMap { $0?.now }
+    }
+    public func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? {
+        try reaches(on == SampleData.computerName ? nil : on)
+        if olderScreens { throw ScreenNotOffered() }
+        workAsks.append(after)
+        if scenario == .computer { return await sampleWork(worker) }
+        guard let work = works.first(where: { $0.worker == worker && (on == nil || $0.computer == on) }) else { return nil }
+        return (work, work.picture.flatMap { n in n == after ? nil : workPictures[n].map { ScreenPicture(number: n, jpeg: $0) } })
+    }
+    private func sampleWork(_ worker: ScreenWorker) async -> (now: ScreenWork, picture: ScreenPicture?)? {
+        guard [.bot("ember"), .session("c2")].contains(worker) else { return nil }
+        let name = switch worker { case .bot(let id): botList.first { $0.id == id }?.name ?? id; case .session(let id): sessionList.first { $0.id == id }.map { AgentLook.of($0.backend).name } ?? id }
+        let now = await MainActor.run { FakeMac.of(bot: Bot(id: worker.id, name: name, mainSession: worker.id)).now }
+        var work = ScreenWork(worker: worker, computer: SampleData.computerName, app: now.app, doing: now.doing, picture: now.number, pointer: now.pointer, taken: now.taken ? .init(mine: true) : nil)
         switch UserDefaults.standard.string(forKey: "use") {
-        case "waiting": now.picture = nil; now.number = nil; now.pointer = nil
-        case "browser": now.browser = true
-        case "held": now.taken = true; now.pointer = nil
-        case "other": now.taken = true; now.pointer = nil; now.holder = "Your iPad"
+        case "waiting": work.picture = nil; work.pointer = nil; return (work, nil)
+        case "browser": work.on = .browser
+        case "held": work.taken = .init(mine: true); work.pointer = nil
+        case "other": work.taken = .init(by: "iPad"); work.pointer = nil
         default: break
         }
-        return now
+        return (work, now.number.flatMap { n in now.picture.map { ScreenPicture(number: n, jpeg: $0) } })
     }
     /// The thinking bubble says what the bot does on the made-up computer.
     private func playComputer() async {
@@ -1214,12 +1238,13 @@ public actor FakeEngineClient: EngineClient {
         playing = true
         while !continuations.isEmpty, statusLines["s_ember"] != nil {
             emit(.turnStep(subject: "s_ember", text: await MainActor.run { FakeMac.of(bot: bot).doing }))
+            for worker in [ScreenWorker.bot("ember"), .session("c2")] { if let work = await sampleWork(worker)?.now { emit(.screenWorkChanged(worker, computer: work.computer, work)) } }
             try? await Task.sleep(for: .seconds(1))
         }
         playing = false
     }
-    public func giveBackScreen(bot: String, on: String?) async throws {
-        givenBack.append(bot)
+    public func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws {
+        givenBack.append(worker.id)
         if scenario == .everything || scenario == .computer { await MainActor.run { FakeMac.own.taken(false) } }
     }
     public func routines(bot: String) async throws -> RoutineListing {

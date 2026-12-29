@@ -1792,22 +1792,42 @@ class FakeEngineClient(
         if (on != null && on in offPlaces) { kotlinx.coroutines.delay(5_000); throw Failure("not reachable") }
         botScreenAsks.add(after)
         if (connectionState() != ConnectionState.Connected) throw Failure("not reachable")
-        return unseen(botScreens[bot] ?: atWork.takeIf { scenario == Scenario.computer && bot == "ember" && on == null }, after)
+        val now = botScreens[bot] ?: atWork.takeIf { scenario == Scenario.computer && bot == "ember" && on == null } ?: return null
+        return if (now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken)
     }
-    private fun unseen(now: BotScreenNow?, after: Long?): BotScreenNow? =
-        if (now == null || now.number != after) now else BotScreenNow(now.whole, now.app, now.doing, now.number, null, now.pointer, now.taken, now.holder, now.browser)
-    /** What the sample computer shows a bot or a session at work. */
-    private val atWork by lazy { BotScreenNow(whole = true, app = "Browser", doing = "Looking for a train on Coast Railway", number = 1, picture = FakeDesktop.jpeg(), pointer = Pt(0.42, 0.55)) }
-    /** The same of the coding sessions; an older environment says nothing of them. */
-    private val sessionScreens = mutableMapOf<String, BotScreenNow>()
-    fun setSessionScreen(session: String, now: BotScreenNow?) { if (now == null) sessionScreens.remove(session) else sessionScreens[session] = now }
-    override suspend fun sessionScreen(session: String, after: Long?, on: String?): BotScreenNow? {
-        reaches(on)
-        return unseen(sessionScreens[session] ?: atWork.takeIf { scenario == Scenario.computer && session == "c2" && on == null }, after)
+    /** What the sample computer shows a bot at work. */
+    private val atWork by lazy { BotScreenNow(whole = true, app = "Browser", doing = SAMPLE_DOING, number = 1, picture = sampleDesktop, pointer = SAMPLE_POINTER) }
+    private val sampleDesktop by lazy { FakeDesktop.jpeg() }
+    /** The computers in use, the newest use first, as a test or a picture sets them; Ember's and c2's in `computer`. */
+    private val works = mutableListOf<ScreenWork>().apply {
+        if (scenario == Scenario.computer) for (w in listOf(ScreenWorker.OfBot("ember"), ScreenWorker.OfSession("c2"))) add(ScreenWork(w, SampleData.computerName, app = "Browser", doing = SAMPLE_DOING, picture = 1, pointer = SAMPLE_POINTER))
     }
-    override suspend fun giveBackScreen(bot: String, on: String?) { givenBack.add(bot) }
+    private val workPictures = mutableMapOf<Long, ByteArray>()
+    /** The number each picture was asked with. */
+    val workAsks = mutableListOf<Long?>()
+    /** An older environment, which doesn't know the calls. */
+    var olderScreens = false
+    fun setWork(work: ScreenWork, jpeg: ByteArray? = null) {
+        if (work.picture != null && jpeg != null) workPictures[work.picture] = jpeg
+        works.removeAll { it.worker == work.worker && it.computer == work.computer }
+        works.add(0, work)
+        emit(EngineEvent.ScreenWorkChanged(work.worker, work.computer, work))
+    }
+    fun endWork(worker: ScreenWorker, computer: String = SampleData.computerName) {
+        works.removeAll { it.worker == worker && it.computer == computer }
+        emit(EngineEvent.ScreenWorkChanged(worker, computer, null))
+    }
+    override suspend fun screenWorks(): List<ScreenWork> { if (olderScreens) throw ScreenNotOffered(); return works.toList() }
+    override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? {
+        reaches(on.takeIf { it != SampleData.computerName })
+        if (olderScreens) throw ScreenNotOffered()
+        workAsks.add(after)
+        val work = works.firstOrNull { it.worker == worker && (on == null || it.computer == on) } ?: return null
+        return ScreenWorkNow(work, work.picture?.takeIf { it != after }?.let { n -> (workPictures[n] ?: sampleDesktop.takeIf { scenario == Scenario.computer })?.let { ScreenPicture(n, it) } })
+    }
+    override suspend fun giveBackScreen(worker: ScreenWorker, on: String?) { givenBack.add(worker.id) }
 
-    private val sharesScreen get() = scenario == Scenario.screenShare || scenario == Scenario.computer || botScreens.isNotEmpty() || sessionScreens.isNotEmpty()
+    private val sharesScreen get() = scenario == Scenario.screenShare || scenario == Scenario.computer || botScreens.isNotEmpty() || works.isNotEmpty()
     override suspend fun computerDisplays(on: String?): ComputerDisplays {
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
@@ -2040,3 +2060,6 @@ class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false
         channel.close()
     }
 }
+
+private const val SAMPLE_DOING = "Looking for a train on Coast Railway"
+private val SAMPLE_POINTER = Pt(0.42, 0.55)

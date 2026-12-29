@@ -83,8 +83,6 @@ public struct ConversationScreen: View {
         guard busy, topBot != nil else { return busy }
         return model.stepLine != nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
-    /// It uses a computer now, with something of it to show.
-    private var usesComputer: Bool { busy && model.computer.uses }
     /// Where each bubble of a bot's conversation in sight stands, from the end up (`MakesRoom`): a row's own last bubble, and what
     /// stands over the row.
     private func bubblePlaces() -> [String: (end: BubblePlace, top: BubblePlace)] {
@@ -98,7 +96,7 @@ public struct ConversationScreen: View {
             place.after = 1
             below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
         }
-        if usesComputer { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
+        if model.computer.uses { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
             place.below = below
@@ -281,8 +279,8 @@ public struct ConversationScreen: View {
                         .id("status")
                     }
                     // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
-                    if usesComputer {
-                        ComputerCard(name: speaker, computer: model.computer) {
+                    if model.computer.uses {
+                        ComputerCard(name: speaker, face: topBot?.face, computer: model.computer) {
                             if topBot != nil, docked, let show = botControls?.showScreen { show() } else { showsScreen = true }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
@@ -495,7 +493,7 @@ public struct ConversationScreen: View {
             .onChange(of: chatQuestion?.callId) { _, asked in
                 if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            .modifier(FollowsComputer(computer: model.computer, busy: busy, looked: scene == .active && !showsScreen) {
+            .modifier(FollowsComputer(computer: model.computer) {
                 if followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
             })
             .onChange(of: busy) { _, _ in
@@ -615,7 +613,7 @@ public struct ConversationScreen: View {
         .modifier(ShowsWork(model: model))
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
-        .modifier(ShowsComputer(shown: $showsScreen, source: topBot.map { .bot($0) } ?? model.source, client: model.client))
+        .modifier(ShowsComputer(shown: $showsScreen, source: topBot.map { .bot($0) } ?? model.source, computer: model.computer, client: model.client))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
         .modifier(MadeFilePreview(file: $openFile, enabled: model.kind == .codingSession))

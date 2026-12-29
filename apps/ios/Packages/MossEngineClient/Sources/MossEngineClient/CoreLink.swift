@@ -123,6 +123,7 @@ public enum LinkEvent: Sendable {
     case botSummaryChanged(BotSummary)
     case botOrderChanged(BotOrder)
     case botScreenChanged(bot: String)
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     case botRemoved(id: String)
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
@@ -271,7 +272,9 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func screenDisplays(on: String?) async throws -> ComputerDisplays
     /// `screen.bot` and `screen.giveBack`: what a bot does on an environment's screen, and its screen given back to it.
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
-    func giveBackScreen(bot: String, on: String?) async throws
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws
+    func screenWorks() async throws -> [ScreenWork]
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)?
     /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
@@ -326,7 +329,9 @@ public extension ConnectionLink {
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { throw ScreenNotOffered() }
-    func giveBackScreen(bot: String, on: String?) async throws { throw ScreenNotOffered() }
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws { throw ScreenNotOffered() }
+    func screenWorks() async throws -> [ScreenWork] { throw ScreenNotOffered() }
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
     func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.

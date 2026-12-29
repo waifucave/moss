@@ -270,11 +270,11 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
  * something will be here.
  */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, nav: @Composable () -> Unit) {
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The environment the card that opened it is about. */ at: String? = null, nav: @Composable () -> Unit) {
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
-    if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
+    if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(at = at); delay(4_000) } }
     // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
     PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = if (screen.canTakeOver) ({ TakeOver { taken = screen.takeOver() } }) else null) { pad ->
         val tab = model.browserTab

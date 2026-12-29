@@ -189,9 +189,9 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     /// The computer ends the watch: the next piece is the end.
     public func end(_ reason: TabEndReason, message: String? = nil) { continuation.yield(.ended(reason: reason, message: message)) }
     public var takenFrom: [String] { lock.withLock { _takenFrom } }
-    public func takeFrom(bot: String) async throws {
+    public func takeFrom(_ worker: ScreenWorker) async throws {
         if let takeRefusal { throw ScreenRefused(words: takeRefusal) }
-        lock.withLock { _takenFrom.append(bot) }
+        lock.withLock { _takenFrom.append(worker.id) }
     }
     public func stop() {
         lock.withLock { _stopped = true }

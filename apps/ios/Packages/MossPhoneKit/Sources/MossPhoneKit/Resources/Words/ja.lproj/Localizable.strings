@@ -1917,6 +1917,9 @@
 "Once, %lld" = "%1$lldに1回";
 "One of its answers came without a name." = "名前のない回答があります。";
 "One of its boxes came without a name." = "名前のないチェックボックスがあります。";
+"One of your devices has control of {0}" = "ほかのデバイスが{0}を操作中です";
+"One of your devices has control of %@" = "ほかのデバイスが%1$@を操作中です";
+"One of your devices has control of %lld" = "ほかのデバイスが%1$lldを操作中です";
 "One path per line, starting with home/ and the environment name." = "home/ と環境名から始まるパスを1行ずつ入力してください。";
 "Online" = "オンライン";
 "Online now" = "オンライン";
@@ -3543,6 +3546,11 @@
 "Your reaction: %lld" = "自分のリアクション：%1$lld";
 "Your shard" = "自分のシャード";
 "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it." = "セッションが手前にないときにシステム通知を表示します。セッション名だけを表示し、会話の内容は表示しません。この環境でMOSS Codeを開いて作業中は、スマートフォンに通知しません。";
+"Your {0} has control of {1}" = "{0}が{1}を操作中です";
+"Your %@ has control of %@" = "%1$@が%2$@を操作中です";
+"Your %@ has control of %lld" = "%1$@が%2$lldを操作中です";
+"Your %lld has control of %@" = "%1$lldが%2$@を操作中です";
+"Your %lld has control of %lld" = "%1$lldが%2$lldを操作中です";
 "Yours" = "自分のもの";
 "Zoom in" = "拡大";
 "Zoom out" = "縮小";
@@ -3808,11 +3816,6 @@
 "{0} h" = "{0}時間";
 "%@ h" = "%1$@時間";
 "%lld h" = "%1$lld時間";
-"{0} has control of {1}" = "{0}が{1}を操作中です";
-"%@ has control of %@" = "%1$@が%2$@を操作中です";
-"%@ has control of %lld" = "%1$@が%2$lldを操作中です";
-"%lld has control of %@" = "%1$lldが%2$@を操作中です";
-"%lld has control of %lld" = "%1$lldが%2$lldを操作中です";
 "{0} hasn't done anything by itself yet." = "{0}はまだ自分で作業を始めていません。";
 "%@ hasn't done anything by itself yet." = "%1$@はまだ自分で作業を始めていません。";
 "%lld hasn't done anything by itself yet." = "%1$lldはまだ自分で作業を始めていません。";

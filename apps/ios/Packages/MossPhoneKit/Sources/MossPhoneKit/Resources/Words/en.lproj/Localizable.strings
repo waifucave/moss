@@ -1917,6 +1917,9 @@
 "Once, %lld" = "Once, %1$lld";
 "One of its answers came without a name." = "One of its answers came without a name.";
 "One of its boxes came without a name." = "One of its boxes came without a name.";
+"One of your devices has control of {0}" = "One of your devices has control of {0}";
+"One of your devices has control of %@" = "One of your devices has control of %1$@";
+"One of your devices has control of %lld" = "One of your devices has control of %1$lld";
 "One path per line, starting with home/ and the environment name." = "One path per line, starting with home/ and the environment name.";
 "Online" = "Online";
 "Online now" = "Online now";
@@ -3543,6 +3546,11 @@
 "Your reaction: %lld" = "Your reaction: %1$lld";
 "Your shard" = "Your shard";
 "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it." = "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it.";
+"Your {0} has control of {1}" = "Your {0} has control of {1}";
+"Your %@ has control of %@" = "Your %1$@ has control of %2$@";
+"Your %@ has control of %lld" = "Your %1$@ has control of %2$lld";
+"Your %lld has control of %@" = "Your %1$lld has control of %2$@";
+"Your %lld has control of %lld" = "Your %1$lld has control of %2$lld";
 "Yours" = "Yours";
 "Zoom in" = "Zoom in";
 "Zoom out" = "Zoom out";
@@ -3808,11 +3816,6 @@
 "{0} h" = "{0} h";
 "%@ h" = "%1$@ h";
 "%lld h" = "%1$lld h";
-"{0} has control of {1}" = "{0} has control of {1}";
-"%@ has control of %@" = "%1$@ has control of %2$@";
-"%@ has control of %lld" = "%1$@ has control of %2$lld";
-"%lld has control of %@" = "%1$lld has control of %2$@";
-"%lld has control of %lld" = "%1$lld has control of %2$lld";
 "{0} hasn't done anything by itself yet." = "{0} hasn't done anything by itself yet.";
 "%@ hasn't done anything by itself yet." = "%1$@ hasn't done anything by itself yet.";
 "%lld hasn't done anything by itself yet." = "%1$lld hasn't done anything by itself yet.";

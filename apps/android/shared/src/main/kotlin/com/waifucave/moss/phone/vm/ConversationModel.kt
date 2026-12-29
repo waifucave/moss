@@ -57,7 +57,7 @@ class ConversationModel(
     }
 
     /** The computer it uses now (`ComputerCard`). */
-    internal val computer = BotScreenModel(source, client)
+    internal val computer = ComputerInUse(when (source) { is Source.OfBot -> ScreenWorker.OfBot(source.bot.id); is Source.OfSession -> ScreenWorker.OfSession(source.session.id) }, client)
 
     /** What the library says of the files in this conversation. */
     val keptFiles = KeptFiles(client)
@@ -480,6 +480,7 @@ class ConversationModel(
     suspend fun reopen() {
         load()
         loadComposer()
+        computer.list()
         refreshBrowser()
     }
 
@@ -592,6 +593,7 @@ class ConversationModel(
                 }
                 if (m.role == MessageRole.user) refreshBox()
             }
+            is EngineEvent.ScreenWorkChanged -> computer.changed(event.worker, event.computer, event.now)
             is EngineEvent.Retrying -> if (event.subject == sessionID && ownSession) retry = event.retry?.takeIf { isRunning }
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
@@ -1113,9 +1115,9 @@ class ConversationModel(
     private var browserOn: String? = null
 
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
-    suspend fun refreshBrowser(prefer: String? = null) {
+    suspend fun refreshBrowser(prefer: String? = null, /** The environment it is known to be on. */ at: String? = null) {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
-        val place = when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
+        val place = at ?: when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
         var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
         suspend fun list(): List<ViewableTab>? = try { client.watchableTabs(on) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         var tabs = list()
@@ -1156,6 +1158,7 @@ class ConversationModel(
         if (!firstRead && kept.isEmpty()) { read(); fill() }
         else if (missed || readAgain || errorText == UNREACHABLE_TEXT) reread()
         loadComposer()
+        computer.list()
         refreshBrowser()
     }
 

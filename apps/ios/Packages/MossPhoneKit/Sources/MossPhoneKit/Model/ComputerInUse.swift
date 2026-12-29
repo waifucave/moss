@@ -1,0 +1,77 @@
+import Observation
+import UIKit
+
+/// The computer a bot or a coding session uses now, for the card in its conversation (`ComputerCard`): what the environments tell of it (`screen.works`,
+/// `screen_work_changed`), and the newest picture it took there, asked for only while the card is looked at.
+@MainActor @Observable
+final class ComputerInUse {
+    /// What the card shows; nil: there is none.
+    private(set) var now: ScreenWork? { didSet { if uses != (now != nil) { uses = now != nil } } }
+    /// The newest picture, kept while no newer one came.
+    private(set) var image: UIImage? { didSet { let new = image.map { $0.size.width / max(1, $0.size.height) }; if new != shape { shape = new } } }
+    /// Whether it uses one, and its picture's width by its height: what the conversation goes by, which isn't drawn anew for each picture.
+    private(set) var uses = false
+    private(set) var shape: CGFloat?
+
+    @ObservationIgnored let worker: ScreenWorker
+    @ObservationIgnored private let client: any EngineClient
+    /// It may be at work on two environments at once: the one that is shown stays until it ends there, then the next.
+    @ObservationIgnored private var works: [ScreenWork] = []
+    @ObservationIgnored private var number: UInt64?
+    @ObservationIgnored private var heard = 0
+
+    init(worker: ScreenWorker, client: any EngineClient) { self.worker = worker; self.client = client }
+
+    /// Asked when the conversation opens and after every gap in the events. What is heard while it is asked is newer: then it is asked again.
+    func list() async {
+        for _ in 0..<3 {
+            let before = heard
+            // An older environment doesn't know the call: no card. One that can't be reached now says so after it is there again.
+            guard let all = try? await client.screenWorks() else { return }
+            if before == heard { return show(all.filter { $0.worker == worker }) }
+        }
+    }
+
+    func changed(_ whose: ScreenWorker, computer: String, _ work: ScreenWork?) {
+        guard whose == worker else { return }
+        heard += 1
+        var next = works
+        let at = next.firstIndex { $0.computer == computer }
+        if let work { if let at { next[at] = work } else { next.append(work) } } else if let at { next.remove(at: at) }
+        show(next)
+    }
+
+    private func show(_ all: [ScreenWork]) {
+        works = all
+        let next = all.first { $0.computer == now?.computer } ?? all.first
+        // Another environment's pictures have numbers of their own. One that isn't there any more has none.
+        if next?.computer != now?.computer || next?.picture == nil { image = nil; number = nil }
+        if next != now { now = next }
+    }
+
+    /// One picture a second at most, and only a new one.
+    func look() async {
+        while !Task.isCancelled {
+            var wait = Duration.seconds(1)
+            if let now, let newest = now.picture, newest != number {
+                do { try await picture(of: now) } catch { wait = .seconds(4) }
+            }
+            try? await Task.sleep(for: wait)
+        }
+    }
+    private func picture(of work: ScreenWork) async throws {
+        guard let got = try await client.screenWork(worker, after: number, on: work.computer)?.picture, !Task.isCancelled, now?.computer == work.computer, now?.picture != nil else { return }
+        if let new = UIImage(data: got.jpeg) { image = new }
+        number = got.number
+    }
+
+    /// Who uses what, or who has it, for the card's bar.
+    func line(_ name: String) -> String {
+        guard let now else { return "" }
+        if let taken = now.taken {
+            if taken.mine { return phoneText("You have control of {0}", now.computer) }
+            return taken.by.map { phoneText("Your {0} has control of {1}", $0, now.computer) } ?? phoneText("One of your devices has control of {0}", now.computer)
+        }
+        return now.on == .browser ? phoneText("{0} is using a browser", name) : phoneText("{0} is using {1}", name, now.computer)
+    }
+}

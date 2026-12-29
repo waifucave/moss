@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,7 +24,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.R
 import com.waifucave.moss.phone.model.Bot
+import com.waifucave.moss.phone.model.BotFaceSpec
 import com.waifucave.moss.phone.vm.BotScreenModel
+import com.waifucave.moss.phone.vm.ComputerInUse
 import com.waifucave.moss.phone.vm.ConversationModel
 
 /** A picture of a tall window stands in the middle of a room not much higher than it is wide, or it would fill the page. */
@@ -34,10 +37,12 @@ private const val TALLEST = 0.85f
  * before it has looked, that bar alone. A press opens the page where the person takes over. As wide as the chat on a phone; on a tablet as the iPad's.
  */
 @Composable
-internal fun ComputerCard(name: String, computer: BotScreenModel, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+internal fun ComputerCard(name: String, /** The bot's, for its pointer's colour. */ face: BotFaceSpec?, computer: ComputerInUse, looked: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val c = MossTheme.colors
+    // Its pictures only while it is in sight: out of it the list lets it go.
+    if (looked && inFront()) LaunchedEffect(computer) { computer.look() }
     val words = computer.line(name)
-    val doing = computer.now?.takeIf { !it.taken }?.doing
+    val doing = computer.now?.takeIf { it.taken == null }?.doing
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     Column(modifier.then(if (tablet) Modifier.widthIn(max = 420.dp) else Modifier).fillMaxWidth().clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
         .clickable(role = Role.Button, onClickLabel = phoneText("Open its screen"), onClick = onOpen).testTag("computer-card")
@@ -48,7 +53,7 @@ internal fun ComputerCard(name: String, computer: BotScreenModel, modifier: Modi
         if (image != null && shape != null) Box(Modifier.fillMaxWidth().aspectRatio(maxOf(shape, TALLEST)).clip(BUBBLE_SHAPE).testTag("computer-card-picture"), Alignment.Center) {
             Box(Modifier.aspectRatio(shape, matchHeightConstraintsFirst = shape < TALLEST).clearAndSetSemantics {}) {
                 Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                computer.now?.pointer?.let { BotPointer(computer.bot, it) }
+                computer.now?.pointer?.let { BotPointer(Bot(computer.worker.id, name, face = face, mainSession = ""), it) }
             }
             Box(Modifier.matchParentSize().bubbleRim())
         }
@@ -64,11 +69,12 @@ internal fun ComputerCard(name: String, computer: BotScreenModel, modifier: Modi
 @Composable
 internal fun ComputerScreen(model: ConversationModel, bot: Bot?, onClose: () -> Unit) {
     val source = if (bot != null) ConversationModel.Source.OfBot(bot) else model.source
-    val screen = remember(model) { BotScreenModel(source, model.engine) }
+    val at = remember(model) { model.computer.now?.computer }
+    val screen = remember(model) { BotScreenModel(source, model.engine, at) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // The app's tabs don't stand over it.
         CompositionLocalProvider(LocalTabSpace provides 0.dp) {
-            BotScreenPage(screen.bot, model, model.engine, screen) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onClose) }
+            BotScreenPage(screen.bot, model, model.engine, screen, at) { RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = onClose) }
         }
     }
 }

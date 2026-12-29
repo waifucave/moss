@@ -32,9 +32,9 @@ import org.robolectric.annotation.GraphicsMode
 class ComputerCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun open(code: Boolean = false, scenario: Scenario = Scenario.computer): FakeEngineClient {
+    private fun open(code: Boolean = false, scenario: Scenario = Scenario.computer, set: FakeEngineClient.() -> Unit = {}): FakeEngineClient {
         val l = FakeLaunch.of(if (code) Screen.session else Screen.conversation, scenario = scenario, openID = if (code) "c2" else "ember").still()
-        val c = l.client()
+        val c = l.client().apply(set)
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { if (code) MossCodeApp(c, l.launch, false) else MossApp(c, l.launch, false) }
         }
@@ -56,7 +56,7 @@ class ComputerCardTest {
         compose.runOnIdle { c.reply("s_ember", "There are two seats beside each other.") }
         compose.waitForIdle()
         assertTrue(compose.onNodeWithTag("computer-card").getUnclippedBoundsInRoot().top >= compose.onNodeWithText("There are two seats beside each other.").getUnclippedBoundsInRoot().bottom)
-        compose.runOnIdle { c.finishTurn("s_ember", "Booked.") }
+        compose.runOnIdle { c.finishTurn("s_ember", "Booked."); c.endWork(ScreenWorker.OfBot("ember")) }
         compose.waitUntil(15_000) { compose.waitForIdle(); !has(hasTestTag("computer-card")) }
     }
 
@@ -74,13 +74,13 @@ class ComputerCardTest {
     @Test fun aCodingSessionHasItUnderItsAgentsNameUntilItsTurnEnds() {
         val c = open(code = true)
         card(" is using Studio")
-        compose.runOnIdle { c.finishTurn("c2", "Two seats can be picked.") }
+        compose.runOnIdle { c.finishTurn("c2", "Two seats can be picked."); c.endWork(ScreenWorker.OfSession("c2")) }
         compose.waitUntil(15_000) { compose.waitForIdle(); !has(hasTestTag("computer-card")) }
     }
 
-    /** One that tells nothing of the screens its sessions work on. */
+    /** One that doesn't know the calls. */
     @Test fun anOlderEnvironmentShowsNoCard() {
-        val c = open(code = true, scenario = Scenario.quiet)
+        val c = open(code = true, scenario = Scenario.quiet) { olderScreens = true }
         compose.runOnIdle { c.startTurn("c2") }
         compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
@@ -103,15 +103,14 @@ abstract class ComputerCardPictures(private val state: String, private val code:
         val launch = FakeLaunch.of(if (code) Screen.session else Screen.conversation, scenario = Scenario.computer, openID = if (code) "c2" else "ember").still()
         val client = launch.client()
         fun at(width: Int = 1440, height: Int = 900) = (FakeScreenSamples.pieces(width, height)[1] as TabPiece.Frame).data
-        val now = when (state) {
-            "waiting" -> BotScreenNow(whole = true)
-            "browser" -> BotScreenNow(doing = "Looking for a train on Coast Railway", number = 2, picture = at(), browser = true)
-            "held" -> BotScreenNow(whole = true, number = 2, picture = at(), taken = true)
-            "other" -> BotScreenNow(whole = true, number = 2, picture = at(), taken = true, holder = "Your iPad")
-            "tall" -> BotScreenNow(app = "Notes", doing = "Writing in Notes", number = 2, picture = at(600, 1000))
-            else -> null
+        val work = ScreenWork(if (code) ScreenWorker.OfSession("c2") else ScreenWorker.OfBot("ember"), SampleData.computerName, doing = "Looking for a train on Coast Railway", picture = 2)
+        when (state) {
+            "waiting" -> client.setWork(work.copy(picture = null))
+            "browser" -> client.setWork(work.copy(on = ScreenWork.On.browser), at())
+            "held" -> client.setWork(work.copy(taken = ScreenWork.Taken(mine = true)), at())
+            "other" -> client.setWork(work.copy(taken = ScreenWork.Taken(by = "iPad")), at())
+            "tall" -> client.setWork(work.copy(on = ScreenWork.On.app, app = "Notes", doing = "Writing in Notes"), at(600, 1000))
         }
-        if (now != null) { if (code) client.setSessionScreen("c2", now) else client.setBotScreen("ember", now) }
         val previous = PhoneWords.choice
         if (state == "japanese") compose.runOnIdle { PhoneWords.choose("ja") }
         try {
