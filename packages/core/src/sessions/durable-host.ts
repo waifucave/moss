@@ -419,6 +419,9 @@ export interface DurableSessionHostOptions {
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
+  /** The names of the person's other environments paired now: a session one of them holds too gets damaged records back from there
+   *  (`LogLoadOptions.heldElsewhere`). Left out, only a copy counts as held elsewhere. */
+  others?: () => readonly string[];
   /** Whether this computer runs a bot's main conversation now (the lease). An input for one it doesn't run never lands
    *  in the local copy: `deliver` hands it to `forward` (the computer running it), and `sendUser` refuses it
    *  (review S1). Every session is run here when left out. */
@@ -1238,6 +1241,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #mayStart: ((view: SessionView) => boolean) | undefined;
   readonly #waits: DurableSessionHostOptions["waits"];
   readonly #computer: string | undefined;
+  readonly #others: (() => readonly string[]) | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
   readonly #forward: DurableSessionHostOptions["forward"];
   readonly #forwardStop: DurableSessionHostOptions["forwardStop"];
@@ -1297,6 +1301,7 @@ export class DurableSessionHost implements SessionHost {
     this.#mayStart = opts.mayStart;
     this.#waits = opts.waits;
     this.#computer = opts.computer;
+    this.#others = opts.others;
     this.#runsHere = opts.runsHere;
     this.#forward = opts.forward;
     this.#forwardStop = opts.forwardStop;
@@ -3211,7 +3216,7 @@ export class DurableSessionHost implements SessionHost {
       if (title !== "") meta.title = title;
       writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, meta.id), meta);
       const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
-      file.load();
+      file.load(undefined, { heldElsewhere: true });
       s = this.#hosted(meta, file);
       s.copy = true;
       this.#sessions.set(meta.id, s);
@@ -4777,7 +4782,7 @@ export class DurableSessionHost implements SessionHost {
       if (meta.owes === true) {
         const replay = new Replay();
         const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
-        log.load((r) => { replay.apply(r); indexReport(s, r); });
+        log.load((r) => { replay.apply(r); indexReport(s, r); }, { heldElsewhere: this.#heldElsewhere(meta) });
         s.log = log;
         s.clientIds = replay.clientIds;
         s.deliveryIds = replay.deliveryIds;
@@ -4793,7 +4798,7 @@ export class DurableSessionHost implements SessionHost {
   #logOf(s: Hosted): SessionLogFile {
     if (s.log === undefined) {
       const log = new SessionLogFile(sessionLogPath(this.#home, s.meta.bot, s.meta.id), s.meta.id, this.#warn);
-      log.load((r) => { indexReport(s, r); rememberSend(s, r); });
+      log.load((r) => { indexReport(s, r); rememberSend(s, r); }, { heldElsewhere: this.#heldElsewhere(s.meta) });
       s.log = log;
       this.#hear(s, log);
     }
@@ -4803,12 +4808,22 @@ export class DurableSessionHost implements SessionHost {
   /** Whether another computer keeps the session: where it was handed over, that is said; otherwise its log says where it began. */
   #isCopy(meta: SessionMeta, began: boolean): boolean { return meta.kept === undefined ? began : meta.kept.by !== this.#computer; }
 
+  /** Whether another of the person's environments, paired now, holds the session's records too, so what damage took here can come back from there: for
+   *  a copy the one running it, for a session of this one any other, as each keeps a copy. A private chat, an agent's own session and one that others
+   *  only list have none. */
+  #heldElsewhere(meta: SessionMeta): boolean {
+    const runner = meta.kept?.by ?? meta.computer, others = this.#others?.().map((n) => n.toLowerCase());
+    if (runner !== undefined && this.#computer !== undefined && runner.toLowerCase() !== this.#computer.toLowerCase()) return others?.includes(runner.toLowerCase()) ?? true;
+    if (meta.private === true || (meta.id.startsWith("agent_") && (meta.kept === undefined || meta.kept.own === true))) return false;
+    return (others?.length ?? 0) > 0;
+  }
+
   #load(meta: SessionMeta): void {
     const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
     const replay = new Replay();
     const s = this.#hosted(meta, log);
     const ledger = meta.kind === "bot" ? new MessageLedger() : undefined;
-    log.load((r) => { replay.apply(r); indexReport(s, r); ledger?.apply(r); });
+    log.load((r) => { replay.apply(r); indexReport(s, r); ledger?.apply(r); }, { heldElsewhere: this.#heldElsewhere(meta) });
     if (ledger !== undefined) { ledger.upTo = log.length; s.ledger = { of: ledger, cut: (meta.earlier ?? []).length }; }
     s.view = viewOfMeta(meta, replay.status, replay.updatedAt ?? meta.startedAt, replay.failure);
     s.queue = replay.queue;

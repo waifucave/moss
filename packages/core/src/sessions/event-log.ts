@@ -22,7 +22,7 @@
 //   runtime event's long fields before recording (`shrinkRecord`).
 // * **Loading repairs, and cuts only the tail.** A last line with no newline is a write that never finished, and is
 //   dropped. A bad line (one that doesn't parse, breaks the `seq` order, or is longer than any record can be) followed
-//   by good lines whose `seq` goes on is a lost record, or several where the damage took their newlines too: the log keeps loading, and the file is rewritten once with a
+//   by good lines whose `seq` goes on is a lost record, or several where the damage took their newlines too (`heldElsewhere` says otherwise, below): the log keeps loading, and the file is rewritten once with a
 //   placeholder in its place (`LOST_EVENT_TYPE`), and without lines that were no record at all. Bad lines with no good
 //   line after them are cut. Either way the whole file is first copied aside as `<file>.corrupt-<time>`, so nothing is
 //   lost silently. Where that can't be written now (a full disk, a read-only one) the log is read as it is, a lost
@@ -49,6 +49,11 @@ const CHUNK_BYTES = 1 << 20;
 const RECENT_RECORDS = 512;
 /** How much one read of a range takes from the file at most. */
 const READ_WINDOW_BYTES = 8 * 1024 * 1024;
+
+/** `heldElsewhere`: another of the person's environments holds the session too. Damage that took several records in one line then ends the log there,
+ *  so the sync, which goes by where a log ends, brings the real records back: a copy pulls them from the environment running the session, and one that runs
+ *  it gets them from the copies. Placeholders in their place would keep the length, and nothing would ask for them again. */
+export interface LogLoadOptions { heldElsewhere?: boolean }
 
 export interface LogLoadResult {
   records: number;
@@ -160,7 +165,7 @@ export class SessionLogFile {
   }
 
   /** Reads every good record in order, handing each to `each`, and repairs the file (above). Call once, first. */
-  load(each: (record: SessionRecord) => void = () => {}): LogLoadResult {
+  load(each: (record: SessionRecord) => void = () => {}, opts: LogLoadOptions = {}): LogLoadResult {
     if (this.#loaded) throw new Error(`session ${this.#sessionId}: its log is loaded already`);
     this.#loaded = true;
     if (!existsSync(this.path)) return { records: 0 };
@@ -182,7 +187,7 @@ export class SessionLogFile {
       const good = this.#offsets.length;
       // Damage can take the newlines with it (a block of the drive read back as zeros), so what is one bad line now may have been
       // several records: as many as its bytes had room for.
-      const room = bad.length === 0 ? 0 : Math.max(bad.length, Math.floor((lineStart - bad[0]!) / LEAST_RECORD_BYTES));
+      const room = bad.length === 0 ? 0 : opts.heldElsewhere === true ? bad.length : Math.max(bad.length, Math.floor((lineStart - bad[0]!) / LEAST_RECORD_BYTES));
       if (record !== undefined && record.seq >= good && record.seq <= good + room) {
         // The bad lines before it held `record.seq - good` records; any others were not records at all.
         for (let seq = good; seq < record.seq; seq++) {

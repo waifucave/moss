@@ -146,6 +146,8 @@ export interface BotSideOptions {
   /** Lane H's lease, as main-computer.ts reads it; without it this computer always runs its bots. */
   main?: MainComputer;
   relay?: BotRelay;
+  /** The names of the person's other environments paired now (`DurableSessionHostOptions.others`). */
+  others?: () => readonly string[];
   /** What sessions and bots asked to hear of with `SendMessage` (`notifyWhenIdle`), once the engine keeps it. */
   notices?: () => (IdleNotices & Pick<SessionWatches, "undelivered">) | undefined;
   reattach?: BotServiceOptions["reattach"];
@@ -420,7 +422,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // The bot service, once it exists (it is made over this host): whether a bot let go of its conversation for good.
   let letGo: ((bot: string) => boolean) | undefined;
   const host: DurableSessionHost = new DurableSessionHost({
-    home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(),
+    home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(), ...(o.others === undefined ? {} : { others: o.others }),
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
     forkReport: (id, text, goesOn) => (botsUp === undefined ? (goesOn ? undefined : text) : botsUp.forkReport(id, text, goesOn)),
