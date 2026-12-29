@@ -1,4 +1,7 @@
 import { NotifyService } from "../src/notify/service";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { desktopNotifier, spotInfo, contributionLabels } from "@waifucave/moss-plugin-sdk";
 import { commandListMethods, oneAtATimeViews } from "../src/commands/views";
 import { expect, test } from "bun:test";
 import { phoneSpeakers, simulatorOffer, planSender } from "../src/plugin-host/offers";
@@ -38,6 +41,27 @@ test("the simulator panel supplies its own handler names and an ordinary preview
   const bundled = { ...viewer, id: "shipped", source: "bundled" as const };
   expect(simulatorOffer(registryOf([viewer, bundled]))?.pluginId).toBe("shipped");
   expect(simulatorOffer(registryOf([{ ...viewer, enabled: false }]))).toBeUndefined();
+});
+
+test("the shipping manifests offer each built-in route", async () => {
+  const read = (folder: string) => JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins", folder, "moss.json"), "utf8"));
+  const child = (name: string) => read("moss/plugins/" + name);
+  const declares = (name: string, point: string) => child(name).contributes.ui.some((e: { declares?: Record<string, unknown> }) => !!e.declares?.[point]);
+  expect(declares("island", "island.line")).toBe(true);
+  expect(declares("usage", "usage.sources")).toBe(true);
+  expect(declares("pill", "pill.target")).toBe(true);
+  expect(spotInfo("pill.target")?.acceptsText).toBe(true);
+  const notifications = child("notifications");
+  expect(await desktopNotifier([{ id: "moss/notifications", enabled: true, labels: contributionLabels([notifications]) }], async () => notifications)).toBe("moss/notifications");
+  const voice = child("voice");
+  expect(voice.host.declares["moss.voice.modes"].oneAtATime).toBe(true);
+  expect(voice.contributes["moss.voice.modes"]).not.toHaveLength(0);
+  expect(phoneSpeakers(registryOf([plugin("moss/voice", voice.contributes.ui, voice.capabilities)]))).toEqual(["moss/voice"]);
+  expect(simulatorOffer(registryOf([plugin("preview", read("preview").contributes.ui)]))?.handlers)
+    .toEqual({ status: "status", open: "phoneOpen", input: "phoneInput", close: "close" });
+  expect(child("conversation").capabilities).toContain("audio");
+  for (const [folder, label] of [["moss/plugins/fish-audio", "Voice"], ["moss/plugins/alpha-figure", "Avatar pack"], ["alpha", "Island line"], ["usage-codex", "Usage source"]] as const)
+    expect(contributionLabels([read(folder)])).toContain(label);
 });
 
 test("Settings chooses each competing provider and restores the bundled default when the choice is off", async () => {
