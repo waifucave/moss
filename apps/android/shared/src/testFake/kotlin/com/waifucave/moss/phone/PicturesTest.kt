@@ -1038,8 +1038,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
-                // At the largest text size the last row can still be behind the floating search field.
-                if (tag == "settings-tab-levels" && picture.fontScale > 1f) {
+                // The last row can be behind the floating search field at either text size.
+                if (tag == "settings-tab-levels") {
                     compose.onRoot().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f) }
                     compose.waitForIdle()
                 }
