@@ -22,6 +22,8 @@ export interface TabTakeOver {
   onHeld(fn: (tab: string, held: boolean) => void): () => void;
   /** The person's input, in the tab's own pixels. Fire and forget: main refuses what isn't the person's own. */
   input(tab: string, events: readonly TabInputEvent[]): void;
+  /** The person's "Take over": the bot waits from now on, before anything was pressed on the page. */
+  take?(tab: string): Promise<boolean>;
   /** The person's "Give back": true when the engine let the tab go. */
   giveBack(tab: string): Promise<boolean>;
 }

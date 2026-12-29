@@ -34,6 +34,8 @@ public struct ConversationScreen: View {
         let model: ConversationModel
     }
     @State private var linked: Linked?
+    /// The bot's or the session's screen is open over the conversation.
+    @State private var showsScreen = false
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
@@ -95,6 +97,7 @@ public struct ConversationScreen: View {
             place.after = 1
             below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.stands, before: .bot)
         }
+        if busy, model.computer.on { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
         for i in model.messages.indices.reversed() where below < sight {
             let m = model.messages[i]
             place.below = below
@@ -202,6 +205,14 @@ public struct ConversationScreen: View {
                     if let topBot {
                         PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
                     }
+                    if busy, model.computer.on {
+                        ComputerCard(name: speaker, computer: model.computer) {
+                            if docked, let show = botControls?.showScreen { show() } else { showsScreen = true }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
+                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                        .transition(.opacity)
+                    }
                     if writing {
                         HStack {
                             if topBot != nil {
@@ -223,7 +234,7 @@ public struct ConversationScreen: View {
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                        .padding(.top, busy && model.computer.on ? 0 : ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -361,6 +372,9 @@ public struct ConversationScreen: View {
             .onChange(of: chatQuestion?.callId) { _, asked in
                 if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
             }
+            // Its pictures while it works.
+            .task(id: busy) { if busy { await model.computer.follow { await model.screenNow() } } else { model.computer.ends() } }
+            .onChange(of: model.computer.on) { if followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } } }
             .onChange(of: busy) { _, _ in
                 if followsEnd {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
@@ -444,6 +458,13 @@ public struct ConversationScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(KeepsSessions(model: model))
+        .fullScreenCover(isPresented: $showsScreen) {
+            NavigationStack {
+                BotScreenPage(bot: screenOwner, client: model.client, session: topBot == nil)
+                    .navigationTitle("\(speaker)’s screen").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showsScreen = false } label: { MossGlyph(.close, size: 22) }.accessibilityLabel("Done").accessibilityIdentifier("bot-screen-done") } }
+            }
+        }
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $linked) { target in
             NavigationStack {
@@ -482,6 +503,12 @@ public struct ConversationScreen: View {
         return block.rows.reduce(into: [:]) { out, m in out[m.rowID] = places[m.rowID] }
     }
 
+    /// Whose screen it is: the bot's, or the coding session's under its agent's name.
+    private var screenOwner: Bot {
+        if let topBot { return topBot }
+        if case .session(let s) = model.source { return Bot(id: s.id, name: speaker, mainSession: s.id) }
+        return Bot(id: "", name: speaker, mainSession: "")
+    }
     private var speaker: String {
         if let bot = topBot { return bot.name }
         if case .session(let s) = model.source { return AgentLook.of(s.backend).name }

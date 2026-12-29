@@ -32,6 +32,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// What a bot remembers, and what it is looking at now; no engine serves a phone these yet.
     func memory(bot: String) async throws -> [BotMemoryFile]
     func screenNow(bot: String) async throws -> BotScreenNow?
+    /// The same for a coding session.
+    func screenNow(session: String) async throws -> BotScreenNow?
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -224,6 +226,7 @@ public extension EngineClient {
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func memory(bot: String) async throws -> [BotMemoryFile] { [] }
     func screenNow(bot: String) async throws -> BotScreenNow? { nil }
+    func screenNow(session: String) async throws -> BotScreenNow? { nil }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)

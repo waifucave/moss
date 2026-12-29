@@ -21,6 +21,7 @@ import { bridge, shortTime } from "../bridge";
 import { modelRowText, type BotRow, type ModelRow, type PictureRow, type RoutineEdit, type RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot } from "./EnvironmentScreen";
+import { ScreenFoot } from "./TakeOverScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
 
 /** Only an image's pixels are drawn: a data URL of one of the three image types a picture may carry, nothing else. */
@@ -128,27 +129,22 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
     return () => { live = false; };
   }, [port, pictureId]);
   const name = props.bot.name;
+  const doing = props.bot.step ?? picture?.publisherName ?? "";
   const screen = (
       <section className="screen ma2-screen" data-picture={picture?.id ?? "none"} aria-label={`${name}'s screen${port !== undefined && tab !== undefined ? "" : ", watch only"}`}>
         {picture !== undefined ? (
           <>
             {port !== undefined && tab !== undefined ? (
-              <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} />
+              <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} doing={doing} />
             ) : (
               <div
                 className="screen__view" role="img" aria-label={`${name}'s screen, from ${picture.publisherName ?? picture.publisher}`} style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
                 data-watch-only onPointerDown={() => bridge().pictureInput("pointer")} onWheel={() => bridge().pictureInput("wheel")}
               >
                 {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">Connecting…</span>}
-                <span className="screen__live" aria-hidden="true">Live</span>
               </div>
             )}
-            <p className="screen__from" data-publisher={picture.publisher}>
-              <span>From&nbsp;</span>
-              <span className="ma2-publisher">{picture.publisherName ?? picture.publisher}</span>
-              {picture.screen ? <span> · your screen, MOSS's own windows blacked out</span> : null}
-              {port !== undefined && tab !== undefined ? <span className="ma2-watch"> · you can take it over</span> : <span className="ma2-watch"> · watch only</span>}
-            </p>
+            {port !== undefined && tab !== undefined ? null : <ScreenFoot doing={doing} />}
           </>
         ) : (
           <div className="screen__view screen__view--empty ma2-screen__none" data-screen-state={pictures === "waiting" ? "waiting" : pictures === undefined ? "loading" : "none"}>

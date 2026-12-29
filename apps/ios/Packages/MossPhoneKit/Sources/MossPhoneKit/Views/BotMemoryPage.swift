@@ -40,6 +40,8 @@ struct BotMemoryPage: View {
 struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
+    /// It is a coding session's, in the bot's place.
+    var session = false
     var strip = false
     /// It has the window: the picture runs from edge to edge, and what it shows is told in the strip's head.
     var full = false
@@ -83,7 +85,7 @@ struct BotScreenPage: View {
         // Pictures one after the other while it is looked at; the stream begins once the person takes over.
         .task(id: bot.id) {
             repeat {
-                now = (try? await client.screenNow(bot: bot.id)) ?? nil; read = true; onNow?(now)
+                now = (session ? try? await client.screenNow(session: bot.id) : try? await client.screenNow(bot: bot.id)) ?? nil; read = true; onNow?(now)
                 try? await Task.sleep(for: .seconds(0.8))
             } while now != nil && !Task.isCancelled
         }

@@ -57,7 +57,7 @@ export function SideStrip(now: {
         <section className="side__page">
           <header className="side__head">
             {file !== undefined ? <button type="button" className="rail-button" aria-label="All files" title="All files" onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
-            <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
+            <h2 title={file?.name}>{file?.name ?? (shown.id === "screen" ? `${bot.name}’s screen` : shown.name)}</h2>
             <button type="button" className="rail-button" aria-label={props.wide ? "Back beside the chat" : "Fill the window"} title={props.wide ? "Back beside the chat" : "Fill the window"} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
               <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
             </button>

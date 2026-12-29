@@ -92,6 +92,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; Alpha's conversation holds four notes about commands that waited for the person: allowed, finished (exit 0 and 2) and declined.
         case approvals
         case warnings
+        /// Paired; Ember and the coding session c2 are using the computer.
+        case computer
         /// Paired; Alpha's and the coding session c2's conversations hold a Queued message, a Not delivered one and a Not run one.
         case delivery
         /// Paired; the computer shares its two displays (Settings, Screen): still pictures, the pointer and its shape.
@@ -432,6 +434,16 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "l1", role: .user, text: "Chart the steps, in colours you pick.", at: SampleData.ago(900)),
                 ChatMessage(id: "l2", role: .agent, text: "Here it is:\n\n\(SampleData.fenced(SampleData.colourPicked))", at: SampleData.ago(400)),
             ]
+        case .computer:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_ember"] = [ChatMessage(id: "u1", role: .user, text: "Book me the 9:40 to the coast on Friday, two seats together, and put it in my notes.", at: SampleData.ago(60)),
+                                        ChatMessage(id: "u2", role: .bot, text: "On it. I'll use the browser for the seats.", at: SampleData.ago(40))]
+            conversations["c2"] = [ChatMessage(id: "u1", role: .user, text: "Open the booking page and check that two seats can be picked.", at: SampleData.ago(60)),
+                                   ChatMessage(id: "u2", role: .agent, text: "I'll open it in the browser and go through it like a visitor would.", at: SampleData.ago(40))]
+            statusLines["s_ember"] = "Ember is using the computer"
+            statusLines["c2"] = "Using the computer"
+            if let i = botList.firstIndex(where: { $0.id == "ember" }) { botList[i].state = .thinking }
         case .warnings:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -768,8 +780,22 @@ public actor FakeEngineClient: EngineClient {
 
     public func memory(bot: String) async throws -> [BotMemoryFile] { scenario == .everything ? SampleData.memory(for: bot) : [] }
     public func screenNow(bot: String) async throws -> BotScreenNow? {
-        guard scenario == .everything, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        guard scenario == .everything || scenario == .computer, let b = botList.first(where: { $0.id == bot }) else { return nil }
         return await MainActor.run { FakeMac.of(bot: b).now }
+    }
+    public func screenNow(session: String) async throws -> BotScreenNow? {
+        guard scenario == .computer, let s = sessionList.first(where: { $0.id == session }) else { return nil }
+        return await MainActor.run { FakeMac.of(bot: Bot(id: s.id, name: AgentLook.of(s.backend).name, mainSession: s.id)).now }
+    }
+    /// The thinking bubble says what the bot does on the made-up computer.
+    private func playComputer() async {
+        guard !playing, let bot = botList.first(where: { $0.id == "ember" }) else { return }
+        playing = true
+        while !continuations.isEmpty, statusLines["s_ember"] != nil {
+            emit(.turnStep(subject: "s_ember", text: await MainActor.run { FakeMac.of(bot: bot).doing }))
+            try? await Task.sleep(for: .seconds(1))
+        }
+        playing = false
     }
     public func routines(bot: String) async throws -> [PhoneRoutine] {
         try await maybeFail()
@@ -1121,7 +1147,7 @@ public actor FakeEngineClient: EngineClient {
     public func computerDisplays() async throws -> ComputerDisplays {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        if scenario == .everything { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
+        if scenario == .everything || scenario == .computer { return await MainActor.run { ComputerDisplays(displays: [FakeMac.own.display]) } }
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: FakeScreenSamples.displays)
     }
@@ -1129,7 +1155,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal { throw ScreenRefused(words: words) }
-        if scenario == .everything, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
+        if scenario == .everything || scenario == .computer, let w = await MainActor.run(body: { FakeMac.with(id: display).map(FakeMacWatch.init) }) { return w }
         guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
         let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
         screenWatches.append(w)
@@ -1661,6 +1687,7 @@ public actor FakeEngineClient: EngineClient {
             }
         }
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
+        if scenario == .computer { Task { await playComputer() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }

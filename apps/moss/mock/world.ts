@@ -353,7 +353,8 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       const home = await engine.botHome(bot, path);
       return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
     }, memory: async (bot) => remembers(bot).map(([path, text], i) => ({ path, size: text.length, modifiedAt: Date.now() - (i * 50 + 1) * 3_600_000 })), memoryFile: async (bot, path) => ({ text: remembers(bot).find(([p]) => p === path)?.[1] ?? "" }),
-    pictures: async (bot) => [{ id: `screen-${bot}`, publisher: "moss/browser", publisherName: "Browser", width: 800, height: 540, screen: false }], openPicture: async (id) => { const url = `data:image/jpeg;base64,${await small("screen")}`; for (const fn of frames) fn({ id, seq: 1, url }); return true; }, closePicture: () => undefined, onPictureFrame: (fn) => { frames.add(fn); return () => frames.delete(fn); },
+    /* Luna is the one at the computer: her chat has the card, her Screen page the picture. */
+    pictures: async (bot) => bot !== "luna" ? [] : [{ id: `screen-${bot}`, publisher: "moss/browser", publisherName: "Browser", width: 800, height: 540, screen: false }], openPicture: async (id) => { const url = `data:image/jpeg;base64,${await small("screen")}`; for (const fn of frames) fn({ id, seq: 1, url }); return true; }, closePicture: () => undefined, onPictureFrame: (fn) => { frames.add(fn); return () => frames.delete(fn); },
     cardFrame: async (id, place) => `/card/${id}${place === undefined ? "" : `?${place}`}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
     cardSaid: (id: string, what: string, words: string) => {
       if (what === "height") { const [height, place] = words.split(" "); for (const fn of heights) fn(id, Number(height), place === "box" ? "box" : undefined); }

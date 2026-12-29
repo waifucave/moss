@@ -119,7 +119,15 @@ public final class ConversationModel {
     public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
-    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let client: EngineClient
+    /// The computer it uses now, as pictures (`ComputerCard`).
+    let computer = ComputerInUse()
+    func screenNow() async -> BotScreenNow? {
+        switch source {
+        case .bot(let b): (try? await client.screenNow(bot: b.id)) ?? nil
+        case .session(let s): (try? await client.screenNow(session: s.id)) ?? nil
+        }
+    }
     @ObservationIgnored private var sessionID: String
     @ObservationIgnored private let draftSessionID: String
     @ObservationIgnored private let hostID: String

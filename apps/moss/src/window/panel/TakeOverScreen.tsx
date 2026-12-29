@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 import type { PictureRow } from "../../shared/view";
+import { OPENSKY_LOGO } from "../conversation/openskyLogo";
 import { imeEvent, keyEvents, mouseEvent, takes, wheelEvent, type Frame, type KeyLike, type TabTakeOver, type TakeOverTab } from "./takeover";
 
 /** At most one move this often while the person has the tab. */
@@ -21,7 +22,12 @@ const keyOf = (e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: bo
 
 const HIDDEN_KEYS = { position: "absolute", left: 0, top: 0, width: 2, height: 20, opacity: 0, border: 0, padding: 0, resize: "none", outline: "none", pointerEvents: "none" } as const;
 
-export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; tab: TakeOverTab; frame: string | undefined; name: string; now?: () => number }) {
+/** Under the picture: what the bot does there, as a person would say it, and OpenSky's logo, what it works the screen with. */
+export function ScreenFoot({ doing, state }: { doing: string; state?: true }) {
+  return <p className="screen__foot"><span {...(state === true ? { role: "status", "data-take-over-state": "" } : {})}>{doing}</span><img src={OPENSKY_LOGO} alt="OpenSky" width={24} height={24} draggable={false} /></p>;
+}
+
+export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; tab: TakeOverTab; frame: string | undefined; name: string; /** What the bot does there, in a few words. */ doing: string; now?: () => number }) {
   const { port, picture, tab, name } = props;
   const now = props.now ?? Date.now;
   const [held, setHeld] = useState(tab.held);
@@ -118,7 +124,6 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
         onContextMenu={(e) => e.preventDefault()}
       >
         {props.frame !== undefined ? <img src={props.frame} alt="" draggable={false} style={{ pointerEvents: "none" }} /> : <span className="screen__wait">Connecting…</span>}
-        <span className="screen__live" aria-hidden="true">{held ? "You" : "Live"}</span>
         <textarea
           ref={keys} aria-label={`The keyboard for ${name}'s browser tab`} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-take-over-keys style={HIDDEN_KEYS}
           onKeyDown={(e) => {
@@ -145,12 +150,8 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
           onPaste={(e) => e.preventDefault()}
         />
       </div>
-      <div className="ma2-takeover__bar" data-take-over-bar style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
-        <span role="status" data-take-over-state>
-          {said ?? (held ? `You have ${name}'s browser tab. ${name} waits until you give it back.` : `Click the page to take it over; ${name} waits while you have it.`)}
-        </span>
-        {held ? <button type="button" className="text-button" data-give-back onClick={() => void giveBack()}>Give back</button> : null}
-      </div>
+      <ScreenFoot doing={said ?? (held ? `${name} waits until you give it back.` : props.doing)} {...(said !== undefined || held ? { state: true } : {})} />
+      <button type="button" className="screen__take" {...(held ? { "data-give-back": "" } : { "data-take": "" })} onClick={() => { if (held) { void giveBack(); return; } void port.take?.(id); keys.current?.focus(); }}>{held ? "Give back" : "Take over"}</button>
     </>
   );
 }
