@@ -141,7 +141,7 @@ Each says what goes and what stays, and deletes nothing until you type the word 
 | `moss session delete <session>` | Deletes a coding session, or a bot's conversation, on this environment, after you type DELETE |
 | `moss bot delete <bot>` | Deletes a bot for good, on this environment, after you type DELETE. Archiving it in the app keeps it instead. |
 | `moss account delete` | Deletes your account at WaifuCave, after you type DELETE ([what goes](/docs/privacy/#paired-devices)) |
-| `moss erase` | Erases everything MOSS keeps on this environment, after you type ERASE. Quit both apps first. ([Removing MOSS](/docs/uninstall/#2-erase-what-moss-keeps-on-this-environment)) |
+| `moss erase` | Erases everything MOSS keeps on this environment, after you type ERASE. Quit both apps and run `moss autostart stop` first. ([Removing MOSS](/docs/uninstall/#2-erase-what-moss-keeps-on-this-environment)) |
 
 ## The engine
 
