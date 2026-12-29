@@ -9,8 +9,16 @@ adb shell settings put secure show_ime_with_hard_keyboard 1
 # shellcheck disable=SC2086
 gradle --no-daemon ${VERIFY_ARGS:-} :moss:installFakeDebug :moss:installFakeDebugAndroidTest :code:installFakeDebug :code:installFakeDebugAndroidTest
 for app in com.waifucave.moss.android com.waifucave.moss.code.android; do
-  said=$(adb shell am instrument -w -e class com.waifucave.moss.phone.changes.KeyboardPullTest -e keyboardPulls "$turns" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
+  # (A limit of its own: an emulator or an app that has stopped answering would otherwise hold the job to its end without a word.)
+  said=$(timeout 420 adb shell am instrument -w -e class com.waifucave.moss.phone.changes.KeyboardPullTest -e keyboardPulls "$turns" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r') || true
   echo "$said" | tail -20
-  grep -q '^OK (1 test)' <<<"$said" || { adb logcat -d -b crash | tail -60; exit 1; }
+  if ! grep -q '^OK (1 test)' <<<"$said"; then
+    echo "keyboard pulls: $app did not finish $turns turns"
+    timeout 20 adb shell echo "the emulator still answers" || echo "the emulator no longer answers"
+    timeout 30 adb logcat -d -s KeyboardPull:I | tail -5 || true
+    timeout 30 adb logcat -d -b crash | tail -40 || true
+    timeout 30 adb logcat -d -s ActivityManager:E | grep -A30 "ANR in" | head -60 || true
+    exit 1
+  fi
   echo "keyboard pulls: $app stood $turns turns"
 done

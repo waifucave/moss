@@ -72,14 +72,16 @@ class KeyboardPullTest {
             // (MOSS Code calls its conversations sessions.)
             .putExtra("screen", if (".code." in context.packageName) "session" else "conversation").putExtra("scenario", "quiet")
         ActivityScenario.launch<ComponentActivity>(intent).use { app ->
-            fun keyboardUp(): Boolean {
-                var up = false
-                app.onActivity { up = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
-                return up
-            }
+            lateinit var activity: ComponentActivity
             var width = 0f
             var height = 0f
-            app.onActivity { width = it.window.decorView.width.toFloat(); height = it.window.decorView.height.toFloat() }
+            app.onActivity { activity = it; width = it.window.decorView.width.toFloat(); height = it.window.decorView.height.toFloat() }
+            // Asked of the main thread as it is: `onActivity` waits for it to fall idle, which a bot's moving face never lets it.
+            fun keyboardUp(): Boolean {
+                var up = false
+                instrumentation.runOnMainSync { up = ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+                return up
+            }
             val random = Random(repeats)
             var withKeyboard = 0
             // Where the box stands with the keyboard down: found once, before anything is touched.
