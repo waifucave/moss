@@ -1,4 +1,4 @@
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -8,7 +8,6 @@ import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
-import { EditorLanguageNote } from "../../../vendor/craft/language";
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
 import { QuietBar, stepNames } from "./quiet-bar";
 

@@ -1,4 +1,4 @@
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
@@ -6,7 +6,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntry, useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { findBundled, type Bundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme, type Appearance } from "../../../vendor/craft/host-theme";
-import { EditorLanguageNote } from "../../../vendor/craft/language";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";

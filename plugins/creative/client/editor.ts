@@ -3,13 +3,13 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
+import { editorLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { PointerNudge } from "../../../vendor/craft/nudge";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf, nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
 import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, isFresh, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
-import { editorLanguage } from "../../../vendor/craft/language";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 export type OpenResult = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };

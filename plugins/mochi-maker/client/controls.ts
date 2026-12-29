@@ -1,9 +1,8 @@
 // The editor's lists and dialogs use text markers in ordinary DOM controls. Keep the existing
 // buttons, handlers and titles. Only the known controls get a MOSS drawing. The panel's bar and
 // strip ask for theirs (`panelHost`).
-import { iconElement, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { editorLanguage, iconElement, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { appearanceOf, hexColor, isBlue } from "../../../vendor/craft/host-theme";
-import { editorLanguage } from "../../../vendor/craft/language";
 
 type Tokens = Readonly<Record<string, string | number>>;
 

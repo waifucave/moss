@@ -1,8 +1,10 @@
-// The language an editor speaks: MOSS's, whatever the browser's is. An editor takes it once, from its canvas's `lang`, when it starts
+// The language an editor inside a panel (the Craft editors, Mochi Maker) speaks: MOSS's, whatever the browser's is. An editor takes it once, from its canvas's `lang`, when it starts
 // (a build that doesn't know it follows the browser), so a language chosen in MOSS while it is open waits for its next start: a line says
 // so, and nothing that is open is reloaded for it.
 import { createElement, useState, type CSSProperties, type ReactElement } from "react";
-import { kitText, useWindowLanguage, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { useWindowLanguage } from "./index";
+import { kitText } from "./kit-text";
+import { windowLanguage } from "./strings";
 
 export function editorLanguage(): string {
   const lang = windowLanguage();

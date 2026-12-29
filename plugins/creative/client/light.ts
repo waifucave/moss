@@ -4,10 +4,10 @@
 // for the document's life. Everything the editor hands out (an export, the library's backup) arrives as a `lightcraft:save` event and is
 // kept here for the caller, never downloaded. Loosely typed on purpose: it only reads what the editor answers.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { editorLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import { LIBRARY, magicOf } from "../shared/library";
 import { toBytes, type GlueLoader } from "./editor";
-import { editorLanguage } from "../../../vendor/craft/language";
 
 export type LightStatus = "idle" | "loading" | "ready" | "failed";
 

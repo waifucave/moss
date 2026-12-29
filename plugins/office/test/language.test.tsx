@@ -1,8 +1,7 @@
 // An editor speaks MOSS's language, whatever the browser's is: it finds it on its canvas when it starts.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "bun:test";
-import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
-import { EditorLanguageNote } from "../../../vendor/craft/language";
+import { EditorLanguageNote, EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { Editor } from "../client/editor";
 import { appById } from "../shared/apps";
