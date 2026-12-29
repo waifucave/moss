@@ -61,7 +61,12 @@ class KeyboardPullTest {
 
     @Test fun pullingTheKeyboardAboutDoesNotEndTheApp() {
         assumeTrue("the keyboard follows a finger from Android 11", Build.VERSION.SDK_INT >= 30)
-        val repeats = InstrumentationRegistry.getArguments().getString("keyboardPulls")?.toInt() ?: 40
+        // Only where it is asked for (.github/workflows/android-keyboard.yml): it moves the keyboard about for minutes, and an emulator
+        // drawing in software can give up under that, which would take the other rows with it. The crash it found is held on
+        // every build by `KeyboardWaitedForTest`.
+        val asked = InstrumentationRegistry.getArguments().getString("keyboardPulls")
+        assumeTrue("not asked for", asked != null)
+        val repeats = asked!!.toInt()
         val context = instrumentation.targetContext
         val intent = Intent().setClassName(context, context.packageName + ".MainActivity")
             // (MOSS Code calls its conversations sessions.)
