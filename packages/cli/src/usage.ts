@@ -13,7 +13,7 @@ export const mainUsage = (version: string): string => `moss ${version} — comma
   credentials [list] [providerId] | credentials set <providerId> [index] | credentials remove <providerId> [index]
   login --api-key | --anthropic-key · logout --openai | --anthropic   (--anthropic-console has no plugin sign-in)
   model [provider/model]                       list models or set the default
-  session delete <id> | bot delete <id> | account delete | erase   asks for typed confirmation
+  session delete <id> | bot delete <name|id> | account delete | erase   asks for typed confirmation
   app screenshot|frames|open|where | engine reset | --version
   agents                                          live roster of background/active sessions (stop, background, archive, resume)
   code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
