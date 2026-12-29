@@ -64,3 +64,20 @@ internal fun DemoConnection(done: () -> Unit, title: String = phoneText("Screen"
         }
     }
 }
+
+@Composable
+internal fun DemoBotTask(id: String, name: String, engine: com.waifucave.moss.phone.demo.DemoEngineClient, close: () -> Unit) {
+    val saved = remember(engine, id) { engine.task(id) }
+    var text by remember(engine, id) { mutableStateOf(saved) }
+    BackHandler(onBack = close)
+    PlacePage(name, { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back")) { close() } }, actions = {
+        androidx.compose.material3.TextButton({ engine.saveTask(id, text); close() }, enabled = text != saved) { Text(phoneText("Save")) }
+    }) { pad ->
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(pad).padding(20.dp)) {
+            androidx.compose.material3.OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3,
+                label = { Text(phoneText("What should it do?")) })
+            Text(phoneText("Changes here last until you leave the demo."), style = MossType.footnote,
+                color = MossTheme.colors.quiet, modifier = Modifier.padding(vertical = 12.dp))
+        }
+    }
+}

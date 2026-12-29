@@ -69,7 +69,8 @@ fun SettingsScreen(
 ) {
     val examples = LocalDemoExamples.current
     if (examples != null && only == "plugins" && nav != null) return DemoExamplePage(examples, false, nav)
-    if (examples != null && bot != null) return DemoConnection(onBack, bot.name, phoneText("Pair an environment to change your bot’s settings and read its memory."))
+    val engine = model.client
+    if (bot != null && engine is com.waifucave.moss.phone.demo.DemoEngineClient) return DemoBotTask(bot.id, bot.name, engine, onBack)
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val now = nowMs()

@@ -35,6 +35,18 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(history.messages.isEmpty)
     }
 
+    func testNewBotKeepsItsInstructionsForThisVisit() async {
+        let c = client()
+        let bot = await c.createBot(name: "Cook", model: nil, instructions: "Plan meals")
+        let task = await c.task(for: bot.id)
+        XCTAssertEqual(task, "Plan meals")
+        await c.saveTask("Write a list", for: bot.id)
+        let edited = await c.task(for: bot.id)
+        XCTAssertEqual(edited, "Write a list")
+        let fresh = await client().task(for: bot.id)
+        XCTAssertEqual(fresh, "")
+    }
+
     func testEveryMessageOfTheReviewersNotesGetsItsAnswer() async {
         let rows: [(String, Bool, [(String, String)])] = [
             ("en", false, [("What is on my list today?", "Three things today"), ("Plan a quiet weekend by the sea", "Here is a quiet one")]),

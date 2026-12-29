@@ -102,8 +102,12 @@ class DemoEngineClient(
     override suspend fun history(session: String, before: Long?, limit: Int) = MessagePage(session, if (before == null) said[session].orEmpty() else emptyList())
     override suspend fun memberActivity(session: String): String? = null
     override suspend fun newBotOptions() = NewBotOptions(listOf(ModelChoice("demo", "Demo")), "demo")
+    private val tasks = mutableMapOf<String, String>()
+    internal fun task(id: String) = tasks[id].orEmpty()
+    internal fun saveTask(id: String, text: String) { tasks[id] = text }
     override suspend fun createBot(name: String, model: String?, instructions: String?): Bot {
         val id = "demo-bot-${++count}"
+        saveTask(id, instructions.orEmpty())
         return Bot(id, name, state = BotState.idle, computer = content.environment, mainSession = "s-$id").also { bots = bots + it; said[it.mainSession] = emptyList(); tell(EngineEvent.BotChanged(it)) }
     }
     override suspend fun backends(computer: String?) = listOf(AgentBackend("moss-code", "MOSS Code"))

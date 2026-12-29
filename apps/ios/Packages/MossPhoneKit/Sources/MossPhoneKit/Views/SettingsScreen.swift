@@ -61,11 +61,8 @@ public struct SettingsScreen: View {
     public var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if let bot, examples != nil {
-                    Text("Pair an environment to change your bot’s settings and read its memory.")
-                        .foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding()
-                        .navigationTitle(bot.name)
-                        .toolbar { ScreenClose { onDone() } }
+                if let bot, let engine = model.client as? DemoEngineClient {
+                    DemoBotTask(bot: bot, engine: engine, close: onDone)
                 } else if let bot {
                     BotLookEditor(bot: bot, only: botLook, model: model, onChange: onLookSaved,
                                   onHelp: { helpEntry = $0 }, onDone: onDone)

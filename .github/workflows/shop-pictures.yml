@@ -35,7 +35,7 @@ jobs:
         include:
           - { device: iPhone, draw: "phone=iPhone 17" }
           - { device: iPhone large, draw: "large=iPhone 17 Pro Max:testTheListing" }
-          - { device: iPad, draw: "ipad=iPad Pro 13-inch (M5):testTheListing,testTheDemoAnswersWhatTheReviewersAreToldToType,testEveryTabOfTheDemo,testDemoSessionPanels" }
+          - { device: iPad, draw: "ipad=iPad Pro 13-inch (M5):testTheListing,testTheDemoAnswersWhatTheReviewersAreToldToType,testEveryTabOfTheDemo,testDemoSessionPanels,testWhatNeedsAComputerInTheDemo,testMakeADemoBot" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Draw them

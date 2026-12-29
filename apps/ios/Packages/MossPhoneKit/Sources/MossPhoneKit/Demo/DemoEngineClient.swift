@@ -74,6 +74,7 @@ actor DemoEngineClient: EngineClient {
         listeners.removeAll()
         asking.removeAll()
         said.removeAll()
+        instructions.removeAll()
     }
     func events() -> AsyncStream<EngineEvent> {
         if ended { return AsyncStream { $0.finish() } }
@@ -100,9 +101,13 @@ actor DemoEngineClient: EngineClient {
     func sessions() -> [SessionRow] { rows }
     func history(session: String, before: Int64?, limit: Int) -> MessagePage { MessagePage(session: session, messages: before == nil ? said[session] ?? [] : []) }
     func newBotOptions() -> NewBotOptions { NewBotOptions(models: [ModelChoice(id: "demo", name: "Demo")], defaultModel: "demo") }
+    private var instructions: [String: String] = [:]
+    func task(for id: String) -> String { instructions[id] ?? "" }
+    func saveTask(_ text: String, for id: String) { if !ended { instructions[id] = text } }
     func createBot(name: String, model: String?, instructions: String?) -> Bot {
         count += 1
         let b = Bot(id: "demo-bot-\(count)", name: name, state: .idle, computer: content.environment, mainSession: "s-demo-bot-\(count)")
+        self.instructions[b.id] = instructions
         botList.append(b); said[b.mainSession] = []
         emit(.botChanged(b))
         return b

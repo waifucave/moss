@@ -55,3 +55,36 @@ struct DemoConnection: View {
         .toolbar { ScreenClose { dismiss() } }
     }
 }
+
+/// The instructions entered while making a bot can be read and edited here.
+struct DemoBotTask: View {
+    let bot: Bot
+    let engine: DemoEngineClient
+    let close: () -> Void
+    @State private var draft = ""
+    @State private var saved: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("What should it do?", text: $draft, axis: .vertical)
+                    .lineLimit(3...10).disabled(saved == nil)
+            } header: { Text("Instructions") } footer: {
+                Text("Changes here last until you leave the demo.")
+            }
+        }
+        .navigationTitle(bot.name)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { Task { await engine.saveTask(draft, for: bot.id); close() } }
+                    .disabled(saved == nil || draft == saved)
+            }
+        }
+        .task(id: bot.id) {
+            let text = await engine.task(for: bot.id)
+            guard !Task.isCancelled else { return }
+            draft = text; saved = text
+        }
+    }
+}

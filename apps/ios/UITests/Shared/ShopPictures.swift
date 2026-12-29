@@ -246,14 +246,39 @@ final class ShopPictures: XCTestCase {
             app.buttons["screen-done"].firstMatch.tap()
             for place in ["plugins", "computer", "agents", "screen"] {
                 launch(); enter()
-                app.buttons["More"].firstMatch.tap()
-                app.buttons["place-" + place].firstMatch.tap()
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    let entry = app.descendants(matching: .any)["side-" + place.capitalized].firstMatch
+                    let side = app.buttons["side-open"].firstMatch
+                    XCTAssertTrue(side.waitForExistence(timeout: 20))
+                    if !entry.isHittable { side.tap() }
+                    XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 15))
+                    entry.tap()
+                } else {
+                    app.buttons["More"].firstMatch.tap()
+                    app.buttons["place-" + place].firstMatch.tap()
+                }
                 if place == "plugins" { XCTAssertTrue(says("Train fares")) }
                 if place == "screen" { XCTAssertTrue(says("With a paired environment")) }
                 try picture("demo-place-\(place)-light")
             }
         }
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func testMakeADemoBot() throws {
+        guard !code else { return }
+        launch(); enter(); panel()
+        app.buttons["new"].firstMatch.tap()
+        let name = app.textFields["Name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        name.tap(); name.typeText("Cook")
+        let task = app.descendants(matching: .any)["new-bot-task"].firstMatch
+        task.tap(); task.typeText("Plan our meals")
+        app.buttons["Create"].firstMatch.tap()
+        XCTAssertTrue(says("Cook"))
+        write("What is on my list today?")
+        XCTAssertTrue(says("Three things today"))
+        try picture("demo-new-bot-light")
     }
 
     func testDemoSessionPanels() throws {

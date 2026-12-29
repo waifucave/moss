@@ -78,6 +78,16 @@ class DemoTest {
         assertFalse(DemoEngineClient(content, this).sessionOptions(id).awake)
     }
 
+    @Test fun aNewBotKeepsInstructionsForThisVisit(): Unit = runBlocking {
+        val content = DemoContent.read(context, "en")
+        val client = DemoEngineClient(content, this)
+        val bot = client.createBot("Cook", null, "Plan meals")
+        assertEquals("Plan meals", client.task(bot.id))
+        client.saveTask(bot.id, "Write a list")
+        assertEquals("Write a list", client.task(bot.id))
+        assertEquals("", DemoEngineClient(content, this).task(bot.id))
+    }
+
     @Test fun repliesAndReactionsStayInTheirThread(): Unit = runBlocking {
         val client = DemoEngineClient(DemoContent.read(context, "en"), this, pace = 0)
         val id = client.bots().first().mainSession
@@ -228,6 +238,19 @@ class DemoTest {
     @Test fun itsEnvironment() = needsAComputer("Computer")
     @Test fun itsAgents() = needsAComputer("Agents")
     @Test fun itsScreen() = needsAComputer("Screen")
+
+    @Test fun makeADemoBotAndAskIt() {
+        first(code = false)
+        panel()
+        compose.onNodeWithContentDescription("New bot").performClick()
+        compose.onNodeWithTag("new-bot-name").performTextInput("Cook")
+        compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals")
+        compose.onNodeWithText("Create").performClick()
+        says("Cook")
+        write("What is on my list today?")
+        says("Three things today")
+        picture("demo-moss-android-new-bot-light")
+    }
 
     @Test fun theSessionPanelsOpenOffline() {
         first(code = true)
