@@ -382,7 +382,7 @@ describe.skipIf(!ready)("the web companion", () => {
     const { record, b } = await pairUp(c);
     await serviceEnded(record);
     expect(await c.store.list()).toEqual([]);
-    await expect(b.connect(record, { timeoutMs: 3000 })).rejects.toBeInstanceOf(PairingError);
+    await expect(b.connect(record)).rejects.toBeInstanceOf(PairingError);
     c.host.stop();
   }, 30_000);
 
@@ -397,7 +397,7 @@ describe.skipIf(!ready)("the web companion", () => {
     for (let i = 0; i < 100 && (await c.store.list()).length > 0; i++) await Bun.sleep(10);
     expect(await c.store.list()).toEqual([]);
     await serviceEnded(record);
-    await expect(b.connect(record, { timeoutMs: 3000 })).rejects.toBeInstanceOf(PairingError);
+    await expect(b.connect(record)).rejects.toBeInstanceOf(PairingError);
     connection.close();
     c.host.stop();
   }, 30_000);
