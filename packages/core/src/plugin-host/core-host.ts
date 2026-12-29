@@ -277,7 +277,9 @@ export class CorePluginHost implements PluginHost {
             ...(req.streamId === undefined ? {} : { streamId: req.streamId }),
           });
           if (input !== undefined) void this.#feed(peer, callId, input, () => settled);
-          const { result } = (await answer) as { result: unknown };
+          // What comes back from the plugin's process is the plugin's, whatever its code (a handler may let any error through
+          // with words of its own), so none of it is the engine's to repeat: `said: ""`. Stopped and timed out are said here.
+          const { result } = (await answer.catch((err: unknown) => { throw err instanceof ContractError ? new ContractError(err.code, err.message, { ...err.detail, said: "" }) : err; })) as { result: unknown };
           finish(() => resolve(result as R));
         } catch (err) {
           call.reject(err instanceof ContractError ? err : new ContractError("failed", err instanceof Error ? err.message : String(err)));

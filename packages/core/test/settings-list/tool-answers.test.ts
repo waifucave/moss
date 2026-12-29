@@ -74,6 +74,14 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
     const r = await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id });
     expect(r).toMatchObject({ isError: true, text: unsaid });
   });
+  test("nor a coded error the handler let through", async () => {
+    const host = new FakePluginHost({ clock: new FakeClock() });
+    host.define("moss/voice", { listeners: () => { throw new ContractError("refused", written); } });
+    const service = new SettingsList({ sources: { pluginChoices: async (pluginId: string) => host.invoke({ pluginId, handler: "listeners", ui: true, args: {}, caller: { kind: "core" } }) } } as never);
+    const entry = { id: "plugin:moss/voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:moss/voice.listener" };
+    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: (p: { list: string }) => service.choicesHere(p.list) } as never });
+    expect(await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id })).toMatchObject({ isError: true, text: unsaid });
+  });
   test("nor another environment's thrown text, a connector's error, or an internal one behind `failed`", async () => {
     for (const err of [
       new ContractError("failed", written),

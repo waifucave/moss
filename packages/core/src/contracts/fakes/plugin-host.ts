@@ -138,7 +138,7 @@ export class FakePluginHost implements PluginHost {
           const copy = structuredClone(result) as R;
           finish(() => resolve(copy));
         } catch (err) {
-          call.reject(err instanceof ContractError ? err : new ContractError("failed", err instanceof Error ? err.message : String(err)));
+          call.reject(err instanceof ContractError ? new ContractError(err.code, err.message, { ...err.detail, said: "" }) : new ContractError("failed", err instanceof Error ? err.message : String(err)));
         }
       })();
     });
