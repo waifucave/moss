@@ -26,7 +26,7 @@ import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
-import { EMPTY_STRINGS, setWindowStrings, translate } from "./strings";
+import { EMPTY_STRINGS, setWindowStrings, translate, windowLanguage } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
 import { FaceCanvas, faceCss, makeBot } from "./faces";
@@ -1034,6 +1034,12 @@ export function useTokens(): Readonly<Record<string, TokenValue>> {
 
 /** Strings from the plugin's own keys (`<top-level id>.…`), in the user's language: `{name}` placeholders filled,
  *  plural forms chosen by `count` under the language's rules. A key with no string reads as itself. */
+/** The window's language (`windowLanguage`), for a component that shows something else once the person chooses another. */
+export function useWindowLanguage(): string {
+  useContext(StringsContext);
+  return windowLanguage();
+}
+
 export function useT(): (key: string, params?: Record<string, string | number>) => string {
   const table = useContext(StringsContext);
   return useCallback((key: string, params?: Record<string, string | number>) => translate(table, key, params), [table]);

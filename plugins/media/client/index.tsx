@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntry, useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { findBundled, type Bundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme, type Appearance } from "../../../vendor/craft/host-theme";
+import { EditorLanguageNote } from "../../../vendor/craft/language";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
@@ -53,6 +54,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+      <EditorLanguageNote started={ed.canvas?.lang} className="media__held" quiet="media__quiet" />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>

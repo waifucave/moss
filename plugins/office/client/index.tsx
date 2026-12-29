@@ -8,6 +8,7 @@ import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
+import { EditorLanguageNote } from "../../../vendor/craft/language";
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
 import { QuietBar, stepNames } from "./quiet-bar";
 
@@ -67,6 +68,7 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+      <EditorLanguageNote started={ed.canvas?.lang} className="office__held" quiet="office__quiet" />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>

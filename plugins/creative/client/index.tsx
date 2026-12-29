@@ -8,6 +8,7 @@ import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
+import { EditorLanguageNote } from "../../../vendor/craft/language";
 import { CreativeToolbar, LibraryToolbar } from "./toolbar";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
@@ -61,6 +62,7 @@ export function CreativePanel({ aside, save, app, documentId, usedLast, session,
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it.
   return (
     <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+      <EditorLanguageNote started={ed.canvas?.lang} className="creative__held" quiet="creative__quiet" />
       {!started ? <DownloadCard app={app} view={view} ctl={ctl} /> : null}
       {view.sheet !== undefined ? (
         <div className="creative__sheet" role="dialog" aria-label={editorText("moss.kit.editor.saveAs")} data-creative-sheet="">
@@ -225,6 +227,7 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
   const lib = view.library;
   return (
     <div className="creative" data-creative-panel={LIBRARY.id} data-creative-state={started ? (view.editor === "ready" && !view.shown ? "restoring" : view.editor) : `download-${view.fetched}`} data-library-photos={lib.photos ?? ""} data-library-backup={lib.backup} onPointerDown={() => ctl.touched()}>
+      <EditorLanguageNote started={ed.canvas?.lang} className="creative__held" quiet="creative__quiet" />
       {started ? null : view.fetched === "unbundled" ? (
         <p role="alert" className="creative__line creative__line--error">{editorText("moss.kit.editor.missingEditor", { app: LIBRARY.title })}</p>
       ) : (
