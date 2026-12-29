@@ -204,6 +204,15 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     void Promise.resolve(api.host.call("sounding", {})).then(heard, () => undefined);
     return () => { on = false; off(); setSpeaks(false); };
   }, [api, dictates, session]);
+  /** This session's answer couldn't be said aloud, and why. */
+  useEffect(() => {
+    if (session === undefined) return;
+    const off = api.host.on("unsaid", (data) => {
+      const d = data as { session?: unknown; why?: unknown } | null | undefined;
+      if (d?.session === session && typeof d.why === "string") setNote(d.why);
+    });
+    return () => off();
+  }, [api, session]);
   /** The recording now. */
   const current = useRef<Rec | undefined>(undefined);
   /** Mounted: a dropped hold's state is set only then. */

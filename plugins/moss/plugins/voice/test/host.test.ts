@@ -16,6 +16,8 @@ type Fake = { /** What `listen` waits for. */ listenFor?: Promise<void>;
   providers?: { pluginId: string; entryId: string; value: Record<string, unknown> }[];
   /** What each of those answers to `ready`. */
   others?: Record<string, { ready: boolean; why?: string; needs?: string; languages?: string[] }>;
+  /** Why nothing is spoken. */
+  mute?: { why?: string };
   /** What the listener answers to a piece it takes live. */
   live?: (piece: { audio: Uint8Array; end?: true; drop?: true; language?: string }) => unknown;
   /** What `listen` answers instead. */
@@ -52,6 +54,7 @@ function fake(o: Fake = {}) {
       stream: async (point: string, e: { pluginId: string }, field: string, args: unknown) => {
         asked.push({ point: `${point}#${field}`, args, ...(e.pluginId !== "acceptance-voice" ? { plugin: e.pluginId } : {}) });
         // Plain stand-ins for the Web streams (this suite's document stands in for the browser's globals).
+        if (o.mute?.why !== undefined) throw new Error(o.mute.why);
         const queue = [new Uint8Array(4800), new Uint8Array(4800)];
         return { getReader: () => ({ read: async () => (queue.length > 0 ? { done: false, value: queue.shift()! } : { done: true, value: undefined }), cancel: async () => undefined }) };
       },
@@ -868,5 +871,45 @@ describe("the voice models of a bot's provider", () => {
     expect(f.asked).toEqual([{ point: `${host.PROVIDERS}#speak`, args: { text: "Hello.", format: "pcm16-24k" }, plugin: "moss/elevenlabs" }]);
     f = fake({ settings: { "provider@alpha": "acceptance-voice" } });
     expect(await host.say({ bot: "alpha", session: "b_alpha", text: "Hello.", asked: true })).toMatchObject({ speaking: false });
+  });
+});
+
+describe("an answer that can't be said aloud", () => {
+  const unsaid = (f: ReturnType<typeof fake>) => f.sent.filter(([e]) => e === "unsaid").map(([, d]) => d);
+  const mac = { pluginId: "moss/system-voice", entryId: "mac", value: { name: "This Mac", speak: "speak", listen: "listen", ready: "ready", fallback: true } };
+  const TURN = [{ type: "user_message", text: "x" }, { type: "turn_started" }, { type: "assistant_delta", delta: "First this. Then that. " }, { type: "tool_call", callId: "c", name: "Read", argsJson: "{}" }, { type: "assistant_delta", delta: "And a third. And a fourth. " }, { type: "turn_completed", stopReason: "end_turn" }];
+
+  test("the person is told why once, and again only after it had spoken in between or for another reason", async () => {
+    const mute: { why?: string } = { why: "Tone didn't take your key." };
+    const f = fake({ providers: [mac], mute });
+    const answer = async (): Promise<void> => { await host.ui.talked({ session: "s_1" }); f.tell(...TURN); await settle(); };
+    await answer();
+    await answer();
+    const why = "Its voice couldn't speak this reply: Tone didn't take your key.";
+    expect(unsaid(f)).toEqual([{ session: "s_1", why }]);
+    mute.why = "Tone is busy.";
+    await answer();
+    expect(unsaid(f)).toHaveLength(2);
+    delete mute.why;
+    await answer();
+    expect(unsaid(f)).toHaveLength(2);
+    mute.why = "Tone is busy.";
+    await answer();
+    expect(unsaid(f)).toHaveLength(3);
+  });
+
+  test("a bot's likewise; a bot without a voice is no trouble", async () => {
+    const f = fake({ settings: VOICED, mute: { why: "Tone is busy." } });
+    await host.replies(at("turn.start"));
+    await settle();
+    f.tellBot({ type: "assistant_delta", delta: "First this. Then that. " }, { type: "turn_completed", stopReason: "end_turn" });
+    await settle();
+    expect(unsaid(f)).toEqual([{ session: "b_alpha", why: "Its voice couldn't speak this reply: Tone is busy." }]);
+    const g = fake();
+    await host.replies(at("turn.start"));
+    await host.replies(at("message.out", { text: "Hello." }));
+    await host.replies(at("turn.end", { outcome: "completed" }));
+    await settle();
+    expect(unsaid(g)).toEqual([]);
   });
 });
