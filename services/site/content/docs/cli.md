@@ -148,7 +148,7 @@ Each says what goes and what stays, and deletes nothing until you type the word 
 | Command | What it does |
 | :- | :- |
 | `moss autostart status` | Whether the engine starts at login |
-| `moss autostart disable` | Stops it starting at login. What runs now keeps running, also when you quit both apps; `moss autostart stop` stops it |
+| `moss autostart disable` | Stops it starting at login. What runs now keeps running while MOSS's background helper does; `moss autostart stop` stops it |
 | `moss autostart enable` | Starts it at login again |
 | `moss autostart remove` | Stops the engine and removes its login start, as in [Removing MOSS](/docs/uninstall/) |
 | `moss engine reset` | For an app that can never connect: takes the engine's own copy out of `~/.moss`, so the next app start installs its own. Quit both apps and run `moss autostart stop` first. It touches no conversation, setting, key or plugin. |

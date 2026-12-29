@@ -17,7 +17,7 @@ A card says who wants to do what, on which environment, and what exactly you're 
 
 **A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and behind the bell at the top of the window when you're looking at another bot. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
 
-**How long a card waits.** When a bot asks in its conversation to run a command or to use an app, it carries on meanwhile and the card stays until you answer, also when you write to the bot. Once you allow a command, it runs and the bot hears how it ended. With any other card the bot waits: if you write to it, the step that asked is stopped and its card is withdrawn. A card from a bot's work you didn't start yourself, such as one of its routines, is refused after 10 minutes with no answer. A coding agent's card waits until you answer.
+**How long a card waits.** When a bot asks in its conversation to run a command or to use an app, it carries on meanwhile and the card stays until you answer, also when you write to the bot. Once you allow a command, it runs and the bot hears how it ended. With most other cards the bot waits: if you write to it, the step that asked is stopped and its card is withdrawn. A card from a bot's work you didn't start yourself, such as one of its routines, is refused after 10 minutes with no answer. A coding agent's card waits until you answer.
 
 ## The levels
 

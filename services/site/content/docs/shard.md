@@ -16,4 +16,4 @@ The shard is the animated shape you see in MOSS Code. One design appears across 
 
 ## On iPhone and Android
 
-In MOSS Code, open **Settings**. On Android choose **Shard** there; on iPhone it is under **Appearance**. Try a shape, number of pieces and seam colour. Tap **Save** to keep your changes.
+Open MOSS Code → **Settings** → **Shard**. Try a shape, number of pieces and seam colour. Tap **Save** to keep your changes.
