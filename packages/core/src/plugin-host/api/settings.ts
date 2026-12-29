@@ -63,7 +63,7 @@ export function filePluginSettings(mossHome: string): PluginSettingsBackend {
       if (!existsSync(f)) return empty();
       const v = readJsonOrKeepAside(f, `${id}'s settings`);
       const { account, device, bot, ...other } = v;
-      const values = { account: isObject(account) ? account : {}, device: isObject(device) ? device : {}, bot: isObject(bot) ? (bot as PluginSettingValues["bot"]) : {} };
+      const values = { account: isObject(account) ? account : {}, device: isObject(device) ? device : {}, bot: isObject(bot) ? (Object.fromEntries(Object.entries(bot).filter(([, one]) => isObject(one))) as PluginSettingValues["bot"]) : {} };
       if (Object.keys(other).length) sections.set(values, other);
       return values;
     },
@@ -82,11 +82,14 @@ export function memoryPluginSettings(): PluginSettingsBackend {
   return { read: (id) => structuredClone(data.get(id) ?? empty()), write: (id, v) => void data.set(id, structuredClone(v)) };
 }
 
-/** A choice that a different version of the manifest offered stays in storage.
- *  Don't pass it on to this plugin or select it on a page that can't show it. */
+/** The kinds of field this MOSS checks a kept value of. */
+const CHECKED: ReadonlySet<string> = new Set(["string", "number", "boolean", "enum", "color"]);
+
+/** The value in effect. One the field doesn't take (a choice of a different version of the manifest, a wrong kind typed into the file by
+ *  hand) stays in storage: it is never passed on to the plugin nor shown on a page, where the default stands in for it. */
 function effective(field: Setting, value: unknown): unknown {
-  if (field.type === "enum" && !(field.options ?? []).some((o) => (typeof o === "string" ? o : o.value) === value)) return field.default;
-  return value;
+  if (!CHECKED.has(field.type)) return value;
+  try { return checkSettingValue("", field, value); } catch { return field.default; }
 }
 
 /** Checks a value for a field; returns it as stored. `secret` fields never take one here. */
