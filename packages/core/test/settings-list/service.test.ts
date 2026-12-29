@@ -965,3 +965,14 @@ test("with many bots this environment's own list shows every one of their settin
   expect(await last()).toMatchObject({ value: false });
   expect(w.events.at(-1)).toEqual({ computer: "Studio", ids: ["bot:bot29.ownWork"] });
 });
+
+test("the coding agent's instructions and memory switch, changed in their files by hand, are shown at the next look", async () => {
+  const w = world();
+  let text = "Be brief.", memory = true;
+  w.sources.coding = { instructions: async () => text, setInstructions: async (t) => { text = t; }, memory: () => memory, setMemory: async (on) => { memory = on; }, branchPrefix: () => "", setBranchPrefix: async () => {}, transcript: () => "standard", setTranscript: async () => {} };
+  const shown = async () => { const all = (await w.list.list(app, "Studio"))[0]!.entries; return ["coding.instructions", "coding.memory"].map((id) => all.find((e) => e.id === id)?.value); };
+  expect(await shown()).toEqual(["Be brief.", true]);
+  text = "日本語で答えて。";
+  memory = false;
+  expect(await shown()).toEqual(["日本語で答えて。", false]);
+});

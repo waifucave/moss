@@ -276,7 +276,9 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  // Its instructions and its memory switch stand in files the person edits by hand too.
+  const coding = s.coding && await quiet(async () => ({ instructions: shortEnough(await s.coding!.instructions()), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() }));
+  return { self, telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, coding, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
@@ -336,7 +338,6 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
-    coding: s.coding && await quiet(async () => ({ instructions: shortEnough(await s.coding!.instructions()), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
   };
 }
 
@@ -480,7 +481,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   putToolType(parts.toolType);
 
   // ---- MOSS's coding agent
-  const coding = parts.coding;
+  const coding = state.coding;
   if (coding && s.coding) {
     const c = s.coding;
     const at = { section: "coding", apps: CODE } as const;
@@ -538,7 +539,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- What this computer's desktop tells of coding sessions.
   const desk = s.coding?.setNotices;
-  if (parts.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: parts.coding.notices, belongs: "computer", rule: "open" }, async (value) => {
+  if (state.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: state.coding!.notices, belongs: "computer", rule: "open" }, async (value) => {
     const level = DESK_LEVELS.find((l) => l.value === value)?.value;
     if (level === undefined) throw new ContractError("invalid", "Tell me about coding sessions takes one of its choices");
     await desk(level);
