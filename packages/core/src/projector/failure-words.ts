@@ -43,6 +43,9 @@ export function providerOfModel(model: string): string | undefined {
 /** An agent whose program ended, or whose link broke, in the middle of its work. */
 export const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
 
+/** The model or the effort a session is set to isn't taken: only another choice helps. */
+export const CHOOSE_ANOTHER = "MOSS couldn't send this to the model as it is set. Choose another model or effort.";
+
 const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   network: (p) => (p.local ? `${p.name} didn't answer. Check that it is running, then try again.` : `${p.name} can't be reached. Check your internet connection, then try again.`),
   silent: (p) => `${p.name} stopped answering. Try again.`,
@@ -59,7 +62,7 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   image_limit: () => "The pictures exceed the model's limit. Send fewer or smaller pictures.",
   request_conflict: (p) => `${p.name} couldn't take this request just now. Try again in a moment.`,
   bad_request: (p) => `${p.name} couldn't accept the request from MOSS. Check the model settings.`,
-  not_sent: () => "MOSS couldn't send this to the model as it is set. Choose another model or effort.",
+  not_sent: () => CHOOSE_ANOTHER,
   max_output_tokens: () => "The answer reached the longest this model can write. Ask it to go on.",
   max_turns: () => "It stopped after too many steps. Send a message to go on.",
   max_budget: () => "It reached its spending limit and stopped. Send a message to go on.",
