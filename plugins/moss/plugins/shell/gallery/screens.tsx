@@ -34,6 +34,7 @@ import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/g
 import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import { CanvasBar, CanvasStart } from "../../canvas/client/entry";
 import "../../canvas/client/styles.css";
+import codexManifest from "../../agent-codex/moss.json";
 import codexMark from "../../agent-codex/codex.svg" with { type: "text" };
 import claudeMark from "../../agent-claude-code/claude-code.svg" with { type: "text" };
 import markOnDark from "../../../../../assets/brand/moss-code/mark/shards-mark-on-dark.svg" with { type: "text" };
@@ -892,7 +893,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
       sessionStates: { "session-read": "done" },
       answers: { "agent.backends": () => ({ backends: [
         { id: "moss-code", name: "MOSS Code", computers: [] },
-        { id: "codex", name: "Codex", icon: mark(codexMark), computers: [] },
+        { ...codexManifest.contributes.agentBackends[0], icon: mark(codexMark), computers: [] },
         { id: "claude-code", name: "Claude Code", icon: mark(claudeMark), computers: [] },
         { id: "orchid", name: "Orchid", computers: [] },
       ] }) },

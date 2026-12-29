@@ -825,6 +825,11 @@ button.cl-tab--start[data-selected] {
   background: var(--cl-person-line, var(--moss-color-accent));
 }
 
+/* A personal seam may be red. A running agent needs a different dot from a failure. */
+.cl-window .cl-tab__agent > .cl-tab__dot[data-status="running"] {
+  background: var(--moss-color-text);
+}
+
 /* Where the focus is, drawn only while the person moves with Tab or the arrow keys (`key-moves.ts`), thin and in their own colour: a ring on a
    button, row or panel, the box's own edge round a field. Typing, a press or a modifier alone draws nothing. */
 .cl-window {

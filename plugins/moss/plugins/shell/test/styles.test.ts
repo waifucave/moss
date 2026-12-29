@@ -259,6 +259,11 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(rules.some((r) => r.prelude.includes(".cl-tab[data-selected] .cl-tab__close") && r.declarations.some((d) => d.property === "visibility" && d.value === "visible"))).toBe(true);
   });
 
+  test("a working agent stays distinct from a red failure even with a red shard seam", () => {
+    expect(decl('.cl-window .cl-tab__agent > .cl-tab__dot[data-status="running"]', "background")).toBe("var(--moss-color-text)");
+    expect(decl('.cl-tab__agent > .cl-tab__dot[data-status="done"]', "border")).toBe("1.5px solid currentColor");
+  });
+
   test("the side panel's + is a tab's height, square, with a tab's corner", () => {
     const panel = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
     const of = (property: string) => panel.find((r) => r.prelude === ".cl-panel-tabs__new")?.declarations.find((d) => d.property === property)?.value;
