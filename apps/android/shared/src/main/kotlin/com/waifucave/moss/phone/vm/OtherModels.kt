@@ -435,6 +435,10 @@ class SettingsModel(
         private set
     var hostError by mutableStateOf<String?>(null)
         private set
+    /** [hostError] is Unpair's: it stands at the foot of a long page, so the words are said over the page, not up by the list. */
+    var unpairFailed by mutableStateOf(false)
+        private set
+    fun unpairFailureRead() { unpairFailed = false; hostError = null }
 
     /** What the bot should do, for the Instructions tab of its settings. */
     /** The bot's last looks for something to do by itself; null where its environment doesn't offer them, or can't be asked now. */
@@ -966,6 +970,7 @@ class SettingsModel(
      */
     suspend fun unpair(pressed: String? = computer?.id): Boolean {
         hostError = null
+        unpairFailed = false
         // The engine forgets the environment in use: only while that is still the one the person pressed it on.
         val inUse = knownHosts()?.firstOrNull { it.isActive }?.id
         if (pressed != null && inUse != null && inUse != pressed) { confirmingUnpair = false; resetHostSettings(); load(); return false }
@@ -974,7 +979,7 @@ class SettingsModel(
         catch (_: Exception) {
             val left = knownHosts()
             // What is so now is shown: it may be gone all the same, and another be in use.
-            if (left == null || left.any { it.id == pressed }) { load(); hostError = REMOVE_FAILED; confirmingUnpair = false; return false }
+            if (left == null || left.any { it.id == pressed }) { load(); hostError = REMOVE_FAILED; unpairFailed = true; confirmingUnpair = false; return false }
         }
         resetHostSettings()
         load()

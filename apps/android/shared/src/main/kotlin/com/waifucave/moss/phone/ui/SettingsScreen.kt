@@ -291,7 +291,7 @@ fun SettingsScreen(
                         Text(phoneText("Add an environment"), style = MossType.body, color = c.text)
                     }
                 }
-                model.hostError?.let { err ->
+                model.hostError?.takeUnless { model.unpairFailed }?.let { err ->
                     FadingText(
                         phoneText(err),
                         MossType.footnote,
@@ -513,6 +513,16 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { model.confirmingUnpair = false }) { Text(phoneText("Cancel"), color = c.text) }
             },
+            containerColor = c.card,
+        )
+    }
+
+    if (model.unpairFailed) model.hostError?.let { why ->
+        AlertDialog(
+            onDismissRequest = { model.unpairFailureRead() },
+            title = { Text(phoneText("Unpair")) },
+            text = { Text(phoneText(why)) },
+            confirmButton = { TextButton(onClick = { model.unpairFailureRead() }) { Text("OK", color = c.text) } },
             containerColor = c.card,
         )
     }
