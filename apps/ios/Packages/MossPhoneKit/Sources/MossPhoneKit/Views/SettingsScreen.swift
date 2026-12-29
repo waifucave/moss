@@ -92,7 +92,6 @@ public struct SettingsScreen: View {
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = Self.place(opensAt) }
-            if bot != nil, opensAt == "bot-conversation", path.isEmpty { path = Self.place("conversation") }
         }
         .task(id: model.hostRevision) {
             guard bot == nil, model.hostRevision > 0, !model.olderMoss else { return }
@@ -612,6 +611,8 @@ struct SettingEntryRow: View {
     private var errorText: String? { model.error(for: entry) }
     /// The local model's download says where it stands in a sentence: under its label, whole.
     private var saysItsState: Bool { entry.id == "model.localFiles" }
+    /// An address, and what stands over it: beside their labels a phone would cut both.
+    private var ownLine: Bool { entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -656,7 +657,7 @@ struct SettingEntryRow: View {
                 } else {
                     let options = model.choices(for: entry)
                     let current = phoneText(model.displayTitle(forChoice: entry))
-                    rowLayout(under: saysItsState) {
+                    rowLayout(under: saysItsState || ownLine) {
                         if editable {
                             FadingMenuPicker(
                                 accessibilityLabel: phoneText(entry.title),
@@ -664,7 +665,7 @@ struct SettingEntryRow: View {
                                 options: options.map { choice in
                                     MenuOption(id: choice.id, title: phoneText(choice.title), selected: choice.value == entry.value)
                                 },
-                                whole: saysItsState,
+                                whole: saysItsState || ownLine,
                                 onSelect: { pickedId in
                                     if let choice = options.first(where: { $0.id == pickedId }) {
                                         Task { await model.choose(entry, value: choice.value, choice: choice) }
@@ -720,7 +721,7 @@ struct SettingEntryRow: View {
                 let currentDraft = model.draft(for: entry)
                 let storedText = entry.value?.editableText ?? ""
                 let dirty = currentDraft != storedText
-                rowLayout {
+                rowLayout(under: ownLine) {
                     if editable {
                         HStack(spacing: 8) {
                             TextField(
@@ -733,7 +734,8 @@ struct SettingEntryRow: View {
                             // With a prompt, a field is named by that ("Value"): it says which setting it is.
                             .accessibilityLabel(phoneText(entry.title))
                             .lineLimit(entry.id == "coding.instructions" ? 6 : 1)
-                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .multilineTextAlignment(ownLine || dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .frame(minHeight: ownLine ? 44 : nil)
                             .submitLabel(.done)
                             .onSubmit { Task { await model.setText(entry, text: model.draft(for: entry)) } }
                             if dirty {
