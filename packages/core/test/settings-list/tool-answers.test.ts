@@ -9,6 +9,7 @@ import { settingsTools, type SettingsTools } from "../../src/settings-list/bot-t
 import { SecretPrompts, ref } from "../../src/settings-list/secret-prompts";
 import { secretsTool, type SecretUse } from "../../src/settings-list/secrets-tool";
 import { SettingsList } from "../../src/settings-list/service";
+import { pinnedFetch, type PlatformFetch } from "../../src/plugin-host/pinned-fetch";
 import { FakePluginHost } from "../../src/contracts/fakes/plugin-host";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { homedir } from "node:os";
@@ -104,6 +105,26 @@ describe("\"Not done\" only where nothing was done", () => {
     w.store.set = async () => { throw new Error("the store is locked"); };
     expect(await w.call({ action: "web", name: "openai", url: "https://api.example.org/things", method: "POST" })).toEqual({ isError: false, text: "HTTP 201\nmade" });
     expect(await w.call({ action: "command", name: "openai", command: "true", variable: "KEY" })).toMatchObject({ isError: false });
+  });
+});
+
+describe("Secrets web says whether anything was sent", () => {
+  const send = { action: "web", name: "openai", url: "https://api.example.org/things", method: "POST" };
+  const said = async (fetch: PlatformFetch) => (await secrets({}, { fetch })).call(send);
+  const refusing = (code: string) => pinnedFetch({ resolve: async () => ["93.184.216.34"], fetch: async () => { throw Object.assign(new Error("no"), { code }); } });
+
+  test("a name at a private address, or at none, and one that can't be looked up or connected to: not sent", async () => {
+    expect((await said(pinnedFetch({ resolve: async () => ["10.0.0.5"] }))).text).toStartWith("Not sent: api.example.org resolves to 10.0.0.5, a private address");
+    expect((await said(pinnedFetch({ resolve: async () => [] }))).text).toBe("Not sent: api.example.org resolves to no address.");
+    expect((await said(pinnedFetch({ resolve: async () => { throw Object.assign(new Error("no"), { code: "ENOTFOUND" }); } }))).text).toBe("Not sent: that name couldn't be looked up, or nothing took the connection.");
+    expect((await said(refusing("ConnectionRefused"))).text).toBe("Not sent: that name couldn't be looked up, or nothing took the connection.");
+  });
+  test("a connection that broke without an answer may have carried it", async () => {
+    expect((await said(refusing("ECONNRESET"))).text).toStartWith("No answer came back from that address. The request may or may not have reached it");
+  });
+  test("a status that came with a body that broke is the status", async () => {
+    const broken = new ReadableStream({ start: (c) => c.error(new Error("cut")) });
+    expect(await said(async () => new Response(broken, { status: 201 }))).toEqual({ isError: false, text: "HTTP 201\n[the rest of the answer didn't arrive]" });
   });
 });
 

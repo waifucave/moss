@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
-import { pinnedFetch, type PlatformFetch } from "../plugin-host/pinned-fetch";
+import { neverConnected, pinnedFetch, PinnedFetchRefused, type PlatformFetch } from "../plugin-host/pinned-fetch";
 import { publicUrlRefusal } from "../runtime-sdk/model-plugins/public-fetch";
 import { ref, SavedSecretValue as saved, used, type SecretPrompts } from "./secret-prompts";
 import { SecretName } from "@waifucave/moss-protocol";
@@ -165,13 +165,18 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           const headers = new Headers();
           headers.set(p.header ?? "Authorization", (p.prefix ?? (p.header ? "" : "Bearer ")) + value);
           if (p.body !== undefined) headers.set("Content-Type", "application/json");
+          let r: Response;
           try {
-            const r = await (use.fetch ?? pinnedFetch())(p.url!, { method: p.method ?? "GET", headers, redirect: "manual",
+            r = await (use.fetch ?? pinnedFetch())(p.url!, { method: p.method ?? "GET", headers, redirect: "manual",
               signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]), ...(p.body !== undefined ? { body: p.body } : {}) });
-            result = "HTTP " + r.status + "\n" + masked(await bodyOf(r), value);
-          } catch {
+          } catch (err) {
+            // Refused before a byte went: the engine's own sentence, or no connection to send over.
+            if (err instanceof PinnedFetchRefused) return no(`Not sent: ${err.message.replace(", which a plugin's fetch doesn't reach", "")}.`);
+            if (neverConnected(err)) return no("Not sent: that name couldn't be looked up, or nothing took the connection.");
             return no("No answer came back from that address. The request may or may not have reached it: check there before sending it again.");
           }
+          // The status is here, so the request got there, whatever becomes of the body.
+          result = "HTTP " + r.status + "\n" + await bodyOf(r).then((body) => masked(body, value), () => "[the rest of the answer didn't arrive]");
         }
         // When it was last used is only for the list: the use stands where that can't be written.
         await store.set(used(n), String(Date.now()), { synced: false }).catch(() => undefined);
