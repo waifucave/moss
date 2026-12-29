@@ -1,7 +1,7 @@
 // Exercise the two bundled plugins together, with the settings service and OS replaced.
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { fakeApi, fakeCore, pluginSummary, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { SettingsEntry } from "../../../plugins/moss/plugins/settings/client/entry";
 import { S } from "../../../plugins/moss/plugins/settings/client/strings";
 import * as host from "../../../plugins/moss/plugins/notifications/host";
@@ -21,13 +21,15 @@ async function mount() {
     return () => { watchers.delete(changed); };
   };
   const core = fakeCore({
+    "plugin.list": async () => ({ plugins: [pluginSummary("banner", "Banner", { labels: ["Notifier"], source: "local" })] }),
+    "plugin.get": async () => ({ plugin: { manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } }),
     "plugin.settings.get": async ({ id }) => {
-      if (id !== "moss/notifications") throw new Error("unknown plugin");
+      if (id !== "banner") throw new Error("unknown plugin");
       const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
       return { settings };
     },
     "plugin.settings.set": async ({ id, key, value }) => {
-      if (id !== "moss/notifications") throw new Error("unknown plugin");
+      if (id !== "banner") throw new Error("unknown plugin");
       await notices.settings.set(key, value);
       for (const changed of watchers) changed(key);
       return { applied: true };

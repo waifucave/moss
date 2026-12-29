@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
 import { moveNotificationSettings } from "../src/main/notification-settings";
+import { desktopNotifier } from "@waifucave/moss-plugin-sdk";
+
+test("the desktop notifier owns the switches, never an unrelated or disabled plugin", async () => {
+  const rows = [{ id: "mail", enabled: true, labels: ["Notifier"] }, { id: "banner", enabled: true, labels: ["Notifier"] }];
+  const read = async (id: string) => ({ contributes: { notifiers: [{ id: id === "banner" ? "desktop" : "mail" }] } });
+  expect(await desktopNotifier(rows, read)).toBe("banner");
+  expect(await desktopNotifier([{ ...rows[1]!, enabled: false }, rows[0]!], read)).toBeUndefined();
+});
 
 test("saved notification choices move once, defaults stay unset and a failed transfer can resume", async () => {
   const old = new Map<string, unknown>([["notifications.needsYou", false], ["notifications.agentDone", false], ["notifications.sounds", true], ["appearance.textSize", "large"]]);
@@ -8,6 +16,9 @@ test("saved notification choices move once, defaults stay unset and a failed tra
   const client = {
     async request<T>(method: string, { id, key, value }: Record<string, unknown>): Promise<T> {
       const legacy = id === "moss/settings";
+      if (method === "plugin.list") return { plugins: [{ id: "banner", enabled: true, labels: ["Notifier"] }] } as T;
+      if (method === "plugin.get") return { plugin: { manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } } as T;
+      if (!legacy) expect(id).toBe("banner");
       const store = legacy ? old : current;
       if (method === "plugin.settings.get") {
         const keys = ["needsYou", "agentDone", "sounds"].map((k) => legacy ? "notifications." + k : k);

@@ -36,8 +36,7 @@ import type {
   Attachment, Warning, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineTrigger, RoutineNew, RoutineRow, RoutineStart, ToolRow,
 } from "../shared/view";
 
-/** The notifier plugin, whose own fields hold the notification switches. */
-const NOTIFIER = "moss/notifications";
+import { notifierOf } from "../../../desktop/src/main/notification-settings";
 
 /** The pauses before the tries that follow a setup read which got no answer in time (a read already waited 10 s): four more tries. */
 export const SETUP_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
@@ -2026,10 +2025,12 @@ export class MossEngine {
     }
   }
 
-  /** The notifier's switches (the `moss/notifications` plugin's own fields, which MOSS Code's Settings edits too). A field the
+  /** The notifier's switches (the plugin's own fields, which MOSS Code's Settings edits too). A field the
    *  engine doesn't list is on, as the plugin's defaults are. Waiting when the engine has no answer or no such plugin. */
   async notifications(): Promise<NotificationSwitches | { waiting: true }> {
-    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: NOTIFIER }, windowText("moss.bots.actions.noticeList"));
+    const id = this.client && await notifierOf(this.client).catch(() => undefined);
+    if (!id) return { waiting: true };
+    const r = await this.act<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id }, windowText("moss.bots.actions.noticeList"));
     if (!r.ok) return { waiting: true };
     const value = (k: NotificationKey): boolean => { const f = r.value.settings.find((s) => s.key === k); return typeof f?.value === "boolean" ? f.value : true; };
     return { needsYou: value("needsYou"), agentDone: value("agentDone"), sounds: value("sounds") };
@@ -2044,7 +2045,9 @@ export class MossEngine {
       const saved = await this.act<{ applied: boolean }>("settings.set", { computer: mine.computer, id: key, value: on }, windowText("moss.bots.actions.mobile"));
       return saved.ok && saved.value.applied ? { ok: true } : { ok: false, why: windowText("moss.bots.engine.notificationFailed") };
     }
-    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, windowText("moss.bots.actions.notificationChange"));
+    const id = this.client && await notifierOf(this.client).catch(() => undefined);
+    if (!id) return { ok: false, why: windowText("moss.bots.engine.noNotifications") };
+    const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id, key, value: on }, windowText("moss.bots.actions.notificationChange"));
     if (!r.ok) return r;
     return r.value.applied ? { ok: true } : { ok: false, why: windowText("moss.bots.engine.confirm") };
   }

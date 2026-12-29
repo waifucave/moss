@@ -15,7 +15,7 @@ import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { moveNotificationSettings } from "./notification-settings";
+import { moveNotificationSettings, notifierOf } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
@@ -1902,7 +1902,9 @@ const ownChangeNotifier = new OwnChangeNotifier({
   needsYouOn: () => needsYouSwitch(async () => {
     const c = pair?.client;
     if (c === undefined) return undefined;
-    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
+    const id = await notifierOf(c);
+    if (!id) return undefined;
+    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id }, 3_000);
   }),
   isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
   bringForward: () => {

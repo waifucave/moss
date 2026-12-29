@@ -730,7 +730,7 @@ export interface MossBridge {
   appIcon(): Promise<string>;
   /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
   setAppIcon(choice: string): Promise<boolean>;
-  /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
+  /** The notifier's own switches (the desktop notifier's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
