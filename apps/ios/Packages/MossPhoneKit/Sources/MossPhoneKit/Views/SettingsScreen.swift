@@ -614,6 +614,15 @@ struct SettingEntryRow: View {
     /// An address, and what stands over it: beside their labels a phone would cut both.
     private var ownLine: Bool { entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
 
+    /// The one setting of more than a line: Return starts a new one, Save keeps it.
+    private var manyLines: Bool { entry.id == "coding.instructions" }
+    /// A value of one line, typed in a field that grows: Return is no letter of it and saves it (`done`), and a break that was pasted in goes. Nil: there is none.
+    static func oneLine(_ old: String, _ new: String) -> (words: String, done: Bool)? {
+        guard new.contains(where: \.isNewline) else { return nil }
+        if ComposerView.returned(old, new) { return (old, true) }
+        return (new.split(whereSeparator: \.isNewline).joined(separator: " "), false)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             switch entry.knownKind {
@@ -728,16 +737,21 @@ struct SettingEntryRow: View {
                                 phoneText(entry.title),
                                 text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),
                                 prompt: Text("Value").foregroundStyle(Theme.subtle),
-                                // The one setting of more than a line: Return starts a new one, Save keeps it.
-                                axis: entry.id == "coding.instructions" ? .vertical : .horizontal
+                                axis: .vertical
                             )
                             // With a prompt, a field is named by that ("Value"): it says which setting it is.
                             .accessibilityLabel(phoneText(entry.title))
-                            .lineLimit(entry.id == "coding.instructions" ? 6 : 1)
+                            // A long value goes on under itself, whole at any size of letters.
+                            .lineLimit(1...(manyLines ? 6 : 40))
+                            .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(ownLine || dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             .frame(minHeight: ownLine ? 44 : nil)
-                            .submitLabel(.done)
-                            .onSubmit { Task { await model.setText(entry, text: model.draft(for: entry)) } }
+                            .submitLabel(manyLines ? .return : .done)
+                            .onChange(of: currentDraft) { old, new in
+                                guard !manyLines, new != storedText, let line = Self.oneLine(old, new) else { return }
+                                model.setDraft(line.words, for: entry)
+                                if line.done { Task { await model.setText(entry, text: line.words) } }
+                            }
                             if dirty {
                                 Button("Save") { Task { await model.setText(entry, text: model.draft(for: entry)) } }
                                     .buttonStyle(.plain)

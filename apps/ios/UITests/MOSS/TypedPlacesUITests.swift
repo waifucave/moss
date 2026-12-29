@@ -135,6 +135,33 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertEqual(element(app, "bot-top-name").label, "さくら 🌸")
     }
 
+    /// A long address in Settings stands there whole, on lines of its own; Return saves it and is no letter of it.
+    func testALongAddressIsReadWholeAndReturnSavesIt() { for look in ["light", "dark"] { longAddress(look) } }
+    func testALongAddressIsReadWholeAndReturnSavesItLargest() { longAddress("largest") }
+    private func longAddress(_ look: String) {
+        let app = launch(["-screen", "settings", "-settingsTab", "opensky"] + (look == "dark" ? ["-dark"] : [])
+            + (look == "largest" ? ["-UIPreferredContentSizeCategoryName", AuditRunner.largest] : []))
+        let field = app.textViews.matching(NSPredicate(format: "label == %@", "Your proxy's address")).firstMatch
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 40))
+        for _ in 0..<15 where !(field.exists && field.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(field.exists && field.isHittable)
+        let before = field.frame.height
+        let whole = "socks5://proxy.workshop-in-the-old-harbour.example:1080"
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (field.value as? String ?? "").count) + whole)
+        XCTAssertEqual(field.value as? String, whole)
+        XCTAssertGreaterThan(field.frame.height, before + 10, "it goes on under itself")
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.exists, "not saved yet")
+        picture("address-\(look)")
+        field.typeText("\n")
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "Return saved it")
+        XCTAssertEqual(field.value as? String, whole)
+        picture("address-saved-\(look)")
+        app.terminate()
+    }
+
     func testInstructionsNotSavedYetAreAskedAboutAndKept() {
         let app = launch(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "bot", "-botTab", "instructions"])
         let words = element(app, "bot-instructions")
