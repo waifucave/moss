@@ -240,6 +240,16 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #resolved = new Map<string, CardRecord>();
   readonly #rules: HeldRule[];
   readonly #listeners = new Listeners<ApprovalEvent>();
+  readonly #events: ApprovalEvent[] = [];
+
+  /** A listener can settle the card immediately. Finish telling everyone it opened
+   *  before telling anyone it closed, including the router that places it. */
+  #emit(event: ApprovalEvent): void {
+    if (this.#events.push(event) > 1) return;
+    try {
+      for (const next of this.#events) this.#listeners.emit(next);
+    } finally { this.#events.length = 0; }
+  }
 
   constructor(opts: MossApprovalBrokerOptions) {
     this.#routineRun = opts.routineRun;
@@ -691,7 +701,8 @@ export class MossApprovalBroker implements ApprovalBroker {
       }
       signal?.addEventListener("abort", () => this.#settle(p, "cancelled", { allowed: false, by: "cancelled", cardId: card.id }), { once: true });
       try { onCard?.(card.id); } catch { /* the requester's own */ }
-      this.#listeners.emit({ type: "requested", card: structuredClone(card), ...(req.aboutDevice === undefined ? {} : { aboutDevice: req.aboutDevice }) });
+      if (p.done) return;
+      this.#emit({ type: "requested", card: structuredClone(card), ...(req.aboutDevice === undefined ? {} : { aboutDevice: req.aboutDevice }) });
       if (signal?.aborted) this.#settle(p, "cancelled", { allowed: false, by: "cancelled", cardId: card.id });
     });
   }
@@ -786,7 +797,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const about = p.req.aboutDevice === undefined ? {} : { aboutDevice: p.req.aboutDevice };
     this.#resolved.set(p.card.id, { card: p.card, outcome, ...how, ...about, ...(p.req.computersOnly === undefined ? {} : { computersOnly: p.req.computersOnly }), resolvedAt: this.#clock.now() });
     this.#pruneResolved();
-    this.#listeners.emit({ type: "resolved", cardId: p.card.id, outcome, ...how, ...about });
+    this.#emit({ type: "resolved", cardId: p.card.id, outcome, ...how, ...about });
     p.resolve(decision);
   }
 

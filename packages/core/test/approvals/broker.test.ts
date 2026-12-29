@@ -13,6 +13,8 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { ApprovalRequest, Reviewer } from "../../src/contracts/approval-broker";
 import type { BotSessionContext } from "../../src/bots/service";
 import { MossFence } from "../../src/fence/fence";
+import { EngineCardRouter } from "../../src/surfaces/card-router";
+import { routeBrokerCards } from "../../src/surfaces/routing";
 import { brokerCardOpener } from "../../src/devices/rpc";
 
 // B's suite: every rule of the contract, against the real broker.
@@ -200,6 +202,22 @@ describe("the real broker's saved rules and records", () => {
     expect(b.cards()).toEqual([]);
     expect(b.pending()).toEqual([]);
     expect(events).toEqual([]);
+  });
+
+  test("an immediate decline leaves no card on the island or in a later listener's list", async () => {
+    const clock = clockAt(), b = new MossApprovalBroker({ clock, levels: () => "ask" });
+    const first = answerNext(b, "deny");
+    const router = new EngineCardRouter({ clock, hostLive: true });
+    const off = routeBrokerCards(b, router);
+    const events: string[] = [];
+    b.watch((e) => events.push(e.type));
+    expect(await b.request(bash())).toMatchObject({ allowed: false, by: "card" });
+    const card = await first;
+    expect(b.get(card.id)?.outcome).toBe("denied");
+    expect([b.cards().length, router.list().length]).toEqual([0, 0]);
+    expect(events).toEqual(["requested", "resolved"]);
+    off();
+    b.close();
   });
 
   test("resolved cards stay readable for a day, then go", async () => {
