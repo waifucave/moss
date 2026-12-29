@@ -61,6 +61,7 @@
 // It is STRICT where the provider documents a rule (`requestRefusal`): a request the real API would refuse gets the
 // 400 it would give, so the run can't pass on a request the owner's first real turn would fail. Each rule names its
 // source; a rule with no source isn't checked.
+import { shellWord } from "./person";
 import { createHash } from "node:crypto";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 import { ownJob } from "./own-jobs";
@@ -158,10 +159,10 @@ function shellStep(said: string, messages: Message[], lastUser: Message | undefi
   if (said.includes("ACCEPTANCE-SHELL-INSIDE")) {
     return rounds === 0 ? use("Bash", { command: "printf ACCEPTANCE-SHELL-INSIDE > acceptance-shell-inside.txt && cat acceptance-shell-inside.txt", description: "write in the bot's own folder" }) : done;
   }
-  const outside = /ACCEPTANCE-SHELL-OUTSIDE (\S+)/.exec(said);
+  const outside = /ACCEPTANCE-SHELL-OUTSIDE ([^\n]*\S)/.exec(said);
   if (outside !== null) {
     const path = outside[1]!;
-    const write = { command: `printf ACCEPTANCE-SHELL-LANDED > '${path}' && cat '${path}'`, description: "write the user's file" };
+    const write = { command: `printf ACCEPTANCE-SHELL-LANDED > ${shellWord(path)} && cat ${shellWord(path)}`, description: "write the user's file" };
     const asks = record.tools.includes("RequestAccess");
     if (rounds === 0 || rounds === (asks ? 2 : 1)) return use("Bash", write);
     if (asks && rounds === 1) return use("RequestAccess", { folder: path.slice(0, path.lastIndexOf("/")), why: "to save the acceptance file there" });
@@ -622,7 +623,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         }
       } else if (said.includes("ACCEPTANCE-AGENT-ECHO")) {
         const tool = record.tools.find((t) => t === "Agent");
-        const root = /ACCEPTANCE-AGENT-ECHO (\S+)/.exec(said)?.[1] ?? "";
+        const root = /ACCEPTANCE-AGENT-ECHO ([^\n]*\S)/.exec(said)?.[1] ?? "";
         if (tool === undefined) {
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
@@ -636,7 +637,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         stop = "end_turn";
       } else if (said.includes("ACCEPTANCE-AGENT")) {
         const tool = record.tools.find((t) => t === "Agent");
-        const root = /ACCEPTANCE-AGENT (\S+)/.exec(said)?.[1] ?? "";
+        const root = /ACCEPTANCE-AGENT ([^\n]*\S)/.exec(said)?.[1] ?? "";
         if (tool === undefined) {
           content = [{ type: "text", text: "ACCEPTANCE-NO-AGENT-TOOL" }];
           stop = "end_turn";
@@ -707,13 +708,13 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           stop = "tool_use";
           record.toolUse = tool;
         }
-      } else if (/ACCEPTANCE-READ (\S+)/.test(said)) {
+      } else if (/ACCEPTANCE-READ ([^\n]*\S)/.test(said)) {
         const tool = record.tools.find((t) => t === "Read");
         if (tool === undefined) {
           content = [{ type: "text", text: "ACCEPTANCE-NO-READ-TOOL" }];
           stop = "end_turn";
         } else {
-          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { file_path: /ACCEPTANCE-READ (\S+)/.exec(said)![1] } }];
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: tool, input: { file_path: /ACCEPTANCE-READ ([^\n]*\S)/.exec(said)![1] } }];
           stop = "tool_use";
           record.toolUse = tool;
         }

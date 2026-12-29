@@ -93,7 +93,7 @@ import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
 import { removeRunFolder, windowsProcessesUnder } from "./run-folder";
-import { betaPersonName, personName } from "./person";
+import { betaPersonName, personName, shellWord } from "./person";
 import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
@@ -5260,7 +5260,7 @@ async function computersRun(): Promise<void> {
       // Windows: Git Bash's `pwd` names a folder in its own form (the command's temp folder is its `/tmp`); `pwd -W` names
       // it as Windows does (D:/a/…), compared without regard to slashes or case.
       const win = process.platform === "win32";
-      const r = await callOn("Bash", { command: `cd '${own}' && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
+      const r = await callOn("Bash", { command: `cd ${shellWord(own!)} && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
       const norm = (x: string) => (win ? x.replace(/\//g, "\\").toLowerCase() : x);
       if (r === undefined || r.isError || !norm(r.text).includes(norm(realpathSync.native(own!)))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
     };

@@ -10,3 +10,6 @@ export function personName(env: Readonly<Record<string, string | undefined>> = p
 
 /** The person of the second environment (the `computers` unit). */
 export const betaPersonName = (person: string): string => `${person} 2`;
+
+/** A path as one word of a shell's command. */
+export const shellWord = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
