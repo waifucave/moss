@@ -919,6 +919,10 @@ export function renderMcpRemoveOutcome(outcome: McpRemoveOutcome): string {
     : `no MCP server named "${outcome.name}" in ${scopeLabel(outcome.scope, location)} — nothing removed`;
 }
 
+/** An environment value or a header as `mcp get` shows it: that it is set, never what it is, since most are keys and a terminal keeps
+ *  what it printed. A reference to a variable (`${NAME}`) holds no key and is shown. */
+const savedValue = (v: string): string => (/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(v) ? v : "(set)");
+
 export function renderMcpGetOutcome(outcome: McpGetOutcome): string {
   if (!outcome.ok) return outcome.message;
   if (!outcome.found) return `No MCP server found with name: "${outcome.name}"`;
@@ -940,13 +944,13 @@ export function renderMcpGetOutcome(outcome: McpGetOutcome): string {
     if (outcome.args?.length) lines.push(`  Args: ${outcome.args.join(" ")}`);
     if (outcome.env && Object.keys(outcome.env).length > 0) {
       lines.push("  Environment:");
-      for (const [k, v] of Object.entries(outcome.env)) lines.push(`    ${k}=${v}`);
+      for (const [k, v] of Object.entries(outcome.env)) lines.push(`    ${k}=${savedValue(v)}`);
     }
   } else {
     lines.push(`  URL: ${outcome.url}`);
     if (outcome.headers && Object.keys(outcome.headers).length > 0) {
       lines.push("  Headers:");
-      for (const [k, v] of Object.entries(outcome.headers)) lines.push(`    ${k}: ${v}`);
+      for (const [k, v] of Object.entries(outcome.headers)) lines.push(`    ${k}: ${savedValue(v)}`);
     }
   }
   if (outcome.strippedHeaders?.length) lines.push(`  (dropped credential-shaped header(s) at read time: ${outcome.strippedHeaders.join(", ")} — sdk/.moss.json is model-readable; see CLAUDE.md)`);

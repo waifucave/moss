@@ -668,4 +668,13 @@ describe("what moss mcp must not take or print", () => {
     expect(parseMcpRemoveArgs(["notes", "--scop", "user"]).kind).toBe("usageError");
     expect(parseMcpAddArgs(["notes", "npx", "-y", "some-server"])).toMatchObject({ kind: "ok", parsed: { name: "notes", trailingArgs: ["-y", "some-server"] } });
   });
+  test("get says that a key is set, never what it is", () => {
+    const base = { ok: true, found: true, name: "notes", scope: "local", cwd: "/w", disabled: false } as const;
+    const stdio = renderMcpGetOutcome({ ...base, transport: "stdio", command: "npx", env: { API_KEY: "sample-key", FROM: "${MY_KEY}" } } as never);
+    expect(stdio).toContain("API_KEY=(set)");
+    expect(stdio).toContain("FROM=${MY_KEY}");
+    const http = renderMcpGetOutcome({ ...base, transport: "http", url: "https://example.com/mcp", headers: { "X-Key": "sample-key" } } as never);
+    expect(http).toContain("X-Key: (set)");
+    expect(stdio + http).not.toContain("sample-key");
+  });
 });
