@@ -1,6 +1,7 @@
 import catalog from "./failure-codes.json" with { type: "json" };
 import en from "./locales/en.json" with { type: "json" };
 import { kitText } from "./kit-text";
+import { noticeText } from "./notice-words";
 import { windowLanguage } from "./strings";
 
 const codes: Readonly<Record<string, readonly string[]>> = catalog.codes;
@@ -12,6 +13,9 @@ const english = (part: string) => en.strings[key(part)] as string;
  * explanations are looked up, and the technical detail never enters this function. */
 export function turnFailureText(code: string | undefined, text: string): string {
   if (!code || !Object.hasOwn(codes, code) || /^en(?:-|$)/i.test(windowLanguage())) return text;
+  // Refused because it has ended: the engine's sentence names it, and where to pick another.
+  const ended = code === "model_not_found" ? noticeText("model_ended", text) : text;
+  if (ended !== text) return ended;
   const variants = codes[code]!;
   const again = english("again");
   const repeated = text.startsWith(again);

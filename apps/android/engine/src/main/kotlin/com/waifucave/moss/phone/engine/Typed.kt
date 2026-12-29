@@ -192,7 +192,7 @@ object Typed {
                 }
             }
             // A card in a bot's chat; a coding session keeps its line.
-            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it }
+            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it.copy(lineWarning = warning(k.warning)) }
             // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
             is ItemKind.TurnStarted -> quiet(QuietLine.Began)
             is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)

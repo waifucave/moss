@@ -372,6 +372,8 @@ export interface NoteItem extends ItemBase {
   shorten?: true;
   failureCode?: string;
   failureDetail?: string;
+  /** The engine's own notice (no internet, an allowance used up, a model that has ended), said in the window's language. */
+  notice?: string;
   delivery?: Delivery;
 }
 
