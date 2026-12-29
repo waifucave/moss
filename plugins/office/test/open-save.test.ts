@@ -305,7 +305,7 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(await w.engine.copies.find({ app: appId, tab: "s1/t" }, undefined, async () => undefined)).toBeUndefined();
       w.ctl.dispose();
       const x = await world(appId, {}, { of: w, tab: "s1/t" });
-      for (let i = 0; i < 400 && !x.ctl.view.dirty; i++) await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; i < 400 && x.ctl.view.kept !== "current"; i++) await new Promise((r) => setTimeout(r, 5));
       expect([textOf(x.fs.store.get(A)), x.ctl.view.name]).toEqual(["A-original", `A.${ext}`]);
       x.fs.writeEnd = async (h, o) => { during.push([x.ctl.view.dirty, x.ctl.view.kept]); return end(h, o); };
       expect(await x.ctl.save(true)).toMatchObject({ saved: true });

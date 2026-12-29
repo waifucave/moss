@@ -735,7 +735,8 @@ deletion/placed.ts | rmSync | 1 | kept sync: one small file in MOSS's own transc
 deletion/session-files.ts | existsSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | lstatSync | 1 | kept sync: one look at a path in MOSS's own folders just removed, when the person deletes a session
 deletion/session-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-deletion/session-files.ts | readFileSync | 2 | NOT YET JUDGED (LS)
+deletion/session-files.ts | readFileSync | 3 | NOT YET JUDGED (LS)
+deletion/session-files.ts | readdirSync | 1 | kept sync: the names in the plugins' folders of copies in MOSS's own home, when the person deletes a session
 deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | rmSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
