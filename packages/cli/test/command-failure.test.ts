@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CORE_VERSION } from "@waifucave/moss-core";
 import { failureText, heardHello, nobodyListens } from "../src/command-failure";
 import { runAuth, runModel } from "../src/settings-cli";
@@ -46,7 +47,8 @@ const connecting = (path: string): Promise<unknown> => Bun.connect({ unix: path,
 test("a socket whose engine crashed counts as none, and so does one that never was", async () => {
   // Ended without a word, as a crash is: its socket file stays. A Windows pipe goes with its program.
   const windows = process.platform === "win32";
-  const at = (name: string) => (windows ? `\\\\.\\pipe\\moss-test-${process.pid}-${name}` : join(mkdtempSync(join("/tmp", "moss-sock-")), name));
+  const dir = windows ? "" : mkdtempSync(join(tmpdir(), "moss-sock-"));
+  const at = (name: string) => (windows ? `\\\\.\\pipe\\moss-test-${process.pid}-${name}` : join(dir, name));
   const path = at("core.sock");
   const engine = Bun.spawn([process.execPath, "-e", LISTENS(path)], { stdout: "pipe", stderr: "ignore" });
   try {
@@ -62,10 +64,7 @@ test("a socket whose engine crashed counts as none, and so does one that never w
     expect(nobodyListens(crashed)).toBe(true);
     expect(nobodyListens(await connecting(at("never.sock")))).toBe(true);
     expect(nobodyListens(new Error("bad token"))).toBe(false);
-  } finally {
-    engine.kill("SIGKILL");
-    if (!windows) rmSync(dirname(path), { recursive: true, force: true });
-  }
+  } finally { engine.kill("SIGKILL"); }
 });
 
 test("an answer in another shape names both versions, and nothing of what was answered", async () => {
