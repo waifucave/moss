@@ -20,4 +20,15 @@ final class CodeStartHuntTests: XCTestCase {
         XCTAssertNil(m.pendingID, "the box can send again")
         XCTAssertEqual(m.errorText, "That session isn't there any more.")
     }
+
+    func testAnotherEnvironmentIsNotOfferedThisOnesFolders() async {
+        let client = FakeEngineClient(), m = NewSessionModel(client: client, computer: "Studio")
+        await m.load()
+        XCTAssertFalse(m.folders.isEmpty)
+        await client.setFail(FakeEngineClient.Failure("lost"))
+        await m.move(to: "Notebook")
+        XCTAssertEqual(m.folders, [])
+        XCTAssertEqual(m.folder, "")
+    }
 }
+
