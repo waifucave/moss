@@ -141,7 +141,8 @@ export function Player() {
         d.voiceTalkSounding = String(c.sounding);
       },
     });
-    const offTalk = api.host.on("talk", (s) => live.tell(s));
+    let told = 0;
+    const offTalk = api.host.on("talk", (s) => { told++; live.tell(s); });
     const holdOf = (d: unknown): { id: string; bot: string } | undefined => {
       const { id, bot } = (d ?? {}) as { id?: unknown; bot?: unknown };
       return typeof id === "string" && typeof bot === "string" ? { id, bot } : undefined;
@@ -152,12 +153,20 @@ export function Player() {
       api.host.on("bot-cancel", (d) => { const h = holdOf(d); if (h !== undefined) botHold.cancel(h.id); }),
     ];
     let here = true;
-    void Promise.resolve(api.host.call<{ holds?: unknown; stops?: unknown; talk?: unknown }>("ready", {})).then((s) => {
-      if (!here || s === undefined || s === null) return;
-      live.tell(s.talk);
-      stops(s.stops, true);
-      holds({ utterances: s.holds });
-    }, () => undefined);
+    /** Its state now, from the beginning: a host half started anew counts from nothing, and knows of no talk and no hold. */
+    const begin = (): void => {
+      const before = told;
+      void Promise.resolve(api.host.call<{ holds?: unknown; stops?: unknown; talk?: unknown }>("ready", {})).then((s) => {
+        if (!here || s === undefined || s === null) return;
+        // What it said of a talk meanwhile is newer.
+        if (told === before) live.tell(s.talk ?? { none: true });
+        seen.clear();
+        stops(s.stops, true);
+        holds({ utterances: s.holds });
+      }, () => undefined);
+    };
+    const offFresh = api.host.on("fresh", begin);
+    begin();
     const mute = (): void => void api.settings.get<boolean>("speakReplies").then((on) => { if (here) { speaks = on !== false; muted(); } }, () => undefined);
     // Subscribe first, then read (a change between the read's answer and the subscription taking effect would be lost).
     const offMute = api.settings.watch("speakReplies", mute);
@@ -165,6 +174,7 @@ export function Player() {
     return () => {
       here = false;
       offTalk();
+      offFresh();
       live.close();
       accepting();
       offHolds();

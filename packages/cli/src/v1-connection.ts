@@ -1,5 +1,5 @@
-import { NO_ANSWER } from "./command-failure";
-import { REQUEST_CAP_BYTES } from "@waifucave/moss-core";
+import { heardHello, LOST, NO_ANSWER } from "./command-failure";
+import { REQUEST_CAP_BYTES, requestLine } from "@waifucave/moss-core";
 import type { WritableSocket } from "@waifucave/moss-protocol";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import type { DeviceConn } from "./device-cli";
@@ -11,6 +11,7 @@ export async function openCliConnection(endpoint: string, token: string, clientN
   const pending = new Map<number, { ok(v: unknown): void; fail(e: Error): void }>();
   const listeners: ((ev: Record<string, unknown>) => void)[] = [];
   let closed = false;
+  const over = () => { closed = true; for (const p of pending.values()) p.fail(new Error(LOST)); pending.clear(); };
   let writer: InstanceType<typeof ConnWriter> | undefined;
   const socket = await Bun.connect({ unix: await engineEndpoint(endpoint), socket: {
     data(_s, chunk) {
@@ -30,22 +31,22 @@ export async function openCliConnection(endpoint: string, token: string, clientN
       }
     },
     drain() { writer?.onDrain(); },
-    close() { closed = true; onClose?.(); for (const p of pending.values()) p.fail(new Error("MOSS closed the connection")); pending.clear(); },
+    close() { closed = true; onClose?.(); over(); },
   } });
   // A socket takes only part of a long line at once: the writer keeps the rest for its drain.
-  writer = new ConnWriter(socket as unknown as WritableSocket, REQUEST_CAP_BYTES);
+  writer = new ConnWriter(socket as unknown as WritableSocket, REQUEST_CAP_BYTES, over);
   let next = 1;
   const request = <T>(method: string, params?: unknown) => new Promise<T>((ok, fail) => {
-    if (closed) return fail(new Error("MOSS closed the connection"));
-    const id = next++;
+    if (closed) return fail(new Error(LOST));
+    const id = next++, line = requestLine({ jsonrpc: "2.0", id, method, params });
     const timer = setTimeout(() => {
       pending.delete(id);
       fail(new Error(NO_ANSWER));
     }, 30_000);
     pending.set(id, { ok(v) { clearTimeout(timer); ok(v as T); }, fail(e) { clearTimeout(timer); fail(e); } });
-    writer!.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
+    writer!.enqueue(line);
   });
-  try { await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "cli", token, clientName, features: [] }); }
+  try { heardHello(await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "cli", token, clientName, features: [] })); }
   catch (err) { socket.end(); throw err; }
   return { request, onEvent: (fn) => { listeners.push(fn); }, close: () => socket.end() };
 }

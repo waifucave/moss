@@ -41,7 +41,7 @@ import type { BotSessionContext } from "../bots/service";
 import type { DeferredCommands } from "../bots/deferred-commands";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
-import { looksCredentialBearing, plainOf, shownCode } from "./strings";
+import { cardPrefix, looksCredentialBearing, plainOf, shownCode } from "./strings";
 import { secretPlaceOf, secretReadRefusal } from "../fence/secret-reads";
 import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { ASK_IN_WORDS, judgedAt } from "./unasked";
@@ -603,7 +603,11 @@ export function outsideSandboxHeadline(name: string): string {
   return `${plainOf(name)} ${OUTSIDE_SANDBOX_HEADLINE_WORDS}`;
 }
 
-const clip = (s: string) => (s.length > CODE_MAX ? `${s.slice(0, CODE_MAX)}\n… (${s.length - CODE_MAX} more characters not shown here)` : s);
+function clip(s: string): string {
+  if (s.length <= CODE_MAX) return s;
+  const prefix = cardPrefix(s, CODE_MAX);
+  return `${prefix}\n… (${s.length - prefix.length} more characters not shown here)`;
+}
 
 export interface BotToolRequestOptions {
   /** The tools the session's host serves itself (its core tools): a built-in's name among them is not the built-in. */
@@ -858,7 +862,7 @@ export function botApprovalCheck(
     if (isBuiltinTool(tool, hostTools) && COMMAND_TOOLS.has(tool) && typeof input.description === "string") req.words = { ...req.words, described: { text: input.description } };
     if (known.what !== undefined) req.fields.what = { type: "code", code: plainOf(known.what) };
     if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: "send this message to another session", acts: ["detail", "source"] };
-    if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: plainOf(r.value.toWellFormed()).slice(0, 4000), ...(r.name === true ? { name: true as const } : {}) })) };
+    if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: cardPrefix(plainOf(r.value.toWellFormed()), 4000), ...(r.name === true ? { name: true as const } : {}) })) };
     if (known.command !== undefined) req.fields.command = { type: "code", code: plainOf(known.command) };
     if (known.host !== undefined) req.fields.host = { type: "code", code: plainOf(known.host) };
     if (known.cardAlways === true) req.cardAlways = true;
@@ -877,7 +881,7 @@ export function botApprovalCheck(
     // agent's own permission card does, so a bot's agent asks as itself, never as its bot.
     const asking = (ctx as { agentAsking?: { backend: string; bot?: string; folder: string } }).agentAsking;
     if (asking !== undefined) {
-      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const said = (s: string) => cardPrefix(plainOf(s.toWellFormed()), 4000);
       if (asking.bot !== undefined) req.fields.reason = { type: "text", text: "This agent was started by a bot (named below); the agent is asking, not the bot itself." };
       req.fields.source = { type: "rows", rows: [
         { label: "Agent", value: said(asking.backend) },
@@ -894,7 +898,7 @@ export function botApprovalCheck(
     if (starts !== undefined) {
       // The level decides, as for any act of the session's: read only refuses, automatic starts it, the reviewer judges it where it judges, and a
       // card has the whole task and where it works. Each time: a kept rule would be for a task nobody read.
-      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const said = (s: string) => cardPrefix(plainOf(s.toWellFormed()), 4000);
       const task = typeof input.task === "string" ? input.task : "";
       req.fields.title = { type: "text", text: SESSION_START_TITLE };
       req.fields.what = { type: "text", text: SESSION_START_SENTENCE };
@@ -912,7 +916,7 @@ export function botApprovalCheck(
     const routine = (ctx as MakesRoutineContext).makesRoutine;
     if (routine !== undefined) {
       // As a session it starts: the level decides, and where that is a card, the card has the whole of it, each time.
-      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const said = (s: string) => cardPrefix(plainOf(s.toWellFormed()), 4000);
       const does = routine.removes ? "delete" : routine.changes ? "change" : "make", Does = `${does[0]!.toUpperCase()}${does.slice(1)}`;
       req.fields.title = { type: "text", text: `${Does} a routine` };
       req.fields.what = { type: "text", text: routine.removes ? "It goes for good and starts no more sessions. The sessions its runs made stay." : "It starts a new session by itself at these times, with nobody asked first." };
@@ -942,7 +946,7 @@ export function botApprovalCheck(
     }
     const page = (ctx as { pageAsking?: { plugin: string } }).pageAsking;
     if (page !== undefined) {
-      const said = (x: string) => plainOf(x.toWellFormed()).slice(0, 300);
+      const said = (x: string) => cardPrefix(plainOf(x.toWellFormed()), 300);
       req.fields.reason = { type: "text", text: `A page shown by ${said(page.plugin)} asks to run ${said(tool.split("__").slice(2).join("__") || tool)}. The model didn't ask for this call; the page did.` };
       req.words = { ...req.words, asker: "page", described: { text: undefined } };
       req.cardAlways = true;

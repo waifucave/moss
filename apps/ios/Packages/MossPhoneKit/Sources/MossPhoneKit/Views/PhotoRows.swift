@@ -111,7 +111,7 @@ struct PhotoRow: View {
         let there = f.n > 0 && f.state != "missing", key = KeptFiles.key(f, message), coming = there ? kept.coming[key] : nil
         let image = f.file.flatMap { library?.small[$0] } ?? f.still, shape = image.map { $0.size.width / max(1, $0.size.height) } ?? 1
         // How it stands, only where a press can't bring it.
-        let word = there ? kept.word(f) ?? kept.refused[key] : nil, shut = !there || kept.shut(f)
+        let word = there ? kept.word(f) ?? kept.refused[key].map { phoneText($0) } : nil, shut = !there || kept.shut(f)
         // Its small picture may still come: until then its place is empty.
         let waits = there && library != nil && f.preview == nil && word == nil && f.file.map { !kept.without.contains($0) } == true
         let name = f.title ?? (f.name.isEmpty ? phoneText("Photo") : phoneText("Picture: ") + f.name)

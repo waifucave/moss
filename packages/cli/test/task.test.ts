@@ -52,6 +52,18 @@ describe("task ids", () => {
   });
 });
 
+describe("a text longer than a task takes", () => {
+  test("is refused with the limit, for a bot, an agent and new instructions alike, and nothing is sent", async () => {
+    const text = "x".repeat(1_000_001);
+    for (const argv of [["start", "--bot", "luna", text], ["start", "--agent", "codex", "--folder", "home/Studio/work", "--level", "accept-edits", text], ["edit", "agent:s_1", text]]) {
+      const e = engine(), err: string[] = [];
+      expect(await runTaskCommand(argv, { call: e.call, log: () => {}, error: (l) => err.push(l) })).toBe(1);
+      expect(err).toEqual(["moss task: the text is too long: a task takes 1,000,000 characters at most, and this one has 1,000,001. Put it in a file and name the file"]);
+      expect(e.calls).toEqual([]);
+    }
+  });
+});
+
 describe("bot tasks", () => {
   test("a bot by name (any case) or id; the message goes to its main conversation with a fresh id", async () => {
     const e = engine({ sendSeq: 9 });

@@ -25,7 +25,7 @@ import {
   type StreamChunk, type StreamCodec, type TabOwner, type TabPlace, type TabView, type Viewport,
 } from "../contract";
 import { pageRequestAllowed, policyFor as defaultPolicyFor, type AddressPolicy, type NetworkFilter } from "../network";
-import { checkProxySetting, proxyRoutes, readSystemProxy, type RunCommand } from "../proxy";
+import { checkProxySetting, DEFAULT_PROXY_SETTING, proxyRoutes, readSystemProxy, type BrowserProxySetting, type RunCommand } from "../proxy";
 import type { BrowserNetworkConfig } from "../contract";
 import { BrowserError, checkCdpMethod, checkViewport, partitionFor } from "../policy";
 import type { AppTabPort } from "../service";
@@ -34,6 +34,7 @@ import { browserEnv, headlessArgs, headlessSandboxDropped, profileDir, profileNa
 import { imageSize } from "./image";
 import { installHeadlessShell, stageForLaunch, type HeadlessPin } from "./install";
 import { launchHeadlessShell, type Launcher } from "./launch";
+import { Writes } from "../writes";
 
 export interface HeadlessBrowserOptions {
   /** The folder the browser keeps everything in (the daemon's `<home>/browser/`): installs in `cft/`, profiles in
@@ -67,7 +68,12 @@ export interface HeadlessBrowserOptions {
   idleMs?: number;
   /** Each DevTools call's limit (default 15 s; a screenshot's is 10 s). */
   callMs?: number;
+  /** For tests: how long an old connection is kept for a form or an order on its way (`writes.ts`). */
+  writeWaitMs?: number;
 }
+
+/** How long the rest of an answer has, once it began: DevTools says no end of it here. */
+const ANSWER_MS = 1_000;
 
 /** Permissions denied for every origin, on top of the shell's own defaults (it shows no prompt). Names this build
  *  doesn't know are skipped. */
@@ -95,6 +101,8 @@ export function screencastSettings(kbps: number | undefined): { quality: number;
 }
 
 interface Profile {
+  /** Which browser it is, of all this one started: request ids are a browser's own. */
+  n: number;
   name: string;
   owner: TabOwner;
   /** One read, one temporary profile. */
@@ -223,16 +231,20 @@ export class HeadlessBrowser implements AppTabPort {
   /** The owners' address policies may have changed (a per-bot setting, R13): a running profile whose proxy would now
    *  differ is started again with the new one, and its tabs reopen at their addresses (reported as `changed`; a tab
    *  that can't reopen as `closed` by `crash`). Returns the ids reopened. */
-  /** `app.browser.configure`'s counterpart (R13's per-bot LAN, R14's proxy): the proxy takes effect for each new
-   *  connection at once; a bot whose LAN setting changed has its browser started again on its new policy. A server
+  /** `app.browser.configure`'s counterpart (R13's per-bot LAN, R14's proxy): the proxy takes effect for every
+   *  connection at once, an open page's too (where a form or an order is on its way, once that is answered, `writes.ts`); a bot whose LAN setting changed has its browser started again on its new policy. A server
    *  has no PAC evaluator, so a system setting that names a PAC file refuses connections rather than go round it. */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     const proxy = checkProxySetting(config.proxy);
     const run = this.opts.run ?? bunRun;
-    this.opts.network.setUpstream(proxyRoutes(proxy, {
-      readSystem: () => readSystemProxy({ platform: process.platform, run, env: process.env }),
-      log: (line) => this.log(line),
-    }));
+    if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) {
+      this.opts.network.setUpstream(proxyRoutes(proxy, {
+        readSystem: () => readSystemProxy({ platform: process.platform, run, env: process.env }),
+        log: (line) => this.log(line),
+      }));
+      this.writes.settle((busy) => this.opts.network.endOld(busy), this.opts.writeWaitMs);
+    }
+    this.proxy = proxy;
     this.lanBots = new Set(config.lanBots);
     await this.refreshPolicies();
   }
@@ -252,7 +264,7 @@ export class HeadlessBrowser implements AppTabPort {
       this.log(`the network policy of ${profile.name} changed: restarting its browser`);
       const tabs = [...profile.tabs].map((id) => this.tabs.get(id)).filter((t): t is Tab => t !== undefined && !t.closed);
       profile.leaving = true;
-      for (const tab of tabs) this.endStream(tab, "failed", "the browser restarted with a new network policy");
+      for (const tab of tabs) this.endStream(tab, "failed", "a network setting changed, so the page was opened again");
       this.profiles.delete(profile.name);
       clearTimeout(profile.idle);
       await profile.conn.close();
@@ -303,6 +315,10 @@ export class HeadlessBrowser implements AppTabPort {
   // -----------------------------------------------------------------------------------------------
 
   private lanBots: ReadonlySet<string> = new Set();
+  /** What the pages have under way that changes something where it goes, by its browser's number and the request's id. */
+  private readonly writes = new Writes();
+  private browsers = 0;
+  private proxy: BrowserProxySetting = DEFAULT_PROXY_SETTING;
 
   private policyFor(owner: TabOwner): AddressPolicy {
     return this.opts.policyFor?.(owner, this.lanBots) ?? defaultPolicyFor(owner, this.lanBots);
@@ -362,7 +378,7 @@ export class HeadlessBrowser implements AppTabPort {
       throw e;
     });
     conn.onClose(() => release());
-    const profile: Profile = { name, owner, proxy, conn, tabs: new Set(), unclaimed: new Map(), claims: new Map(), creating: 0, leaving: false, ...(publicPage ? { publicPage } : {}) };
+    const profile: Profile = { n: ++this.browsers, name, owner, proxy, conn, tabs: new Set(), unclaimed: new Map(), claims: new Map(), creating: 0, leaving: false, ...(publicPage ? { publicPage } : {}) };
     conn.on((e) => this.onEvent(profile, e));
     conn.onClose((why) => this.gone(profile, why));
     try {
@@ -394,6 +410,7 @@ export class HeadlessBrowser implements AppTabPort {
   private gone(profile: Profile, why: string): void {
     if (this.profiles.get(profile.name) === profile) this.profiles.delete(profile.name);
     clearTimeout(profile.idle);
+    this.writes.forget((id) => String(id).startsWith(`${profile.n} `));
     for (const resolve of profile.claims.values()) resolve(undefined as unknown as Attached);
     profile.claims.clear();
     if (profile.leaving) return;
@@ -782,11 +799,20 @@ export class HeadlessBrowser implements AppTabPort {
     switch (e.method) {
       case "Fetch.requestPaused": {
         // The URL rule, for every request in the profile however it started.
-        const request = p.request as { url?: string; urlFragment?: string } | undefined;
+        const request = p.request as { url?: string; urlFragment?: string; method?: string } | undefined;
         const url = `${request?.url ?? ""}${request?.urlFragment ?? ""}`;
         const blocked = profile.publicPage ?? this.tabByTarget(profile, String(p.frameId))?.watch;
         const allowed = isBrowserUrlAllowed(url) && (!blocked || pageRequestAllowed(url, String(p.resourceType), blocked));
-        void profile.conn.send(allowed ? "Fetch.continueRequest" : "Fetch.failRequest", allowed ? { requestId: p.requestId } : { requestId: p.requestId, errorReason: "BlockedByClient" }, undefined, this.callMs).catch(() => undefined);
+        const id = `${profile.n} ${String(p.networkId ?? p.requestId)}`;
+        if (p.responseStatusCode !== undefined || p.responseErrorReason !== undefined) {
+          // Stopped here once more because it changes something (below): it is answered, or failed. The rest of the answer has a moment to come.
+          this.writes.answered(id, ANSWER_MS);
+          void profile.conn.send("Fetch.continueRequest", { requestId: p.requestId }, undefined, this.callMs).catch(() => undefined);
+          return;
+        }
+        const changes = allowed && !/^(GET|HEAD|OPTIONS)$/i.test(request?.method ?? "GET");
+        if (changes) this.writes.began(id, request!.method!, url, () => this.giveUp(profile, String(p.frameId)), this.tabByTarget(profile, String(p.frameId))?.id);
+        void profile.conn.send(allowed ? "Fetch.continueRequest" : "Fetch.failRequest", allowed ? { requestId: p.requestId, ...(changes ? { interceptResponse: true } : {}) } : { requestId: p.requestId, errorReason: "BlockedByClient" }, undefined, this.callMs).catch(() => undefined);
         if (!allowed) this.log(`refused a ${url.split(":")[0]?.slice(0, 32) ?? "?"}: request in ${profile.name}`);
         return;
       }
@@ -835,6 +861,14 @@ export class HeadlessBrowser implements AppTabPort {
         return;
       }
     }
+  }
+
+  /** A request that isn't answered fails, and isn't sent again: its page stops what it is loading. A frame's page isn't known here, so then each of the
+   *  bot's does. */
+  private giveUp(profile: Profile, frameId: string): void {
+    const own = this.tabByTarget(profile, frameId);
+    const tabs = own !== undefined ? [own] : [...profile.tabs].map((id) => this.tabs.get(id)).filter((t): t is Tab => t !== undefined);
+    for (const tab of tabs) if (!tab.closed) void profile.conn.send("Page.stopLoading", {}, tab.sessionId, this.callMs).catch(() => undefined);
   }
 
   private tabBySession(profile: Profile, sessionId: string): Tab | undefined {

@@ -144,7 +144,9 @@
         "tools[].cache_control",
         "tool_choice.disable_parallel_tool_use",
         "messages[].cache_control",
-        "messages[].citations"
+        "messages[].citations",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "promptCache": {
@@ -268,7 +270,9 @@
         "tools[].cache_control",
         "tool_choice.disable_parallel_tool_use",
         "messages[].cache_control",
-        "messages[].citations"
+        "messages[].citations",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "promptCache": {

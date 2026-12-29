@@ -27,6 +27,7 @@ export function releaseBanner(n: ReleaseNotice): { kind: ConnectionKind; reason:
     case "offline":
       return { kind: "behind", reason: t("moss.bots.release.offline", { needs: n.needs }) };
     case "cannot":
+      if (n.way !== undefined) return { kind: "behind", reason: t(`moss.bots.release.${n.way}`, { needs: n.needs }) };
       return { kind: "behind", reason: t("moss.bots.release.cannot", { needs: n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.command", { command: n.command })) };
     case "waiting": {
       const work: string[] = [];
@@ -81,6 +82,12 @@ export interface MossInstallGateDeps {
   /** The updater's quit-and-install; false when it couldn't start. */
   install(relaunch: boolean): boolean;
   recover(relaunch: boolean, why: string): void;
+  /** What came of earlier installs of this version (`InstallAttempts`). */
+  mayTry?(version: string): boolean;
+  began?(version: string): void;
+  notBegun?(version: string): void;
+  /** Whether no engine runs at all. */
+  engineDown?(): Promise<boolean>;
   after(ms: number, fn: () => void): void;
   every(ms: number, fn: () => void): () => void;
   log(line: string): void;
@@ -115,6 +122,11 @@ export function mossInstallGateDeps(d: MossInstallGateDeps): InstallGateDeps {
     daemonGone: d.engineGone,
     install: d.install,
     recover: d.recover,
+    ...(d.mayTry ? { mayTry: d.mayTry } : {}),
+    ...(d.began ? { began: d.began } : {}),
+    ...(d.notBegun ? { notBegun: d.notBegun } : {}),
+    ...(d.engineDown ? { engineDown: d.engineDown } : {}),
+    unsavedHere: () => d.dirty?.() === true,
     after: d.after,
     every: d.every,
     log: d.log,
