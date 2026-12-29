@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
+import { redrawRun } from "./sealed-redraw";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
 const root = join(import.meta.dir, "..");
@@ -165,4 +166,17 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
       rmSync(dir, { recursive: true, force: true });
     }
   }, 180_000);
+});
+
+// A button that comes into its place as the app looks whether it shows (a card sliding in on a busy machine) is not taken away for a fifth of a second; one
+// that is covered, and one whose frame has no room, are hidden and shown again as they were.
+describe.if(ci)("a card's button that hasn't said it shows yet (real Electron, offscreen)", () => {
+  test("one that is about to is left alone and never goes again; a covered one and one with no room have their frame shown again", async () => {
+    const got = await redrawRun(electron(), 30);
+    const seen = `${got.printed}\n${JSON.stringify(got.rounds.slice(0, 6))}`;
+    expect([got.signal, got.status, got.rounds.length], seen).toEqual([null, 0, 30]);
+    const of = (kind: string) => got.rounds.filter((r) => r.kind === kind);
+    expect(of("slides").filter((r) => !["reads itself", "settled"].includes(r.did) || r.went || !r.said.at(-1)!.endsWith("shows")), seen).toEqual([]);
+    for (const kind of ["covered", "no room"]) expect(of(kind).filter((r) => r.did !== "hidden" || r.back !== "" || r.said.some((x) => x.endsWith("shows"))), seen).toEqual([]);
+  }, 200_000);
 });
