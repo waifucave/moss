@@ -40,7 +40,8 @@ test("a message sent while such an agent is still being ended is answered by the
   await waitFor(() => o.said().includes("working") || undefined, "its first words");
   const stopped = o.stop();
   await waitFor(() => o.ends().length === 1 || undefined, "the stopped turn's end");
-  expect(o.alive(o.pids()[0]!)).toBe(true);
+  // (On Windows its job is ended at once, whatever the program does with a signal: `process/launch.ts`. The message is answered all the same.)
+  if (process.platform !== "win32") expect(o.alive(o.pids()[0]!)).toBe(true);
   await o.send("two");
   await o.ended(2);
   await stopped;

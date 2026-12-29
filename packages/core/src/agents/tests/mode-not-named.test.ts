@@ -12,7 +12,7 @@ const LEVELS = { modes: { ask: ["default"], "accept-edits": ["default"], automat
 const sets = (o: OddWorld) => o.asked("session/set_mode").map((p) => p["modeId"]);
 
 test("fully automatic puts it into its mode once, not again before every message; ask takes it out of it", async () => {
-  const o = (odd = await oddWorld(`${MODES} on["session/set_mode"] = () => ({});`, { level: "automatic", backend: { levelModes: LEVELS, modeConfirmMs: 100 } }));
+  const o = (odd = await oddWorld(`${MODES} on["session/set_mode"] = () => ({});`, { level: "automatic", held: true, backend: { levelModes: LEVELS, modeConfirmMs: 100 } }));
   await o.send("one");
   await o.ended(1);
   await o.send("two");
@@ -23,17 +23,21 @@ test("fully automatic puts it into its mode once, not again before every message
   await o.ended(3);
   expect(sets(o)).toEqual(["yolo", "default"]);
   expect(o.ends()[2]).toMatchObject({ reason: "end_turn" });
+  expect(o.pids()).toHaveLength(1);
 });
 
 test("one that refuses to leave that mode is ended, and nothing is sent to it at the lower level", async () => {
-  const o = (odd = await oddWorld(`${MODES} on["session/set_mode"] = (p) => { if (p.modeId === "default") throw new Error("no"); return {}; };`, { level: "automatic", backend: { levelModes: LEVELS, modeConfirmMs: 100 } }));
+  const o = (odd = await oddWorld(`${MODES} on["session/set_mode"] = (p) => { if (p.modeId === "default") throw new Error("no"); return {}; };
+on["session/prompt"] = () => { note({ prompted: process.pid }); say("done"); return { stopReason: "end_turn" }; };`, { level: "automatic", held: true, backend: { levelModes: LEVELS, modeConfirmMs: 100 } }));
   await o.send("one");
   await o.ended(1);
   const pid = o.pids()[0]!;
   await o.world.manager.setLevel(o.id, "ask").catch(() => {});
   await o.send("two");
   await o.ended(2);
-  expect(o.alive(pid)).toBe(false);
+  await waitFor(() => !o.alive(pid) || undefined, "its end");
+  expect(sets(o)).toEqual(["yolo", "default"]);
+  expect(o.noted("prompted").filter((p) => p === pid)).toHaveLength(1);
 });
 
 /** It says it is in its higher mode (`free`), takes the switch out of it without a word, and works until it is stopped. */
