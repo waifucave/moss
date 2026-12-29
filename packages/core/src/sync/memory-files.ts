@@ -59,12 +59,13 @@ export interface DiskFile {
   mtimeMs: number;
 }
 
-/** Reads a folder's names (a test's own can refuse, as a disk does). */
-export const memoryDisk = { names: (dir: string): string[] => readdirSync(dir) };
+/** Reads a folder's names, and where it really is (a test's own can refuse, as a disk does). */
+export const memoryDisk = { names: (dir: string): string[] => readdirSync(dir), real: (path: string): string => realpathSync(path) };
 
-/** The regular files in a memory folder, never through a link; at most `max` (more is `over: true`). A folder that
- *  isn't there is empty. `unread`: the folders that are there and that the disk couldn't list now, as their files' keys
- *  begin ("" for the whole memory): nothing is known of what they hold, so nothing in them counts as removed. */
+/** The regular files in a memory folder, never through a link; at most `max` (more is `over: true`). `unread`: the
+ *  folders that the disk couldn't list now, as their files' keys begin ("" for the whole memory, also where something
+ *  else is in its place or the disk can't say where it is): nothing is known of what they hold, so nothing in them counts
+ *  as removed. A folder in it that isn't there is empty. */
 export function listMemory(base: string, root: string, max: number): { files: DiskFile[]; over: boolean; unread: string[] } {
   const files: DiskFile[] = [];
   const unread: string[] = [];
@@ -100,6 +101,7 @@ export function listMemory(base: string, root: string, max: number): { files: Di
     }
   };
   if (realRoot(base, root) !== undefined) walk(root, [], 0);
+  else if (thereAtAll(base, root)) unread.push("");
   return { files, over, unread };
 }
 
@@ -274,12 +276,24 @@ function realRoot(base: string, root: string): string | undefined {
     if (!st || st.isSymbolicLink() || !st.isDirectory()) return undefined;
   }
   try {
-    const real = realpathSync(at);
+    const real = memoryDisk.real(at);
     const baseReal = realpathSync(base);
     return relative(baseReal, real) === rel ? real : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Whether something is at the memory folder's place, or on the way to it, that isn't a plain "not there". */
+function thereAtAll(base: string, root: string): boolean {
+  let at = base;
+  for (const part of relative(base, root).split(sep)) {
+    at = join(at, part);
+    const st = lstatSync(at, { throwIfNoEntry: false });
+    if (st === undefined) return false;
+    if (st.isSymbolicLink() || !st.isDirectory()) return true;
+  }
+  return true;
 }
 
 function sameRealFolder(path: string, real: string): boolean {

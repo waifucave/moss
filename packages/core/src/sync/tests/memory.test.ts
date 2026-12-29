@@ -201,6 +201,32 @@ describe("a bot's memory across environments", () => {
     await waitFor(() => laptop.read("people/ada.md") === undefined);
   });
 
+  /** Two environments that hold the same two files. */
+  async function both() {
+    const w = await world(["Studio", "Laptop"]);
+    await w.linkAll();
+    const studio = w.at("Studio"), laptop = w.at("Laptop");
+    studio.write("MEMORY.md", "index");
+    studio.write("people/ada.md", "likes tea");
+    const there = () => laptop.read("people/ada.md") === "likes tea" && laptop.read("MEMORY.md") === "index";
+    await waitFor(there);
+    return { w, studio, laptop, there, folder: botPaths(studio.home, BOT).memory };
+  }
+
+  test("a memory folder whose real place the disk can't say now takes nothing from the other environments", async () => {
+    const { w, studio, laptop, there, folder } = await both();
+    const real = memoryDisk.real;
+    const disk = spyOn(memoryDisk, "real").mockImplementation((at) => { if (at === folder) throw Object.assign(new Error("EIO: i/o error, realpath"), { code: "EIO" }); return real(at); });
+    try {
+      w.tick();
+      studio.sync.changed(BOT);
+      await Bun.sleep(200);
+      expect(there()).toBe(true);
+    } finally { disk.mockRestore(); }
+    studio.remove("people/ada.md");
+    await waitFor(() => laptop.read("people/ada.md") === undefined);
+  });
+
   test("a bot deleted on one environment never gets its memory back from the other: live pushes, catch-up and a restart all refused; the other keeps its copy", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.linkAll();
