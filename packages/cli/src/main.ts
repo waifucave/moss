@@ -7,6 +7,7 @@ import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
 import { basename, dirname, join, resolve } from "node:path";
+import { t, usage, usageOfCore } from "./words";
 import { homedir, tmpdir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, inWindowsScriptWorker, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginStatus, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, forgetUnlockPassword, startUnlockHelper, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
@@ -271,7 +272,7 @@ export async function ensureDaemonReachable(deps: {
     await deps.sleepMs(AUTOLAUNCH_POLL_MS);
   }
   if (await deps.endpointUp()) return "launched";
-  throw new Error("MOSS isn't responding. Open MOSS, or run: moss daemon run");
+  throw new Error(t("cli.failure.notResponding"));
 }
 
 /**
@@ -345,11 +346,11 @@ async function runBotsChat(): Promise<number> {
   try {
     const up = await reachEngine();
     const token = up === "no-app" ? undefined : await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-    if (!token) { console.error("MOSS isn't running on this computer. Open MOSS, then run moss again."); return 1; }
+    if (!token) { console.error(t("cli.chat.notRunning")); return 1; }
     const [{ runChat }, { openCliConnection }] = await Promise.all([import("./chat/run"), import("./v1-connection")]);
     return await runChat({ connect: (closed) => openCliConnection(socketPath(), token, "moss-chat", closed), out: (line) => console.log(line), env: process.env });
   } catch (err) {
-    console.error(`The chat couldn't be opened: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(t("cli.chat.failed", { reason: err instanceof Error ? err.message : String(err) }));
     return 1;
   }
 }
@@ -1051,8 +1052,8 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
     sessionId = created.sessionId;
     if (!created.trusted) {
       const wantTrust = process.argv.includes("--trust")
-        || (process.stdout.isTTY && !process.argv.includes("--no-trust") && (await askYesNo(`Do you trust the files in ${cwd}? MOSS may grant directory access declared there. [y/N] `)));
-      if (wantTrust) { await c.trustDir(cwd); console.log(`${DIM}trusted ${cwd}${RESET}`); }
+        || (process.stdout.isTTY && !process.argv.includes("--no-trust") && (await askYesNo(t("cli.trust.ask", { path: cwd }))));
+      if (wantTrust) { await c.trustDir(cwd); console.log(`${DIM}${t("cli.trust.added", { path: cwd })}${RESET}`); }
     }
     await c.attach(sessionId);
   }
@@ -1467,17 +1468,17 @@ export async function runCredentialsRoute(
         throw err;
       }
     case "set": {
-      if (!providerId) return { ok: false, message: "usage: moss credentials set <providerId>" };
+      if (!providerId) return { ok: false, message: usage("moss credentials set <providerId>") };
       const written = await writeCredentialThroughDaemonOrLocally({ kind: "set", providerId, apiKey: await readKey() }, secrets, openDaemon);
       return written.ok ? { ok: true, kind: "set", providerId, via: written.via } : written;
     }
     case "remove": {
-      if (!providerId) return { ok: false, message: "usage: moss credentials remove <providerId>" };
+      if (!providerId) return { ok: false, message: usage("moss credentials remove <providerId>") };
       const written = await writeCredentialThroughDaemonOrLocally({ kind: "remove", providerId }, secrets, openDaemon);
       return written.ok ? { ok: true, kind: "remove", providerId, removed: written.removed === true, via: written.via } : written;
     }
     default:
-      return { ok: false, message: "usage: moss credentials [list] | credentials set <providerId> | credentials remove <providerId>" };
+      return { ok: false, message: usage("moss credentials [list] | credentials set <providerId> | credentials remove <providerId>") };
   }
 }
 
@@ -3311,26 +3312,26 @@ if (import.meta.main) {
     const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, parseEmptyArgs, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const rest = process.argv.slice(4);
-    if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
+    if (sub !== "list" && process.stdin.isTTY !== true) { console.error(t("cli.quarantine.terminal")); process.exit(2); }
     if (sub === "list") { for (const l of quarantineDoctorLines(home)) console.log(l); process.exit(0); }
     if (sub === "restore" && rest.length === 1) {
       const e = livePutAways(home).find((x) => x.id === rest[0]);
       if (e === undefined) { console.error(restorePutAway(home, rest[0]!).line); process.exit(1); }
       const name = basename(e.original);
-      console.log(`${quoted(e.original)}\n  made by ${quoted(e.by)}\n  ${e.place}\n  put away ${e.at}`);
-      process.stdout.write(`Type the name ${quoted(name)} to put it back (anything else cancels): `);
+      console.log(`${quoted(e.original)}\n  ${t("cli.quarantine.madeBy", { by: quoted(e.by) })}\n  ${e.place}\n  ${t("cli.quarantine.at", { time: e.at })}`);
+      process.stdout.write(t("cli.quarantine.type", { name: quoted(name) }));
       const typed = await (async () => { for await (const l of console) return String(l).trim(); return ""; })();
       const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
     }
     if (sub === "empty") {
       const asked = parseEmptyArgs(rest);
-      if (asked === undefined) { console.error(QUARANTINE_USAGE); process.exit(2); }
+      if (asked === undefined) { console.error(usageOfCore(QUARANTINE_USAGE)); process.exit(2); }
       const r = emptyPutAways(home, asked.days, new Date(), asked.dryRun);
       for (const l of r.lines) console.log(l);
-      console.log(`${r.removed.length} ${asked.dryRun ? "would be removed" : "removed"}, ${r.kept.length} kept`);
+      console.log(t(asked.dryRun ? "cli.quarantine.wouldRemove" : "cli.quarantine.removed", { removed: r.removed.length, kept: r.kept.length }));
       process.exit(0);
     }
-    console.error(QUARANTINE_USAGE); process.exit(2);
+    console.error(usageOfCore(QUARANTINE_USAGE)); process.exit(2);
     break;
   }
   case "autostart": {
@@ -3610,7 +3611,7 @@ if (import.meta.main) {
     // session-mode.ts's file doc for why the two surfaces differ).
     const c = await connect("cli-sessions");
     const { sessions } = (await c.listSessions()) as any;
-    for (const s of sessions) console.log(`${AQUA}${s.sessionId}${RESET} ${DIM}${s.scope} · ${s.lastSeq} events${process.stdout.isTTY && s.title ? ` — ${s.title}` : ""}${RESET}${sessionModeMarker(s.mode)}${sessionRuntimeMarker(s.runtimeKind)}`);
+    for (const s of sessions) console.log(`${AQUA}${s.sessionId}${RESET} ${DIM}${s.scope} · ${t("cli.sessions.events", { count: s.lastSeq })}${process.stdout.isTTY && s.title ? ` — ${s.title}` : ""}${RESET}${sessionModeMarker(s.mode)}${sessionRuntimeMarker(s.runtimeKind)}`);
     c.close();
     break;
   }
@@ -3669,15 +3670,15 @@ if (import.meta.main) {
     try {
       // Only daemon.status exposes engine uptime, version and endpoint. Installers read this exact line.
       const c = await openPluginDaemonDoor();
-      if (!c) throw new Error("MOSS isn't running, or this terminal can't sign in to it. Open MOSS and try again.");
+      if (!c) throw new Error(t("cli.status.closed"));
       const s = await c.daemonStatus().finally(() => c.close());
       const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
       console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);
       // The line above is the answer the installers read; the reads below add to it and never turn it into a failure.
-      console.log(await readStatus(v1CliCall("cli-status")).catch(() => "Host, bots and setup: not readable right now"));
-      if (s.unhandledErrors !== undefined) console.log(`Unhandled errors since start: ${s.unhandledErrors}`);
+      console.log(await readStatus(v1CliCall("cli-status")).catch(() => t("cli.status.unreadable")));
+      if (s.unhandledErrors !== undefined) console.log(t("cli.status.unhandled", { count: s.unhandledErrors }));
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "MOSS status unavailable");
+      console.error(error instanceof Error ? error.message : t("cli.status.unavailable"));
       process.exitCode = 1;
     }
     break;
@@ -3866,7 +3867,7 @@ if (import.meta.main) {
     const args = process.argv.slice(3);
     const target = args[0];
     const text = args.slice(1).join(" ");
-    if (!target || !text) { console.error("usage: moss send <sessionId|new> <text…>"); process.exit(1); }
+    if (!target || !text) { console.error(usage("moss send <sessionId|new> <text…>")); process.exit(1); }
     if (target === "new") {
       const { runTaskCommand } = await import("./task/cli");
       process.exit(await runTaskCommand(["start", "--agent", "moss-code", "--folder", ".", "-"], {
@@ -3886,18 +3887,18 @@ if (import.meta.main) {
     }
     await c.attach(sessionId);
     await c.send(sessionId, text);
-    console.log(`${AQUA}sent to ${sessionId}${RESET}`);
+    console.log(`${AQUA}${t("cli.sessions.sent", { id: sessionId })}${RESET}`);
     c.close();
     break;
   }
   case "add-dir": {
     const sessionId = process.argv[3];
     const path = process.argv[4];
-    if (!sessionId || !path) { console.error("usage: moss add-dir <sessionId> <path> [--persist]"); process.exit(1); }
+    if (!sessionId || !path) { console.error(usage("moss add-dir <sessionId> <path> [--persist]")); process.exit(1); }
     const c = await connect("cli-add-dir");
     const result = await runAddDirRoute(c, sessionId, path, process.argv.includes("--persist"));
     if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
-    console.log(`${AQUA}+ dir ${path} → ${result.roots.length} roots${RESET}`);
+    console.log(`${AQUA}${t("cli.sessions.dirAdded", { path, count: result.roots.length })}${RESET}`);
     c.close();
     break;
   }
@@ -3913,7 +3914,7 @@ if (import.meta.main) {
           dirs = Array.isArray(raw?.trustedDirs) ? raw.trustedDirs.map(String) : [];
         } catch { /* corrupt/unreadable file — treat as empty */ }
       }
-      if (dirs.length === 0) console.log("(none)");
+      if (dirs.length === 0) console.log(t("cli.noneListed"));
       else for (const d of dirs) console.log(d);
     } else if (arg === "list") {
       // Phase 2f Task 6: same listing, but over the daemon's trust.list RPC (Task 3) instead of
@@ -3921,22 +3922,22 @@ if (import.meta.main) {
       const c = await connect("cli-trust-list");
       const dirs = await c.trustList();
       c.close();
-      if (dirs.length === 0) console.log("(none)");
+      if (dirs.length === 0) console.log(t("cli.noneListed"));
       else for (const d of dirs) console.log(d);
     } else if (arg === "remove") {
       const path = process.argv[4];
-      if (!path) { console.error("usage: moss trust remove <path>"); process.exit(1); }
+      if (!path) { console.error(usage("moss trust remove <path>")); process.exit(1); }
       const c = await connect("cli-trust-remove");
       const removed = await c.trustRemove(resolve(path));
-      console.log(removed ? `${AQUA}untrusted ${resolve(path)}${RESET}` : `${DIM}already untrusted: ${resolve(path)}${RESET}`);
+      console.log(removed ? `${AQUA}${t("cli.trust.removed", { path: resolve(path) })}${RESET}` : `${DIM}${t("cli.trust.wasnt", { path: resolve(path) })}${RESET}`);
       c.close();
     } else if (arg && !arg.startsWith("-") && process.argv.length === 4) {
       const dir = resolve(arg);
-      if (!existsSync(dir)) { console.error(`${dir} doesn't exist`); process.exit(1); }
-      if (!statSync(dir).isDirectory()) { console.error(`${dir} isn't a folder`); process.exit(1); }
+      if (!existsSync(dir)) { console.error(t("cli.folderMissing", { path: dir })); process.exit(1); }
+      if (!statSync(dir).isDirectory()) { console.error(t("cli.notAFolder", { path: dir })); process.exit(1); }
       const c = await connect("cli-trust");
       await c.trustDir(resolve(arg));
-      console.log(`${AQUA}trusted ${resolve(arg)}${RESET}`);
+      console.log(`${AQUA}${t("cli.trust.added", { path: resolve(arg) })}${RESET}`);
       c.close();
     } else {
       console.error(TRUST_USAGE);
@@ -3947,55 +3948,55 @@ if (import.meta.main) {
   case "cd": {
     const sessionId = process.argv[3];
     const cwd = process.argv[4];
-    if (!sessionId || !cwd) { console.error("usage: moss cd <sessionId> <path>"); process.exit(1); }
+    if (!sessionId || !cwd) { console.error(usage("moss cd <sessionId> <path>")); process.exit(1); }
     const c = await connect("cli-cd");
     const result = await runCdRoute(c, sessionId, cwd);
     if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
-    console.log(`${AQUA}cwd → ${result.cwd}${RESET}`);
+    console.log(`${AQUA}${t("cli.sessions.cwd", { path: result.cwd })}${RESET}`);
     c.close();
     break;
   }
   case "steer": {
     const sessionId = process.argv[3];
     const text = process.argv.slice(4).join(" ");
-    if (!sessionId || !text) { console.error("usage: moss steer <sessionId> <text…>"); process.exit(1); }
+    if (!sessionId || !text) { console.error(usage("moss steer <sessionId> <text…>")); process.exit(1); }
     const c = await connect("cli-steer");
     const result = await runSteerRoute(c, sessionId, text);
     if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
-    console.log(`${AQUA}steered${RESET} ${result.injected ? "(injected)" : "(queued for next turn)"}`);
+    console.log(`${AQUA}${t("cli.sessions.steered")}${RESET} ${t(result.injected ? "cli.sessions.injected" : "cli.sessions.queued")}`);
     c.close();
     break;
   }
   case "interrupt": {
     const sessionId = process.argv[3];
-    if (!sessionId) { console.error("usage: moss interrupt <sessionId>"); process.exit(1); }
+    if (!sessionId) { console.error(usage("moss interrupt <sessionId>")); process.exit(1); }
     const c = await connect("cli-interrupt");
     const result = await runInterruptRoute(c, sessionId);
     if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
-    console.log(`${AQUA}interrupted${RESET} ${result.wasRunning ? "(was running)" : "(nothing running)"}`);
+    console.log(`${AQUA}${t("cli.sessions.interrupted")}${RESET} ${t(result.wasRunning ? "cli.sessions.wasRunning" : "cli.sessions.nothingRunning")}`);
     c.close();
     break;
   }
   case "compact": {
     const sid = process.argv[3];
-    if (!sid) { console.error("usage: moss compact <sessionId>"); process.exit(1); }
+    if (!sid) { console.error(usage("moss compact <sessionId>")); process.exit(1); }
     const c = await connect("cli-compact");
     const result = await runCompactRoute(c, sid);
     if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
     console.log(result.requested
-      ? `${AQUA}compaction requested${RESET} — it runs as the session's next turn`
-      : result.compacted ? `${AQUA}compacted${RESET} (through seq ${result.uptoSeq}, ${result.summaryChars} char summary)` : "nothing to compact yet");
+      ? `${AQUA}${t("cli.sessions.compactAsked")}${RESET}${t("cli.sessions.compactNext")}`
+      : result.compacted ? `${AQUA}${t("cli.sessions.compacted")}${RESET}${t("cli.sessions.compactedTo", { seq: result.uptoSeq, count: result.summaryChars })}` : t("cli.sessions.compactNothing"));
     c.close();
     process.exit(0);
   }
   case "skills": {
     const c = await connect("cli-skills");
     const rows = await c.listSkills(process.cwd());
-    if (!rows.length) console.log("no skills installed");
+    if (!rows.length) console.log(t("cli.skills.none"));
     for (const s of rows) {
       console.log(`${AQUA}${s.name}${RESET}  ${DIM}(${s.source})${RESET}  — ${s.description}`);
       // Lane B (2026-09-22): a skill no session can load says so, in the daemon's own words.
-      if (s.loadsInSessions === false) console.log(`  ${DIM}not in sessions: ${s.sessionNote ?? "a session can't load this skill"}${RESET}`);
+      if (s.loadsInSessions === false) console.log(`  ${DIM}${t("cli.skills.notInSessions", { reason: s.sessionNote ?? t("cli.skills.cantLoad") })}${RESET}`);
     }
     c.close();
     process.exit(0);
@@ -4015,7 +4016,7 @@ if (import.meta.main) {
       const c = await connect("cli-mcp");
       const servers = await c.listMcp(process.cwd());
       const local = sdkLocalMcpServers(resolveMossHome(), process.cwd());
-      if (!servers.length && Object.keys(local).length === 0) console.log("no MCP servers configured");
+      if (!servers.length && Object.keys(local).length === 0) console.log(t("cli.mcp.none"));
       for (const [name, entry] of Object.entries(local)) {
         console.log(`${AQUA}${name}${RESET}  ${DIM}(local, ${entry.type})${RESET}`);
       }
@@ -4390,16 +4391,16 @@ if (import.meta.main) {
       const result = await runBgListRoute(c, bgSessionId);
       if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
       for (const t of result.tasks) console.log(`${AQUA}${t.taskId}${RESET} ${DIM}${t.status} · ${t.command.slice(0, 80)}${RESET}`);
-      if (result.tasks.length === 0) console.log(`${DIM}(no bg tasks)${RESET}`);
+      if (result.tasks.length === 0) console.log(`${DIM}${t("cli.bg.none")}${RESET}`);
     } else if (bgSub === "peek") {
       const result = await runBgPeekRoute(c, bgSessionId, bgTaskId!);
       if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
-      console.log(`${AQUA}${result.status}${RESET} ${DIM}exit=${result.exitCode ?? "-"}${RESET}`);
+      console.log(`${AQUA}${result.status}${RESET} ${DIM}${t("cli.bg.exit", { code: result.exitCode ?? "-" })}${RESET}`);
       if (result.chunk) process.stdout.write(result.chunk);
     } else if (bgSub === "kill") {
       const result = await runBgKillRoute(c, bgSessionId, bgTaskId!);
       if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
-      console.log(`${AQUA}killed ${bgTaskId}${RESET}`);
+      console.log(`${AQUA}${t("cli.bg.killed", { id: bgTaskId! })}${RESET}`);
     } else {
       console.error(BG_USAGE);
       c.close();
@@ -4413,7 +4414,7 @@ if (import.meta.main) {
     //        | routines delete <id> | routines enable <id> | routines disable <id>
     // Argument validation happens BEFORE connecting (mirrors `bg`'s fail-fast usage check just
     // above) — a bad invocation never opens a daemon socket at all.
-    const createUsage = 'usage: moss routines create "<spec>" [--policy auto|plan] -- <prompt…>';
+    const createUsage = usage('moss routines create "<spec>" [--policy auto|plan] -- <prompt…>');
     const routinesSub = process.argv[3];
 
     if (routinesSub === "create") {
@@ -4429,7 +4430,7 @@ if (import.meta.main) {
       const c = await connect("cli-routines");
       try {
         const { routine } = await c.routinesCreate({ spec, prompt, ...(policy === "auto" || policy === "plan" ? { policy } : {}) });
-        console.log(`${AQUA}created ${routine.id}${RESET} ${DIM}${formatRoutineDetail(routine)}${RESET}`);
+        console.log(`${AQUA}${t("cli.routines.created", { id: routine.id })}${RESET} ${DIM}${formatRoutineDetail(routine)}${RESET}`);
       } catch (err) {
         console.error((err as Error).message);
         c.close();
@@ -4441,26 +4442,26 @@ if (import.meta.main) {
 
     if (routinesSub === "delete") {
       const id = process.argv[4];
-      if (!id) { console.error("usage: moss routines delete <id>"); process.exit(1); }
+      if (!id) { console.error(usage("moss routines delete <id>")); process.exit(1); }
       const c = await connect("cli-routines");
       const { removed } = await c.routinesDelete(id);
       if (!removed) {
-        console.error(`no routine found with id ${id}`);
+        console.error(t("cli.routines.unknown", { id }));
         c.close();
         process.exit(1);
       }
-      console.log(`${AQUA}deleted ${id}${RESET}`);
+      console.log(`${AQUA}${t("cli.routines.deleted", { id })}${RESET}`);
       c.close();
       break;
     }
 
     if (routinesSub === "enable" || routinesSub === "disable") {
       const id = process.argv[4];
-      if (!id) { console.error(`usage: moss routines ${routinesSub} <id>`); process.exit(1); }
+      if (!id) { console.error(usage(`moss routines ${routinesSub} <id>`)); process.exit(1); }
       const c = await connect("cli-routines");
       try {
         const { routine } = await c.routinesUpdate({ id, patch: { enabled: routinesSub === "enable" } });
-        console.log(`${AQUA}${routinesSub}d ${routine.id}${RESET} ${DIM}${formatRoutineDetail(routine)}${RESET}`);
+        console.log(`${AQUA}${t(routinesSub === "enable" ? "cli.routines.enabledOne" : "cli.routines.disabledOne", { id: routine.id })}${RESET} ${DIM}${formatRoutineDetail(routine)}${RESET}`);
       } catch (err) {
         console.error((err as Error).message);
         c.close();
@@ -4473,7 +4474,7 @@ if (import.meta.main) {
     if (routinesSub === undefined || routinesSub === "list") {
       const c = await connect("cli-routines");
       const { routines } = await c.routinesList();
-      if (routines.length === 0) console.log(`${DIM}(no routines)${RESET}`);
+      if (routines.length === 0) console.log(`${DIM}${t("cli.routines.none")}${RESET}`);
       for (const r of routines) console.log(`${AQUA}${r.id}${RESET} ${DIM}${formatRoutineDetail(r)}${RESET}`);
       c.close();
       break;
@@ -4519,7 +4520,7 @@ if (import.meta.main) {
   }
   case "watch": {
     const sessionId = process.argv[3];
-    if (!sessionId) { console.error("usage: moss watch <sessionId>"); process.exit(1); }
+    if (!sessionId) { console.error(usage("moss watch <sessionId>")); process.exit(1); }
     const c = await connect("cli-watch", (e) => {
       // A ComputerV2 wake message's text is the MODEL's (its own note among it): never printed — a note instead.
       if (e.type === "user_message" && e.clientName === COMPUTER_WAKE_CLIENT_NAME) console.log(`${DIM}↻ [${e.clientName}] a wake trigger ended — MOSS continues${RESET}`);
@@ -4532,7 +4533,7 @@ if (import.meta.main) {
     const check = checkCodeSession(sessions, sessionId);
     if (!check.ok) { console.error(check.message); c.close(); process.exit(1); }
     await c.attach(sessionId, 0);
-    console.log(`${DIM}watching ${sessionId} — ctrl-c to stop${RESET}`);
+    console.log(`${DIM}${t("cli.sessions.watching", { id: sessionId })}${RESET}`);
     await new Promise(() => {}); // run until interrupted
     break; // unreachable, but keeps the switch uniform
   }
@@ -4579,9 +4580,9 @@ if (import.meta.main) {
     const call = v1CliCall(`cli-${cmdKey}`);
     try {
       console.log(cmdKey === "model" ? await runModel(argv.slice(1), call) :
-        await runAuth(argv, call, () => process.stdin.isTTY ? readSecret("API key: ") : Bun.stdin.text()));
+        await runAuth(argv, call, () => process.stdin.isTTY ? readSecret(t("cli.login.askKey")) : Bun.stdin.text()));
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "MOSS could not complete the request.");
+      console.error(error instanceof Error ? error.message : t("cli.failure.other"));
       process.exitCode = 1;
     }
     break;
@@ -4592,10 +4593,10 @@ if (import.meta.main) {
     try {
       console.log(await runSettings(argv.slice(1), call, {
         ask: (q) => process.stdin.isTTY ? askYes(q) : Promise.resolve(false),
-        readKey: () => process.stdin.isTTY ? readSecret("Key: ") : Bun.stdin.text(),
+        readKey: () => process.stdin.isTTY ? readSecret(t("cli.settings.askKey")) : Bun.stdin.text(),
       }));
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "MOSS could not complete the request.");
+      console.error(error instanceof Error ? error.message : t("cli.failure.other"));
       process.exitCode = 1;
     }
     break;
@@ -4615,8 +4616,8 @@ if (import.meta.main) {
       const c = await connect("cli-resume");
       const { sessions } = (await c.listSessions()) as { sessions: Array<{ sessionId: string; scope: string; lastSeq: number; title?: string; mode?: string }> };
       const rows = filterCodeSessions(sessions);
-      if (!rows.length) console.log("no sessions yet");
-      for (const r of rows) console.log(`${r.sessionId}  ${DIM}${r.scope}  ${r.lastSeq} events${process.stdout.isTTY && r.title ? ` — ${r.title}` : ""}${RESET}`);
+      if (!rows.length) console.log(t("cli.sessions.none"));
+      for (const r of rows) console.log(`${r.sessionId}  ${DIM}${r.scope}  ${t("cli.sessions.events", { count: r.lastSeq })}${process.stdout.isTTY && r.title ? ` — ${r.title}` : ""}${RESET}`);
       c.close(); process.exit(0);
     }
     // `route` was computed from this same `argv` up front (routeCliInvocation), so — sid being
@@ -4677,7 +4678,7 @@ if (import.meta.main) {
     // Bare `moss` on a non-TTY (and `help`, `--auto`, `--plan`) prints the usage and succeeds; any other first word is not a command: the usage goes to
     // stderr and the exit is 2, so a script (or a program that started this binary by a path that is not a command) never reads help as success.
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
-    if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
+    if (unknown) console.error(t("cli.unknownCommand", { command: cmdKey }));
     (unknown ? console.error : console.log)(mainUsage(CORE_VERSION));
     if (unknown) process.exit(2);
   }
