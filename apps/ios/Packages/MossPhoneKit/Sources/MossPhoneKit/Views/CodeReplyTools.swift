@@ -182,7 +182,7 @@ struct CodeCommandEntry: View {
                 }
             }
             .disabled(model.runningPlugin)
-        }.tint(.primary).presentationDetents([.medium, .large]).interactiveDismissDisabled(model.runningPlugin)
+        }.tint(.primary).presentationDetents([.medium, .large]).interactiveDismissDisabled(model.runningPlugin || !words.isEmpty)
     }
 }
 
