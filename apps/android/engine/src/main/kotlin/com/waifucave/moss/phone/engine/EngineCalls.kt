@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phonecore.CoreException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -751,6 +752,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
                 "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
         } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
+        // It may still wait for the person's answer to a card there, and be written after it.
+        catch (_: CoreException.Timeout) { return FileSaved.Unanswered }
         return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
             else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
     }
