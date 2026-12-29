@@ -101,6 +101,18 @@ class KeptThroughRestartTest {
         compose.onNodeWithTag("new-prompt").assertTextContains("Tidy the release notes", substring = true)
     }
 
+    @Test fun aPrivateChatsFirstWordsAreWrittenDownNowhere() {
+        val restart = StateRestorationTester(compose)
+        val start = FakeLaunch.of(Screen.home, Scenario.quiet).still()
+        val client = start.client()
+        restart.setContent { MossCodeApp(client, start.launch) }
+        compose.onAllNodesWithTag("start-in").onFirst().performClick()
+        compose.onNodeWithTag("start-private").performClick()
+        compose.onNodeWithTag("new-prompt").performTextInput("Only between us")
+        restart.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Only between us").assertDoesNotExist()
+    }
+
     @Test fun whatIsSavedStaysWithinWhatAndroidHandsOver() {
         val store = HostDraftStore()
         store.setDraft("short", "h", "a")

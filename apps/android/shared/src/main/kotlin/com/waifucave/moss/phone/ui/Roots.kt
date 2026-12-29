@@ -710,7 +710,8 @@ fun MossCodeApp(
                 }
                 val newSession = remember(computerName, barStore) { NewSessionModel(client, computerName, places = barStore) }
                 // (Held here, not at its box: the box is not on the screen when what was sent is cleared from it.)
-                KeptField("new-session/prompt", newSession.prompt, { newSession.prompt = it }, closes = false, of = newSession)
+                // (A private chat's first words are written down nowhere, like the rest of it.)
+                KeptField("new-session/prompt", if (newSession.privateChat) "" else newSession.prompt, { newSession.prompt = it }, closes = false, of = newSession)
                 val bar = remember { TabBarModel(client, sessions, barStore, computerName, scope, hostID = hostID, draftStore = draftStore) }
                 DisposableEffect(bar) { onDispose { bar.stop() } }
                 // The link as the person sees it on coming back: the bar dials (and follows its sessions again) at once, and the last state
