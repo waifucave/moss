@@ -27,6 +27,8 @@ public final class HostSettingsModel {
     public var raisedCard: String?
 
     public static let cardNote = "Look for the card to confirm."
+    /// The environment's line for a place it can't take, as the phone says it: it has its words for the sentence with its full stop.
+    static func said(_ words: String) -> String { words == "Type a folder or file, like ~/Private" ? words + "." : words }
     public static func notChanged(_ what: String) -> String { phoneText("{0} wasn't changed. Try again.", phoneText(what)) }
 
     @ObservationIgnored private let client: EngineClient
@@ -147,7 +149,7 @@ public final class HostSettingsModel {
         } catch {
             guard mine == turn else { return false }
             busy.remove(row)
-            notes[row] = (error as? SettingsRefused).map { phoneText($0.words) } ?? Self.notChanged(what)
+            notes[row] = (error as? SettingsRefused).map { phoneText(Self.said($0.words)) } ?? Self.notChanged(what)
             return false
         }
     }

@@ -44,7 +44,7 @@ final class TypedPlacesTests: XCTestCase {
         XCTAssertEqual(model.host.notes["reads.add"], "Private files wasn't changed. Try again.")
         let again = await model.host.addPrivate("Journal")
         XCTAssertFalse(again)
-        XCTAssertEqual(model.host.notes["reads.add"], "Type a folder or file, like ~/Private", "the environment's own words for a place it can't take")
+        XCTAssertEqual(model.host.notes["reads.add"], "Type a folder or file, like ~/Private.", "a place the environment can't take is still said as that")
     }
 
     /// A lost link, or a time out, has no words of its own: the row says it plainly.
