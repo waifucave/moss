@@ -12,6 +12,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
@@ -112,6 +113,14 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun agentsScrolled() = agentPictures(1f, scroll = true)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun agentsScrolledLargest() = agentPictures(2f, scroll = true)
+
+    /** A sheet and a dialog have windows of their own: the activity's letters are set as well. */
+    private fun lettersEverywhere(scale: Float) {
+        if (scale != 1f) compose.runOnUiThread { compose.activity.resources.let { r ->
+            @Suppress("DEPRECATION")
+            r.updateConfiguration(android.content.res.Configuration(r.configuration).apply { fontScale = scale }, r.displayMetrics)
+        } }
+    }
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun agentPictures(scale: Float, scroll: Boolean = false) {
@@ -277,6 +286,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun routine(device: String, scale: Float) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
         val launch = FakeLaunch.of(Screen.search, scenario = Scenario.multiHost).still()
         val fake = launch.client()
         val name = "Look over the open changes and write what still waits"
@@ -366,6 +376,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun fileEdit(device: String, scale: Float) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
         val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
         val fake = launch.client()
         fake.files["notes.md"] = "# Release notes\n\n- Pairing waits for both sides\n- The list keeps its place\n\nReady for review\n".toByteArray() to 1L
@@ -391,12 +402,14 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         compose.runOnIdle { fake.files["notes.md"] = "The agent wrote this".toByteArray() to 7L }
         compose.onNodeWithTag("edit-save").performClick()
         there("edit-clash")
-        picture("changed")
+        // (Drawn alone: a picture of the whole screen has the sheet over it.)
+        fun dialog(tag: String, name: String) { compose.waitForIdle(); compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/code-tools-$device-file-$name-${if (dark) "dark" else "light"}.png") }
+        dialog("edit-clash", "changed")
         compose.runOnIdle { assertEquals("The agent wrote this", fake.files.getValue("notes.md").first.decodeToString()) }
         compose.onNodeWithText("Keep editing").performClick()
         compose.onNodeWithText("Done").performClick()
         there("edit-unsaved")
-        picture("unsaved")
+        dialog("edit-unsaved", "unsaved")
         compose.onNodeWithTag("edit-drop").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("panel-Files").fetchSemanticsNodes().isEmpty() }
     }
@@ -410,11 +423,12 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun page(device: String, scale: Float) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
         val fake = com.waifucave.moss.phone.client.FakeEngineClient(Scenario.browserTab)
         val box = mutableListOf<com.waifucave.moss.phone.model.PointedPart>()
         var left = false
         val model = com.waifucave.moss.phone.vm.TabWatchModel(SampleData.alphaTab, fake, into = { box += it; true })
-        compose.setContent { Themed(dark, scale) { com.waifucave.moss.phone.ui.TabWatchScreen(model) { left = true } } }
+        compose.setContent { Themed(dark, scale) { MossTheme(dark) { com.waifucave.moss.phone.ui.TabWatchScreen(model) { left = true } } } }
         fun picture(name: String) { compose.waitForIdle(); captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-page-$name-${if (dark) "dark" else "light"}.png") }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Point at a part of the page").fetchSemanticsNodes().isNotEmpty() }
         picture("live")
@@ -451,6 +465,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun privateChat(device: String, scale: Float) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
         val launch = FakeLaunch.of(Screen.home, scenario = Scenario.quiet).still()
         val fake = launch.client()
         kotlinx.coroutines.runBlocking { fake.code.startPrivate(SampleData.computerName, null, null) }
@@ -479,6 +494,7 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun program(device: String, scale: Float) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
         val esc = "\u001b"
         val screen = com.waifucave.moss.phone.model.TerminalScreen().also { it.resize(44, 18) }
         screen.write("$esc[?1049h$esc[?1h$esc[2J$esc[H$esc[1mWhich checks should run?$esc[0m\r\n\r\n")
@@ -490,11 +506,11 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         val sent = mutableListOf<String>()
         val keys = com.waifucave.moss.phone.vm.TerminalKeys(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { text, _ -> sent += text }
         compose.setContent {
-            Themed(dark, scale) {
+            Themed(dark, scale) { MossTheme(dark) {
                 Surface { Column(Modifier.fillMaxSize()) {
                     com.waifucave.moss.phone.ui.TerminalView(TerminalText(look.text, look = look), keys, 400.dp, true)
                 } }
-            }
+            } }
         }
         compose.onNodeWithTag("terminal-output").assertIsDisplayed()
         compose.onNodeWithTag("terminal-key-down").performScrollTo().performClick()
