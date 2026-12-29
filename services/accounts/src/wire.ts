@@ -102,6 +102,11 @@ export const LIMITS = {
   /** Removed ids kept of devices that never were on the list (phones, computers paired without the account), counted by themselves; past it the oldest is
    *  forgotten first, so the newest always fits and none of the ids above goes for one. */
   maxRemovedUnlisted: 1024,
+  /** Sessions noted per account, each with the devices it registered (`maxSessionDevices` at most); past it the one noted longest ago is forgotten, and is noted
+   *  again when its device next registers. And the ended ones, kept by themselves; past it the one ended longest ago is forgotten. */
+  maxSessions: 1024,
+  maxSessionDevices: 8,
+  maxEndedSessions: 1024,
   /** How long a revoke's answer waits for the other services to confirm it. */
   revokeAnswerMs: 2_000,
   /** When a service that didn't confirm a revoke is told again: past the call's own time limit, then as a deletion's steps are. */

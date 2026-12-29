@@ -229,10 +229,11 @@ describe("devices", () => {
     expect((await listOf(session)).find((d) => d.id === device.id)!.revokedAt).toBe(revoked.revokedAt);
     expect((await call("DELETE", "/v1/devices/NOT_AN_ID", { session })).status).toBe(404);
 
-    const again = await register(session, device);
+    // (Its own sign-in ended with it: sessions.test.ts. Another one of the account's doesn't bring its key back either.)
+    const again = await register(await signIn(session.account), device, { shared: true });
     expect(again.status).toBe(403);
     expect(await again.json()).toEqual({ error: "revoked" });
-    const minted = await mintFor(session, device);
+    const minted = await mintFor(await signIn(session.account), device, { shared: true });
     expect(minted.status).toBe(403);
     expect(await minted.json()).toEqual({ error: "not_member" });
     expect((await mintFor(session, kept)).status).toBe(200);
@@ -300,7 +301,8 @@ describe("devices", () => {
     });
     expect((await register(session, await newDevice())).status).toBe(201);
     expect((await listOf(session)).map((d) => d.id)).not.toContain(device.id);
-    const again = await register(session, device);
+    // (Its own sign-in ended with it: sessions.test.ts. Another one of the account's doesn't bring its key back either.)
+    const again = await register(await signIn(session.account), device, { shared: true });
     expect(again.status).toBe(403);
     expect(await again.json()).toEqual({ error: "revoked" });
   });
