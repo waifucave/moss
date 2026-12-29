@@ -63,7 +63,7 @@ import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIcon
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
-import { answerPress, CardFrameHeights, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
+import { answerPress, CardFrameHeights, COPY_PRESS_MS, copyAllowed, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
 import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
@@ -631,8 +631,13 @@ async function hardenSession(ses: Session): Promise<void> {
     ses.setSpellCheckerLanguages([]);
     ses.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:9/");
   }
-  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
+  // Every permission is refused but one: a Copy in the window's own page (press.ts `copyAllowed`).
+  const mayCopy = (wc: Electron.WebContents | null, permission: string, details: { isMainFrame: boolean; requestingUrl?: string }): boolean => {
+    const id = wc === null ? undefined : BrowserWindow.fromWebContents(wc)?.id;
+    return copyAllowed({ permission, isMainFrame: details.isMainFrame, requestingUrl: details.requestingUrl, pressed: id !== undefined && record.pressedWithin(id, COPY_PRESS_MS) }, APP_SCHEME);
+  };
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => callback(mayCopy(wc, permission, details)));
+  ses.setPermissionCheckHandler((wc, permission, _origin, details) => mayCopy(wc, permission, details));
   ses.on("will-download", (e) => e.preventDefault());
   await ses.setProxy({ mode: "direct" });
   ses.webRequest.onBeforeRequest((details, callback) => {

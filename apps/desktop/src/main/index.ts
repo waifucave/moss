@@ -126,6 +126,7 @@ import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers
 import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
+import { CLIPBOARD_WRITE, clipboardWriteAllowed, CopyPresses } from "./ui/clipboard";
 import { micHandlers } from "./ui/microphone";
 import { LayerError, STAYED_UP_MS, surfaceSettingHolds, UiRuntime, type PartEnd, type SealedAskOutcome } from "./ui/runtime";
 import { HeldBy } from "./held-by";
@@ -634,7 +635,7 @@ async function ready(): Promise<void> {
   // The microphone (ui/microphone.ts): a frame whose own layer holds `microphone` may open it, for audio alone, by one rule
   // for every layer. `hardenSession` refused every permission to
   // every frame; these two handlers (the request and the check, Chromium asks both) are the only exception, for this session
-  // alone. On a real build the system's own question comes first (the first time, on a Mac); a test or acceptance build
+  // alone. They also answer one other thing, a Copy in the app's own parts (ui/clipboard.ts). On a real build the system's own question comes first (the first time, on a Mac); a test or acceptance build
   // answers the check and the request but never asks the system (nothing in a test calls getUserMedia).
   const testBuild = typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string";
   const mic = micHandlers({
@@ -642,8 +643,14 @@ async function ready(): Promise<void> {
     windowOf: (wc) => (wc === null ? undefined : BrowserWindow.fromWebContents(wc as Electron.WebContents)?.id),
     systemProblem: microphoneProblem,
   });
-  ui.setPermissionRequestHandler((wc, permission, callback, details) => mic.request(wc, permission, callback, { mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined, requestingUrl: details.requestingUrl }));
-  ui.setPermissionCheckHandler((wc, permission, origin, details) => mic.check(wc, permission, origin, details));
+  const mayCopy = (wc: Electron.WebContents | null, permission: string, requestingUrl: string | undefined): boolean =>
+    clipboardWriteAllowed({ permission, requestingUrl, windowId: wc === null ? undefined : BrowserWindow.fromWebContents(wc)?.id }, LAYER_SCHEME, copies);
+  ui.setPermissionRequestHandler((wc, permission, callback, details) => permission === CLIPBOARD_WRITE
+    ? callback(mayCopy(wc, permission, details.requestingUrl))
+    : mic.request(wc, permission, callback, { mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined, requestingUrl: details.requestingUrl }));
+  ui.setPermissionCheckHandler((wc, permission, origin, details) => permission === CLIPBOARD_WRITE
+    ? mayCopy(wc, permission, details.requestingUrl ?? origin)
+    : mic.check(wc, permission, origin, details));
 
   runtime = new UiRuntime({
     onThemeChange: () => webViews.themeChanged(),
@@ -4719,6 +4726,8 @@ function clickThrough(s: Surface): void {
 
 /** The menu broker's gate: menus open only right after the user's click or key press in that window, one at a time. */
 const menus = new MenuGate();
+/** The presses a clipboard write may follow (ui/clipboard.ts). */
+const copies = new CopyPresses();
 
 /** Each plugin layer's own connection to the core (its plugin API). */
 /** The watches each frame opened on its plugin's connection: a frame's going ends them (ui/frame-watches.ts). */
@@ -5157,6 +5166,7 @@ function watchWindow(win: BrowserWindow): void {
     }
     if (input.type === "keyDown" || input.type === "rawKeyDown") {
       menus.input(id);
+      copies.input(id);
       // The frames the key went down in (the focused frame and the frames it sits in): a key held down repeats, which is no new press.
       if (isBackgroundWindow(id)) sends.input(id);
       else if (!input.isAutoRepeat) sends.press(id, { kind: "key", key: input.key, frames: frameChainOf(win.webContents.focusedFrame) });
@@ -5178,6 +5188,7 @@ function watchWindow(win: BrowserWindow): void {
       // A click sends on its release: the release the main process saw counts as the input too, so a person who holds the
       // button on Send for a while still sends (the press alone covers only the second after it).
       if (mouse.button === undefined || mouse.button === "left") sends.input(id);
+      copies.input(id);
       // The release of the press seen (the same button): the press's own frames hold its allowance, whichever frame is focused now.
       if (!isBackgroundWindow(id)) sends.release(id, { kind: "mouse", key: mouse.button ?? "left" });
       return dragEnd(id);
@@ -5191,6 +5202,7 @@ function watchWindow(win: BrowserWindow): void {
     cursors.set(id, at);
     windowDrags.down(id, { button: mouse.button, x: mouse.x, y: mouse.y, screen: at });
     menus.input(id);
+    copies.input(id);
     // A test build's one line per mouse down the main process saw (kind, window id, point only).
     if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") log(`press: a mouse down was recorded in window ${id} at ${Math.round(mouse.x)},${Math.round(mouse.y)}`);
     if (isBackgroundWindow(id)) sends.input(id);
@@ -5266,7 +5278,10 @@ async function popupMenu(windowId: number, items: MenuItem[], point: { x: number
       log(`menu: ${items.length} item(s) at ${point.x},${point.y} (not shown: headless)`);
       return process.env.MOSS_TEST_MENU_PICK ?? null;
     }
-    return await nativeMenu(win, items, point);
+    const picked = await nativeMenu(win, items, point);
+    // A pick in the app's own menu is the person's press: "Copy address" is picked long after the click that opened it.
+    if (picked !== null) copies.input(windowId);
+    return picked;
   } finally {
     menus.done();
   }

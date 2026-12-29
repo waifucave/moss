@@ -2,6 +2,7 @@
 // `app.root` (a surface window: its one `app.surface` entry) as a frame from that plugin's own layer, and owns what
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
+import { frameAllow } from "./frame-allow";
 import { startConnection } from "@waifucave/moss-plugin-sdk/start";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -166,14 +167,7 @@ function frameFor(item: { mount: string; url: string; ref: string; name?: string
   // Only a plugin whose manifest asks (`client.isolated`) gets a cross-origin isolated frame. A plugin's page is placed inside
   // the `moss` layer's frames (the shell, the main spot), and a frame is isolated only when every frame above it passes the
   // permission down: so the `moss` layer's frames carry it too (the delegation only; they isolate no plugin).
-  // A frame may open the microphone when a plugin of its own layer holds `microphone` (the runtime's `microphone` flag; main's
-  // permission handler answers by the same layer).
-  const allow = [
-    item.isolated === true || item.layer === "moss" ? "cross-origin-isolated" : "",
-    item.microphone === true ? "microphone" : "",
-    item.autoplay === true ? "autoplay" : "",
-  ];
-  frame.setAttribute("allow", allow.filter((a) => a !== "").join("; "));
+  frame.setAttribute("allow", frameAllow(item));
   frame.referrerPolicy = "no-referrer";
   return frame;
 }
