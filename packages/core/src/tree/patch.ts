@@ -77,12 +77,12 @@ export async function applyTreePatch(patch: string, files: TreeFiles, at: PatchP
   const base = at.folder.replace(/\/+$/, ""), shown = (p: string) => (p.startsWith(`${base}/`) ? p.slice(base.length + 1) : p);
   const done = (result: ApplyPatchResult, already = false) => ({ text: `${already ? "This patch had been done there already: only its answer was lost.\n" : ""}${patchSummary(result, shown)}`, isError: false });
   const key = JSON.stringify([base, patch]);
-  const send = async (sent: { changes: TreePatchChange[]; result: ApplyPatchResult }) => {
+  const send = async (sent: { changes: TreePatchChange[]; result: ApplyPatchResult }, again = false) => {
     patchFits(sent.changes);
     try {
       const { already } = await files.patch!(sent.changes);
       o.lost?.forget(key);
-      return done(sent.result, already);
+      return done(sent.result, already && again);
     } catch (e) {
       if (isContractError(e) && e.detail?.lostInFlight === true) o.lost?.keep(key, sent); else o.lost?.forget(key);
       throw e;
@@ -92,7 +92,7 @@ export async function applyTreePatch(patch: string, files: TreeFiles, at: PatchP
     const ops = parsePatchOrRefuse(patch);
     const before = o.lost?.get(key);
     // (Files that are neither as they were nor as it makes them: it is worked out anew on what stands there.)
-    if (before !== undefined && files.patch !== undefined) try { return await send(before); } catch (e) { if (!isContractError(e, "conflict")) throw e; }
+    if (before !== undefined && files.patch !== undefined) try { return await send(before, true); } catch (e) { if (!isContractError(e, "conflict")) throw e; }
     if (files.patch !== undefined) {
       const plan = await planned(ops, files, at);
       if (plan.changes.length === 0) return done(plan.result);

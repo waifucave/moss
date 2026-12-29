@@ -1,7 +1,7 @@
 // A patch on another environment (`tree.patch`): all of it is made there or none, once every file is what the caller read, is let through and the
 // whole was judged once. Two environments on the fake link, each with its own node.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TREE_PATCH_FILES_MAX, type TreePatchChange } from "@waifucave/moss-protocol";
 import { personReadRules } from "../../src/fence/person-reads";
@@ -97,14 +97,16 @@ describe("a patch on another environment", () => {
     expect(w.phone.shown).toEqual([]);
   });
 
-  test("two names of one place, a folder and a link are refused by name", async () => {
+  test("two names of one place, a folder, a link and a file with other names are refused by name", async () => {
     const w = await two({ "a.txt": "a", "dir/x.txt": "x" });
     expect(await w.patch([change("a.txt", "a", "A"), change("a.txt", "a", "B")])).toContain(`${P("a.txt")} is named twice`);
     expect(await w.patch([change("a.txt", "a", "A"), change("dir", null, "B")])).toContain(`${P("dir")} is a folder`);
     if (process.platform === "darwin") expect(await w.patch([change("a.txt", "a", "A"), change("A.TXT", "a", "B")])).toContain("is named twice");
     if (posix) {
-      (await import("node:fs")).symlinkSync(w.at("dir/x.txt"), w.at("link"));
+      symlinkSync(w.at("dir/x.txt"), w.at("link"));
       expect(await w.patch([change("a.txt", "a", "A"), change("link", "x", "B")])).toContain(`${P("link")} is a link`);
+      linkSync(w.at("dir/x.txt"), w.at("second"));
+      expect(await w.patch([change("a.txt", "a", "A"), change("second", "x", "B")])).toContain(`${P("second")} has other names (hard links)`);
     }
     expect(w.stands()).toMatchObject({ "a.txt": "a", "dir/x.txt": "x" });
   });
