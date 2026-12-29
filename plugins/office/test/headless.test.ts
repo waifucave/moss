@@ -502,3 +502,19 @@ describe("which program ran", () => {
     expect(textOf(await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" }))).toContain("(bin/gridcraft-cli; no panel;");
   });
 });
+
+test("two edits of one document at once both stay: one waits for the other", async () => {
+  const slow: Runner = async (_program, args, cwd) => {
+    const at = (flag: string) => join(cwd, args[args.indexOf(flag) + 1]!);
+    const had = readFileSync(at("--in"), "utf8");
+    await Bun.sleep(args.includes("cell.first") ? 40 : 5);
+    writeFileSync(at("--out"), `${had}|${args[args.indexOf("--cmd") + 1]}`);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const s = setup("gridcraft", { ready: true, files: { "home/Trips.xlsx": await original() }, run: slow });
+  const sheets = appById("gridcraft")!;
+  await s.headless.open(sheets, "home/Trips.xlsx", false);
+  await Promise.all([s.headless.execute(sheets, "cell.first", undefined, undefined), s.headless.execute(sheets, "cell.second", undefined, undefined)]);
+  const copy = s.headless.copyOf("gridcraft")!;
+  expect(readFileSync(join(copy.dir, copy.file), "utf8").split("|").slice(-2)).toEqual(["cell.first", "cell.second"]);
+});

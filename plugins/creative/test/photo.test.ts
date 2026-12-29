@@ -330,3 +330,20 @@ describe("no copy is left behind", () => {
     expect(readdirSync(root).filter((n) => n.startsWith("photo-"))).toEqual([]);
   });
 });
+
+test("two edits of one picture at once both stay, and one that fails doesn't hold up the next", async () => {
+  const slow: Runner = async (_program, args, cwd) => {
+    const command = args[args.indexOf("--cmd") + 1]!;
+    const had = readFileSync(join(cwd, args[1]!), "latin1");
+    await Bun.sleep(command === "layer.first" ? 40 : 5);
+    if (command === "layer.bad") return { code: 1, stdout: "", stderr: "no such layer" };
+    writeFileSync(join(cwd, args[args.indexOf("--out") + 1]!), `${had}|${command}`, "latin1");
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const s = setup({ ready: true, files: { "home/p.psd": psd() }, run: slow });
+  await s.photo.open("home/p.psd", false);
+  const done = await Promise.allSettled(["layer.first", "layer.bad", "layer.second"].map((c) => s.photo.execute(c, undefined, undefined)));
+  expect(done.map((d) => d.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+  const copy = s.photo.copyOf("photo") ?? s.photo.copyOf("photocraft")!;
+  expect(readFileSync(join(copy.dir, copy.file), "latin1").split("|").slice(1)).toEqual(["layer.first", "layer.second"]);
+});

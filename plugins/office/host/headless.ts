@@ -217,10 +217,17 @@ export class Headless extends Desks<Copy> {
 
   #now = () => this.d.now?.() ?? Date.now();
 
+  // What the tools call: each waits for its session's one before it.
+  open(app: OfficeApp, path: string, discard: boolean, ask = true, by = ""): Promise<string> { return this.inTurn(app.id, by, () => this.#open(app, path, discard, ask, by)); }
+  execute(app: OfficeApp, command: string, params: unknown, path: unknown, by = "", author?: string): Promise<string> { return this.inTurn(app.id, by, () => this.#execute(app, command, params, path, by, author)); }
+  inspect(app: OfficeApp, path: unknown, by = "", cells?: Record<string, unknown>): Promise<string> { return this.inTurn(app.id, by, () => this.#inspect(app, path, by, cells)); }
+  commands(app: OfficeApp, search: string, path: unknown, by = ""): Promise<string> { return this.inTurn(app.id, by, () => this.#commands(app, search, path, by)); }
+  save(app: OfficeApp, to: unknown, by = "", replace = false): Promise<string> { return this.inTurn(app.id, by, () => this.#save(app, to, by, replace)); }
+
   /** The copy a call of session `by` means: the one of `path` (opened now if it isn't yet), or the one it used last. */
   async #copyFor(app: OfficeApp, path: unknown, ask: boolean, by: string): Promise<Copy> {
     const at = typeof path === "string" && path !== "" ? path : undefined;
-    if (at !== undefined && (await this.copyAt(app.id, by, at)) === undefined) await this.open(app, at, false, ask, by);
+    if (at !== undefined && (await this.copyAt(app.id, by, at)) === undefined) await this.#open(app, at, false, ask, by);
     return (await this.taken(app.id, by, at)) ?? refuse(`no ${app.title} document is open without the panel: pass the file's path (or OfficeOpen it first).`);
   }
 
@@ -229,7 +236,7 @@ export class Headless extends Desks<Copy> {
     return this.notes(app, by, path, "OfficeSave");
   }
 
-  async open(app: OfficeApp, path: string, discard: boolean, ask = true, by = ""): Promise<string> {
+  async #open(app: OfficeApp, path: string, discard: boolean, ask = true, by = ""): Promise<string> {
     const e = ext(path);
     if (![...app.writes, ...app.importOnly].includes(e)) refuse(`${app.title} doesn't open .${e || "(no extension)"} files`);
     const old = await this.copyAt(app.id, by, path);
@@ -261,7 +268,7 @@ export class Headless extends Desks<Copy> {
     return `Opened ${baseName(path)} with ${app.editor}'s command-line program (${programPath(app.id, this.#platform())}; no panel; the file is changed only by OfficeSave).${importOnly ? ` ${app.title} can't write .${e}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${notes.length > 0 ? ` ${notes.join(" ")}` : ""}${await this.notesFor(app.id, by, path)}`;
   }
 
-  async execute(app: OfficeApp, command: string, params: unknown, path: unknown, by = "", author?: string): Promise<string> {
+  async #execute(app: OfficeApp, command: string, params: unknown, path: unknown, by = "", author?: string): Promise<string> {
     const c = await this.#copyFor(app, path, true, by);
     const prog = await this.program(app);
     const cli = CLI[app.id];
@@ -282,7 +289,7 @@ export class Headless extends Desks<Copy> {
   }
 
   /** The document's structure, or with `cells` what `sheet.read` answers for them (a query: the copy stays as it is). */
-  async inspect(app: OfficeApp, path: unknown, by = "", cells?: Record<string, unknown>): Promise<string> {
+  async #inspect(app: OfficeApp, path: unknown, by = "", cells?: Record<string, unknown>): Promise<string> {
     const c = await this.#copyFor(app, path, false, by);
     const prog = await this.program(app, false);
     if (cells !== undefined) {
@@ -298,7 +305,7 @@ export class Headless extends Desks<Copy> {
     return `${lineOf(c)}\n${fittedText(await this.#exec(prog, [...CLI[app.id].inspect, c.file], c.dir))}`;
   }
 
-  async commands(app: OfficeApp, search: string, path: unknown, by = ""): Promise<string> {
+  async #commands(app: OfficeApp, search: string, path: unknown, by = ""): Promise<string> {
     const have = typeof path === "string" && path !== "" ? await this.#copyFor(app, path, false, by) : this.copyOf(app.id, by);
     const prog = await this.program(app, false);
     const root = this.d.tmpRoot ?? tmpdir();
@@ -317,7 +324,7 @@ export class Headless extends Desks<Copy> {
   }
 
   /** Saves the copy session `by` used last, or the copy of the file `to` names, in place; any other `to` is a copy made there. */
-  async save(app: OfficeApp, to: unknown, by = "", replace = false): Promise<string> {
+  async #save(app: OfficeApp, to: unknown, by = "", replace = false): Promise<string> {
     const at = typeof to === "string" && to !== "" ? await this.copyAt(app.id, by, to) : undefined;
     const c = at ?? this.copyOf(app.id, by) ?? refuse(`no ${app.title} document is open without the panel: OfficeOpen a file first.`);
     const source = at !== undefined || typeof to !== "string" || to === "";

@@ -223,6 +223,13 @@ export class Photo extends Desks<Copy> {
     return r.stdout.trim();
   }
 
+  // What the tools call: each waits for its session's one before it.
+  open(path: string, discard: boolean, ask = true, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#open(path, discard, ask, by)); }
+  execute(command: string, params: unknown, path: unknown, by = "", layer?: string | number): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#execute(command, params, path, by, layer)); }
+  inspect(path: unknown, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#inspect(path, by)); }
+  commands(search: string, path: unknown, by = ""): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#commands(search, path, by)); }
+  save(to: unknown, by = "", replace = false): Promise<string> { return this.inTurn(PHOTOS, by, () => this.#save(to, by, replace)); }
+
   /** Never two editors on one file: a file a panel has open isn't worked on here; and a picture a panel keeps is never written (`write`). */
   async #notHeld(path: string, write = false): Promise<void> {
     for (const h of this.d.held?.() ?? []) {
@@ -236,11 +243,11 @@ export class Photo extends Desks<Copy> {
   /** The copy a call of session `by` means: the one of `path` (opened now if it isn't yet), or the one it used last. */
   async #copyFor(path: unknown, by: string, ask = true): Promise<Copy> {
     const at = typeof path === "string" && path !== "" ? path : undefined;
-    if (at !== undefined && (await this.copyAt(PHOTOS, by, at)) === undefined) await this.open(at, false, ask, by);
+    if (at !== undefined && (await this.copyAt(PHOTOS, by, at)) === undefined) await this.#open(at, false, ask, by);
     return (await this.taken(PHOTOS, by, at)) ?? refuse("no picture is open: pass the file's path (or PhotoOpen it first).");
   }
 
-  async open(path: string, discard: boolean, ask = true, by = ""): Promise<string> {
+  async #open(path: string, discard: boolean, ask = true, by = ""): Promise<string> {
     const e = extOf(path);
     if (!(PHOTO.opens as readonly string[]).includes(e)) refuse(`PhotoCraft's command-line program doesn't open .${e || "(no extension)"} files (it opens ${PHOTO.opens.map((x) => `.${x}`).join(", ")})`);
     await this.#notHeld(path);
@@ -275,7 +282,7 @@ export class Photo extends Desks<Copy> {
   }
 
   /** One command on the copy. `layer` is selected before it in the same run of the program, which keeps no selection from one run to the next. */
-  async execute(command: string, params: unknown, path: unknown, by = "", layer?: string | number): Promise<string> {
+  async #execute(command: string, params: unknown, path: unknown, by = "", layer?: string | number): Promise<string> {
     const c = await this.#copyFor(path, by);
     const prog = await this.program();
     const kind = extOf(c.file), as = (PHOTO.layered as readonly string[]).includes(kind) ? kind : PHOTO.own;
@@ -300,13 +307,13 @@ export class Photo extends Desks<Copy> {
     return `${lineOf(c)}\n${said === "" ? "Done." : fittedText(said)}\n(applied to the picture's copy; PhotoSave writes ${c.target !== undefined ? `it to ${baseName(c.target)}` : `a .psd beside ${baseName(c.from)}`}, or a copy to a path you give)`;
   }
 
-  async inspect(path: unknown, by = ""): Promise<string> {
+  async #inspect(path: unknown, by = ""): Promise<string> {
     const c = await this.#copyFor(path, by, false);
     const prog = await this.program(false);
     return `${lineOf(c)}\n${fittedText(await this.#exec(prog, ["info", c.file], c.dir))}`;
   }
 
-  async commands(search: string, path: unknown, by = ""): Promise<string> {
+  async #commands(search: string, path: unknown, by = ""): Promise<string> {
     const have = typeof path === "string" && path !== "" ? await this.#copyFor(path, by, false) : this.copyOf(PHOTOS, by);
     const prog = await this.program(false);
     const root = this.d.tmpRoot ?? tmpdir();
@@ -344,7 +351,7 @@ export class Photo extends Desks<Copy> {
   }
 
   /** Saves the copy session `by` used last, or the copy of the file `to` names; any other `to` is a copy made there. */
-  async save(to: unknown, by = "", replace = false): Promise<string> {
+  async #save(to: unknown, by = "", replace = false): Promise<string> {
     const given = typeof to === "string" && to !== "" ? to : undefined;
     const at = given !== undefined ? await this.copyAt(PHOTOS, by, given) : undefined;
     const c = at ?? this.copyOf(PHOTOS, by) ?? refuse("no picture is open: PhotoOpen a file first.");
