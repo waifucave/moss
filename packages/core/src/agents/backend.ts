@@ -113,6 +113,8 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 /** `AgentStartSpec`, plus what lane K's own backends read. */
 export interface AcpStartSpec extends AgentStartSpec {
   opening?: SavedOpening;
+  /** Nobody waits for this start any more: it is given up, however far it is. */
+  over?: AbortSignal;
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
   /** The saved session to go on with (`reattach`) isn't there, so the agent begins anew under its id. */
@@ -550,6 +552,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       usesEnv = uses.env;
     }
     mark("backend.place+uses");
+    if (spec.over?.aborted === true) throw new ContractError("closed", `${this.id}'s start was given up`);
     // What only its start can say of the level (a flag, a variable): MOSS's own table, for this process alone.
     const atLevel = spec.listing || spec.level === undefined ? undefined : this.#opts.levelModes?.start?.[spec.level];
     const proc = launchContained({
@@ -565,6 +568,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     mark("backend.spawn");
     return AcpAgentSession.open({
       ...(spec.mark ? { mark: spec.mark } : {}),
+      ...(spec.over ? { over: spec.over } : {}),
       quirks: this.quirks,
       clock: this.#opts.clock,
       process: proc,
