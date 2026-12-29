@@ -43,8 +43,8 @@ export class UpstreamBroke extends Error {
 export function pieceOf(line: string, model: string, heard: Heard): string | undefined {
   if (!line.startsWith("data:")) return undefined;
   let v: unknown;
-  try { v = JSON.parse(line.slice(5)); } catch { return undefined; }
-  if (!isObj(v) || typeof v.type !== "string") return undefined;
+  try { v = JSON.parse(line.slice(5)); } catch { throw new UpstreamBroke(false); }
+  if (!isObj(v) || typeof v.type !== "string") throw new UpstreamBroke(false);
   if (v.type === "error") throw new UpstreamBroke(isObj(v.error) && v.error.type === "overloaded_error");
   if (!PASSED.has(v.type)) return undefined;
   if (v.type === "message_start" && isObj(v.message)) {

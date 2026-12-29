@@ -53,10 +53,25 @@ function releaseFiles(repository: string): string {
   return `<div class="table"><table><thead><tr><th>System</th>${apps.map((a) => `<th>${a.name}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
-export function writtenPages(outline: OutlineGroup[], repository = "https://github.com/waifucave/moss"): WrittenPage[] {
+function pageSource(slug: string, released: boolean): string {
+  const source = readFileSync(docFile(slug), "utf8");
+  if (!released) return source;
+  // The desktop switch says nothing about phone distribution or individual connector tests.
+  const notice = slug === "phones" ? "> Both phone apps are in development."
+    : slug === "connectors" ? "> MOSS's own checks go as far as each service's sign-in page."
+    : slug === "install" ? "[Download MOSS or MOSS Code](/#download)."
+    : slug === "first-plugin" ? "The `moss` command comes with the apps."
+    : "";
+  const body = source.replace(/^> \*\*Not released yet\.\*\*.*$/m, notice);
+  return slug === "install" ? body
+    .replace(/^description: .*$/m, "description: Download and install MOSS and MOSS Code on macOS, Windows or Linux.")
+    .replace("## Until the release: from source", "## From source") : body;
+}
+
+export function writtenPages(outline: OutlineGroup[], repository = "https://github.com/waifucave/moss", released = false): WrittenPage[] {
   const blocks: Blocks = { "release-files": () => releaseFiles(repository) };
   return outline.flatMap((g) => g.pages.filter((p) => existsSync(docFile(p.slug))).map((p) => ({
-    ...p, group: g.title, doc: renderDoc(readFileSync(docFile(p.slug), "utf8"), `content/docs/${p.slug}.md`, blocks),
+    ...p, group: g.title, doc: renderDoc(pageSource(p.slug, released), `content/docs/${p.slug}.md`, blocks),
   })));
 }
 
@@ -105,7 +120,7 @@ export interface DocsPage {
 
 export function docsPages(config: SiteConfig): { pages: DocsPage[]; search: unknown } {
   const outline = readOutline();
-  const written = writtenPages(outline, config.repository);
+  const written = writtenPages(outline, config.repository, config.release.state === "released");
   const writtenSlugs = new Set(written.map((p) => p.slug));
   const repo = config.repository;
   const pages: DocsPage[] = [];
@@ -149,7 +164,7 @@ ${nav(outline, writtenSlugs, "/docs/")}
 <p class="doc__desc">How to use MOSS and MOSS Code, how they keep you in charge, and how to build plugins for them.</p>
 </header>
 <div class="prose">
-<blockquote><p><strong>MOSS isn't released yet.</strong> These pages describe the first release, which is still being built. Where a part isn't finished, the page says so.</p></blockquote>
+${config.release.state === "unreleased" ? html`<blockquote><p><strong>MOSS isn't released yet.</strong> These pages describe the first release, which is still being built. Where a part isn't finished, the page says so.</p></blockquote>` : ""}
 ${outline.filter((g) => g.pages.some((p) => writtenSlugs.has(p.slug))).map((g) => html`<h2 id="${g.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}">${g.title}</h2>
 <ul class="doclist">${g.pages.filter((p) => writtenSlugs.has(p.slug)).map((p) => html`<li><a href="${docUrl(p.slug)}"><span class="doclist__title">${p.title}</span><span class="doclist__what">${p.summary}</span></a></li>`)}</ul>`)}
 <p>${written.length} of the ${planned} pages planned are written. <a href="/docs/outline/">See every page, planned too</a>.</p>

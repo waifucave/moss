@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { bearerToken, verifyAccountToken } from "../account-token";
 import { b64u, concatBytes, equalBytes, fromB64, fromB64u, utf8 } from "../encoding";
 import { intVar } from "../http";
+import { verifyAccountTokenFrom } from "../jwks";
 import { StepLimiter } from "../testing/step-limiter";
 
 async function signer() {
@@ -19,6 +20,20 @@ async function signer() {
 }
 
 describe("services/shared", () => {
+  test("simultaneous first requests wait for the same account service response", async () => {
+    const { jwks, sign } = await signer();
+    const issuer = "https://cold.example.invalid";
+    const env = { ACCOUNT_ISSUER: issuer, ACCOUNT_JWKS_URL: issuer + "/keys" };
+    const now = Math.floor(Date.now() / 1000);
+    const token = await sign({ iss: issuer, aud: "push", sub: "example", dev: "phone", iat: now, exp: now + 300 });
+    let reads = 0;
+    const source = (async () => { reads++; return new Response(jwks); }) as typeof fetch;
+    const ask = () => verifyAccountTokenFrom(token, env, "push", source);
+    const answers = await Promise.all([ask(), ask(), ask()]);
+    expect(answers.map((answer) => answer?.device)).toEqual(["phone", "phone", "phone"]);
+    expect(reads).toBe(1);
+  });
+
   test("encodings round-trip", () => {
     const bytes = new Uint8Array([0, 1, 250, 251, 252, 253, 254, 255]);
     expect(equalBytes(fromB64u(b64u(bytes)), bytes)).toBe(true);

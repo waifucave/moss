@@ -115,12 +115,20 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
   const anew = (tokens: number): Usage => ({ input: 0, write: p.forAnHour ? 0 : tokens, writeHour: p.forAnHour ? tokens : 0, cached: 0, output: 0 });
   const worst = inputCostOf(anew(p.input), c.prices) + outputCostOf({ ...anew(0), output: p.output }, c.prices);
   const all = allObject(env), own = await accountObject(env, who.account);
-  const taken = await all.take(id, worst, allLimits(c), now);
+  // A store may have made its reservation even if the reply was lost. Nothing has reached the model yet.
+  // Use fresh stubs for cleanup: the connection that lost the reply may no longer work.
+  const taken = await all.take(id, worst, allLimits(c), now).catch(async (err: unknown) => {
+    await allObject(env).release(id);
+    throw err;
+  });
   if (!taken.ok) {
     if (taken.why === "busy") return waits(5);
     return usedUp("usage_limit_exceeded", taken.why === "month" ? "MOSS Cloud's free use is used up for this month, by everybody together." : "MOSS Cloud's free use is used up for today, by everybody together.", taken.until, now);
   }
-  const begun = await own.begin(id, worst, p.midTurn, accountLimits(c, taken.share), now);
+  const begun = await own.begin(id, worst, p.midTurn, accountLimits(c, taken.share), now).catch(async (err: unknown) => {
+    await Promise.allSettled([allObject(env).release(id), accountObject(env, who.account).then((stub) => stub.settle(id, null))]);
+    throw err;
+  });
   if (!begun.ok) {
     await all.release(id);
     if (begun.why === "deleted") return refusal(410, "account_deleted", "This account was deleted.");

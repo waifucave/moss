@@ -9,6 +9,37 @@ import { CODE_TOKEN_PREFIX } from "./fake-log";
 import { accountToken, apnsToken, call, fakeLog, ORIGIN, subscriptions, uniqueAccount } from "./helpers";
 
 describe("the push plugin's notifier, against the Worker", () => {
+  it("does not mark a count delivered when the gateway refused it, or repeat a partial delivery", async () => {
+    const account = uniqueAccount();
+    const phone = await accountToken({ account, device: "phone" });
+    const set = (token: string) => call(phone, "PUT", "/v1/targets/self", { kind: "apns", app: "moss", token, env: "production" });
+    await set(apnsToken("bad0"));
+    const logs: string[] = [];
+    let attempts = 0;
+    const notifier = new PushNotifier({
+      origin: ORIGIN,
+      fetch: async (url, init) => {
+        attempts++;
+        return exports.default.fetch(new Request(url, { ...init, headers: { authorization: `Bearer ${phone}` } }));
+      },
+      log: (_, text) => logs.push(text),
+    });
+    const send = async (unseen: number) => { await notifier.notify({ unseen }); await notifier.flush(); };
+    try {
+      await send(2);
+      expect(logs.some((line) => line.includes("failed"))).toBe(true);
+      await set(apnsToken());
+      await send(2);
+      expect(attempts).toBe(2);
+      const other = await accountToken({ account, device: "other" });
+      await call(other, "PUT", "/v1/targets/self", { kind: "apns", app: "moss", token: apnsToken("bad0"), env: "production" });
+      await send(3);
+      await send(3);
+      expect(attempts).toBe(3);
+      expect(logs.filter((line) => line.includes("failed"))).toHaveLength(2);
+    } finally { notifier.stop(); }
+  });
+
   it("wakes the account's phone and browser with the count alone", async () => {
     const account = uniqueAccount();
     const phone = await accountToken({ account, device: "phone" });

@@ -65,8 +65,8 @@ mark once the work lands.
 
 ## Deploying (the owner's steps: each deploy needs his word)
 
-1. Pick the state in `site.json`, then `../../scripts/pinned-bun run check` in this folder: it must end with `ok`.
-2. With the repository installed (`bun install` at its root), sign in once: `../../node_modules/.bin/wrangler login`, with
+1. Install the packages from the repository root with `scripts/pinned-bun install` as described in [CONTRIBUTING.md](../../CONTRIBUTING.md). Return to `services/site`. Pick the state in `site.json`, then `../../scripts/pinned-bun run check` in this folder: it must end with `ok`.
+2. Sign in once: `../../node_modules/.bin/wrangler login`, with
    the Cloudflare account that holds `waifucave.com`.
 3. `../../node_modules/.bin/wrangler deploy --env production` from this folder (the repository's pinned wrangler). It uploads `dist/` as the `moss-site` Worker's static
    assets and attaches the custom domain `moss.waifucave.com` (`wrangler.jsonc`), which makes its DNS record.

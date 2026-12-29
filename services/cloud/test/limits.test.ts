@@ -93,6 +93,37 @@ describe("a person's day", () => {
 });
 
 describe("everybody together", () => {
+  it("releases both reservations when a store loses its reply before the model is contacted", async () => {
+    for (const failed of ["all", "account"]) {
+      const account = uniqueAccount(), s = service(), all = s.all(), own = await objectOf(account);
+      let first = true;
+      if (failed === "all") {
+        s.env.ALL = { getByName: () => {
+          if (!first) return all;
+          first = false;
+          return { async take(...args: Parameters<AllUseDO["take"]>) {
+            await all.take(...args);
+            throw new Error("reply lost");
+          } };
+        } } as unknown as typeof env.ALL;
+      } else {
+        s.env.USE = { getByName: () => {
+          if (!first) return own;
+          first = false;
+          return { async begin(...args: Parameters<AccountUseDO["begin"]>) {
+            await own.begin(...args);
+            throw new Error("reply lost");
+          } };
+        } } as unknown as typeof env.USE;
+      }
+      const r = await s.ask(await accountToken({ account }));
+      expect(r.status).toBeGreaterThanOrEqual(500);
+      expect((await upstream()).sent).toHaveLength(0);
+      expect((await s.status()).running.heldDollars).toBe(0);
+      expect(await heldBy(account)).toBe(0);
+    }
+  });
+
   it("never passes the month's ceiling, however many ask at the same moment, and says when it goes on", async () => {
     const s = service({ MONTH_FOR_ALL: "0.05", DAY_SPREAD: "40" });
     // Each writes nearly as much as it was allowed.
