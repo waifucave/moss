@@ -631,7 +631,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
-    routines, level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
+    routines, ...(o.routines.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}), level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
     copyCost: (bot: string, spec: WhenSpec) => {
       const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
       return copyCostLine({
