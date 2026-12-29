@@ -373,6 +373,19 @@ describe("a service that lets only registered apps in, reached with the person's
     expect([await w.quiet(), JSON.stringify([w.lines, w.events]).includes(secret)]).toEqual([true, false]);
   }, 60_000);
 
+  // Google's servers are such: they greet and list for anybody. The setup's last step is "sign in under Sign-ins", so one has to be there.
+  test("one that greets and lists for anybody still offers Sign in once it is on, and says signed in once that is done", async () => {
+    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    const w = await world({ own: { appId: "own-app", secret, port }, open: ["initialize", "notifications/initialized", "tools/list"],
+      as: { dcr: false, preregistered: [{ clientId: "own-app", clientSecret: secret, redirectUris: [`http://127.0.0.1:${port}/callback`] }] } });
+    expect(await until("its sign-in", async () => { const rows = await w.auth.list(w.id); return rows.length > 0 ? rows : undefined; }, 5_000)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-out" }]);
+    expect(w.mcp.signInsNeeded("bot")).toEqual([{ plugin: w.id, server: "notes" }]);
+    await w.signedIn();
+    await until("signed in", async () => ((await w.auth.list(w.id))[0]?.state === "signed-in" ? true : undefined));
+    expect(w.mcp.signInsNeeded("bot")).toEqual([]);
+    expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
+  }, 60_000);
+
   test("a service that takes no way back but localhost is given that one", async () => {
     const w = await ready({ appId: "own-app", secret, host: "localhost" });
     const { authorizeUrl } = await w.signIns.signIn(w.id, "notes");
