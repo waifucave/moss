@@ -158,11 +158,11 @@ describe("the core's own updates reach the notifier plugins", () => {
       sink: { core: (u) => void got.push(u.kind), answered: (key) => void got.push(`answered:${key}`) },
     });
     const emit = (v: SessionView) => watchers.forEach((w) => w(v));
-    notices.read("luna");
-    notices.read("alpha");
+    notices.summary("luna", false);
+    notices.summary("alpha", false);
     expect(got).toEqual(["answered:luna"]);
     emit(view(1));
-    notices.read("luna");
+    notices.summary("luna", false);
     expect(got).toEqual(["answered:luna", "card"]);
     notices.gone("b_luna");
     expect([got.at(-1), let_go]).toEqual(["answered:luna", 1]);
