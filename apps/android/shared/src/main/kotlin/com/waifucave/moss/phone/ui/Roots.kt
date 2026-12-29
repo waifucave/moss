@@ -225,6 +225,7 @@ fun MossApp(
             }
         }
         if (next == null) {
+            draftStore.clearAll()
             activeHost = null
             paired = false
             reopenSettings = false
@@ -237,6 +238,9 @@ fun MossApp(
             hostEpoch += 1
         }
     }
+
+    // Words held for a session, a bot or an environment that goes, go with it (heard beside the rest, which waits on none of it).
+    LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id ?: "default") } }
 
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
@@ -606,6 +610,7 @@ fun MossCodeApp(
             }
         }
         if (next == null) {
+            draftStore.clearAll()
             activeHost = null
             paired = false
             reopenSettings = false
@@ -618,6 +623,9 @@ fun MossCodeApp(
             hostEpoch += 1
         }
     }
+
+    // Words held for a session, a bot or an environment that goes, go with it (heard beside the rest, which waits on none of it).
+    LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id ?: "default") } }
 
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {

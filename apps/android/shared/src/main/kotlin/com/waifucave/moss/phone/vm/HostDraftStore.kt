@@ -4,6 +4,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.AskQuestion
+import com.waifucave.moss.phone.model.ConnectionState
+import kotlinx.coroutines.CancellationException
 import com.waifucave.moss.phone.model.EngineEvent
 
 /** What the person has picked and written on a question that waits ([QuestionRun], [CodeQuestionRun]). */
@@ -32,7 +34,46 @@ class HostDraftStore {
     }
 
     /** Words go when their message is sent, their session or bot is deleted, or the phone is unpaired: the last two are heard here. */
-    suspend fun follow(event: EngineEvent, client: EngineClient, hostID: String) {}
+    suspend fun follow(event: EngineEvent, client: EngineClient, hostID: String) {
+        when (event) {
+            is EngineEvent.SessionRemoved -> forget(hostID, event.id)
+            is EngineEvent.BotRemoved, is EngineEvent.EventsMissed -> dropGone(client, hostID)
+            // Also what was deleted while this app was ended: the computer says what it has.
+            is EngineEvent.Connection -> if (event.state == ConnectionState.Connected) { dropUnpaired(client); dropGone(client, hostID) }
+            is EngineEvent.HostsChanged, is EngineEvent.HostChanged -> dropUnpaired(client)
+            else -> {}
+        }
+    }
+
+    /** What is held for a session that is gone: its words, its quote, the answer begun there. */
+    fun forget(hostID: String, sessionID: String) { val gone = key(hostID, sessionID); drop { it == gone } }
+
+    private fun held(): Set<String> = drafts.keys + quotes.keys + answers.keys
+
+    private fun drop(gone: (String) -> Boolean) {
+        drafts.keys.removeAll(gone)
+        quotes.keys.removeAll(gone)
+        answers.keys.removeAll(gone)
+    }
+
+    /** Words of environments this phone is no longer paired with go; nothing does where the phone can't list them. */
+    private suspend fun dropUnpaired(client: EngineClient) {
+        if (held().isEmpty()) return
+        val paired = try { client.hosts().mapTo(HashSet()) { it.id } } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        drop { it.substringBefore('\u0000') !in paired }
+    }
+
+    /** Words of sessions and bots [hostID] no longer has go; nothing does unless it says what it has. */
+    private suspend fun dropGone(client: EngineClient, hostID: String) {
+        // Only what was held before the computer was asked: a session begun meanwhile is not in its answer.
+        val asked = held().filterTo(HashSet()) { it.startsWith("$hostID\u0000") }
+        if (asked.isEmpty()) return
+        val there = try {
+            if (client.connectionState() != ConnectionState.Connected) return
+            (client.sessions().map { it.id } + client.bots().map { it.mainSession }).mapTo(HashSet()) { key(hostID, it) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        drop { it in asked && it !in there }
+    }
 
     private fun key(hostID: String, sessionID: String) = "$hostID\u0000$sessionID"
 
