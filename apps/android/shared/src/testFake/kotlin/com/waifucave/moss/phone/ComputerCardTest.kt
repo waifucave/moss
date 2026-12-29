@@ -113,13 +113,14 @@ abstract class ComputerCardPictures(private val state: String, private val code:
             "tall" -> client.setWork(work.copy(on = ScreenWork.On.app, app = "Notes", doing = "Writing in Notes"), at(600, 1000))
         }
         val previous = PhoneWords.choice
-        if (state == "japanese") compose.runOnIdle { PhoneWords.choose("ja") }
         try {
             compose.setContent {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                     Themed(dark, if (largest) 2f else 1f) { if (code) MossCodeApp(client, launch.launch, dark) else MossApp(client, launch.launch, dark) }
                 }
             }
+            // The app reads the kept choice as it starts, so Japanese is chosen after that.
+            if (state == "japanese") compose.runOnIdle { PhoneWords.choose("ja") }
             compose.waitForIdle()
             if (!code) compose.runOnIdle { client.step("s_ember", "Looking for a train on Coast Railway") }
             fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -127,6 +128,7 @@ abstract class ComputerCardPictures(private val state: String, private val code:
             if (state == "page") { compose.onNodeWithTag("computer-card").performClick(); thereIs("screen-take-over") }
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
+            if (state == "japanese") compose.onNodeWithTag("computer-card").assertContentDescriptionContains("を使", substring = true)
             captureScreenRoboImage("build/outputs/roborazzi/computer-card-${if (code) "code" else "moss"}-$state$device-${if (largest) "largest" else "normal"}-${if (dark) "dark" else "light"}.png")
         } finally { compose.runOnIdle { PhoneWords.choose(previous) } }
     }
