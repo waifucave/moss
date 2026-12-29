@@ -171,6 +171,24 @@ describe("session.answer: a bot's AskUserQuestion is an open card, not a wait", 
     await b.shutdown();
   });
 
+  test("a restart delivers an unsent answer to a question asked long before compaction", async () => {
+    const home = tempDir(), plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
+    const first = await boot({ home, plugins });
+    const canUseTool = first.side.questions.canUseTool("b_alpha", async () => ({ behavior: "allow", updatedInput: {} }));
+    await ask(canUseTool, "call_old");
+    for (let i = 0; i < 420; i++) first.host.recordCore("b_alpha", { type: "assistant_message", text: `Update ${i}` });
+    first.host.recordCore("b_alpha", { type: "compaction", phase: "ended", reason: "cache", outcome: "compacted" });
+    expect(first.side.questions.settleOpen("b_alpha", "call_old", {
+      answers: { "Which one?": "Tea" }, notes: { "Which one?": "緑茶 🍵" }, skipped: false,
+    }).ok).toBe(true);
+    await first.shutdown();
+    const again = await boot({ home, plugins });
+    expect(userInputs(again)).toEqual(['My answer to your question "Which one?" (options: "Tea" / "Coffee"): chose "Tea" (their note: 緑茶 🍵)']);
+    expect(again.host.openQuestions("b_alpha")).toEqual([]);
+    expect(await again.side.questions.replayUnsent("b_alpha")).toBe(0);
+    await again.shutdown();
+  });
+
   test("an answer recorded but not yet sent when the engine stops (a seam between the two steps) reaches the bot exactly once at the next start, and the card reads answered; a skip likewise; replaying again sends nothing", async () => {
     const home = tempDir();
     const plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
