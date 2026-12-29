@@ -52,7 +52,7 @@ let drops = false;
 const saysLess = (r: unknown): unknown => ({ cards: (r as { cards: Card[] }).cards.map((c) => { const { title: _t, line: _l, acts: _a, words: _w, ...say } = c.say!; return { ...c, say }; }) });
 const saysMore = (r: unknown): unknown => ({ cards: (r as { cards: Card[] }).cards.map((c) => { const card = { ...c, say: { ...c.say!, someday: "more" }, later: 1 } as Card; return { ...card, hash: createHash("sha256").update(cardHashInput(card)).digest("hex") }; }) });
 
-async function two(o: { listed?: boolean } = {}) {
+async function two(o: { listed?: boolean; beforeList?: () => Promise<void> } = {}) {
   const clock = new FakeClock({ start: Date.now() });
   /** A phone paired with Studio alone. */
   const stranger = "phone-of-studio-only";
@@ -77,6 +77,7 @@ async function two(o: { listed?: boolean } = {}) {
   there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, bot: () => true, phones: () => [phone.id, stranger].filter((id) => devices.get(id)?.revokedAt === undefined && devices.get(id) !== undefined), tell: (_c, what) => over(() => shown.heard("Laptop", what)), call: () => Promise.reject(new Error("Studio keeps nothing")) });
   const laptops = (method: string, params: Record<string, unknown>) => over(async () => {
       link.calls.push(method);
+      if (method === "card.list") await o.beforeList?.();
       if (!older) return actHere({ host: laptop.host as never, method: personMethods(doors), self: () => ({ name: "Laptop", level: "ask" }), record: (id) => devices.get(id) }, { method, params }, studio.id);
       return (await peerCall({ computer: () => "Laptop", devices: devices as never, ledger: { claim: () => true }, render: () => undefined, clock, dispatch: async (m, p, caller, role) => doors[m]!(conn(role, caller), p) },
         { method, params, as: { kind: "user", client: "app" }, role: "remote" }, studio.id)).result;
@@ -190,6 +191,28 @@ for (const way of ["by the one door", "that one's MOSS older"] as const) describ
         expect([got.outcome, got.device, got.resolvedAt]).toEqual([original.outcome!, original.device, original.resolvedAt]);
       }
     }
+  });
+
+  test("a refresh after a lost connection still runs when the previous list fails late", async () => {
+    let fail!: (e: Error) => void, reads = 0;
+    const pending = new Promise<void>((_, reject) => { fail = reject; });
+    const w = await two({ beforeList: async () => { if (++reads === 1) await pending; } });
+    const { card, decided } = await w.raise(ask());
+    expect(reads).toBe(1);
+    w.link.up = false;
+    w.shown.down("Laptop");
+    w.link.up = true;
+    w.there.up("Studio");
+    await soon();
+    fail(new Error("the previous connection ended"));
+    await soon();
+    expect(await w.list()).toEqual([card.id]);
+    expect(await w.list(w.itsPhone)).toEqual([card.id]);
+    expect(w.app.got.map((e) => e.type)).toEqual(["card_requested"]);
+    w.laptop.broker.withdrawSession(S);
+    expect(await decided).toMatchObject({ by: "withdrawn" });
+    await soon();
+    expect(await w.list()).toEqual([]);
   });
 
   test("a card raised before the session is listed there, or before the link, is shown once both are there", async () => {

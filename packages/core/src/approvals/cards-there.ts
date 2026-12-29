@@ -157,7 +157,12 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
       }
     } catch (err) {
       links.log?.(`cards: ${computer}'s couldn't be read: ${err instanceof Error ? err.message : String(err)}`);
-    } finally { this.#reading.delete(key(computer)); }
+    } finally {
+      this.#reading.delete(key(computer));
+      // A reconnect or card change may have requested a fresh list while a read
+      // on the old connection was still pending. A failed read must not consume it.
+      if (now.again && this.#links === links) void this.#read(computer);
+    }
   }
 
   /** What is shown of one environment's cards, after its list, its sessions or the pairing changed. */
