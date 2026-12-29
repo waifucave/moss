@@ -19,10 +19,18 @@ export function label(text: string): string {
   return key === undefined ? text : windowText(key);
 }
 
+/** The engine's own sentences on a value it didn't take, said where the value was typed. Any other failure keeps the row's own words. */
+const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong"] as const;
+export function refusal(err: unknown): string | undefined {
+  const said = err instanceof Error ? err.message : "";
+  const key = REFUSALS.find((k) => said.includes(en.strings[k]));
+  return key === undefined ? undefined : windowText(key);
+}
+
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
   const cloud = id.startsWith("plugin:moss/model-bedrock.") || id.startsWith("plugin:moss/model-vertex-anthropic.");
-  if (!cloud && !/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock" && id !== "plugin:office.commentAuthor") return entry;
+  if (!cloud && !/^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots|browser)\./.test(id) && id !== "opensky:locked" && id !== "opensky:unlock" && id !== "plugin:office.commentAuthor") return entry;
   const fixedChoices = !["ui.language", "ui.theme", "model.default"].includes(id);
   const title = id === "computer.level" && computer && entry.title === `${computer}'s level` ? S.levelFor(computer) : label(entry.title);
   // The list also goes to non-window readers. Keep their wording intact.

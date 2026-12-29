@@ -5,7 +5,7 @@ import { inflateSync } from "node:zlib";
 
 /** One picture is decoded at a time: a large one takes hundreds of megabytes while it is open. */
 let last: Promise<unknown> = Promise.resolve();
-function oneAtATime<T>(make: () => Promise<T>): Promise<T> {
+export function oneAtATime<T>(make: () => Promise<T>): Promise<T> {
   const next = last.then(make, make);
   last = next.catch(() => undefined);
   return next;

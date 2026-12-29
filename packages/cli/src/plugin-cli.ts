@@ -235,6 +235,14 @@ export async function runPluginMarketplaceAddRoute(deps: PluginRouteDeps, source
 
 export type PluginMarketplaceRemoveOutcome = { ok: true; name: string } | { ok: false; message: string };
 
+/** Why a change to the marketplaces failed. With none added there is no file to change yet, and the change fails with that file's error,
+ *  here and in the engine alike: that there is none is what a person is told. */
+async function marketplaceFailure(deps: PluginRouteDeps, err: unknown, name?: string): Promise<string> {
+  const known = await runPluginMarketplaceListRoute(deps);
+  if (known.ok && known.marketplaces.length === 0) return `${name === undefined ? "no marketplace" : `no marketplace is named "${name}": none`} is added yet (moss plugin claude marketplace add <source>)`;
+  return (err as Error).message;
+}
+
 export async function runPluginMarketplaceRemoveRoute(deps: PluginRouteDeps, name: string): Promise<PluginMarketplaceRemoveOutcome> {
   try {
     if (deps.door) {
@@ -244,7 +252,7 @@ export async function runPluginMarketplaceRemoveRoute(deps: PluginRouteDeps, nam
     await removeMarketplace(pluginManagerOptionsFor(deps.mossHome, undefined), name);
     return { ok: true, name };
   } catch (err) {
-    return { ok: false, message: (err as Error).message };
+    return { ok: false, message: await marketplaceFailure(deps, err, name) };
   }
 }
 
@@ -274,7 +282,7 @@ export async function runPluginMarketplaceUpdateRoute(deps: PluginRouteDeps, nam
     await updateMarketplace(pluginManagerOptionsFor(deps.mossHome, undefined), name);
     return { ok: true };
   } catch (err) {
-    return { ok: false, message: (err as Error).message };
+    return { ok: false, message: await marketplaceFailure(deps, err, name) };
   }
 }
 

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FileStat } from "@waifucave/moss-plugin-sdk";
+import { fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { answerRequests } from "../client/answer";
 import { channelAdapter, type CallOf, type ChannelLike, type PanelChannel } from "../client/channel";
 import { serveChannel } from "../host/channel";
@@ -191,7 +192,7 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
-    ...(files === undefined ? {} : { files: { write: (path: string, data: Uint8Array) => files.write(path, data) } }),
+    ...(files === undefined ? {} : { files: fakePiecedWrites(files.tree) }),
   });
   return hub;
 }

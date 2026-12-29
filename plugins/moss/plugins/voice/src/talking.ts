@@ -120,6 +120,8 @@ export class Talking {
         return this.#end((err instanceof Error ? err.message : String(err)).slice(0, 300));
       }
       next = undefined;
+      // Ended while it opened: what it was told then may have come before there was a conversation.
+      if (this.#over) void this.d.provider.stop(this.#name).catch(() => undefined);
       this.#takes = true;
       void this.#hand();
       const renew = setTimeout(() => {
@@ -156,13 +158,13 @@ export class Talking {
     }
   }
 
-  /** The person's sound. */
+  /** The person's sound. What comes before a conversation is ready waits for it, the newest of it. */
   hear(audio: Uint8Array): void {
-    if (this.#over || !this.#ready || this.#state.muted === true) return;
+    if (this.#over || this.#state.muted === true) return;
     this.#held.push(audio);
     this.#heldSize += audio.length;
     while (this.#heldSize > HELD_MAX && this.#held.length > 1) this.#heldSize -= this.#held.shift()!.length;
-    if (!this.#hearing) void this.#listen();
+    if (this.#ready && !this.#hearing) void this.#listen();
   }
 
   /** The person's microphone, off or on again. */
@@ -238,6 +240,7 @@ export class Talking {
       this.#ready = true;
       this.#itself = e.words === "itself";
       this.#show({ phase: "listening" });
+      if (!this.#hearing) void this.#listen();
     } else if (e.type === "stop") {
       this.#stopped = true;
       this.d.sound(frame(CUT));
@@ -381,7 +384,7 @@ export class Talking {
 
   async #listen(): Promise<void> {
     this.#hearing = true;
-    while (this.#held.length > 0 && !this.#over) {
+    while (this.#held.length > 0 && this.#ready && !this.#over) {
       const all = new Uint8Array(this.#heldSize);
       let at = 0;
       for (const p of this.#held) { all.set(p, at); at += p.length; }

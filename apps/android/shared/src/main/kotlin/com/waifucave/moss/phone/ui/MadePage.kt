@@ -108,7 +108,7 @@ internal fun NewLibraryItem(client: EngineClient, model: LibraryModel, close: ()
         if (file == null) {
             CodeField(phoneText("Name"), name, "new-file-name") { name = it.take(255) }
             NewLibraryFile.entries.forEach { option ->
-                SheetRow(option.title, null, kind == option, "new-" + option.extension, enabled = !op.busy) { kind = option }
+                SheetRow(phoneText(option.title), null, kind == option, "new-" + option.extension, enabled = !op.busy) { kind = option }
             }
             Button(enabled = name.isNotBlank() && !op.busy, onClick = {
                 val title = name.trim()

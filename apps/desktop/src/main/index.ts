@@ -1221,7 +1221,7 @@ async function ready(): Promise<void> {
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
       // More pictures than its one call carries go as files do, each on its own.
-      if ((files.length > 0 || !fitsOneCall(images)) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      if ((files.length > 0 || !fitsOneCall(images, message.text)) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.
@@ -2340,6 +2340,10 @@ function makePair(): Pair {
     return { result: await (await browserHostMounted()).command(a.id, a.command) };
   });
   p.handle("app.tab.list", async () => ({ tabs: (await browserHostMounted()).list() }));
+  p.handle("app.browser.configure", async (params) => {
+    await (await browserHostMounted()).configure(BROWSER_METHODS.appBrowserConfigure.params.parse(params));
+    return { ok: true as const };
+  });
   // The heartbeat (ruling R9): answered at once, from the main process, so a hung app goes unanswered.
   p.handle("app.ping", () => ({ ok: true }));
   // lane HS: the engine's requests to the host (host-runtime.ts).

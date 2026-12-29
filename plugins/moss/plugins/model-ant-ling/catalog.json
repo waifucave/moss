@@ -77,7 +77,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262144,
         "source": "official-doc",
@@ -106,6 +106,13 @@
         "sourceRef": "https://developer.ant-ling.com/en/docs/models/price (read 2026-09-27): \"Ling-2.6-1T Flagship ¥4.50 ¥18.00 ¥0.90\" — CNY 4.5 input / 18.0 output / 0.9 cached input per 1M tokens; USD = CNY × 0.1490 (CNY→USD reference rate for 2026-09-25, https://www.investing.com/currencies/cny-usd-historical-data)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "successor": {
+        "value": "Ling-3.1-flash",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/deprecation (read 2026-12-29): Ling-3.1-flash is the named replacement",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "canonicalModelId": "ling-2.6-1t",
       "modelFamily": "other",
@@ -153,7 +160,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262144,
         "source": "official-doc",
@@ -171,6 +178,13 @@
         "sourceRef": "https://developer.ant-ling.com/en/docs/models/price (read 2026-09-27): \"Ling-2.6-flash Cost-effective ¥0.60 ¥1.80 ¥0.12\" — CNY 0.6 input / 1.8 output / 0.12 cached input per 1M tokens; USD = CNY × 0.1490 (CNY→USD reference rate for 2026-09-25, https://www.investing.com/currencies/cny-usd-historical-data)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "successor": {
+        "value": "Ling-3.1-flash",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/deprecation (read 2026-12-29): Ling-3.1-flash is the named replacement",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "canonicalModelId": "ling-2.6-flash",
       "modelFamily": "other",
@@ -255,6 +269,13 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "endsOn": {
+        "value": "2026-12-31",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/deprecation (read 2026-12-29): scheduled for retirement on 2026-12-31 00:00 (UTC+8)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "ling-3.0-flash",
       "modelFamily": "other",
       "strength": "weak"
@@ -333,6 +354,13 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "endsOn": {
+        "value": "2026-12-31",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/deprecation (read 2026-12-29): scheduled for retirement on 2026-12-31 00:00 (UTC+8)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "ling-3.0-flash-vl",
       "modelFamily": "other",
       "strength": "weak"
@@ -421,6 +449,235 @@
       "strength": "weak"
     },
     {
+      "key": "ant-ling/Ling-3.2-air",
+      "providerId": "ant-ling",
+      "upstreamId": "Ling-3.2-air",
+      "displayName": "Ling 3.2 Air",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29): context window up to 1M",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the page states no output modality",
+        "confidence": "unknown",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): tools (Function Calling)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): tools (Function Calling)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.0745,
+          "outputPerMTokUsd": 0.2235,
+          "cacheReadPerMTokUsd": 0.0149
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/price/ (read 2026-12-29)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29): maximum output 256K",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): thinking.type, the 3.0, 3.1 and 3.2 series",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T18:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "canonicalModelId": "ling-3.2-air",
+      "modelFamily": "other",
+      "strength": "weak"
+    },
+    {
+      "key": "ant-ling/Ling-3.2-flash",
+      "providerId": "ant-ling",
+      "upstreamId": "Ling-3.2-flash",
+      "displayName": "Ling 3.2 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29): context window up to 1M",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the page states no output modality",
+        "confidence": "unknown",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): tools (Function Calling)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): tools (Function Calling)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.298,
+          "outputPerMTokUsd": 0.894,
+          "cacheReadPerMTokUsd": 0.0596
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/price/ (read 2026-12-29)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): thinking.type, the 3.0, 3.1 and 3.2 series",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T18:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "canonicalModelId": "ling-3.2-flash",
+      "modelFamily": "other",
+      "strength": "weak"
+    },
+    {
+      "key": "ant-ling/Ling-3.3-flash",
+      "providerId": "ant-ling",
+      "upstreamId": "Ling-3.3-flash",
+      "displayName": "Ling 3.3 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29): context window up to 1M",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/ling (read 2026-12-29)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the page states no output modality",
+        "confidence": "unknown",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): tools (Function Calling)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/zh-CN/docs/api-reference/chat/openai/ (read 2026-12-29): tools (Function Calling)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3278,
+          "outputPerMTokUsd": 1.3112,
+          "cacheReadPerMTokUsd": 0.03278
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/price/ (read 2026-12-29)",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "ling-3.3-flash",
+      "modelFamily": "other",
+      "strength": "weak"
+    },
+    {
       "key": "ant-ling/Ring-2.6-1T",
       "providerId": "ant-ling",
       "upstreamId": "Ring-2.6-1T",
@@ -462,7 +719,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262144,
         "source": "official-doc",
@@ -491,6 +748,13 @@
         "sourceRef": "https://developer.ant-ling.com/en/docs/models/price (read 2026-09-27): \"Ring-2.6-1T Flagship reasoning ¥4.50 ¥18.00 ¥0.90\" — CNY 4.5 input / 18.0 output / 0.9 cached input per 1M tokens; USD = CNY × 0.1490 (CNY→USD reference rate for 2026-09-25, https://www.investing.com/currencies/cny-usd-historical-data)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "successor": {
+        "value": "Ling-3.1-flash",
+        "source": "official-doc",
+        "sourceRef": "https://developer.ant-ling.com/en/docs/models/deprecation (read 2026-12-29): Ling-3.1-flash is the named replacement",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "canonicalModelId": "ring-2.6-1t",
       "modelFamily": "other",

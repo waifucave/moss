@@ -72,6 +72,7 @@
 "7 days" = "7日間";
 "A bot" = "ボット";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
+"A coding routine runs every five minutes at most." = "コーディングのルーチンは最短でも5分ごとの実行です。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
 "A copy of another routine" = "他のルーチンのコピー";
@@ -627,6 +628,7 @@
 "Continue" = "続ける";
 "Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
+"Control" = "Control";
 "Controls when MOSS asks for your approval before running commands." = "コマンドを実行する前にMOSSが承認を求めるタイミングを設定します。";
 "Conversation" = "会話";
 "Conversation header" = "会話のヘッダー";
@@ -810,7 +812,7 @@
 "Dashed" = "破線";
 "Data page" = "データページ";
 "Date" = "日付";
-"Day" = "日";
+"Day" = "曜日";
 "Day and time" = "曜日と時刻";
 "Days" = "日";
 "Declined" = "拒否済み";
@@ -1180,6 +1182,7 @@
 "HTTPS index address" = "索引のHTTPSアドレス";
 "Happy" = "うれしい";
 "Has access" = "アクセス可";
+"Has hidden characters" = "不可視文字あり";
 "Header" = "ヘッダー";
 "Heading" = "見出し";
 "Heart" = "ハート";
@@ -1218,6 +1221,7 @@
 "How many agents one bot, or one coding session with Many agents on, may have working at once." = "ボット1件、または複数エージェントを使うセッション1件で同時に作業できるエージェント数です。";
 "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20." = "この環境のボットが開始した全コーディングセッションで、同時に使えるヘルパーの合計です。1セッションにつき最大20件です。";
 "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it." = "回答の間に表示する作業の量です。セッションごとのメニューやCtrl+Oで切り替えられます。";
+"How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly." = "内蔵ブラウザのページがインターネットに接続する方法です。開いているページにもすぐに反映されます。ローカルネットワークには常に直接接続します。";
 "I have the code" = "コードを持っています";
 "I need the desktop app" = "デスクトップアプリを入手";
 "Icon" = "アイコン";
@@ -1312,6 +1316,7 @@
 "Its agent is asked first what it still needs on %@. Nothing is copied before you say so." = "まずエージェントに%1$@でも必要なものを確認します。許可するまでコピーは始まりません。";
 "Its agent is asked first what it still needs on %lld. Nothing is copied before you say so." = "まずエージェントに%1$lldでも必要なものを確認します。許可するまでコピーは始まりません。";
 "Its agent is asked now what it needs." = "エージェントに必要なものを確認しています。";
+"Its pages may open what is on your network, like a router or a printer, and this environment at its network address." = "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境も、ネットワーク上のアドレスからは開けます。";
 "Its reaction: " = "相手のリアクション：";
 "Its reaction: {0}" = "相手のリアクション：{0}";
 "Its reaction: %@" = "相手のリアクション：%1$@";
@@ -1390,6 +1395,7 @@
 "Licences" = "ライセンス";
 "Lift" = "持ち上げる";
 "Light" = "ライト";
+"Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none." = "例：http://192.168.1.5:3128、socks5://proxy.example:1080。アドレスを保存すると有効になります。空欄ならプロキシなしです。";
 "Lilac" = "ライラック";
 "Lime" = "ライム";
 "Limit" = "上限";
@@ -1441,6 +1447,7 @@
 "Local" = "ローカル";
 "Local model" = "ローカルモデル";
 "Local model download" = "ローカルモデルのダウンロード";
+"Local network" = "ローカルネットワーク";
 "Local voice unavailable" = "端末の音声を利用できません";
 "Locked. Type its password as you would there." = "ロック中です。環境で操作するときと同じようにパスワードを入力してください。";
 "Logs" = "ログ";
@@ -1459,6 +1466,8 @@
 "MOSS Code isn’t on this iPad" = "このiPadにMOSS Codeがありません";
 "MOSS Code isn’t on this phone" = "このスマートフォンにMOSS Codeがありません";
 "MOSS Code settings" = "MOSS Codeの設定";
+"MOSS can't read when this should run." = "実行日時を読み取れませんでした。";
+"MOSS can't use a proxy with a name and password. Type an address without them." = "ユーザー名とパスワードが必要なプロキシは使えません。それらを含まないアドレスを入力してください。";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。";
 "MOSS couldn't read or save this chat. Check available space and folder access." = "チャットを読み込めないか、保存できませんでした。空き容量とフォルダのアクセス権を確認してください。";
 "MOSS couldn't send that again. Check the chat before continuing." = "再送信できませんでした。続ける前にチャットを確認してください。";
@@ -1729,6 +1738,7 @@
 "No projects" = "プロジェクトなし";
 "No provider connected yet" = "プロバイダーはまだ接続されていません";
 "No provider matches." = "該当するプロバイダーがありません。";
+"No proxy" = "プロキシなし";
 "No readings available" = "測定値がありません";
 "No recorded changes" = "記録された変更はありません";
 "No relay" = "中継なし";
@@ -1991,6 +2001,7 @@
 "Opt out on {0}" = "{0}で無効にする";
 "Opt out on %@" = "%1$@で無効にする";
 "Opt out on %lld" = "%1$lldで無効にする";
+"Option" = "Option";
 "Optional. You can change it later in its settings." = "任意です。後から設定で変更できます。";
 "Options" = "オプション";
 "Options for {0}" = "{0}のオプション";
@@ -2160,6 +2171,7 @@
 "Projects" = "プロジェクト";
 "Provider" = "プロバイダー";
 "Provides" = "提供する機能";
+"Proxy for MOSS's browser" = "MOSSのブラウザのプロキシ";
 "Pull requests" = "プルリクエスト";
 "Purple" = "紫";
 "Push and create draft" = "プッシュして下書きを作成";
@@ -2802,6 +2814,7 @@
 "That didn’t work. Try again." = "うまくいきませんでした。もう一度お試しください。";
 "That environment is busy" = "環境が混み合っています";
 "That environment isn't paired with this phone any more." = "この環境はこのスマートフォンとのペアリングを解除しました。";
+"That file is empty." = "このファイルは空です。";
 "That file couldn't be added." = "ファイルを追加できませんでした。";
 "That file couldn't be read." = "ファイルを読み込めませんでした。";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "このフォルダは使用できません。環境のMOSSディレクトリの外にあるフォルダを選んでください。";
@@ -2926,6 +2939,7 @@
 "The tab was closed." = "タブを閉じました。";
 "The terminal connection ended. Open the tab again to read its latest output." = "ターミナルが切断されました。タブを開き直すと最新の出力を読めます。";
 "The terminal isn’t available on this connection." = "この接続ではターミナルを使えません。";
+"The terminal keeps Tab. F6 leaves it." = "Tabはターミナル内で使います。F6で外に移動します。";
 "The theme's" = "テーマに合わせる";
 "The tool" = "ツール";
 "The tools" = "ツール";
@@ -2941,6 +2955,11 @@
 "The %lld reads and changes the files in them. Removing one leaves the folder as it is." = "%1$lldがフォルダ内のファイルを読み書きします。一覧から外してもフォルダは残ります。";
 "Theme" = "テーマ";
 "Themes" = "テーマ";
+"There is a routine named {0} on {1} already." = "{1}には「{0}」という名前のルーチンがすでにあります。";
+"There is a routine named %@ on %@ already." = "%2$@には「%1$@」という名前のルーチンがすでにあります。";
+"There is a routine named %@ on %lld already." = "%2$lldには「%1$@」という名前のルーチンがすでにあります。";
+"There is a routine named %lld on %@ already." = "%2$@には「%1$lld」という名前のルーチンがすでにあります。";
+"There is a routine named %lld on %lld already." = "%2$lldには「%1$lld」という名前のルーチンがすでにあります。";
 "There is no other environment to move it to." = "移動先にできる環境がありません。";
 "They weren't saved. Try again." = "保存できませんでした。もう一度お試しください。";
 "Thinking" = "思考中";
@@ -2997,6 +3016,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。";
 "This page couldn't load." = "ページを読み込めませんでした。";
+"This part couldn't be added to your message. Try again." = "この部分をメッセージに追加できませんでした。もう一度お試しください。";
 "This part couldn't be read. Choose it again." = "この部分を読み取れませんでした。もう一度選んでください。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
@@ -3037,7 +3057,9 @@
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";
+"This session’s agent takes no pictures or files." = "このセッションのエージェントは画像やファイルを受け取りません。";
 "This source couldn’t be read." = "ソースを読み取れませんでした。";
+"This system's proxy" = "このシステムのプロキシ";
 "This tab can't be taken over right now." = "現在、このタブを引き継げません。";
 "This tab can't be watched right now." = "現在、このタブを表示できません。";
 "This text is too long to save here." = "長すぎてここでは保存できません。";
@@ -3096,6 +3118,7 @@
 "Type" = "種類";
 "Type / for commands" = "/ でコマンドを表示";
 "Type a folder or file, like ~/Private." = "~/Privateのようにフォルダやファイルを入力してください。";
+"Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080." = "プロキシのアドレスを入力してください。例：http://192.168.1.5:3128、socks5://proxy.example:1080。";
 "Type in simulator" = "シミュレータに入力";
 "Type your answer" = "回答を入力";
 "Unassigned" = "未割り当て";
@@ -3444,11 +3467,13 @@
 "Your message has no room for this. Send it first." = "メッセージにこれ以上追加できません。先に送信してください。";
 "Your message wasn't sent. It is still here." = "送信できませんでした。メッセージはここに残っています。";
 "Your name in Documents" = "Documentsで使う名前";
+"Your own address" = "自分のアドレス";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。";
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "{0}のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your plan with %@ is used up for now. Try again later, or choose another model." = "%1$@のプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your plan with %lld is used up for now. Try again later, or choose another model." = "%1$lldのプランの利用枠を使い切りました。時間をおくか、別のモデルを選んでください。";
 "Your private chat was deleted: this phone was disconnected for more than a minute." = "このスマートフォンの接続が1分以上切れていたため、プライベートチャットは削除されました。";
+"Your proxy's address" = "プロキシのアドレス";
 "Your reaction wasn't sent." = "リアクションを送信できませんでした。";
 "Your reaction: " = "自分のリアクション：";
 "Your reaction: {0}" = "自分のリアクション：{0}";

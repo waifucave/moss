@@ -28,15 +28,16 @@ export function parseWhen(text: string): WhenSpec {
   }
   if (/^in\b/i.test(t)) throw new TypeError(`"${t}" has no fixed moment; a file says it as \`at 2026-12-27T08:00:00Z\``);
   const instant = INSTANT.exec(t);
-  if (instant !== null) {
-    const at = Date.parse(`${instant[1]!.replace(" ", "T")}${instant[2]}`);
-    if (Number.isFinite(at)) return { kind: "once", at };
-  }
-  const w = WALL.exec(t);
+  // Check the written calendar day before applying the offset. Date.parse rolls February 29 into March in a non-leap year.
+  const w = WALL.exec(instant === null ? t : `at ${instant[1]!.replace(/\.\d+$/, "")}`);
   if (w !== null) {
     const [y, mo, d, h, mi, s] = [w[1], w[2], w[3], w[4], w[5], w[6] ?? "0"].map(Number) as [number, number, number, number, number, number];
     const wall = Date.UTC(y, mo - 1, d, h, mi, s), back = new Date(wall);
-    if (back.getUTCMonth() === mo - 1 && back.getUTCDate() === d && h < 24 && mi < 60 && s < 60) return { kind: "once", wall };
+    if (back.getUTCMonth() === mo - 1 && back.getUTCDate() === d && h < 24 && mi < 60 && s < 60) {
+      if (instant === null) return { kind: "once", wall };
+      const at = Date.parse(`${instant[1]!.replace(" ", "T")}${instant[2]}`);
+      if (Number.isFinite(at)) return { kind: "once", at };
+    }
   }
   throw new TypeError(`"${t.slice(0, 80)}" isn't a moment: write \`at 2026-12-27 09:00\``);
 }

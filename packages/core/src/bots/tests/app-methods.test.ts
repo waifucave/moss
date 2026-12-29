@@ -171,6 +171,40 @@ describe("session.answer: a bot's AskUserQuestion is an open card, not a wait", 
     await b.shutdown();
   });
 
+  test("words separated by a comma are choices only on a multiple-choice question", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    const canUseTool = b.side.questions.canUseTool("b_alpha", async () => ({ behavior: "allow", updatedInput: {} }));
+    const answer = b.side.methods({ localDevice: "studio" })[SESSIONS_METHODS.sessionAnswer.name]!;
+    await ask(canUseTool, "drinks", { questions: [
+      question.questions[0]!, { ...question.questions[0]!, question: "Which drinks?", multiSelect: true },
+    ] });
+    await answer({ id: "b_alpha", callId: "drinks", answers: { "Which one?": "Tea, Coffee", "Which drinks?": "Tea, Coffee" },
+      notes: { "Which one?": "順番に 🍵" } }, { caller: theUser } as never);
+    await flush();
+    expect(userInputs(b)).toHaveLength(1);
+    expect(userInputs(b)[0]).toContain("their own words: Tea, Coffee (their note: 順番に 🍵)");
+    expect(userInputs(b)[0]).toContain('chose "Tea", "Coffee"');
+    await b.shutdown();
+  });
+
+  test("a restart delivers an unsent answer to a question asked long before compaction", async () => {
+    const home = tempDir(), plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
+    const first = await boot({ home, plugins });
+    const canUseTool = first.side.questions.canUseTool("b_alpha", async () => ({ behavior: "allow", updatedInput: {} }));
+    await ask(canUseTool, "call_old");
+    for (let i = 0; i < 420; i++) first.host.recordCore("b_alpha", { type: "assistant_message", text: `Update ${i}` });
+    first.host.recordCore("b_alpha", { type: "compaction", phase: "ended", reason: "cache", outcome: "compacted" });
+    expect(first.side.questions.settleOpen("b_alpha", "call_old", {
+      answers: { "Which one?": "Tea" }, notes: { "Which one?": "緑茶 🍵" }, skipped: false,
+    }).ok).toBe(true);
+    await first.shutdown();
+    const again = await boot({ home, plugins });
+    expect(userInputs(again)).toEqual(['My answer to your question "Which one?" (options: "Tea" / "Coffee"): chose "Tea" (their note: 緑茶 🍵)']);
+    expect(again.host.openQuestions("b_alpha")).toEqual([]);
+    expect(await again.side.questions.replayUnsent("b_alpha")).toBe(0);
+    await again.shutdown();
+  });
+
   test("an answer recorded but not yet sent when the engine stops (a seam between the two steps) reaches the bot exactly once at the next start, and the card reads answered; a skip likewise; replaying again sends nothing", async () => {
     const home = tempDir();
     const plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
@@ -289,6 +323,10 @@ describe("the archive of the previous app's sessions", () => {
     expect(all.more).toBe(false);
     expect((await list({ query: "BEANS" }, { caller: theUser } as never) as { sessions: { id: string }[] }).sessions.map((s) => s.id)).toEqual([code]);
     expect((await list({ query: "garden" }, { caller: theUser } as never) as { sessions: { id: string }[] }).sessions.map((s) => s.id)).toEqual([code]);
+    // The words in any order and over its fields; a phrase in quotes as it stands.
+    for (const [query, found] of [["beans garden", [code]], ['"the beans"', [code]], ['"beans the"', []], ["beans dinner", []]] as const) {
+      expect([query, (await list({ query }, { caller: theUser } as never) as { sessions: { id: string }[] }).sessions.map((s) => s.id)]).toEqual([query, [...found]]);
+    }
     const first = await list({ limit: 1 }, { caller: theUser } as never) as { sessions: { id: string; updatedAt: number }[]; more: boolean; cursor?: string };
     expect(first).toMatchObject({ more: true });
     const next = await list({ limit: 1, cursor: first.cursor }, { caller: theUser } as never) as { sessions: { id: string }[]; more: boolean; cursor?: string };

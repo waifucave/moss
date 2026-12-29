@@ -84,6 +84,9 @@ export interface AppTabPort {
   list(): Promise<TabView[]>;
   /** `app.browser.configure`: the proxy setting and the bots allowed their LAN (R13, R14). */
   configure(config: BrowserNetworkConfig): Promise<void>;
+  /** The running program behind this port, where a new port stands for the same one (`app-port.ts` makes one per call): the settings are
+   *  told once to each. Left out: the port itself. */
+  program?: object;
 }
 
 export type BrowserEvent =
@@ -176,7 +179,11 @@ export interface BrowserServiceOptions {
   emit?: (event: BrowserEvent) => void;
   newId?: () => string;
   now?: () => number;
+  log?: (line: string) => void;
 }
+
+/** When a telling of the network settings that failed is made again: the first time, the second, and every one after. */
+const TELL_AGAIN_MS = [1_000, 5_000, 30_000] as const;
 
 /** What a phone's answer means for a tab on it: the tab is not there any more. */
 const PHONE_TAB_GONE: ReadonlySet<string> = new Set(["no_app", "no_tab", "tab_closed", "no_computer"]);
@@ -200,7 +207,7 @@ export class BrowserService {
   constructor(private readonly opts: BrowserServiceOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `tab_${randomBytes(9).toString("base64url")}`);
-    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId });
+    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId, before: (app) => this.tell(app) });
     this.network = checkNetwork(opts.network ?? { proxy: DEFAULT_PROXY_SETTING, lanBots: [] });
     this.remote = opts.peers !== undefined ? new RemoteBrowsers(opts.peers, (e) => this.emit(e)) : undefined;
     const transport = opts.streams?.transport ?? opts.peers?.transport;
@@ -355,6 +362,7 @@ export class BrowserService {
 
   /** Stops listening to other computers. */
   dispose(): void {
+    clearTimeout(this.tellAgain);
     this.publicPages.dispose();
     this.offDevices?.();
     this.streams?.close();
@@ -374,12 +382,54 @@ export class BrowserService {
     return { proxy: this.network.proxy, lanBots: [...this.network.lanBots] };
   }
 
-  /** A setting changed (the daemon calls this when Settings' `browser.proxy` or a bot's LAN setting changes): the app
-   *  (or the headless shell) gets the whole set at once. Without an app it is kept, and sent when one connects. */
+  /** A setting changed (`daemon.ts` calls this when `browser.proxy` or a bot's LAN setting changes): the app (or the
+   *  headless shell) gets the whole set at once. Without an app it is kept, and told when one is there (`pagesProgramChanged`). */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     this.network = checkNetwork(config);
     const app = this.opts.app();
-    if (app !== undefined) await app.configure(this.networkConfig).catch((e) => { throw appFailed(e); });
+    if (app !== undefined) await this.tell(app);
+  }
+
+  private told: { program: object; config: BrowserNetworkConfig | undefined; done: Promise<void> } | undefined;
+  private tellAgain: ReturnType<typeof setTimeout> | undefined;
+  private failedTells = 0;
+
+  /** The program that runs the pages may be another one, or the same one back: it is told now, not at its next tab. It may have pages open from
+   *  before, on the settings of then. */
+  pagesProgramChanged(): void {
+    if (this.told !== undefined) this.told.config = undefined;
+    this.failedTells = 0;
+    this.tellSoon(0);
+  }
+
+  /** A telling that failed is made again while the program is there: open pages stay on the old settings until it takes the new ones. */
+  private tellSoon(ms: number): void {
+    clearTimeout(this.tellAgain);
+    this.tellAgain = setTimeout(() => {
+      const app = this.opts.app();
+      if (app !== undefined) void this.tell(app).catch(() => undefined);
+    }, ms);
+    this.tellAgain.unref?.();
+  }
+
+  /** Tells the program that runs the pages the settings, unless it has them: at each change, and before a program that is new here opens
+   *  its first tab, so no page connects before its proxy and its LAN setting are in place. One set after another, never two at once. */
+  private tell(app: AppTabPort): Promise<void> {
+    const program = app.program ?? app, config = this.network, before = this.told?.program === program ? this.told : undefined;
+    if (before?.config === config) return before.done;
+    const done: Promise<void> = (before?.done ?? Promise.resolve()).catch(() => undefined)
+      .then(() => app.configure({ proxy: config.proxy, lanBots: [...config.lanBots] }))
+      .then(() => { if (this.told?.done === done) this.failedTells = 0; }, (e) => {
+        if (this.told?.done === done) {
+          this.told = undefined;
+          const next = TELL_AGAIN_MS[Math.min(this.failedTells++, TELL_AGAIN_MS.length - 1)]!;
+          if (this.failedTells <= TELL_AGAIN_MS.length) this.opts.log?.(`the network settings didn't reach the program that runs the pages, asked again in ${next / 1000} s: ${e instanceof Error ? e.message : String(e)}`);
+          this.tellSoon(next);
+        }
+        throw appFailed(e);
+      });
+    this.told = { program, config, done };
+    return done;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -439,6 +489,8 @@ export class BrowserService {
     if (args.url !== undefined) this.checkUrl(args.url);
     const port = phone !== undefined ? this.phones!.port(phone.device) : undefined;
     const app = port ?? this.app();
+    // (A phone's own web view takes neither setting.)
+    if (port === undefined) await this.tell(app);
     const id = this.newId();
     // Opened at the agent's size, drawing for a bot; a browser view that wants it calls `show` with its own size.
     // While it opens, the app's own reports about it are the open's to settle, never a stranger's tab to adopt.
@@ -695,7 +747,7 @@ export class BrowserService {
     // Streams the old app was encoding are gone with it.
     this.streams?.appGone();
     // The settings first, so no tab reopened below connects before its proxy and LAN setting are in place.
-    await app.configure(this.networkConfig);
+    await this.tell(app);
     const live = await app.list();
     const liveIds = new Set(live.map((t) => t.id));
     this.report(live.map((tab) => ({ kind: "changed" as const, tab })));

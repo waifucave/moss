@@ -139,7 +139,6 @@ agent/tools/sheets.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agent/trust.ts | existsSync | 1 | NOT YET JUDGED (LS)
 agent/trust.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 agent/trust.ts | realpathSync | 1 | NOT YET JUDGED (LS)
-agent/trust.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
 agent/worktree.ts | Bun.spawnSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 agent/worktree.ts | existsSync | 2 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 agents/acp/selections.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -1631,10 +1630,8 @@ routines/engine.ts | mkdirSync | 5 | NOT YET JUDGED (LS)
 routines/engine.ts | openSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | readFileSync | 6 | NOT YET JUDGED (LS)
 routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
-routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | rmSync | 7 | kept sync: once per press of Delete or once as a one-time routine is over, or as one goes to the main environment, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
-routines/engine.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
 routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | closeSync | 2 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | existsSync | 4 | NOT YET JUDGED (LS)
@@ -1858,14 +1855,21 @@ secrets/private-file.ts | rmSync | 5 | NOT YET JUDGED (LS)
 secrets/private-file.ts | statSync | 3 | NOT YET JUDGED (LS)
 secrets/private-file.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 secrets/secret-service-state.ts | existsSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | closeSync | 2 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | existsSync | 2 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | openSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | rmSync | 2 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | accessSync | 1 | kept sync: whether settings.json or the trust list was made read-only, once per save
+sessions/atomic-file.ts | closeSync | 7 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | existsSync | 3 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | fchmodSync | 1 | kept sync: the old file's permissions on its new text before the first byte, once per save
+sessions/atomic-file.ts | ftruncateSync | 1 | kept sync: a file written into itself is cut to its new length, once per save
+sessions/atomic-file.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | openSync | 5 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | readFileSync | 4 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | readdirSync | 2 | kept sync: what a cut save left beside settings.json or the trust list, once per save and start
+sessions/atomic-file.ts | readlinkSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
+sessions/atomic-file.ts | realpathSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
+sessions/atomic-file.ts | rmSync | 6 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | statSync | 2 | kept sync: the mode of settings.json or the trust list, once per save
 sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | writeSync | 4 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)
 sessions/cleaner-log.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/context-kept.ts | mkdirSync | 1 | kept sync: the session's own folder under MOSS's home, once as a turn ends; never a live folder
@@ -1929,11 +1933,13 @@ sessions/work-labels.ts | readFileSync | 1 | kept sync: one small file (at most 
 sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
+settings-watcher.ts | lstatSync | 1 | kept sync: whether settings.json is a link, once as the watch starts
+settings-watcher.ts | realpathSync | 1 | kept sync: where a linked settings.json leads, once as the watch starts
 settings-watcher.ts | statSync | 1 | NOT YET JUDGED (LS)
 settings.ts | existsSync | 4 | NOT YET JUDGED (LS)
 settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 settings.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-settings.ts | writeFileSync | 5 | NOT YET JUDGED (LS)
+settings.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 startup-guard.ts | existsSync | 1 | NOT YET JUDGED (LS)
 startup-guard.ts | ffi CloseHandle | 1 | NOT YET JUDGED (LS)
 startup-guard.ts | readFileSync | 1 | NOT YET JUDGED (LS)
