@@ -255,6 +255,36 @@ describe("Island", () => {
     expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ "Which branch should I open the pull request against?": "release/1.111" });
   });
 
+  test("the person's own words: Return sends them, not the Return or Escape of a word still being converted", async () => {
+    const onAnswerQuestion = mock((_card: QuestionCard, _answers: Record<string, string>) => true);
+    const onOpenChange = mock();
+    const { clock, view } = mount([QUESTION], { onAnswerQuestion, onOpenChange });
+    clock.advance(2000);
+    const field = view.container.querySelector(".clv-other")!;
+    // Nothing typed: Return answers nothing.
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    await act(async () => { fireEvent.change(field, { target: { value: "りりーす" } }); });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter", isComposing: true }); });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter", keyCode: 229 }); });
+    expect(onAnswerQuestion).toHaveBeenCalledTimes(0);
+    await act(async () => { fireEvent.change(field, { target: { value: "リリース" } }); });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    expect(onAnswerQuestion.mock.calls.map((c) => c[1])).toEqual([{ "Which branch should I open the pull request against?": "リリース" }]);
+  });
+
+  test("Escape that only cancels a word's conversion leaves the open island open", () => {
+    const onOpenChange = mock();
+    const { clock, view } = mount([APPROVAL, QUESTION], { onOpenChange });
+    clock.advance(8000);
+    clock.advance(8000);
+    fireEvent.click(view.container.querySelector(".clv-strip")!);
+    for (let i = 0; i < 40; i++) clock.advance(16);
+    fireEvent.keyDown(document, { key: "Escape", isComposing: true });
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
   test("an answer that did not go through says so", async () => {
     const { clock } = mount([QUESTION], { onAnswerQuestion: () => false });
     clock.advance(2000);

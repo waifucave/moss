@@ -325,7 +325,8 @@ export function Island(props: IslandProps): ReactElement {
   useEffect(() => {
     if (!isOpen || morph.closing) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      // (An Escape that only cancels a word's conversion closes nothing.)
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
