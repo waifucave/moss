@@ -59,6 +59,15 @@ test("a sign-in only started adds no provider: Next stays shut and the row says 
   expect(g.next().disabled).toBe(false);
 });
 
+test("a sign-in tried again that ended before the row was read says that it wasn't finished, not that it goes on", async () => {
+  const g = await guide("failed");
+  (window as unknown as { moss: Partial<MossBridge> }).moss.signIn = async () => ({ state: "refreshing" });
+  await g.press();
+  expect(g.says()).toBe("Finish signing in in your browser.");
+  await act(async () => { await new Promise((r) => setTimeout(r, 3_100)); });
+  expect(g.says()).toBe("The sign-in wasn't finished. Try again.");
+}, 10_000);
+
 test("a pairing that stopped leaves the field for the next code, and Join joins again; one that ended elsewhere before says nothing here", async () => {
   let joins = 0;
   (window as unknown as { moss: Partial<MossBridge> }).moss = { pairJoin: async () => { joins++; return { ok: true }; }, pairCancel: async () => true };

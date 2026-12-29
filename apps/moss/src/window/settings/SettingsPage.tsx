@@ -609,6 +609,9 @@ export function SignInRow(props: { row: SignIn; underName?: true; onChanged: () 
 
 /** A key or a sign-in in the browser. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
  *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
+/** How long a press on Sign in speaks for the row: by then the row was read again, and what it says holds. */
+const STARTED_MS = 3_000;
+
 function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
   const signedIn = r.state === "signed-in";
@@ -622,6 +625,12 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     if (r.state === "refreshing") seen.current = true;
     else if (seen.current || r.state !== "signed-out") { seen.current = false; setStarted(false); }
   }, [r.state]);
+  // One that ended again before the row was read shows no change of its state.
+  useEffect(() => {
+    if (!started) return;
+    const t = setTimeout(() => setStarted(false), STARTED_MS);
+    return () => clearTimeout(t);
+  }, [started]);
   const sendKey = async (): Promise<void> => {
     const key = draft.trim();
     setDraft("");
