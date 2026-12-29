@@ -65,7 +65,10 @@ export function tabWebPreferences(partition: string, offscreen: boolean): WebPre
 export abstract class BrowserTab {
   readonly partition: string;
   place: TabPlace = "headless";
+  /** The size it was given: while it is shown, its panel's, in the panel's own pixels. */
   viewport: Viewport = { ...AGENT_VIEWPORT };
+  /** The size its page is laid out at, which is what its pictures have: what is told of the tab. */
+  protected get laid(): Viewport { return this.viewport; }
   view: string | undefined;
   readonly debugger: TabDebugger;
   private closedBy: "user" | "page" | "crash" | undefined;
@@ -149,7 +152,7 @@ export abstract class BrowserTab {
       url: destroyed ? "about:blank" : c.getURL() || "about:blank",
       title: destroyed ? "" : c.getTitle(),
       place: this.place,
-      viewport: { ...this.viewport },
+      viewport: { ...this.laid },
       loading: destroyed ? false : c.isLoading(),
       heldByUser: false,
       // lane HS: the view it is shown in, so a report never takes it away (the window half of the browser follows it).
@@ -228,7 +231,7 @@ export abstract class BrowserTab {
     if (format === "webp") {
       // Electron's images encode PNG and JPEG only: the page's compositor does WebP.
       const r = (await this.debugger.internal("Page.captureScreenshot", { format: "webp", ...(quality !== undefined ? { quality } : {}) })) as { data: string };
-      return { format, data: r.data, width: this.viewport.width, height: this.viewport.height, takenAt };
+      return { format, data: r.data, ...this.laid, takenAt };
     }
     const pic = await this.picture();
     if (pic === undefined || pic.image.isEmpty()) {
@@ -442,6 +445,8 @@ export class HostTab extends BrowserTab {
   private parent: BaseWindow;
   /** The window the view stands in now: its `parent`, or the host's for a picture while the parent is hidden (`picture`). */
   private standsIn: BaseWindow;
+  /** The panel's text size: this view has no zoom of its own, so its page is laid out at the window's points. */
+  private scale = 1;
 
   private constructor(id: string, owner: TabOwner, webView: WebContentsView, private readonly host: BaseWindow, env: TabEnv) {
     super(id, owner, "host", webView.webContents, env);
@@ -465,12 +470,15 @@ export class HostTab extends BrowserTab {
     this.parent = next;
     this.standIn(next);
     // (The panel's pixels are the window's points only at the text size Default.)
-    const scale = target?.scale ?? 1;
-    this.webView.setBounds(place === "shown" && target !== undefined
-      ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: Math.round(viewport.width * scale), height: Math.round(viewport.height * scale) }
-      : { x: 0, y: 0, width: viewport.width, height: viewport.height });
+    const at = place === "shown" ? target : undefined;
+    this.scale = at?.scale ?? 1;
+    this.webView.setBounds({ x: Math.round(at?.bounds.x ?? 0), y: Math.round(at?.bounds.y ?? 0), ...this.laid });
     this.leftPresentingView();
     this.changed();
+  }
+
+  protected override get laid(): Viewport {
+    return { width: Math.round(this.viewport.width * this.scale), height: Math.round(this.viewport.height * this.scale) };
   }
 
   /** Moving a view between windows keeps its page: no reload (S7 §1). */
