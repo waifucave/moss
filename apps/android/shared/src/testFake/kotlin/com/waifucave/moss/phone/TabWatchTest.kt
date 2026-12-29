@@ -550,7 +550,7 @@ class TabWatchTest {
     }
 
     @Test fun aPartThatWasReadButCouldNotBePutIntoTheMessageIsSaidAsThat() = runTest {
-        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)); it.code.pagePicture = { byteArrayOf(1) } }
+        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)); it.code.pagePicture = { byteArrayOf(1) }; it.tabStill = { byteArrayOf(1) } }
         val m = TabWatchModel(SampleData.alphaTab, client, StubVideo(), { TabPicture(null) }, backgroundScope, into = { error("not added") },
             cut = { _, _ -> com.waifucave.moss.phone.vm.BoxPicture(byteArrayOf(1), byteArrayOf(1)) })
         m.start(); testScheduler.runCurrent()
