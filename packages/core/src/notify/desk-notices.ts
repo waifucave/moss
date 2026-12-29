@@ -81,6 +81,8 @@ export class DeskNotices {
   /** What each notice on the desktop is about, by its id. */
   readonly #shown = new Map<string, Set<string>>();
   readonly #holds = new Set<() => void>();
+  /** A delayed push names the session and kind, not an individual card. */
+  readonly #pendingPush = new Map<string, symbol>();
   readonly #off: Unsubscribe[];
   #closed = false;
 
@@ -200,15 +202,26 @@ export class DeskNotices {
     const { session, kind } = update;
     if (session === undefined || (update.sessionKind !== "coding" && update.sessionKind !== "agent") || !["card", "question", "agent-finished"].includes(kind)) return send();
     const needs = kind !== "agent-finished";
-    for (let n = 0; needs || n < HOLDS; n++) {
-      if (!tells(await this.telling(), needs ? "card" : "done") && !tells(this.o.elsewhere(), needs ? "card" : "done")) return this.#closed ? undefined : send();
-      await new Promise<void>((over) => {
-        const done = () => { this.o.clock.clearTimeout(timer); this.#holds.delete(done); over(); }, timer = this.o.clock.setTimeout(done, HOLD_MS);
-        this.#holds.add(done);
-      });
-      const open = this.#open(session);
-      if (this.#closed || open === undefined || NEEDS.has(open) !== needs) return;
-    }
+    const key = `${kind}:${session}`, push = Symbol();
+    if (needs) this.#pendingPush.set(key, push);
+    try {
+      for (let n = 0; needs || n < HOLDS; n++) {
+        const here = await this.telling();
+        if (this.#closed) return;
+        if (needs) {
+          const now = this.#known.get(session);
+          if (this.#pendingPush.get(key) !== push || !now || (kind === "card" ? now.cards : now.questions) === 0) return;
+        } else if (n > 0) {
+          const open = this.#open(session);
+          if (open === undefined || NEEDS.has(open)) return;
+        }
+        if (!tells(here, needs ? "card" : "done") && !tells(this.o.elsewhere(), needs ? "card" : "done")) return send();
+        await new Promise<void>((over) => {
+          const done = () => { this.o.clock.clearTimeout(timer); this.#holds.delete(done); over(); }, timer = this.o.clock.setTimeout(done, HOLD_MS);
+          this.#holds.add(done);
+        });
+      }
+    } finally { if (this.#pendingPush.get(key) === push) this.#pendingPush.delete(key); }
   }
 }
 

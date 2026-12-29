@@ -226,6 +226,27 @@ test("a question answered while its push waits is never pushed; MOSS Code closed
   expect(w.pushed).toEqual(["question s_a"]);
 });
 
+test("a held phone push is only for what still waits when the person leaves", async () => {
+  const w = world(), a = w.open("s_a"), b = w.open("s_b");
+  await w.say("s_a");
+  await w.say("s_b");
+  a.emit(QUESTION);
+  b.emit(QUESTION);
+  await w.due();
+  const waiting = w.card("s_a");
+  b.emit({ ...QUESTION, callId: "q2" });
+  await w.due();
+  for (const driver of [a, b]) driver.emit({ type: "question_resolved", callId: "q1", answers: {}, by: "user", skipped: true });
+  await w.settle();
+  expect(w.host.get("s_a")?.needsYou).toEqual({ cards: 1, questions: 0 });
+  expect(w.host.get("s_b")?.needsYou).toEqual({ cards: 0, questions: 1 });
+  w.now.here = false;
+  await w.pass(HOLD_MS);
+  expect(w.pushed.sort()).toEqual(["card s_a", "question s_b"]);
+  w.approvals.withdrawSession("s_a");
+  await waiting;
+});
+
 test("a question that nobody answers is told to the phone whenever they leave; that a session is done is old news after half an hour", async () => {
   const w = world(), a = w.open("s_a"), b = w.open("s_b");
   await w.say("s_a");
