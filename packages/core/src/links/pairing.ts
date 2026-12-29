@@ -642,7 +642,9 @@ export class PairingService {
     const transcript = fullTranscript(joinerPart, sideForTranscript(mine, false), { t: p.t, group: p.group, nonce: p.nonce });
     p.peerCommit = own(h.commit as Uint8Array); // 32 bytes: `joinerPart` exists only then
     await this.#send(p, ["welcome", {
-      v: 1, ...(joiner.record.kind === "desktop" ? { hostCard: true } : {}), device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
+      // A hint for any joiner but a phone that this MOSS asks its own person alone (an app or a terminal that joins an older one stops and says to update).
+      // It authorizes nothing here or there and is outside the signed transcript: what is checked is the same with it and without.
+      v: 1, ...(joiner.record.kind !== "phone" ? { hostCard: true } : {}), device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
       ...says, ...(p.peerStay?.named === true ? { yours: p.peerStay.gen } : {}),
       nonce: p.nonce, proof: pairProof(p.secret, PAIR_PROOF_HOST, transcript),
     }]);

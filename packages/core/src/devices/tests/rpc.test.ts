@@ -223,6 +223,40 @@ describe("joining from a terminal asks nothing, and follows the confirm of the e
     });
   }
 
+  for (const kind of ["server", "cloud"]) {
+    test(`a ${kind} joins from its terminal like any other environment`, async () => {
+      const net = new MemoryNetwork();
+      const a = await computer(net, "Studio");
+      const b = await computer(net, "Rack", undefined, { kind });
+      const { view, joined } = await showWords(a, b, terminal);
+      expect(joined).toMatchObject({ peerName: "Studio", words: a.pairing.get(view.pairingId)!.view.words });
+      await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words }, terminal);
+      await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
+      expect(a.registry.get(b.key.id)?.kind).toBe(kind as "server");
+    });
+  }
+
+  for (const [is, says] of [["phone", "desktop"], ["desktop", "phone"]] as const) {
+    test(`a ${is} that says it is a ${says} gains nothing by it: the environment's person is asked as ever, and a no adds nothing`, async () => {
+      const net = new MemoryNetwork();
+      const a = await computer(net, "Studio");
+      const b = await computer(net, "Pocket", undefined, { kind: says, runsCore: is === "desktop" });
+      const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
+      const joined = await b.pairing.join(view.qr);
+      // It sends its part at once, as a phone does: that alone lets nothing in.
+      await b.pairing.confirm(view.pairingId, joined.words!, { terminal: true });
+      await waitFor(() => a.broker.cards().length === 1);
+      const card = a.broker.cards()[0]!;
+      expect(card.change).toBe("device-add");
+      expect(JSON.stringify(card)).toContain(joined.words!.join(" "));
+      await new Promise((r) => setTimeout(r, 50));
+      expect([a.registry.get(b.key.id), b.registry.get(a.key.id)]).toEqual([undefined, undefined]);
+      expect(await answer(a, card.id, "deny")).toBe("accepted");
+      await waitFor(() => a.pairing.get(view.pairingId)?.status === "failed" && b.pairing.get(view.pairingId)?.status === "failed");
+      expect([a.registry.get(b.key.id), b.registry.get(a.key.id)]).toEqual([undefined, undefined]);
+    });
+  }
+
   test("it can't be confirmed from the one that joins", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
