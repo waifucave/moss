@@ -707,14 +707,21 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
 function Archived() {
   const [bots, setBots] = useState<{ id: string; name: string }[] | "waiting" | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const load = (): void => { void bridge().archivedBots().then((b) => setBots("waiting" in b ? "waiting" : b)); };
-  useEffect(load, []);
+  const load = (): Promise<void> => bridge().archivedBots().then((b) => setBots("waiting" in b ? "waiting" : b));
+  useEffect(() => { void load(); }, []);
+  /** The ones on their way back, until the list says so: a second press is the same press, not a bot that can't come back. */
+  const coming = useRef(new Set<string>());
+  const restore = (b: { id: string; name: string }): void => {
+    if (coming.current.has(b.id)) return;
+    coming.current.add(b.id);
+    void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? windowText("moss.bots.named.backAgain", { name: b.name }) : windowText("moss.bots.theEngineDidnTBringTheBot")); return load(); }).finally(() => coming.current.delete(b.id));
+  };
   if (bots === undefined) return <Pending />;
   return (
     <>
       {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">{windowText("moss.bots.none")}</p> : bots.map((b) => (
         <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
-          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? windowText("moss.bots.named.backAgain", { name: b.name }) : windowText("moss.bots.theEngineDidnTBringTheBot")); load(); })}>{windowText("moss.bots.bringBack")}</button>
+          <button type="button" className="cl-settings__button" onClick={() => restore(b)}>{windowText("moss.bots.bringBack")}</button>
           <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
         </Row></div>
       ))}

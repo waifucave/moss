@@ -99,7 +99,7 @@ export const STAGE_FILE_PARTIAL_TTL_MS = 15 * 60 * 1000;
 /** A finished file no message named is removed after this long. */
 export const STAGE_FILE_KEEP_MS = 24 * 60 * 60 * 1000;
 
-const StageFileChunk = z.string().min(1).max(STAGE_FILE_CHUNK_B64_MAX_LENGTH);
+const StageFileChunk = utf16(STAGE_FILE_CHUNK_B64_MAX_LENGTH, 1);
 
 // -------------------------------------------------------------------------------------------------
 // Sessions
@@ -1448,7 +1448,7 @@ export const SESSIONS_METHODS = {
       id: SessionId,
       mediaType: z.enum(STAGE_IMAGE_MEDIA_TYPES),
       /** Strict base64, at most `STAGE_IMAGE_B64_MAX_LENGTH` (the app's cap: one request line's worth). */
-      dataBase64: z.string().min(1).max(STAGE_IMAGE_B64_MAX_LENGTH),
+      dataBase64: utf16(STAGE_IMAGE_B64_MAX_LENGTH, 1),
     }),
     result: z.object({ path: utf16(4096, 1) }),
     doc: "Stages an image for a session's next message, on the computer that holds it, with the app's caps (§6.6 \"attachments\"): the media types the bytes must sniff as, and the size. `session.send` names it by the path given back; a client off this computer (a phone, lane I) names only images staged so, never a file of its own.",
@@ -1509,9 +1509,9 @@ export const SESSIONS_METHODS = {
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.union([
-      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: utf16(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
       /** The next piece of a file, after the ones sent. */
-      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: utf16(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
     ]),
     /** `path` once the last piece is in: what `session.send`'s `files` names it by. */
     result: z.object({ upload: utf16(64, 1), path: TreePath.optional() }),
@@ -1580,7 +1580,7 @@ export const SESSIONS_METHODS = {
       /** The file's size in bytes. */
       size: z.number().int().min(0).max(KEPT_FILE_MAX),
       /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
-      dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
+      dataBase64: utf16(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
       /** Where the next chunk starts; equal to `size` once done. */
       offset: z.number().int().nonnegative().max(KEPT_FILE_MAX),
       done: z.boolean(),
@@ -1998,7 +1998,7 @@ export const PicturePreviewEvent = sessionEvent("picture_preview", {
   callId: utf16(256, 1).optional(),
   n: z.number().int().positive(),
   name: utf16(255, 1),
-  preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
+  preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1),
 });
 
 /** What a message between sessions is about, in its sender's few words: the one line its row shows, never the receiver's model's. */

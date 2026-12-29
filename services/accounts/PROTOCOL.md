@@ -92,7 +92,10 @@ The token is a JWS (compact JWT), signed EdDSA or ES256 under a key of the JWKS:
 - `DELETE /v1/devices/<id>` revokes a device of the account, taken from any of the account's sessions. The device stays listed with `revokedAt` for 30 days, so every other device learns of it at its next sync. After that its row is cut to its id and the time: its name, keys, kind and system are deleted, and it is no longer listed. A device of the account whose local registry still has a device the list no longer names (`via: "account"`) drops it (the core's `syncAccountDevices`).
 - Why the id stays: a revoked device may still hold a working Supabase session (the project's refresh tokens don't end on their own), and the id is what refuses its key if it tries to register again. At most 1,024 ids are kept per account, the oldest forgotten first; all of them go with the account.
 - A revoked device can't register again (403 `revoked`), and gets no tokens.
-- The tokens it already holds end within 5 minutes. The other services hear of the revoke from the revoking device itself (lane H's fan-out: their `DELETE /v1/devices/<id>` calls), not from here.
+- **It is off at the other services at once.** The tokens it already holds end within 5 minutes, and no service waits for that: this one tells each that runs and keeps something of a device (the hooks forwarder and push: `DELETE /v1/devices/<id>`; the handshake: `DELETE /v1/accounts/self/devices/<id>`). Which run is `DELETION_SERVICES`, and they are reached as for a deletion. The device's targets, keys, routines and sockets go there, and its tokens are refused. MOSS Cloud keeps nothing of a device: a token for it works until it ends.
+- The call carries a **revoke token** this service mints for itself: `sub` the account, `dev` `account-revoke`, `revoke` the removed device's id, 5 minutes. A service takes it for that device's removal alone and refuses it everywhere else.
+- The revoke itself waits for none of them: it holds as soon as it is written, and its answer comes once they have confirmed, after 2 seconds at the latest. One that didn't confirm is told again by the object's alarm (after 15 seconds, a minute, 10 minutes, an hour, then every 6 hours) until it does.
+- The revoking device tells them too (the core's `revokeDevice`), and the same call twice changes nothing.
 
 ## Leaving
 
