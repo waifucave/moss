@@ -377,6 +377,20 @@ export class SceneStore {
     if (room) await this.#carry(at, copy).catch(() => undefined);
   }
 
+  /** Another environment may have advanced a slot before learning that its
+   * previous contents had already been seen here. Keep those beside the
+   * original scene, never under a nested copy key. */
+  async #beside(slot: string, value: Kept, room: boolean): Promise<void> {
+    if (!holdsWork(value.doc)) return;
+    const parent = sceneOf(slot);
+    if ((await this.#copies(parent)).some((c) => c.slot !== slot && c.kept.id === value.id)) return;
+    let spare = copyKey(parent, value.id);
+    if (spare === slot) spare = copyKey(parent, value.id.slice(8));
+    while (spare === slot || await this.#read(spare)) spare = copyKey(parent, randomUUID());
+    await this.#write(spare, value);
+    if (room) await this.#carry(spare, value).catch(() => undefined);
+  }
+
   // ---- the synced store --------------------------------------------------------------------------------------------
 
   async #index(): Promise<Index> {
@@ -434,7 +448,10 @@ export class SceneStore {
         return mine;
       case "newer":
         // It was put over what is here by an environment that saw both: what is here is kept.
-        if (!COPY.test(key) && theirs.over?.includes(mine.id) === true) await this.#keepCopy(key, mine, false, room);
+        if (COPY.test(key)) {
+          // A versioned empty scene is an explicit removal.
+          if (mine.seen && holdsWork(theirs.doc)) await this.#beside(key, mine, room);
+        } else if (theirs.over?.includes(mine.id) === true) await this.#keepCopy(key, mine, false, room);
         await this.#write(key, theirs);
         this.#o.taken?.(key);
         return theirs;
@@ -442,17 +459,8 @@ export class SceneStore {
         const [shown, other] = later(theirs, mine) ? [theirs, mine] : [mine, theirs];
         // A concurrent edit of the same copy slot must stay accessible
         // beside the scene, never hidden inside a copy of a copy.
-        if (COPY.test(key)) {
-          if (holdsWork(other.doc)) {
-            const parent = sceneOf(key);
-            let spare = copyKey(parent, other.id);
-            if (spare === key) spare = copyKey(parent, randomUUID());
-            if (!await this.#read(spare)) {
-              await this.#write(spare, other);
-              if (room) await this.#carry(spare, other).catch(() => undefined);
-            }
-          }
-        } else await this.#keepCopy(key, other, false, room);
+        if (COPY.test(key)) await this.#beside(key, other, room);
+        else await this.#keepCopy(key, other, false, room);
         const now: Kept = {
           ...metaOf(shown), vv: joined(mine.vv, theirs.vv), over: [...new Set([other.id, ...(shown.over ?? []), ...(other.over ?? [])])].slice(0, OVER_MAX),
           doc: { ...shown.doc, rev: Math.max(count(mine.doc.rev), count(theirs.doc.rev)) + 1, next: Math.max(count(mine.doc.next), count(theirs.doc.next), 1) },

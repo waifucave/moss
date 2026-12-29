@@ -107,6 +107,28 @@ describe("two environments", () => {
     expect(await names(b, X)).toEqual(["box", "chair"]);
   });
 
+  test("a copy already seen here stays available when another environment advances its slot", async () => {
+    const [studio, laptop] = await two();
+    const desk = fakeScenes({ computer: "Desk", dataFolder: folder(), now: () => clock });
+    await desk.scenes.store.start();
+    day(14); await add(laptop, X, "shown");
+    day(2);
+    for (const label of ["chair", "lamp"]) {
+      await add(studio, X, label);
+      laptop.arrive(studio.store);
+      await laptop.scenes.store.settled();
+      await laptop.scenes.store.settled();
+      desk.arrive(laptop.store);
+      await desk.scenes.store.settled();
+      await desk.scenes.store.seen(X);
+    }
+    expect(await laptop.scenes.store.copies(X)).toHaveLength(1);
+    const copies = await desk.scenes.store.copies(X);
+    expect(copies).toHaveLength(2);
+    expect((await desk.scenes.swap(X, copies[1]!.id)).ok).toBe(true);
+    expect(await names(desk, X)).toEqual(["chair"]);
+  });
+
   test("removing a kept version survives another store arrival and keeps the current scene", async () => {
     const [a, b] = await two();
     await add(a, X, "earlier");
