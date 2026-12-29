@@ -1410,9 +1410,12 @@ export class RoutineEngine {
       if (l.routine.thread === "main" && this.#o.bots.wake !== undefined) {
         const at = this.#o.clock.now(), head = [wakeWords(l.routine.name), l.routine.body.trim()].join("\n\n");
         const came: WaitingCalls | undefined = typeof extra === "string" ? { calls: [{ at, from: why, text: extra }] } : extra;
+        // Distinct messages can arrive in the same millisecond. A queued wake still joins them,
+        // but once taken it must not suppress the next payload as a retransmission.
+        const delivery = `routine-wake:${id}:${came === undefined ? at : randomBytes(12).toString("hex")}`;
         const begun = await this.#o.bots.wake(l.bot, {
           routine: id, name: l.routine.name, ...(came === undefined ? { text: head } : { ...entryText(head, came), joined: (waiting) => entryText(head, withCalls(heldIn(waiting), came)) }),
-          at, delivery: `routine-wake:${id}:${at}`, ...(l.routine.unasked === true ? { unasked: true as const } : {}),
+          at, delivery, ...(l.routine.unasked === true ? { unasked: true as const } : {}),
         });
         if (begun === undefined) return { routine: id, session: "none", startedAt: at, endedAt: at, outcome: "skipped", summary: "Its last time still waits in the conversation." };
         opened(begun);
