@@ -40,7 +40,7 @@ function desktop(): void {
 
 /** What the computer says while it is watched: a line that lasts, or one for a moment. */
 interface Said { notice?: string; lasting?: string }
-const LOCKED: Said = { lasting: "this computer is locked or showing a Windows security prompt; the view comes back when it closes" };
+const LOCKED: Said = { lasting: "this environment is locked or showing a Windows security prompt; the view comes back when it closes" };
 const BACK: Said = { notice: "the view is back" };
 const REFUSED: Said = { ...LOCKED, notice: "that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" };
 const NO_ENCODER: Said = { lasting: "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" };

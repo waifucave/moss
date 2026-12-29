@@ -26,7 +26,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError}
 use std::time::{Duration, Instant};
 
 /// Said when Windows shows its secure desktop (the lock screen, a UAC prompt) or changes the display mode.
-pub const LOCKED_LINE: &str = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
+pub const LOCKED_LINE: &str = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
 /// Said when the screen can be read again: `LOCKED_LINE` is over.
 pub const BACK_LINE: &str = "the view is back";
 /// Said when there is no H.264 encoder and the screen goes as still pictures.

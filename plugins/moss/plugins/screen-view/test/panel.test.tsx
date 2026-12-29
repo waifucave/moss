@@ -227,7 +227,7 @@ describe("the screen panel", () => {
     await sleep(30);
     expect([over(), beside()]).toEqual([null, null]);
     const stop = view.container.querySelector("[data-screen-stop]");
-    const locked = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
+    const locked = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
     await say({ text: locked });
     expect([over(), beside()?.textContent, beside()?.getAttribute("role")]).toEqual([null, `Studio — ${locked}`, "status"]);
     await say({ text: "that window takes no presses", brief: true });
