@@ -192,8 +192,9 @@ async function shownPanel(d: Served, app: OfficeApp, what: string, path?: string
   return d.headless !== undefined && !showing(frame) ? refuse(NO_PANEL(app, what)) : readyFrame(d, app, frame);
 }
 
-/** Whether a file is at `path`; one that can't be asked about counts as there, so nothing unseen is written over unasked. */
-const there = (d: ToolDeps, path: string): Promise<boolean> => d.files.stat(path).then((s) => s !== null, () => true);
+/** Whether a file is at `path`. A place that can't be asked about is refused as that: nothing is written over a file nobody saw. */
+const there = (d: ToolDeps, path: string): Promise<boolean> =>
+  d.files.stat(path).then((s) => s !== null, (e) => refuse(`Not saved: it couldn't be checked whether ${baseName(path)} is already there (${message(e)}). Give a path that can be reached.`));
 
 /** A copy is never written over a file a panel has open, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {

@@ -29,13 +29,15 @@ describe("a tool's arguments", () => {
   test("lists, ranges, choices of kinds and a null with a meaning of its own", () => {
     const schema = { type: "object", additionalProperties: false, properties: {
       values: { type: "array", items: { type: "number" }, minItems: 1, maxItems: 2 }, side: { type: "integer", minimum: 64, maximum: 1024 },
-      layer: { anyOf: [{ type: "integer" }, { type: "string" }] }, sort: { anyOf: [{ type: "object", additionalProperties: false, properties: { column: { type: "string" } }, required: ["column"] }, { type: "null" }] }, measure: { type: ["string", "null"] },
+      layer: { anyOf: [{ type: "integer" }, { type: "string" }] }, sort: { anyOf: [{ type: "object", additionalProperties: false, properties: { column: { type: "string" } }, required: ["column"] }, { type: "null" }] }, measure: { type: ["string", "null"] }, pose: { type: "object", additionalProperties: { type: "number" } },
     } };
     const of = (a: unknown) => { const r = given("T", schema, a); return "wrong" in r ? r.wrong : r.args; };
     expect(of({ values: [1, 2], side: 64, layer: "Sky", sort: null, measure: null })).toEqual({ values: [1, 2], side: 64, layer: "Sky", sort: null, measure: null });
     expect(of({ values: [1, "2"] })).toBe("Nothing was done. T: `values[1]` must be a number, not \"2\".");
     expect(of({ values: [] })).toBe("Nothing was done. T: `values` has 0 items; it takes 1 to 2.");
     expect(of({ side: 20 })).toBe("Nothing was done. T: `side` must be 64 or more, not 20.");
+    expect(of({ pose: { ParamAngleX: 10 } })).toEqual({ pose: { ParamAngleX: 10 } });
+    expect(of({ pose: { ParamAngleX: "10" } })).toBe("Nothing was done. T: `pose.ParamAngleX` must be a number, not \"10\".");
     expect(of({ side: 64.5 })).toBe("Nothing was done. T: `side` must be a whole number, not 64.5.");
     expect(of({ layer: true })).toBe("Nothing was done. T: `layer` must be a whole number or text, not true.");
     expect(of({ sort: { by: "Name" } })).toBe("Nothing was done. T: there is no `sort.by` (it takes column).");

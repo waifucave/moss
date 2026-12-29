@@ -85,7 +85,8 @@ describe("the media tools", () => {
     }
     const files = fakeFiles(), frames = new Frames(), p = await panel(frames, { answer: () => gif });
     files.stat = async () => { throw new Error("the environment isn't reachable"); };
-    expect((await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/a.gif" })).isError).toBe(true);
+    const unknown = await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/a.gif" });
+    expect([unknown.isError, textOf(unknown)]).toEqual([true, "Nothing was written: it couldn't be checked whether a.gif is already there (the environment isn't reachable). Give a path that can be reached."]);
     expect([files.store.size, p.asked.some((m) => m.op === "export")]).toEqual([0, false]);
   });
 

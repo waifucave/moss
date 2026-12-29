@@ -116,8 +116,9 @@ async function chosen(d: Served, app: CreativeApp): Promise<Frame | undefined> {
 /** Whether `path` names the file a panel's document is. */
 const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && samePath(f.state.target, path)) || (await isPicked(d.files, f.state?.picked, path));
 
-/** Whether a file is at `path`; one that can't be asked about counts as there, so nothing unseen is written over unasked. */
-const there = (d: ToolDeps, path: string): Promise<boolean> => d.files.stat(path).then((s) => s !== null, () => true);
+/** Whether a file is at `path`. A place that can't be asked about is refused as that: nothing is written over a file nobody saw. */
+const there = (d: ToolDeps, path: string): Promise<boolean> =>
+  d.files.stat(path).then((s) => s !== null, (e) => refuse(`Not saved: it couldn't be checked whether ${baseName(path)} is already there (${message(e)}). Give a path that can be reached.`));
 
 /** A copy is never written over a file a panel has open or a picture it keeps, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {

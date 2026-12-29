@@ -61,7 +61,7 @@ function fits(v: unknown, s: Schema, at: string): unknown {
     if ((s.minItems !== undefined && value.length < s.minItems) || (s.maxItems !== undefined && value.length > s.maxItems)) throw new Wrong(`\`${at}\` has ${value.length} items; it takes ${s.minItems ?? 0}${s.maxItems !== undefined ? ` to ${s.maxItems}` : " or more"}`);
     return s.items === undefined ? value : value.map((x, i) => fits(x, s.items!, `${at}[${i}]`));
   }
-  if (isObject(value) && s.properties !== undefined) return members(value, s, at);
+  if (isObject(value) && (s.properties !== undefined || typeof s.additionalProperties === "object")) return members(value, s, at);
   return value;
 }
 
@@ -72,7 +72,7 @@ function members(v: Record<string, unknown>, s: Schema, at: string): Record<stri
     const p = Object.hasOwn(props, k) ? props[k]! : undefined;
     if (p === undefined) {
       if (s.additionalProperties === false) throw new Wrong(`there is no \`${name(k)}\`${Object.keys(props).length === 0 ? " (it takes nothing)" : ` (it takes ${Object.keys(props).join(", ")})`}`);
-      out[k] = x;
+      out[k] = typeof s.additionalProperties === "object" ? fits(x, s.additionalProperties, name(k)) : x;
       continue;
     }
     // A null for something that can be left out is that, unless null has a meaning of its own there.
