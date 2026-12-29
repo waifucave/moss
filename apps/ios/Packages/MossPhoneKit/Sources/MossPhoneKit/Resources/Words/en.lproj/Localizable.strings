@@ -866,6 +866,7 @@
 "Direct touch" = "Direct touch";
 "Disabled" = "Disabled";
 "Disc" = "Disc";
+"Discard my changes" = "Discard my changes";
 "Disconnected" = "Disconnected";
 "Dismiss" = "Dismiss";
 "Dismiss all" = "Dismiss all";
@@ -3074,6 +3075,7 @@
 "This environment uses ordinary helpers." = "This environment uses ordinary helpers.";
 "This file can’t be previewed here." = "This file can’t be previewed here.";
 "This file changed since you opened it" = "This file changed since you opened it";
+"This file changed since you wrote this. Saving replaces it with your words." = "This file changed since you wrote this. Saving replaces it with your words.";
 "This file is too large to edit here." = "This file is too large to edit here.";
 "This file is too large to save from here." = "This file is too large to save from here.";
 "This file isn’t there any more" = "This file isn’t there any more";
