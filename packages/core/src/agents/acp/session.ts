@@ -432,7 +432,8 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** The config options an answer carries, and their names. */
-  #takeConfig(raw: unknown): void {
+  #takeConfig(given: unknown): void {
+    const raw = ungrouped(given);
     const read = readConfigOptions(raw);
     if (read === undefined) return;
     this.#config = read;
@@ -1371,6 +1372,17 @@ export class AcpAgentSession implements AgentSession {
     }
     this.#events.emit(event);
   }
+}
+
+/** Config options with every value in one list: ACP lets an agent put an option's values in groups (its models by who makes them). */
+function ungrouped(raw: unknown): unknown {
+  const flat = (list: unknown[]) => list.map((o) => {
+    const c = obj(o);
+    return Array.isArray(c?.["options"]) ? { ...c, options: c["options"].flatMap((v: unknown) => (Array.isArray(obj(v)?.["options"]) ? (obj(v)!["options"] as unknown[]) : [v])) } : o;
+  });
+  if (Array.isArray(raw)) return flat(raw);
+  const o = obj(raw);
+  return Array.isArray(o?.["configOptions"]) ? { ...o, configOptions: flat(o["configOptions"]) } : raw;
 }
 
 /** A deep merge of two `_meta` objects; the second wins on a clash of plain values. */
