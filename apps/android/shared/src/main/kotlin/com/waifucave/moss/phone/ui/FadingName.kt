@@ -83,6 +83,19 @@ fun FadingText(
     softWrap: Boolean = maxLines > 1,
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
 ) {
+    FadingText(remember(text) { androidx.compose.ui.text.AnnotatedString(text) }, style, color, modifier, maxLines, softWrap, textAlign)
+}
+
+@Composable
+fun FadingText(
+    text: androidx.compose.ui.text.AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    softWrap: Boolean = maxLines > 1,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+) {
     var end by remember(text, maxLines, softWrap) { mutableStateOf<Pair<Rect, Boolean>?>(null) }
     Text(text, style = style, color = color, maxLines = maxLines, softWrap = softWrap, textAlign = textAlign, overflow = TextOverflow.Clip,
         onTextLayout = { layout ->

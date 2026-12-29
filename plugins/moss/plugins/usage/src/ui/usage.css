@@ -211,7 +211,7 @@
   display: block;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-usage-fade-end linear both;
   animation-timeline: scroll(self inline);
 }
 
@@ -404,6 +404,6 @@
 .cl-usage__table [dir]:dir(rtl) { --cl-fade-to: to left; }
 
 /* A scroll timeline is inactive for text that fits. Only the letters fade. */
-@keyframes cl-fade-end {
+@keyframes cl-usage-fade-end {
   from, to { mask-image: linear-gradient(var(--cl-fade-to, to right), black calc(100% - min(50%, 24px)), transparent); }
 }

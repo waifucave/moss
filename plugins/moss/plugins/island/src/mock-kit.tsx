@@ -30,11 +30,11 @@ export function mockSealedKit(fixtures: SealedFixtures, onAnswer?: (cardId: stri
       );
     }
     const style: CSSProperties = lines
-      ? { display: "block", maxBlockSize: lines + "lh", overflow: "hidden", animation: "cl-fade-below linear both", animationTimeline: "scroll(self block)" }
+      ? { display: "block", maxBlockSize: lines + "lh", overflow: "hidden", animation: "cl-island-fade-below linear both", animationTimeline: "scroll(self block)" }
       : {};
     return (
-      <span className={className} data-sealed="field" data-field={name} style={style}>
-        {text}
+      <span className={className} data-sealed="field" data-field={name}>
+        {lines ? <span style={style}>{text}</span> : text}
       </span>
     );
   }

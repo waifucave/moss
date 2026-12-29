@@ -126,8 +126,7 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
                                     NameText(if (hit.message.role == MessageRole.user) phoneText("You to {0}", hit.bot.name) else hit.bot.name, MossType.chat.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f))
                                     Text(TimeText.stamp(hit.message.at, now), style = MossType.footnote, color = c.quiet)
                                 }
-                                var over by remember(hit.id, words) { mutableStateOf(false) }
-                                Text(marked(around(hit.words, words), words, c.text), Modifier.fadeEnd(over), style = MossType.line, color = c.quiet, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Clip, onTextLayout = { over = it.hasVisualOverflow })
+                                FadingText(marked(around(hit.words, words), words, c.text), style = MossType.line, color = c.quiet, maxLines = 2)
                             }
                             if (hit !== messages.last()) RowLine(0.dp)
                         }

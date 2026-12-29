@@ -225,10 +225,11 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* A name or a line cut by its box fades at its end, never "…" (the owner's point 7): the fade shows only while the text is cut,
    as the shell's does (a scroll-driven mask: no scroll room, no fade). */
 .conversation__capsule h1, .row__name, .row__last, .attachment__name { text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+:is(.row__name, .row__last, .attachment__name, .top-tab__name):dir(rtl) { --moss-fade-to: to left; }
 @keyframes moss-fade-end {
   from, to {
-    -webkit-mask-image: linear-gradient(to right, var(--text) calc(100% - 24px), transparent);
-    mask-image: linear-gradient(to right, var(--text) calc(100% - 24px), transparent);
+    -webkit-mask-image: linear-gradient(var(--moss-fade-to, to right), var(--text) calc(100% - 24px), transparent);
+    mask-image: linear-gradient(var(--moss-fade-to, to right), var(--text) calc(100% - 24px), transparent);
   }
 }
 

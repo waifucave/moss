@@ -557,7 +557,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -711,7 +711,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   overflow: hidden;
   color: var(--moss-color-text);
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -737,7 +737,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -918,7 +918,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -934,7 +934,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   color: var(--moss-color-text);
   font: inherit;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -1404,7 +1404,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   .cl-conv .cl-conv-folded__name,
   .cl-conv .cl-conv-folded__after,
   .cl-conv .cl-conv-tools[data-tool="sendmessage"] .cl-conv-tools__detail {
-    animation: cl-fade-end linear both !important;
+    animation: cl-conv-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }
 
@@ -1957,7 +1957,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
@@ -2025,7 +2025,7 @@ button.cl-conv-edits__file:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-fade-end linear both;
+  animation: cl-conv-fade-end linear both;
   animation-timeline: scroll(self inline);
 }
 
@@ -2069,7 +2069,7 @@ button.cl-conv-edits__file:hover {
 @media (prefers-reduced-motion: reduce) {
   .cl-conv .cl-conv-edits__head,
   .cl-conv .cl-conv-edits__title {
-    animation: cl-fade-end linear both !important;
+    animation: cl-conv-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }
 }

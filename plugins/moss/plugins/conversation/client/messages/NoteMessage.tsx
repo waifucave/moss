@@ -23,7 +23,7 @@ function FinishedTasks({ tasks, delivery }: { tasks: FinishedTask[]; delivery?: 
   return (
     <div className="cl-conv-event-line" data-kind="finished-tasks">
       <Folded title={title} shownTitle={name ? <>
-        <bdi className="cl-conv-event-line__name" title={name}>{name}</bdi>
+        <bdi className="cl-conv-event-line__name" dir="auto" title={name}>{name}</bdi>
         <span> <span className="cl-conv-event-line__failed">{status}</span>{rest}</span>
       </> : undefined}>
         <ul className="cl-conv-event-line__list">
