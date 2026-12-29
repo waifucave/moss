@@ -72,15 +72,15 @@ const quote = (text: string, max: number): string => JSON.stringify(clip(text.re
  *  notes are marked as theirs. So nothing the bot wrote can read as the person's words. */
 export function answerText(card: Pick<HeldQuestion, "questions">, answers: Readonly<Record<string, string>>, notes: Readonly<Record<string, string>> | undefined, skipped: boolean): string {
   const asked = card.questions.slice(0, 4).flatMap((raw) => {
-    const q = raw as { question?: unknown; options?: unknown };
+    const q = raw as { question?: unknown; options?: unknown; multiSelect?: boolean };
     if (typeof q.question !== "string" || q.question === "") return [];
     const options = (Array.isArray(q.options) ? q.options : []).slice(0, 4).flatMap((o) => (typeof (o as { label?: unknown })?.label === "string" ? [(o as { label: string }).label] : []));
-    return [{ text: q.question, options }];
+    return [{ text: q.question, options, multiSelect: q.multiSelect === true }];
   });
   /** What was given for a question: the stored labels it names (quoted), or the person's own words (marked). */
-  const givenOf = (q: { options: string[] }, given: string): string => {
+  const givenOf = (q: { options: string[]; multiSelect: boolean }, given: string): string => {
     const parts = given.split(", ");
-    const chosen = q.options.includes(given) ? [given] : parts.length > 1 && parts.every((p) => q.options.includes(p)) ? parts : undefined;
+    const chosen = q.options.includes(given) ? [given] : q.multiSelect && parts.length > 1 && parts.every((p) => q.options.includes(p)) ? parts : undefined;
     return chosen !== undefined ? `chose ${chosen.map((c) => quote(c, 80)).join(", ")}` : `their own words: ${clip(given, 2000)}`;
   };
   const lines = asked.map((q) => {
@@ -154,7 +154,7 @@ export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: 
   return origin === "user" || routineRun ? undefined : unattendedMs;
 }
 
-/** How many of a conversation's newest records `replayUnsent` reads. */
+/** The tail checked for unsent answers and the page size for looking up their questions. */
 const REPLAY_TAIL = 400;
 
 export function botQuestions(o: {
@@ -251,8 +251,7 @@ export function botQuestions(o: {
     async replayUnsent(sessionId) {
       const { history, length, sentAs, sendUser } = o.host;
       if (o.host.get(sessionId)?.kind !== "bot" || history === undefined || length === undefined || sentAs === undefined || sendUser === undefined) return 0;
-      // The newest records only: a question this old that was never delivered would have been replayed at an earlier start.
-      const log = history.call(o.host, sessionId, { afterSeq: Math.max(-1, length.call(o.host, sessionId) - REPLAY_TAIL) });
+      const log = history.call(o.host, sessionId, { afterSeq: Math.max(-1, length.call(o.host, sessionId) - REPLAY_TAIL - 1) });
       const cards = new Map<string, readonly unknown[]>();
       const last = new Map<string, { answers: Record<string, string>; notes?: Record<string, string>; skipped: boolean } | undefined>();
       for (const r of log) {
@@ -261,6 +260,21 @@ export function botQuestions(o: {
         if (typeof e.callId !== "string") continue;
         if (e.type === "question_asked") { cards.set(e.callId, e.questions ?? []); last.set(e.callId, undefined); }
         else if (e.type === "question_resolved") last.set(e.callId, e.by === "user" && e.toBot === true ? { answers: e.answers ?? {}, ...(e.notes === undefined ? {} : { notes: e.notes }), skipped: e.skipped === true } : undefined);
+      }
+      // An answer just recorded can be for a card that stayed open for many turns.
+      // Only look farther back for answers that still need delivery, one page at a time.
+      const missing = new Set([...last].flatMap(([id, given]) => given !== undefined && !cards.has(id)
+        && sentAs.call(o.host, sessionId, `${ANSWER_MESSAGE_ID_PREFIX}${id}`) === undefined ? [id] : []));
+      for (let end = log[0]?.seq ?? 0; end > 0 && missing.size > 0; ) {
+        const from = Math.max(0, end - REPLAY_TAIL);
+        const page = history.call(o.host, sessionId, { afterSeq: from - 1, limit: end - from });
+        for (const r of page.reverse()) {
+          if (r.type !== "driver" || r.event.type !== "question_asked") continue;
+          const id = r.event["callId"], questions = r.event["questions"];
+          if (typeof id === "string" && Array.isArray(questions) && missing.delete(id)) cards.set(id, questions);
+        }
+        end = from;
+        if (missing.size > 0) await new Promise<void>((resolve) => setImmediate(resolve));
       }
       let sent = 0;
       for (const [callId, given] of last) {

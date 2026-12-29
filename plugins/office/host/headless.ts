@@ -367,6 +367,8 @@ export class Headless extends Desks<Copy> {
     const data = new Uint8Array(readFileSync(join(c.dir, outName)));
     rmSync(join(c.dir, outName), { force: true });
     if (!looksLike((f as { format: string }).format, data)) refuse(`the program's file isn't a .${(f as { format: string }).format} file, so nothing was written`);
+    // Asked again right before the write: two calls may have found the same name free.
+    if (at === undefined && !replace && (await this.d.files.stat(path)) !== null) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
     try {
       await writeDocument(this.d.files, path, data, by);
       this.d.guards.forget(path);

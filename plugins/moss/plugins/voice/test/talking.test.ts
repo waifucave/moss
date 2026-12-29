@@ -276,3 +276,60 @@ test("frames come out as they went in, however they were cut", async () => {
     expect(got).toEqual([[0, 3], [2, 0], [1, 1_000]]);
   }
 });
+
+describe("around the opening of a conversation", () => {
+  /** A provider that opens when it is told to. */
+  function slow() {
+    const t = { heard: [] as number[], stopped: [] as string[], opens: [] as string[], outs: [] as ReadableStreamDefaultController<Uint8Array>[], go: [] as (() => void)[] };
+    const talking = new Talking({
+      provider: {
+        open: async (name) => { t.opens.push(name); await new Promise<void>((r) => { t.go.push(r); }); return new ReadableStream<Uint8Array>({ start(c) { t.outs.push(c); } }); },
+        hear: async (_n, audio) => { t.heard.push(audio.length); }, answer: async () => undefined, hush: async () => undefined, stop: async (n) => { t.stopped.push(n); },
+      },
+      sound: () => undefined, say: async () => undefined, follow: () => () => undefined, state: () => undefined, over: () => undefined, log: () => undefined,
+    });
+    const event = (e: Record<string, unknown>): void => t.outs.at(-1)!.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
+    return Object.assign(t, { talking, done: talking.run(), event });
+  }
+
+  test("ended while it still opens: the provider is told once it is open, so that nobody pays for a conversation nobody hears", async () => {
+    const t = slow();
+    await until(() => t.go.length === 1);
+    t.talking.stop();
+    const before = t.stopped.length;
+    t.go[0]!();
+    await until(() => t.stopped.length > before);
+    expect(new Set(t.stopped)).toEqual(new Set(t.opens));
+    t.event({ type: "end", why: "stopped" });
+    await t.done;
+  });
+
+  test("what the person says while the next conversation takes over from one that reached its time is heard by it", async () => {
+    let clock = 0;
+    const real = Date.now;
+    Date.now = () => real() + clock;
+    try {
+      const t = slow();
+      await until(() => t.go.length === 1);
+      t.go[0]!();
+      await until(() => t.outs.length === 1);
+      t.event({ type: "ready", words: "agent" });
+      await Bun.sleep(5);
+      t.talking.hear(new Uint8Array(480));
+      await until(() => t.heard.length === 1);
+      clock = 60_000;
+      t.event({ type: "end", why: "time" });
+      await until(() => t.go.length === 2);
+      t.talking.hear(new Uint8Array(960));
+      t.go[1]!();
+      await until(() => t.outs.length === 2);
+      expect(t.heard).toEqual([480]);
+      t.event({ type: "ready", words: "agent" });
+      await until(() => t.heard.length === 2);
+      expect(t.heard).toEqual([480, 960]);
+      t.talking.stop();
+      t.event({ type: "end", why: "stopped" });
+      await t.done;
+    } finally { Date.now = real; }
+  });
+});

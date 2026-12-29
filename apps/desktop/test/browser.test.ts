@@ -58,13 +58,10 @@ describe.if(enabled)("the MOSS Browser in Electron (CI only)", () => {
     console.log(JSON.stringify(result, null, 2));
     expect(result.fatal).toBeUndefined();
     const failed = result.steps.filter((s) => !s.ok);
-    expect(failed, `${JSON.stringify(failed, null, 2)}\n--- electron's output, last 3000 characters ---\n${output.slice(-3000)}`).toEqual([]);
-    expect(result.steps.length).toBeGreaterThanOrEqual(25 + (scale !== undefined ? 1 : 0) + (process.env.MOSS_BROWSER_TEST_WAYLAND === "1" ? 1 : 0));
-
-    // The net log: no WPAD or PAC lookup ran, and no spellchecker dictionary was fetched (lane E's netlogs found both).
-    expect(existsSync(netlog), "no net log").toBe(true);
+    // The net log: a step that failed says what Chromium's sockets met. And no WPAD or PAC lookup ran, and no spellchecker dictionary was fetched (lane E's netlogs found both).
+    expect(existsSync(netlog), `no net log; the steps that failed: ${JSON.stringify(failed)}`).toBe(true);
     const text = readFileSync(netlog, "utf8");
-    let log: { constants?: { logEventTypes?: Record<string, number> }; events?: { type: number; params?: unknown }[] };
+    let log: { constants?: { logEventTypes?: Record<string, number>; netError?: Record<string, number> }; events?: { type: number; time?: string; source?: { id: number }; params?: { net_error?: number; os_error?: number; [k: string]: unknown } }[] };
     try {
       log = JSON.parse(text);
     } catch {
@@ -72,6 +69,11 @@ describe.if(enabled)("the MOSS Browser in Electron (CI only)", () => {
     }
     const names = new Map(Object.entries(log.constants?.logEventTypes ?? {}).map(([name, id]) => [id, name]));
     const events = log.events ?? [];
+    const errors = new Map(Object.entries(log.constants?.netError ?? {}).map(([name, id]) => [id, name]));
+    const met = events.filter((e) => /CONNECT/.test(names.get(e.type) ?? "") && e.params?.net_error !== undefined).map((e) => `${e.time} source ${e.source?.id} ${names.get(e.type)} ${errors.get(e.params!.net_error!)} ${JSON.stringify(e.params)}`);
+    expect(failed, `${JSON.stringify(failed, null, 2)}\n--- electron's output, last 3000 characters ---\n${output.slice(-3000)}\n--- the connections that failed, the last 40 ---\n${met.slice(-40).join("\n")}`).toEqual([]);
+    expect(result.steps.length).toBeGreaterThanOrEqual(25 + (scale !== undefined ? 1 : 0) + (process.env.MOSS_BROWSER_TEST_WAYLAND === "1" ? 1 : 0));
+
     const pacOrWpad = events.map((e) => names.get(e.type) ?? "").filter((n) => /^(PAC_FILE_DECIDER|WPAD)/.test(n));
     const lookedUp = events.map((e) => JSON.stringify(e.params ?? {})).filter((p) => /"host":"wpad|\/\/wpad[./:]|\.bdic|gvt1\.com/i.test(p));
     console.log(`net log: ${events.length} events, ${pacOrWpad.length} PAC/WPAD, ${lookedUp.length} wpad or dictionary hosts`);

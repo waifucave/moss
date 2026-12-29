@@ -163,6 +163,20 @@ export class SceneGraph {
     return n;
   }
 
+  /** The names of the models that are to be seen and aren't there: their file couldn't be loaded, or lacks the part they name. */
+  get notLoaded(): string[] {
+    const shown = (o: Object3D | null): boolean => o === null || (o.visible && shown(o.parent));
+    return [...this.entries.values()].filter((e) => e.path !== undefined && !e.loading && e.model === undefined && shown(e.object)).map((e) => e.object.name);
+  }
+
+  /** Whether a file of `format` has anything to hold: shapes, and in glTF a model's lights and cameras too. */
+  drawn(format: string): boolean {
+    const kinds = ["isMesh", "isPoints", "isLine", ...(format === "glb" || format === "gltf" ? ["isLight", "isCamera"] : [])];
+    let any = false;
+    this.root.traverseVisible((o) => { any ||= kinds.some((k) => (o as unknown as Record<string, unknown>)[k] === true); });
+    return any;
+  }
+
   /** The node id an object, or one of its ancestors under the root, stands for. */
   nodeIdOf(object: Object3D | null): string | undefined {
     for (let at = object; at !== null && at !== this.root; at = at.parent) if (typeof at.userData.nodeId === "string") return at.userData.nodeId;

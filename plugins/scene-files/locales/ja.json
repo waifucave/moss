@@ -1,0 +1,12 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "scene-files.open": "モデルを開く…",
+    "scene-files.openFilter": "3Dモデル",
+    "scene-files.saveAs": "別名で保存",
+    "scene-files.saveAsFormat": "{format}として保存…",
+    "scene-files.saved": "{name}を保存しました。",
+    "scene-files.saveFailed": "ファイルを保存できませんでした。"
+  }
+}
