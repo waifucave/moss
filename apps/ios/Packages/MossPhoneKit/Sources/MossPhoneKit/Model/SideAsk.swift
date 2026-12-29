@@ -22,10 +22,22 @@ final class SideAsk {
 
     init(session: String, about: String?, client: any EngineClient) { self.session = session; self.about = about; self.client = client }
 
-    /// The question's words wait for their session: the sheet they are written in may be swiped away.
+    /// The question's words and the answer they quote wait for their session: the sheet they are written in may be swiped away. Words
+    /// on their way are not waiting: they come back only where they didn't go.
     private var place: String { "ask:" + session }
-    func restore(from sessions: SessionsListModel) { if draft.isEmpty { draft = sessions.unsent[place] ?? "" } }
-    func keep(in sessions: SessionsListModel) { sessions.unsent[place] = draft.isEmpty ? nil : draft }
+    private var quotePlace: String { "about:" + session }
+    @ObservationIgnored private weak var store: SessionsListModel?
+    func restore(from sessions: SessionsListModel) {
+        store = sessions
+        guard draft.isEmpty, let words = sessions.unsent[place] else { return }
+        draft = words
+        if about == nil { about = sessions.unsent[quotePlace] }
+    }
+    func keep(in sessions: SessionsListModel) {
+        guard !going else { return }
+        sessions.unsent[place] = draft.isEmpty ? nil : draft
+        sessions.unsent[quotePlace] = draft.isEmpty ? nil : about
+    }
 
     var canSend: Bool { !going && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -35,6 +47,8 @@ final class SideAsk {
         going = true
         note = nil
         defer { going = false }
+        store?.unsent[place] = nil
+        store?.unsent[quotePlace] = nil
         do {
             let begun = try await Self.begin(beside: session, Self.asking(draft.trimmingCharacters(in: .whitespacesAndNewlines), about: about), client: client)
             draft = ""
@@ -42,6 +56,11 @@ final class SideAsk {
             return begun
         } catch let e as EnvironmentRefused { note = e.words }
         catch { note = phoneText("That didn't work. Try again.") }
+        // The sheet may be gone: the words wait for the next one, unless others were written there since.
+        if let store, store.unsent[place] == nil {
+            store.unsent[place] = draft
+            store.unsent[quotePlace] = about
+        }
         return nil
     }
 
