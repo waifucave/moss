@@ -3207,8 +3207,6 @@ if (import.meta.main) {
   // C0 (review S1): every provider call this process makes presents as MOSS — `User-Agent`, the Codex
   // `originator` and the contact URL (core installs it when it loads; this makes the CLI's start explicit).
   installMossProcessIdentity();
-  // A command that fails says so in one sentence, never with a stack. The engine and its restart loop keep their own reports.
-  if (process.argv[2] !== "supervise" && !(process.argv[2] === "daemon" && process.argv[3] === "run")) sayFailuresPlainly();
   // Every command runs on a MOSS home, and `resolveMossHome()` refuses another install's by real path
   // (`other-installs.ts`). Asked once here, so a command that would write there without a daemon (`mcp`, `plugin`,
   // settings) stops with one line rather than a stack trace.
@@ -3220,6 +3218,8 @@ if (import.meta.main) {
     process.exit(1);
   }
   const argv = process.argv.slice(2);
+  // A command that fails says so in one sentence, never with a stack. The engine and its restart loop keep their own reports.
+  if (argv[0] !== "supervise" && !(argv[0] === "daemon" && argv[1] === "run")) sayFailuresPlainly();
   // `--help` in a command's place for a verb or a name is asked before anything is done, for every command alike.
   if (helpAsked(argv)) { console.log(await usageOf(argv, AUTOSTART_USAGE)); process.exit(0); }
   const isTTY = !!(process.stdin.isTTY && process.stdout.isTTY);
