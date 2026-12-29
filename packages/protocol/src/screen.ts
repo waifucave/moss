@@ -104,7 +104,7 @@
 // A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
-import { AnyPluginId, BotId, ComputerName, Ok, ViewerRelayed, Whose } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, SCREEN_BOT_PICTURE_MAX, ViewerRelayed, Whose } from "./common";
 import { LinkPath } from "./devices";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -306,10 +306,6 @@ export const SCREEN_LINK_METHODS = {
     doc: "Ends the calling device's own screen session.",
   }),
 } as const;
-
-/** The longest side and the most bytes of a picture `screen.bot` answers with: in base64 it stays well under what a phone's link takes in one frame. */
-export const SCREEN_BOT_PICTURE_SIDE = 1600;
-export const SCREEN_BOT_PICTURE_MAX = 480 * 1024;
 
 /** What a bot does on an environment's screen now, as another of the person's devices shows it before it takes over. */
 export const ScreenBot = z.object({

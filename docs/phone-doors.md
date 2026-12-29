@@ -26,8 +26,9 @@ These are open to a paired phone today and were not changed by the later doors:
   `bots.pause`, `bot.markRead`), put the bots in the person's own order (`bot.setOrder`), and read every bot's conversation, every session's history, diffs, outputs and context
   (`bot.conversation`, `session.history`, `session.diff`, `session.outputs`, `session.context`, …).
 - Run any plugin's command (`command.run`).
-- Watch the person's browser: `browser.stream` is on the phone's list, so a phone can have the computer send a browser tab to it live, as
-  video, by the tab's id. The call does not ask whose tab it is (the protocol's definition, `packages/protocol/src/browser.ts`; what the
+- Watch the person's browser: `browser.picture` gives the newest picture of a tab (an agent's own, or a frame that is there anyway; one is taken where there is
+  none), which is all a phone asks for while it only watches; `browser.stream` has the computer send the tab live, as video, from the moment the person takes it
+  over. Both name the tab by its id, and who may ask for one may ask for the other. The call does not ask whose tab it is (the protocol's definition, `packages/protocol/src/browser.ts`; what the
   desktop app does with the request is the app's side, which this page does not vouch for).
 - Switch the model of a session or a bot (`session.setModel`), to any model the computer offers, with any effort. A phone cannot start a bot or
   session that was never there, but it can make every message after that run on the dearest model the person has signed in to, so it can
@@ -280,7 +281,7 @@ a person holding a paired, unlocked phone can:
 - read every bot's conversation, every session's history, diffs and files it names, and message any of them;
 - have any bot read any file in the home it can open and relay what is in it into the conversation the phone reads (exfiltration by
   messaging alone, bound by nothing below);
-- watch the person's browser, live, tab by tab (`browser.stream`);
+- watch the person's browser, in pictures or live, tab by tab (`browser.picture`, `browser.stream`);
 - run up the person's provider cost: change the model of a session or a bot to the dearest one (`session.setModel`), start coding sessions
   (`agent.start`) and send to bots, with no limit on how many messages;
 - start coding sessions in any folder of the home, make up to five bots a day, and send files and pictures within the limits below;
