@@ -193,9 +193,10 @@ describe("a notice the helper sends while the watch goes on", () => {
       await h.watch({ device: d, display: 1 });
       controls.push(transport.openFromViewer("screen.control", { stream: `sc_${i + 1}` }, d));
     }
-    const say = (text: unknown) => f.event({ ev: "notice", text });
+    const say = (text: unknown, more: { brief?: true; over?: string } = {}) => f.event({ ev: "notice", text, ...more });
+    const lines = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice"));
     const notices = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice").map((l) => l.text));
-    return { say, notices, advance: (ms: number) => { t += ms; } };
+    return { say, lines, notices, advance: (ms: number) => { t += ms; } };
   }
 
   test("one notice event is one line on each viewer's control stream", async () => {
@@ -218,6 +219,53 @@ describe("a notice the helper sends while the watch goes on", () => {
     r.say("a\u0007b");
     await until(() => r.notices()[0]!.length === 4);
     expect(r.notices()[0]).toEqual(["locked", "an administrator window can't be controlled", "locked", "a b"]);
+  });
+
+  test("a line that is over is taken back each time, and said again when it holds again, however soon; one nobody was told of is not", async () => {
+    const r = await rig(1);
+    r.say("the view is back", { brief: true, over: "locked" });
+    for (let i = 0; i < 2; i++) { r.say("locked"); r.say("the view is back", { brief: true, over: "locked" }); }
+    await until(() => r.lines()[0]!.length >= 4);
+    const locked = { ev: "notice", text: "locked" }, back = { ev: "notice", text: "the view is back", brief: true, over: true };
+    expect(r.lines()[0]).toEqual([locked, back, locked, back]);
+  });
+
+  test("a line about what the person just did takes nothing back, and what else holds is said again after a line that is over", async () => {
+    const r = await rig(1);
+    r.say("no video encoder");
+    r.say("locked");
+    r.say("that window takes no presses", { brief: true });
+    r.say("no video encoder");
+    r.say("the view is back", { brief: true, over: "locked" });
+    await until(() => r.lines()[0]!.length >= 5);
+    expect(r.lines()[0]).toEqual([
+      { ev: "notice", text: "no video encoder" }, { ev: "notice", text: "locked" }, { ev: "notice", text: "that window takes no presses", brief: true },
+      { ev: "notice", text: "the view is back", brief: true, over: true }, { ev: "notice", text: "no video encoder" },
+    ]);
+  });
+
+  test("what held before a viewer's control stream opened is said as it opens, the newest last; what is over by then is not", async () => {
+    const f = new FakeHelper(), transport = new FakeTransport();
+    let n = 0;
+    const h = new ScreenHost({ helper: { spawn: f.spawn }, transport, newId: () => `sc_${++n}`, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+    closers.push(() => h.close());
+    transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
+    const [a, b] = ["a", "b"].map((c) => c.repeat(32)) as [string, string];
+    const texts = (c: ReturnType<FakeTransport["openFromViewer"]>) => c.lines().filter((l) => l.ev === "notice").map((l) => l.text);
+    await h.watch({ device: a, display: 1 });
+    f.event({ ev: "notice", text: "sent as still pictures" });
+    f.event({ ev: "notice", text: "locked" });
+    f.event({ ev: "notice", text: "that window takes no presses", brief: true });
+    const first = transport.openFromViewer("screen.control", { stream: "sc_1" }, a);
+    await until(() => texts(first).length >= 2);
+    expect(texts(first)).toEqual(["sent as still pictures", "locked"]);
+    f.event({ ev: "notice", text: "the view is back", brief: true, over: "locked" });
+    f.event({ ev: "notice", text: "it sends video again", brief: true, over: "sent as still pictures" });
+    await h.watch({ device: b, display: 1 });
+    const second = transport.openFromViewer("screen.control", { stream: "sc_2" }, b);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(texts(second)).toEqual([]);
+    expect(texts(first)).toEqual(["sent as still pictures", "locked", "the view is back", "sent as still pictures", "it sends video again"]);
   });
 
   test("with no viewer nothing is written, and an empty, non-text or too long notice is dropped with one log line", async () => {

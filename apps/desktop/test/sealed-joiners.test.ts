@@ -1,4 +1,4 @@
-// A sealed card draws a joiner (U+200D, U+200C) as it was written ONLY in a value its builder marked as a human name (a row's `name: true`) and
+// A sealed card draws a joiner (U+200D, U+200C) as it was written inside an emoji of several signs (a family, `insideEmoji`), and else ONLY in a value its builder marked as a human name (a row's `name: true`) and
 // only between two visible non-ASCII characters (`joinerInName` in the protocol); in every other value, and anywhere else in a name, it is a
 // visible escape, like every other format and control character (spec 5.5). A row's value is isolated for direction. The names are the ones the add card shows (`devices/rpc.ts`, `askToAdd`): real ones must look right, hostile ones must not.
 import { describe, expect, test } from "bun:test";
@@ -18,6 +18,8 @@ const REAL_NAMES = [
   `مک‌بک من`, // Persian, joiner then a blank later
   "MacBook Pro", // no joiner at all
 ];
+/** A real name in a value that isn't marked as one: its emoji as they are (every U+200D above is inside one), another joiner as its escape. */
+const unmarked = (name: string): string => name.replaceAll(ZWNJ, "U+200C");
 /** Names the name rule refuses (names.test.ts); on a card each joiner in them shows as its escape and the rest stays as it was written. */
 const HOSTILE: readonly (readonly [string, string])[] = [
   [`a${ZWJ}b`, "aU+200Db"], // between two ASCII letters: draws nothing, so it can only make a name look like another
@@ -54,12 +56,13 @@ describe("sealedEscape and the joiners", () => {
   test("a joiner that is not between two visible non-ASCII characters is an escape in a name; the characters around it are as they were", () => {
     for (const [name, shown] of HOSTILE) expect(sealedEscape(name, true)).toBe(shown);
   });
-  test("in every value that is not a name, every joiner is an escape: a host, a command, a path, a file name, free text, a real name too", () => {
+  test("in every value that is not a name, a joiner is an escape but inside an emoji, which shows as the one sign it is: a host, a command, a path, a file name, free text, a real name too", () => {
     expect(sealedEscape(`exam${ZWNJ}ple.com`)).toBe("examU+200Cple.com");
     expect(sealedEscape(`https://exam${ZWJ}ple.com/a`)).toBe("https://examU+200Dple.com/a");
     expect(sealedEscape(`rm -rf bu${ZWJ}ild/`)).toBe("rm -rf buU+200Dild/");
     expect(sealedEscape(`~/Documents/re${ZWNJ}port.md`)).toBe("~/Documents/reU+200Cport.md");
-    for (const name of REAL_NAMES) expect(sealedEscape(name)).toBe(name.replaceAll(ZWJ, "U+200D").replaceAll(ZWNJ, "U+200C"));
+    for (const name of REAL_NAMES) expect(sealedEscape(name)).toBe(unmarked(name));
+    for (const [text, shown] of [[`\u{1F600}${ZWJ}\u{1F600}`, "\u{1F600}U+200D\u{1F600}"], [`\u{1F468}${ZWNJ}\u{1F469}`, "\u{1F468}U+200C\u{1F469}"], [`日${ZWJ}本`, "日U+200D本"], [`${REAL_NAMES[0]}${ZWJ}.md`, `${REAL_NAMES[0]}U+200D.md`]] as const) expect(sealedEscape(text)).toBe(shown);
   });
   test("what draws nothing is an escape too: soft hyphen, word joiner, Mongolian vowel separator, interlinear marks, the tag block", () => {
     expect(sealedEscape("a\u00ADb")).toBe("aU+00ADb");
@@ -116,9 +119,8 @@ describe("a row's value is isolated for direction", () => {
     }
     const hostile = fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: rows(`a${ZWJ}${ZWJ}b`) });
     expect(hostile).toContain("<dd><bdi>aU+200DU+200Db</bdi></dd>");
-    // The same family emoji in a row the builder did not mark as a name (a command's argument, a host) shows the escapes.
-    const unmarked = fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: rows(REAL_NAMES[0]!, false) });
-    expect(unmarked).toContain("U+200D");
+    // In a row the builder did not mark as a name (a command's argument, a host) the same family emoji shows too, a Persian joiner as its escape.
+    for (const name of REAL_NAMES) expect(fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: rows(name, false) })).toContain(`<dd><bdi>${unmarked(name)}</bdi></dd>`);
     expect(fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: rows(`exam${ZWNJ}ple.com`) })).toContain("<dd><bdi>examU+200Cple.com</bdi></dd>");
   });
   test("a right-to-left name stays inside its isolate: the label is outside it, and a bidi override in it is an escape", () => {
@@ -135,12 +137,11 @@ describe("a row's value is isolated for direction", () => {
       const page = ownCardPage({ cardId: "card_x", token: "se_1", origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Add a device?" }, detail: rows(name) }, options });
       expect(page).toContain(`<dt>name</dt><dd><bdi>${name}</bdi></dd>`);
       const summary = { preview: { kind: "rows", rows: [{ label: "name", value: name }], hidden: 0 }, shortened: false } as unknown as CardSummary;
-      // A preview's rows are a tool's input (never marked as names): every joiner in it is an escape.
-      const shown = name.replaceAll(ZWJ, "U+200D").replaceAll(ZWNJ, "U+200C");
-      expect(previewHtml(summary)).toContain(`<span class="k">name</span><span class="v"><bdi>${shown}</bdi></span>`);
+      // A preview's rows are a tool's input (never marked as names): a joiner outside an emoji is an escape.
+      expect(previewHtml(summary)).toContain(`<span class="k">name</span><span class="v"><bdi>${unmarked(name)}</bdi></span>`);
     }
     const plain = ownCardPage({ cardId: "card_x", token: "se_1", origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Add a device?" }, detail: rows(REAL_NAMES[0]!, false) }, options });
-    expect(plain).toContain("U+200D");
+    expect(plain).toContain(`<dd><bdi>${REAL_NAMES[0]}</bdi></dd>`);
     const bad = previewHtml({ preview: { kind: "rows", rows: [{ label: "name", value: `a${ZWNJ}` }], hidden: 0 }, shortened: false } as unknown as CardSummary);
     expect(bad).toContain('<span class="v"><bdi>aU+200C</bdi></span>');
   });

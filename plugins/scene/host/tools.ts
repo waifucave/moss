@@ -173,7 +173,7 @@ export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Pr
   const edit = async (op: Record<string, unknown>, did: (r: Extract<ApplyResult, { ok: true }>) => string): Promise<ToolResult> => {
     const r = await d.apply(scope, op);
     if (!r.ok) return refusalOf(r.error);
-    return say(`${did(r)}${r.note === undefined ? "" : ` (${r.note})`}. The scene has ${plural(r.doc.nodes.length, "node")} (rev ${r.doc.rev}).${r.dropped === undefined ? "" : ` There was no room left for 3D scenes: ${plural(r.dropped, "scene")} of other sessions, left alone the longest, ${r.dropped === 1 ? "was" : "were"} removed. Tell the person.`}`);
+    return say(`${did(r)}${r.note === undefined ? "" : ` (${r.note})`}. The scene has ${plural(r.doc.nodes.length, "node")} (rev ${r.doc.rev}).`);
   };
 
   switch (name) {

@@ -308,18 +308,31 @@ describe("the computer's one plain line", () => {
   test("a notice is said in the state, once, as it was written; an empty one or one that isn't text is left out", () => {
     const r = rig();
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", text: "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings." })));
-    expect(r.viewer.state.notice).toBe("Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings.");
+    expect(r.viewer.state.lasting).toBe("Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings.");
     expect(r.viewer.state.phase).toBe("waiting");
     const other = rig();
     other.viewer.feed(new Uint8Array([...frame(5, 0, 0n, json({ ev: "notice", text: "" })), ...frame(5, 0, 0n, json({ ev: "notice", text: 7 })), ...frame(5, 0, 0n, json({ ev: "notice" }))]));
-    expect(other.viewer.state.notice).toBeUndefined();
+    expect([other.viewer.state.notice, other.viewer.state.lasting]).toEqual([undefined, undefined]);
+  });
+
+  test("a line that lasts stays beside a brief one and after it, until one says it is over", () => {
+    const r = rig();
+    const say = (line: Record<string, unknown>) => { r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", ...line }))); return [r.viewer.state.lasting, r.viewer.state.notice]; };
+    expect(say({ text: "locked" })).toEqual(["locked", undefined]);
+    expect(say({ text: "that window takes no presses", brief: true })).toEqual(["locked", "that window takes no presses"]);
+    expect(say({ text: "the view is back", brief: true, over: true })).toEqual([undefined, "the view is back"]);
+    // What else holds there is no word against it; the same line again is.
+    expect(say({ text: "no video encoder" })).toEqual(["no video encoder", "the view is back"]);
+    expect(say({ text: "locked" })).toEqual(["locked", "the view is back"]);
+    expect(say({ text: "the view is back", brief: true, over: true })).toEqual([undefined, "the view is back"]);
+    expect(say({ text: "locked" })).toEqual(["locked", undefined]);
   });
 
   test("a notice is cut at the protocol's 256 and is not a cursor", () => {
     const seen: unknown[] = [];
     const r = rig({ onCursor: (c) => seen.push(c) });
     r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", text: "x".repeat(400) })));
-    expect(r.viewer.state.notice).toHaveLength(256);
+    expect(r.viewer.state.lasting).toHaveLength(256);
     expect(seen).toEqual([]);
   });
 });

@@ -628,6 +628,12 @@ describe("quit with unsaved work", () => {
     expect(unsavedQuitQuestion([""]).detail).toContain("A panel has changes");
   });
 
+  test("work that has its copy isn't said to be lost: it comes back, and only the rest is", () => {
+    expect(unsavedQuitQuestion(["Sheets"], "menu", false, undefined, ["Sheets"]).detail).toBe("Sheets has changes that aren't saved. The copy MOSS made a moment ago comes back when you open it again.");
+    expect(unsavedQuitQuestion(["PDF", "Sheets", "Sheets"], "update", false, undefined, ["Sheets"]).detail).toBe("PDF and Sheets have changes that aren't saved. Updating restarts MOSS and loses them.\n\nSheets has changes that aren't saved. The copy MOSS made a moment ago comes back when you open it again.");
+    expect(unsavedQuitQuestion(["Documents", "Sheets"], "menu", false, undefined, ["Documents", "Sheets"]).detail).toBe("Documents and Sheets have changes that aren't saved. The copies MOSS made a moment ago come back when you open them again.");
+  });
+
   test("a Mac that is ending the session: the question also says what Keep open does to it; any other quit doesn't", async () => {
     const q = unsavedQuitQuestion(["Sheets"], "os", true);
     expect(q.detail).toBe("Sheets has changes that aren't saved. Quitting loses them.\n\nIf you keep MOSS open, the Mac won't log out, restart or shut down. It can take up to a minute to say so.");

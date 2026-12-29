@@ -45,6 +45,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
     func giveBackScreen(bot: String, on: String?) async throws
     func botMoods() async -> [String: String]
+    /// Activity already received before the session tabs subscribed.
+    func sessionActivity() async -> [PhoneActivity]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
@@ -197,7 +199,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or nil removes it. Throws
@@ -335,6 +337,7 @@ public extension EngineClient {
     func act(session: String, _ act: BoxAct) async throws -> String? { throw MessageBoxNotOffered() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
+    func sessionActivity() async -> [PhoneActivity] { [] }
     func botOrder() async throws -> BotOrder? { nil }
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
@@ -399,7 +402,7 @@ public extension EngineClient {
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
     func createBot(name: String, model: String?) async throws -> Bot { try await createBot(name: name, model: model, instructions: nil) }
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }

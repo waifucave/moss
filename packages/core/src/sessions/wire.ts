@@ -310,6 +310,10 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      // A setting the agent could not take belongs in the conversation even when the turn succeeds.
+      if ((opts.kind === "coding" || opts.kind === "agent") && record.event.type === "agent_started" && record.event.noEffort === true) {
+        return { type: "note", ...envelope, from: { kind: "core" }, label: "", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." };
+      }
       // Old Code logs also carry successful compactions, often without a measurement. A start or a discarded attempt says nothing.
       if (opts.kind === "coding" && record.event.type === "compaction" && record.event.phase === "ended" && record.event.outcome === "compacted") {
         const n = record.event.preTokens;

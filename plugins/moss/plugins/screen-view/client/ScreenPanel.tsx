@@ -6,7 +6,7 @@ import { ScreenView, type ScreenSources } from "./ScreenView";
 import { startSession, type SessionHooks } from "./session";
 import type { Environment, ScreenEntryProps } from "./types";
 
-export function ScreenPanel({ props, hooks, overlayNotices = false }: ScreenEntryProps & { overlayNotices?: boolean; hooks?: Partial<SessionHooks> }) {
+export function ScreenPanel({ props, hooks }: ScreenEntryProps & { hooks?: Partial<SessionHooks> }) {
   const api = usePluginApi();
   const core = useCore();
   const sources = useMemo((): ScreenSources | undefined => {
@@ -17,5 +17,5 @@ export function ScreenPanel({ props, hooks, overlayNotices = false }: ScreenEntr
       start: (computer, display, h) => startSession({ core, streams, ...(api.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, display, h),
     };
   }, [api, core]);
-  return <ScreenView overlayNotices={overlayNotices} sources={sources} header={props?.header ?? null} {...(props?.onShown !== undefined ? { onShown: props.onShown } : {})} floating={props?.floating === true} {...(props?.pick !== undefined ? { pick: props.pick } : {})} {...(hooks !== undefined ? { hooks } : {})} />;
+  return <ScreenView sources={sources} header={props?.header ?? null} {...(props?.onShown !== undefined ? { onShown: props.onShown } : {})} floating={props?.floating === true} {...(props?.pick !== undefined ? { pick: props.pick } : {})} {...(hooks !== undefined ? { hooks } : {})} />;
 }

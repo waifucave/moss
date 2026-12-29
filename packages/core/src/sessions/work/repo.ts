@@ -38,6 +38,8 @@ export interface Repo {
   /** The branch it is on; none on a detached commit. */
   branch?: string;
   refs: readonly Ref[];
+  /** git couldn't list them (a broken one, say): `refs` holds none, which says nothing of what is there. */
+  unread?: true;
   remotes: readonly { name: string; url: string }[];
   /** The branch the others leave from (`main`), the remote's copy where there is one. */
   trunk?: Ref;
@@ -120,7 +122,7 @@ async function readRepo(dir: string): Promise<Repo | undefined> {
   const trunk = refs.find((r) => r.ref === trunkRef)
     ?? ["origin/main", "origin/master", "main", "master"].map((n) => refs.find((r) => r.name === n)).find((r) => r !== undefined);
   // git names a linked worktree's repository by its whole path, and a folder's own `.git` as seen from the folder.
-  return { top: where[0], gitDir: where[1], ...(where[2] && isAbsolute(where[2]) && resolve(where[2]) !== resolve(where[1]) ? { worktree: true } : {}), ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), refs, remotes, ...(trunk === undefined ? {} : { trunk }) };
+  return { top: where[0], gitDir: where[1], ...(where[2] && isAbsolute(where[2]) && resolve(where[2]) !== resolve(where[1]) ? { worktree: true } : {}), ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), refs, remotes, ...(listed === undefined ? { unread: true as const } : {}), ...(trunk === undefined ? {} : { trunk }) };
 }
 
 export interface Comparison {

@@ -27,6 +27,7 @@
 //
 // What it doesn't do yet (named in the capability matrix): a routine's result (`routine-result`) doesn't reach the
 // notifiers, and a `runsOn: "each"` notifier is called on this computer only.
+import { serviceChoice } from "../plugin-host/offers";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -57,7 +58,7 @@ export interface NotifyServiceOptions {
   home: string;
   computer: string;
   clock: Pick<Clock, "now">;
-  registry: Pick<PluginRegistry, "get" | "entries">;
+  registry: Pick<PluginRegistry, "get" | "entries" | "chosen">;
   /** The plugin host the notifiers run on, read at each dispatch (it starts after this service, which it serves). */
   host: () => Pick<PluginHost, "invoke"> | undefined;
   approvals?: Pick<ApprovalBroker, "pending" | "watch">;
@@ -168,6 +169,10 @@ interface Lane {
   running: boolean;
   clear?: boolean;
   waiting?: NotifierUpdate;
+  /** A desktop update already attempted must not replace another handoff. */
+  handoffs?: NotifierUpdate[];
+  answered?: boolean;
+  desktop?: boolean;
   /** The update its current `notify` call is for. */
   current?: NotifierUpdate;
 }
@@ -277,19 +282,24 @@ export class NotifyService {
       // A slow notifier can still be putting up the card. Clear after that call,
       // before any newer update, and never redisplay an answer already taken.
       if (lane.waiting && (lane.waiting.bot ?? lane.waiting.session) === key) lane.waiting = undefined;
+      if (lane.current && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
+      if (lane.handoffs) lane.handoffs = lane.handoffs.filter(u => (u.bot ?? u.session) !== key);
       lane.clear = true;
       if (!lane.running) void this.#drain(lane, e.pluginId, handler);
     }
   }
 
-  /** Hands an update to every active notifier, one call at a time each, latest wins while one runs. */
+  /** Deliver to the selected desktop notifier and all other channels. */
   #dispatch(update: NotifierUpdate): void {
+    const desktop = serviceChoice(this.#o.registry, "desktop.notifier")?.active?.pluginId;
     for (const e of this.#o.registry.entries("notifiers")) {
       if (e.state !== "active") continue;
       const handler = (e.value as { handler?: unknown } | null)?.handler;
       if (typeof handler !== "string") continue;
+      if (e.value.id === "desktop" && desktop !== undefined && e.pluginId !== desktop) continue;
       const key = `${e.pluginId}\u0000${handler}`;
-      const lane = this.#lanes.get(key) ?? { running: false };
+      const lane: Lane = this.#lanes.get(key) ?? { running: false };
+      lane.desktop = e.value.id === "desktop";
       this.#lanes.set(key, lane);
       // A newer update replaces the one waiting, but never takes its phones away: the two's phones are woken together.
       lane.waiting = lane.waiting === undefined ? update : mergePhones(update, lane.waiting);
@@ -297,10 +307,25 @@ export class NotifyService {
     }
   }
 
+  /** A failed desktop delivery gets one attempt by the active bundled
+   * notifier. Use its own queue, identity and current grants. */
+  #handoff(update: NotifierUpdate, failed: string): void {
+    const registry = this.#o.registry;
+    const target = serviceChoice(registry, "desktop.notifier")?.fillers.find(c =>
+      c.pluginId !== failed && registry.get(c.pluginId)?.source === "bundled");
+    const handler = (target?.value as { handler?: unknown } | undefined)?.handler;
+    if (!target || typeof handler !== "string") return;
+    const key = target.pluginId + "\u0000" + handler;
+    const lane: Lane = this.#lanes.get(key) ?? { running: false };
+    this.#lanes.set(key, lane);
+    (lane.handoffs ??= []).push(update);
+    if (!lane.running) void this.#drain(lane, target.pluginId, handler);
+  }
+
   async #drain(lane: Lane, pluginId: string, handler: string): Promise<void> {
     lane.running = true;
     try {
-      while (lane.clear || lane.waiting !== undefined) {
+      while (lane.clear || lane.waiting !== undefined || lane.handoffs?.length) {
         if (lane.clear) {
           lane.clear = false;
           lane.current = undefined;
@@ -309,8 +334,10 @@ export class NotifyService {
           } catch { /* the notifier went away */ }
           continue;
         }
-        const update = lane.waiting!;
-        lane.waiting = undefined;
+        const handoff = lane.handoffs?.shift();
+        const update = handoff ?? lane.waiting!;
+        if (!handoff) lane.waiting = undefined;
+        lane.answered = false;
         lane.current = update;
         try {
           const host = this.#o.host();
@@ -318,6 +345,7 @@ export class NotifyService {
           // Checked here, when the call is made: a grant taken away while an update waited is not used.
           await host.invoke({ pluginId, handler, method: "notify", args: forNotifier(update, this.#o.grants?.(pluginId)), caller: { kind: "plugin", pluginId } });
         } catch (err) {
+          if (!handoff && !lane.answered && lane.desktop) this.#handoff(update, pluginId);
           // A notifier that fails is worth a line, never the notification's words.
           this.#o.log?.(`[notify] ${pluginId}'s notifier didn't take update ${update.seq}: ${err instanceof Error ? err.name : "error"}`);
         }

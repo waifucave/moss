@@ -142,7 +142,10 @@ export function copyTreeInto(root: string, dest: string, budget = INSTALL_MAX_BY
   try {
     entries = treeEntries(root, { allowHardLinks: true, maxFiles: INSTALL_MAX_FILES, maxBytes: budget });
   } catch (e) {
-    throw new ContractError("invalid", e instanceof TreeProblem ? e.message : `the folder can't be read: ${(e as Error).message}`);
+    if (e instanceof TreeProblem) throw new ContractError("invalid", e.message);
+    const { code, message } = e as Error & { code?: unknown };
+    // The person reads what the file system said; a tool says the sentence without it.
+    throw new ContractError("invalid", `the folder can't be read: ${message}`, { said: `the folder can't be read${typeof code === "string" ? ` (${code})` : ""}` });
   }
   let bytes = 0;
   for (const e of entries) {

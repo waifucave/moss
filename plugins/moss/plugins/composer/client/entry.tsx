@@ -1,4 +1,4 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, saidWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The composer on the runtime: the `composer` entry, for a session's live tab (MOSS Code's window has no bot's tab, spec
 // §9.4: the session is a code session, read with `sessions.read`). It sends the user's
 // message through `useUserSend` (the app counts it as the user's only from a real key press or click, §5.5),
@@ -276,9 +276,11 @@ const shortTime = (at: number): string => {
  *  the composer's line for the app's reason. */
 function sendRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
+  // The desktop bridge adds a fixed prefix even when the window is in Japanese.
+  if (text.endsWith("the engine said: This session is archived. Restore it first.")) return S.sendRefusedArchived;
   const at = text.indexOf(S.engineSaid);
   const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
-  return said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused;
+  return said !== "" ? S.sendRefusedBecause(saidWords(said)) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused;
 }
 
 /** How many of the skills used last are remembered. */
@@ -603,7 +605,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const copyWords = () => {
     setCopying({ busy: true });
     call("session.moveCopy", { id: props.session }).then((r) => { setCopying({ busy: false }); const id = (r as { id?: unknown }).id; if (typeof id === "string") goTo?.(id); },
-      (err: unknown) => setCopying({ busy: false, refused: err instanceof Error && err.message !== "" ? err.message : "" }));
+      (err: unknown) => setCopying({ busy: false, refused: err instanceof Error && err.message !== "" ? errorWords(err) : "" }));
   };
   const folderName = root?.split("/").filter(Boolean).pop();
   const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
@@ -687,7 +689,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const look = (at?: string, change?: true): void => {
     setLooking({ word: "", ...(change ? { change } : {}) });
     core?.call("agent.folders", { computer: where!, for: "session.addFolder", ...(at !== undefined ? { at } : {}) }).then((r: FolderList & { refused?: { why: string } }) => {
-      if (r.refused !== undefined) throw new Error(r.refused.why);
+      if (r.refused !== undefined) throw new Error(saidWords(r.refused.why));
       setLooking((was) => (was === undefined ? was : { ...was, list: r }));
     }).catch((err: unknown) => { setLooking(undefined); said("add-dir", refusalText(err), true); });
   };

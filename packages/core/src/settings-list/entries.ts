@@ -8,8 +8,8 @@
 //
 // Not in the list: pairing, approving a device and comparing words, the devices list and removing one (their own calls
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
-// and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
-import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
+// and Keys pages keep their own calls); a bot's instructions (the bot's page keeps them).
+import type { AppAccessAnswer, BotRecordView, Level, ModelListing, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
 import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { categories, switches } from "@waifucave/moss-service-shared/telemetry";
 import type { Reporting } from "../telemetry";
@@ -60,15 +60,17 @@ export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: s
 export type LocalFilesAct = "on" | "paused" | "removed" | "again";
 
 /** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
-export function localFilesChoices(s: ModelFilesState): { value: string; choices: SettingChoice[] } {
+/** `off`: the local model is switched off, so nothing is fetched whatever is asked for; what is here can go. */
+export function localFilesChoices(s: ModelFilesState, off = false): { value: string; choices: SettingChoice[] } {
   const size = bytesText(s.total);
   const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
   const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  if (off && "bytes" in s) return { value: s.at, choices: [{ value: s.at, title: `Off, with ${far} downloaded` }, remove] };
   switch (s.at) {
-    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "again", title: "Download again" }, remove] };
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [{ value: "again", title: "Download again" }]), remove] };
     case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
     case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
-    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: s.why }, { value: "on", title: "Try again" }, remove] };
+    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: cut(s.why, 200) }, { value: "on", title: "Try again" }, remove] };
     case "paused": return { value: "paused", choices: [{ value: "paused", title: `Paused, ${far}` }, { value: "on", title: "Go on" }, remove] };
     case "removed": return { value: "removed", choices: [{ value: "removed", title: "Not on this environment" }, { value: "on", title: `Download, ${size}` }] };
   }
@@ -321,12 +323,16 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   const pluginUi = await quiet(async () => s.appearance
     ? { plugins: blocking("settings list: themes and languages", s.appearance) }
     : s.call("plugin.ui", {}) as Promise<{ plugins: AppearancePlugin[] }>);
-  const model = await quiet(async () => s.defaultModel
-    ? state.model
-    : (await s.call("models.list", {}) as { default?: string }).default);
   await rest();
   const keys = (await quiet(() => during("settings list: saved sign-in states", () => s.storedKeys(failed)))) ?? [];
   const bots = (await quiet(() => during("settings list: local bots", () => s.botsHere()))) ?? [];
+  // One catalogue for all the bots. Keep only the choices they use, never a provider's full listing.
+  const listing = bots.length > 0 || !s.defaultModel
+    ? await quiet(() => s.call("models.list", {}) as Promise<{ default?: string; models?: ModelListing[] }>) : undefined;
+  const model = s.defaultModel ? state.model : listing?.default;
+  const modes = (listing?.models ?? []).filter((m) => m.signedIn)
+    .map(({ id, variantOf, efforts }) => ({ id, variantOf, efforts: efforts ?? [] }));
+  await rest();
   const fields: { pluginId: string; views: PluginSettingView[] }[] = [];
   const botFields: { pluginId: string; bots: Record<string, PluginSettingView[]> }[] = [];
   const views = async (params: { id: string; bot?: string }) => (await quiet(() => during("settings list: reading plugin fields", () => s.call("plugin.settings.get", params)) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
@@ -348,9 +354,9 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   const tools = s.toolRows ? undefined
     : (await quiet(() => during("settings list: tool permissions", () => s.call("tool.permissions", {})) as Promise<{ plugins: ReturnType<NonNullable<SettingsSources["toolRows"]>> }>))?.plugins;
   return {
-    ui, pluginUi, model, keys, fields, botFields, tools,
+    ui, pluginUi, model, modes, keys, fields, botFields, tools,
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
-    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id), lan: s.botLan?.(b.id) })),
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, effort: b.effort, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id), lan: s.botLan?.(b.id) })),
     toolType: s.toolType?.(),
     coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
   };
@@ -431,10 +437,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     // Off, and nothing of it here: there is nothing to say.
     if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
-      const { value, choices } = localFilesChoices(files);
+      const { value, choices } = localFilesChoices(files, own.state === "off");
       put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
         if (value === files.at) return;
         if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
+        if (own.state === "off" && value !== "removed") throw new ContractError("invalid", "The local model is off. Turn it on first.");
         await s.setLocalFiles!(value);
       }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
@@ -554,7 +561,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- What this computer's desktop tells of coding sessions.
   const desk = s.coding?.setNotices;
-  if (parts.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: parts.coding.notices, belongs: "computer", rule: "open" }, async (value) => {
+  if (parts.coding?.notices !== undefined && desk) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: parts.coding.notices, belongs: "computer", rule: "open" }, async (value) => {
     const level = DESK_LEVELS.find((l) => l.value === value)?.value;
     if (level === undefined) throw new ContractError("invalid", "Tell me about coding sessions takes one of its choices");
     await desk(level);
@@ -569,7 +576,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   alertToggle("message", "Messages from bots and agents on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
-  alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");
+  alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on an environment. Questions still reach your phone.");
   for (const session of state.alerts?.sessions ?? []) {
     alertToggle("session." + session.id, ("Phone alerts for " + session.title).slice(0, 200));
   }
@@ -731,6 +738,16 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
+  const byModel = new Map(parts.modes.map((m) => [m.id, m]));
+  const variants = new Map<string, SettingChoice[]>();
+  const labelOf = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+  for (const m of parts.modes) {
+    if (!m.variantOf) continue;
+    const base = m.variantOf.model;
+    const choices = variants.get(base) ?? [];
+    choices.push({ value: m.id, title: labelOf(m.variantOf.label) });
+    variants.set(base, choices);
+  }
   for (const bot of bots) {
     const section = `bot:${bot.id}`;
     const belongs = { bot: bot.id };
@@ -739,9 +756,28 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       if (typeof value !== "string" || value.trim() === "" || value.length > 80) throw new ContractError("invalid", "A bot's name is 1 to 80 characters");
       await s.call("bot.edit", { id: bot.id, patch: { name: value } });
     });
-    put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, async (value) => {
-      await s.call("bot.edit", { id: bot.id, patch: { model: value === "" ? null : value } });
-    });
+    const running = byModel.get(bot.model ?? model ?? "");
+    const base = running?.variantOf?.model ?? running?.id;
+    const speeds = base === undefined ? undefined : variants.get(base);
+    // As on the desktop, a speed is a model variant. Clear an incompatible effort in the same edit.
+    const chooseModel = async (value: SettingValue) => {
+      const next = typeof value === "string" && value !== "" ? value : null;
+      const chosen = byModel.get(next ?? model ?? "");
+      const clear = bot.effort !== undefined && chosen !== undefined && !chosen.efforts.includes(bot.effort);
+      await s.call("bot.edit", { id: bot.id, patch: { model: next, ...(clear ? { effort: null } : {}) } });
+    };
+    put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, chooseModel);
+    if (running && base && speeds && byModel.has(base)) {
+      put({ id: `bot:${bot.id}.speed`, section, title: `${name}: speed`, apps: MOSS, kind: "choice", belongs, rule: "open",
+        choices: [{ value: base, title: "Standard" }, ...speeds.slice(0, 63)], value: running.id }, chooseModel);
+    }
+    if (running?.efforts.length) {
+      put({ id: `bot:${bot.id}.effort`, section, title: `${name}: effort`, apps: MOSS, kind: "choice", belongs, rule: "open",
+        choices: [{ value: "default", title: "Default" }, ...running.efforts.map((value) => ({ value, title: labelOf(value) }))],
+        value: bot.effort ?? "default" }, async (value) => {
+        await s.call("bot.edit", { id: bot.id, patch: { effort: value === "default" ? null : value } });
+      });
+    }
     // Only named traits are settings. The record's stable seed and any other
     // traits are kept by bot.edit, never supplied by a remote caller.
     for (const [key, label, options] of [

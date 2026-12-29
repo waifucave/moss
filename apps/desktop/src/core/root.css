@@ -18,6 +18,10 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 #moss-banner button, #moss-banner a, #moss-release button, .moss-page button, .moss-page input, .moss-page a, .moss-page select, .moss-page textarea, .moss-core-note button, .moss-core-note a { -webkit-app-region: no-drag; }
 #moss-banner[hidden], #moss-release[hidden] { display: none; }
 #moss-banner button, #moss-release button, .moss-core-note button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: default; }
+/* Beside a sentence of two lines the button keeps its own words on one. */
+#moss-banner button, #moss-release button { flex: none; white-space: nowrap; }
+/* The start page with something to say stays under the core's own pages (the plugin manager of a window nothing fills), its banners and the drag strip. */
+.start[data-phase="told"] { z-index: 5; }
 .moss-core-note { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 24px; background: var(--moss-color-canvas, Canvas); color: var(--moss-color-text, CanvasText); }
 .moss-core-note p { margin: 0; max-width: 46ch; }
 

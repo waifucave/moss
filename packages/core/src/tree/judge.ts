@@ -17,6 +17,7 @@ import {
   type ActionEffect, type AnswerDevices, type AnswerLedger, type CallCardRenderer,
   REVIEWER_SILENT,
 } from "../contracts/approval-broker";
+import { whileCardWaits } from "../approvals/card-waits";
 import { ContractError, isContractError } from "../contracts/common";
 import { CARD_PROOF_MAX_AGE_MS } from "../contracts/computer-registry";
 import type { PeerPassBy } from "../fence/peer-floor";
@@ -176,7 +177,7 @@ export async function askWithNotice(ask: AnswerAsker, need: NeedsAnswer, ctx: As
   };
   tell("up");
   try {
-    return await ask(need, ctx);
+    return await whileCardWaits(() => ask(need, ctx));
   } finally {
     tell("down");
   }

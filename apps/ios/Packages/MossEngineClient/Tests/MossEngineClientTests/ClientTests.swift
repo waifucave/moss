@@ -224,7 +224,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         guard late else { return }
         await withTaskExecutorPreference(OwnQueue.link) { await withCheckedContinuation { k in Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.02); k.resume() } } }
     }
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
+    var sendFailure: LinkError?
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { if let sendFailure { throw sendFailure }; await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
     var replies: [(text: String, to: String, on: HeldBubble?)] = []
     var reactions: [String] = []
@@ -369,7 +370,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     func features() -> [String] { helloFeatures }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { settingsChoicesList }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { SettingChoices(settingsChoicesList, more: true) }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
         if let e = settingsSetError { throw e }
         settingsSetCalls.append((computer, id, value, confirmed))
@@ -709,6 +710,28 @@ final class ClientTests: XCTestCase {
         let shownNow = try XCTUnwrap(screen.cards.first)
         try await c.answer(card: shownNow, option: shownNow.options[0])
         XCTAssertTrue(conn.answered.first?.0 === back)
+    }
+
+    func testCodeForwardsSessionActivityAndKeepsTheLatestStateForNewTabs() async throws {
+        let conn = FakeConnection()
+        let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
+        let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code)
+        let stream = await client.events()
+        _ = await client.pairedComputer
+        conn.push(.up)
+        for (index, state) in ["done", "idle"].enumerated() {
+            let json = #"{"subject":{"kind":"sessions","id":"one"},"state":"\#(state)","since":\#(index)}"#
+            conn.push(.activity(try JSONDecoder().decode(PhoneActivity.self, from: Data(json.utf8))))
+        }
+        conn.push(.sessionRemoved(id: "other"))
+        var states: [String] = []
+        for await event in stream {
+            if case .activity(let item) = event { states.append(item.state) }
+            if case .sessionRemoved = event { break }
+        }
+        XCTAssertEqual(states, ["done", "idle"])
+        let latest = await client.sessionActivity()
+        XCTAssertEqual(latest.map(\.state), ["idle"])
     }
 
     func testOnlyOneCompletionPerLiveTurnEvenWithDuplicateActivityAndLogEvents() async throws {
@@ -1408,6 +1431,19 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.creates, 1)
     }
 
+    @MainActor
+    func testArchivedSessionKeepsTheDraftAndAsksForRestore() async {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.sendFailure = .rpc(code: -32600, words: "This session is archived. Restore it first.", dataJSON: nil)
+        let model = ConversationModel(source: .session(SessionRow(id: "c1", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1)), client: c)
+        model.draft = "Continue"
+        let sent = await model.send()
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.errorText, "This session is archived. Restore it first.")
+        XCTAssertEqual(model.draft, "Continue")
+    }
+
     func testASendNamesItsAttachmentsInTheText() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
@@ -1539,7 +1575,8 @@ final class ClientTests: XCTestCase {
         let list = try await c.settingsList(computer: nil)
         XCTAssertEqual(list.map(\.computer), ["Studio"])
         let choices = try await c.settingsChoices(computer: "Studio", list: "models")
-        XCTAssertEqual(choices.map(\.title), ["M1"])
+        XCTAssertEqual(choices.choices.map(\.title), ["M1"])
+        XCTAssertTrue(choices.more)
         let updated = try await c.settingsSet(computer: "Studio", id: "ui.appearance", value: .text("light"), confirmed: false)
         XCTAssertEqual(updated.value, .text("light"))
         XCTAssertEqual(conn.settingsSetCalls.count, 1)

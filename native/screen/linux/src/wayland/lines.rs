@@ -2,14 +2,14 @@
 //! 200 UTF-16 units: the engine drops a longer notice, never clips it. Provisional words; the product's final ones come from its owner.
 
 /// While the desktop's own dialog waits for someone at the computer (a `waiting` event during `start`).
-pub const WAITING: &str = "waiting for someone at the computer to allow it";
+pub const WAITING: &str = "waiting for someone at the environment to allow it";
 /// The person at the computer pressed the dialog's cancel (the portal's response 1).
 pub const DECLINED: &str = "declined at the computer";
 /// The portal ended the request itself (response 2): no picture was shared.
 pub const FAILED_TO_START: &str = "the desktop couldn't start sharing its screen";
 /// The desktop closed the session while it was being watched (its own stop button, or the session ended).
 pub const CLOSED: &str = "the desktop stopped sharing its screen";
-/// A desktop with no RemoteDesktop portal (wlroots: Sway, Hyprland): watching only. Said on the control stream at the first input.
+/// A desktop with no RemoteDesktop portal (wlroots: Sway, Hyprland): watching only. Said as the watch starts.
 pub const NO_CONTROL: &str = "control isn't offered on this desktop";
 /// No libpipewire-0.3 on the system.
 pub const NO_PIPEWIRE: &str = "this desktop has no PipeWire, so it can't be watched";
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn the_brief_s_words() {
-        assert_eq!(WAITING, "waiting for someone at the computer to allow it");
+        assert_eq!(WAITING, "waiting for someone at the environment to allow it");
         assert_eq!(DECLINED, "declined at the computer");
         assert_eq!(NO_CONTROL, "control isn't offered on this desktop");
         assert_eq!(NO_PIPEWIRE, "this desktop has no PipeWire, so it can't be watched");

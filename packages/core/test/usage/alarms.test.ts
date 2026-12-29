@@ -2,6 +2,7 @@
 // firing rule (met, not met, stale, measured before the alarm, not installed, tracking off), one-shot and single-flight
 // firing, the background beats (the 30-min one and each alarmed plan's fast one), the env switch, and the
 // notification on a real daemon — FAKE executables and temp dirs only.
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -65,6 +66,22 @@ describe("the usage_alarms table (schema 5)", () => {
     expect(db.hourly(0, at + 1, ["codex"])[0]).toMatchObject({ records: 1 });
     expect(db.alarms()).toEqual([]);
     db.close();
+  });
+
+  test("an update of several steps whose second one fails leaves usage.db as it was, for the MOSS from before it", () => {
+    const path = join(tempDir("migrate-half"), "usage", "usage.db");
+    const old = new UsageDb(path);
+    // A schema-1 file in which step 3 finds its column taken: step 2 goes through, step 3 can't.
+    old.db.run("DROP TABLE probe_latches");
+    old.db.run("PRAGMA user_version = 1");
+    old.close();
+    const whole = () => {
+      const db = new Database(path, { readonly: true });
+      try { return [db.query("PRAGMA user_version").get(), db.query("SELECT name, sql FROM sqlite_master ORDER BY name").all()]; } finally { db.close(); }
+    };
+    const before = whole();
+    expect(() => new UsageDb(path)).toThrow("duplicate column");
+    expect(whole()).toEqual(before);
   });
 
   test("add, list (oldest first), the same window and threshold once, remove — true only for the call that removed it", () => {

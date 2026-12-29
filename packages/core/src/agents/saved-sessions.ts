@@ -209,7 +209,7 @@ class FileSessions {
       if (seen.size >= BEGUN_MAX) throw refuse(`This session goes back through too many others of ${this.name}.`);
       seen.add(id);
       const before = (await this.#find(home, named(decl.begunFrom!.file, id))).filter((p) => !files.some((f) => f.path === p));
-      if (before.length === 0 && !files.some((f) => named(decl.begunFrom!.file, id).test(basename(f.path)))) throw refuse(`This session began from another one of ${this.name}, whose record isn't on this computer any more.`);
+      if (before.length === 0 && !files.some((f) => named(decl.begunFrom!.file, id).test(basename(f.path)))) throw refuse(`This session began from another one of ${this.name}, whose record isn't on this environment any more.`);
       for (const p of before) { await add(p, home); left.push(p); }
     }
     return files;

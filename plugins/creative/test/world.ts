@@ -7,6 +7,7 @@ import { FigEditor, PdfEditor, PhotoEditor, VectorEditor, type BaseEditor } from
 import { Frames } from "../host/frames";
 import { heldBy, servePanel } from "../host/index";
 import { Photo, type Runner } from "../host/photo";
+import { KeptCopies } from "../../office/host/kept-store";
 import { runTool, type ToolDeps } from "../host/tools";
 import { appById, type AppId, type CreativeApp } from "../shared/apps";
 
@@ -64,8 +65,8 @@ export class FakeVector extends FakeBase {
   files = new Map<string, Uint8Array>();
   /** What `file.close` needs of a document with unsaved work: a parameter that says so (`force`), or never. */
   closeNeeds: "force" | "never" = "force";
-  /** An editor whose `document.setSaved` doesn't clear the unsaved flag. */
-  setSavedWorks = true;
+  /** An editor whose Save as doesn't clear the unsaved flag. */
+  saveClears = true;
   /** The bytes `file.saveAs` reports against what it stores (a mismatch). */
   lieAboutBytes = false;
   askForOptions = false;
@@ -87,16 +88,19 @@ export class FakeVector extends FakeBase {
         return { closed: true };
       }
       if (command === "file.save") return { pending: "saveOptions" };
-      if (command === "file.saveAs") {
+      if (command === "file.saveAs" || command === "file.saveCopy") {
         const d = this.shown;
         if (d === undefined) throw new Error("no document open");
         if (this.askForOptions) return { pending: "saveOptions" };
         const bytes = svgFile(d.content);
         this.files.set(String(params.path), bytes);
+        // The document is that file from now on, and saved; a copy leaves it the one it was.
+        if (command === "file.saveAs" && this.saveClears) d.dirty = false;
         return { bytes: this.lieAboutBytes ? bytes.length + 5 : bytes.length, format: "svg", path: params.path, warnings: ["SVG keeps the artwork"] };
       }
       if (command === "document.setSaved") {
-        if (this.setSavedWorks && this.shown !== undefined) this.shown.dirty = false;
+        if (typeof params.saved !== "boolean") throw new Error("document.setSaved: missing `saved`: true or false");
+        if (this.shown !== undefined) this.shown.dirty = !params.saved;
         return {};
       }
       if (command === "shape.rectangle") {
@@ -455,6 +459,9 @@ export interface World {
   craft: FakeVector | FakePdf | FakeFig | FakePhoto;
   fs: ReturnType<typeof disk>;
   frames: Frames;
+  streams: ReturnType<typeof fakeStreams>;
+  /** The hands are off the document for a while: its copy is made. */
+  rest(): Promise<void>;
   /** `late`: the press came too late for MOSS's picker. */
   picks: { late?: boolean; save?: FilePickResult; open?: { name: string; token: string; size: number } };
   /** One call of a bot; `session`: the session it comes from (the panel's own is s1). */
@@ -462,12 +469,13 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number; largeBytes?: number; /** The Photo tools' program, and where its copies live. */ program?: Runner; tmpRoot?: string } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number; largeBytes?: number; /** Another page of a world that is there: its engine half goes on. */ of?: World; tab?: string; /** The Photo tools' program, and where its copies live. */ program?: Runner; tmpRoot?: string } = {}): Promise<World> {
   const app = appById(appId)!;
-  const streams = fakeStreams();
-  const fs = disk(files);
-  const frames = new Frames();
-  acceptChannels({ streams: streams.host }, "creative", (ch, meta) => {
+  const streams = o.of?.streams ?? fakeStreams();
+  const fs = o.of?.fs ?? disk(files);
+  const frames = o.of?.frames ?? new Frames();
+  const copies = new KeptCopies(undefined), clock = { skew: 0 };
+  if (o.of === undefined) acceptChannels({ streams: streams.host }, "creative", (ch, meta) => {
     if (o.keepReplyMs !== undefined) {
       // A host that answers the panel's "keep" slowly.
       const on = ch.on.bind(ch);
@@ -475,7 +483,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
         on((msg: unknown, bytes: Uint8Array | undefined, reply: ((m: unknown) => Promise<void>) | undefined) =>
           h(msg, bytes, (msg as { op?: string }).op === "keep" && reply !== undefined ? async (m: unknown) => { await new Promise((r) => setTimeout(r, o.keepReplyMs)); await reply(m); } : reply));
     }
-    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
+    if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, undefined, undefined, copies);
   });
   const picks: World["picks"] = {};
   const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, eventMs: o.eventMs ?? 150, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
@@ -495,7 +503,8 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     streams: streams.frame(),
     files: fakeSdkFiles({ stat: fs.stat, readBytes: fs.readBytes, writeBegin: fs.writeBegin, writePiece: (...a) => fs.writePiece(...a), writeEnd: fs.writeEnd, pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, ...(o.largeBytes !== undefined ? { largeBytes: o.largeBytes } : {}) });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, now: () => Date.now() + clock.skew, ...(o.largeBytes !== undefined ? { largeBytes: o.largeBytes } : {}) });
+  if (o.tab !== undefined) ctl.setPlace(o.tab, false);
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
@@ -509,5 +518,6 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     const r = await runTool({ ...deps, ...(session !== undefined ? { caller: async () => session } : {}) }, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
   };
-  return { app, ctl, editor, craft, fs, frames, picks, tool };
+  const rest = async () => { clock.skew += 30_000; for (let i = 0; i < 400 && ctl.view.copied !== "current"; i++) await new Promise((r) => setTimeout(r, 10)); if (ctl.view.copied !== "current") throw new Error("no copy was made"); };
+  return { app, ctl, editor, craft, fs, frames, picks, tool, streams, rest };
 }

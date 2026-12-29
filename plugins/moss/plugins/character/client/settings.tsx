@@ -1,7 +1,7 @@
 // The avatar plugin's Settings section (`settings.section`): the figures the installed packs offer (and the person's own
 // models it keeps), one picked at a time, and whether it also shows on the screen. Each is this plugin's own setting,
 // changed by the person's press here (`settings.set`).
-import { HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useId, useState } from "react";
 import { ownModelsOf, useFigure, useSetting } from "./choice";
 import { S } from "./strings";
@@ -24,11 +24,11 @@ export function FigureSettings() {
     const grant = r !== undefined && "grants" in r ? r.grants[0] : undefined;
     if (grant === undefined) return;
     setSaid(S.adding);
-    const answer = await api.host.call<{ model?: { name: string }; refused?: string }>("importModel", { token: grant.token, name: grant.name }, { timeoutMs: 120_000 }).catch((e: unknown): { model?: { name: string }; refused?: string } => ({ refused: e instanceof Error ? e.message : String(e) }));
+    const answer = await api.host.call<{ model?: { name: string }; refused?: string }>("importModel", { token: grant.token, name: grant.name }, { timeoutMs: 120_000 }).catch((e: unknown): { model?: { name: string }; refused?: string } => ({ refused: errorWords(e) }));
     setSaid(answer.model !== undefined ? S.added(answer.model.name) : answer.refused);
   };
   const remove = async (file: string) => {
-    const answer = await api.host.call<{ removed?: true; refused?: string }>("removeModel", { file }).catch((e: unknown) => ({ refused: e instanceof Error ? e.message : String(e) }));
+    const answer = await api.host.call<{ removed?: true; refused?: string }>("removeModel", { file }).catch((e: unknown) => ({ refused: errorWords(e) }));
     setSaid(answer.refused);
   };
   return (

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Our own line icons for a session on the tab bar, using the same grid and stroke as the controls. The ordered file is
+// The project picker’s line icons, using the same grid and stroke as the controls. The ordered file is
 // `packages/plugin-sdk/src/ui/session-icons/session-icons.json`; the kit holds a byte-for-byte copy (a test checks it), and
 // every client draws from it.
 
@@ -38,7 +38,7 @@ public enum SessionIcons {
         guard !all.isEmpty else { return "terminal" }
         return all[Int(fnv1a32(session) % UInt32(all.count))].id
     }
-    /// What a session draws: its own icon when the set has it, else the default pick (an id the set doesn't know falls back).
+    /// Compatibility with older clients. Session tabs use BarItem.tabAgent.
     public static func shown(icon: String?, session: String) -> String {
         if let icon, isKnown(icon) { return icon }
         return defaultID(for: session)

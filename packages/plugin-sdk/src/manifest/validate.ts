@@ -1581,8 +1581,8 @@ export const PILL_TARGET_OK_LINE = "It can be picked as a target in the Dispatch
 
 export const HOST_START_OK_LINES = {
   each: "It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on.",
-  main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main computer.",
-  chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on.",
+  main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main environment.",
+  chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the environment you add it on.",
 } as const;
 
 /** What a plugin tree runs without being asked, for its OK (§5.2, §7): the routine triggers it adds (a routine that

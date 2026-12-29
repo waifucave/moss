@@ -4,33 +4,20 @@
 // round trip (I/O via an injected `door` when the daemon answers, the adapter directly otherwise),
 // returning a plain outcome object main.ts renders and exits on.
 //
-// DOOR VS. ADAPTER: `moss plugin install <p>[@<m>] [--scope ...]` "goes through the daemon when
-// it is live, and the SDK adapter otherwise" (this task's own brief) — every route below takes an
-// optional `PluginDoor`; when absent, it builds a `PluginManagerOptions` straight off the adapter
-// and calls the SAME Contract B functions the daemon's own RPC handlers call
-// (`ipc/server.ts`'s `pluginManagerOptionsFor`, mirrored here so the two paths can never disagree
-// on where `user`/`project`/`local` write).
-//
-// "install from a folder" (spec §5.2, `plugins/lifecycle.ts`'s own header: "install means
-// addMarketplace + installPlugin"): a bare filesystem path (no `@marketplace`) is registered as a
-// directory marketplace and its one plugin installed, in one CLI command — over the adapter
-// directly when there's no daemon (`installPluginFromDirectory`), or via TWO door calls
-// (`pluginMarketplaceAdd` then `pluginInstall`) when there is one: the daemon has no "read this
-// marketplace's manifest before it's registered" RPC, and does not need one — `readMarketplaceNames`
-// below runs on the CLI's OWN filesystem, the same machine the folder lives on, whether or not a
-// daemon answers the RPC that finishes the job.
+// Only the engine can show an install card. A local folder is read here to find its single
+// plugin, then registered as a marketplace and installed over the same door as a named spec.
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import {
   directoryMarketplacePluginNames,
-  installPluginFromDirectory,
   PluginManagerError,
-  addMarketplace, installPlugin, listMarketplaces, listPlugins, removeMarketplace,
+  addMarketplace, listMarketplaces, listPlugins, removeMarketplace,
   setPluginEnabledScoped, uninstallPlugin, updateMarketplace, updatePlugin,
   sdkPluginsRoot, sdkSettingsPath, localScopeKeyFor, projectScopeRootFor,
   type PluginManagerOptions, type PluginManagerScope,
   type MarketplaceInfo, type InstalledPlugin, type PluginListing,
 } from "@waifucave/moss-core";
+import { t } from "./words";
 
 export type PluginScope = PluginManagerScope; // "user" | "project" | "local"
 
@@ -51,7 +38,7 @@ export interface PluginDoor {
 export interface PluginRouteDeps {
   cwd: string;
   mossHome: string;
-  /** `undefined` when no daemon answered — every route falls back to a direct, in-process call
+  /** `undefined` when no daemon answered — every route except installation falls back to a direct, in-process call
    *  through the adapter, the SAME Contract B functions the daemon's own RPC handlers call. */
   door?: PluginDoor;
 }
@@ -66,7 +53,7 @@ export type PluginScopeResolution = { kind: "ok"; scope: PluginScope } | { kind:
 export function ensurePluginScope(raw?: string): PluginScopeResolution {
   if (!raw) return { kind: "ok", scope: "user" };
   if (raw === "user" || raw === "project" || raw === "local") return { kind: "ok", scope: raw };
-  return { kind: "invalid", message: `invalid scope: ${raw}. Must be one of: user, project, local` };
+  return { kind: "invalid", message: t("cli.claude.scope", { scope: raw }) };
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -79,7 +66,7 @@ export function pluginManagerOptionsFor(mossHome: string, cwd: string | undefine
     pluginsRoot: sdkPluginsRoot(mossHome),
     settingsPathFor: (scope) => {
       if (scope === "user") return sdkSettingsPath(mossHome);
-      if (!cwd) throw new PluginManagerError(`plugin scope "${scope}" requires a working folder — run this from inside one`);
+      if (!cwd) throw new PluginManagerError(t("cli.claude.scopeFolder", { scope }));
       // R.3 I-2 + residual: both project-named scopes are keyed where the run home reads them — the cwd's
       // own git top (a linked worktree's own), `localScopeKeyFor` / `projectScopeRootFor`, as the daemon does.
       if (scope === "local") return resolve(localScopeKeyFor(cwd), ".moss", "settings.local.json");
@@ -88,9 +75,7 @@ export function pluginManagerOptionsFor(mossHome: string, cwd: string | undefine
   };
 }
 
-/** A directory marketplace's own plugin names, read straight off the CLI's local filesystem
- *  (`directoryMarketplacePluginNames`, `@waifucave/moss-core`) — used by BOTH the no-daemon and
- *  daemon "install from a folder" paths, so a bare-path install always resolves the same plugin. */
+/** Read a directory marketplace before registering it. */
 function readMarketplacePluginNames(dir: string): string[] | { error: string } {
   try {
     return directoryMarketplacePluginNames(dir);
@@ -122,31 +107,27 @@ export async function runPluginInstallRoute(deps: PluginRouteDeps, specOrPath: s
   const scopeResult = ensurePluginScope(scopeRaw);
   if (scopeResult.kind !== "ok") return { ok: false, message: scopeResult.message };
   const { scope } = scopeResult;
-  const via = deps.door ? "daemon" as const : "local" as const;
+  const via = "daemon" as const;
+  const unavailable = { ok: false as const, message: Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+    ? "MOSS を開いて、インストールを承認してください。" : "Open MOSS to approve the installation." };
 
   try {
     if (looksLikeDirectory(specOrPath)) {
       const dir = isAbsolute(specOrPath) ? specOrPath : resolve(specOrPath);
-      if (!deps.door) {
-        const plugin = await installPluginFromDirectory(pluginManagerOptionsFor(deps.mossHome, cwd), dir, scope);
-        return { ok: true, plugin, via };
-      }
       const names = readMarketplacePluginNames(dir);
       if (!Array.isArray(names)) return { ok: false, message: names.error };
       if (names.length !== 1) {
         return { ok: false, message: `${dir}: this folder lists ${names.length} plugin(s) — add it as a marketplace first (moss plugin claude marketplace add ${dir}) and install "<plugin>@<marketplace>" explicitly` };
       }
+      if (!deps.door) return unavailable;
       const mktRes = await deps.door.pluginMarketplaceAdd(dir);
       const spec = `${names[0]}@${mktRes.marketplace.name}`;
       const installRes = await deps.door.pluginInstall(spec, scope, cwd);
       return { ok: true, plugin: installRes.plugin, via };
     }
-    if (deps.door) {
-      const res = await deps.door.pluginInstall(specOrPath, scope, cwd);
-      return { ok: true, plugin: res.plugin, via };
-    }
-    const res = await installPlugin(pluginManagerOptionsFor(deps.mossHome, cwd), specOrPath, scope);
-    return { ok: true, plugin: res, via };
+    if (!deps.door) return unavailable;
+    const res = await deps.door.pluginInstall(specOrPath, scope, cwd);
+    return { ok: true, plugin: res.plugin, via };
   } catch (err) {
     return { ok: false, message: (err as Error).message };
   }
@@ -239,7 +220,7 @@ export type PluginMarketplaceRemoveOutcome = { ok: true; name: string } | { ok: 
  *  here and in the engine alike: that there is none is what a person is told. */
 async function marketplaceFailure(deps: PluginRouteDeps, err: unknown, name?: string): Promise<string> {
   const known = await runPluginMarketplaceListRoute(deps);
-  if (known.ok && known.marketplaces.length === 0) return `${name === undefined ? "no marketplace" : `no marketplace is named "${name}": none`} is added yet (moss plugin claude marketplace add <source>)`;
+  if (known.ok && known.marketplaces.length === 0) return name === undefined ? t("cli.claude.marketNoneYet") : t("cli.claude.marketNoneNamed", { name });
   return (err as Error).message;
 }
 
@@ -299,51 +280,51 @@ function scopeLabel(scope: PluginScope): string {
 export function renderPluginInstallOutcome(outcome: PluginInstallOutcome): string {
   if (!outcome.ok) return outcome.message;
   const versionNote = outcome.plugin.version ? ` v${outcome.plugin.version}` : "";
-  return `installed ${outcome.plugin.id}${versionNote} at ${scopeLabel(outcome.plugin.scope)} — ${outcome.plugin.installPath}`;
+  return t("cli.claude.installed", { id: `${outcome.plugin.id}${versionNote}`, scope: scopeLabel(outcome.plugin.scope), path: outcome.plugin.installPath });
 }
 
 export function renderPluginUninstallOutcome(outcome: PluginUninstallOutcome): string {
   if (!outcome.ok) return outcome.message;
-  return `uninstalled ${outcome.spec} (${scopeLabel(outcome.scope)})`;
+  return t("cli.claude.uninstalled", { id: outcome.spec, scope: scopeLabel(outcome.scope) });
 }
 
 export function renderPluginSetEnabledOutcome(outcome: PluginSetEnabledOutcome): string {
   if (!outcome.ok) return outcome.message;
-  return `${outcome.spec} ${outcome.enabled ? "enabled" : "disabled"} (${scopeLabel(outcome.scope)})`;
+  return t(outcome.enabled ? "cli.claude.enabled" : "cli.claude.disabled", { id: outcome.spec, scope: scopeLabel(outcome.scope) });
 }
 
 export function renderPluginUpdateOutcome(outcome: PluginUpdateOutcome): string {
   if (!outcome.ok) return outcome.message;
   const versionNote = outcome.plugin.version ? ` v${outcome.plugin.version}` : "";
-  return `updated ${outcome.plugin.id}${versionNote}`;
+  return t("cli.claude.updated", { id: `${outcome.plugin.id}${versionNote}` });
 }
 
 export function renderPluginListOutcome(outcome: PluginListOutcome): string {
   if (!outcome.ok) return outcome.message;
-  if (outcome.plugins.length === 0) return "no plugins installed";
+  if (outcome.plugins.length === 0) return t("cli.claude.none");
   return outcome.plugins
-    .map((p) => `${p.id}@${p.marketplace}${p.version ? ` v${p.version}` : ""}  ${scopeLabel(p.scope)}  ${p.enabled ? "enabled" : "disabled"}`)
+    .map((p) => `${p.id}@${p.marketplace}${p.version ? ` v${p.version}` : ""}  ${scopeLabel(p.scope)}  ${t(p.enabled ? "cli.routines.on" : "cli.routines.off")}`)
     .join("\n");
 }
 
 export function renderPluginMarketplaceAddOutcome(outcome: PluginMarketplaceAddOutcome): string {
   if (!outcome.ok) return outcome.message;
-  return `added marketplace "${outcome.marketplace.name}" (${outcome.marketplace.kind}, ${outcome.marketplace.source})`;
+  return t("cli.claude.marketAdded", { name: outcome.marketplace.name, kind: outcome.marketplace.kind, source: outcome.marketplace.source });
 }
 
 export function renderPluginMarketplaceRemoveOutcome(outcome: PluginMarketplaceRemoveOutcome): string {
   if (!outcome.ok) return outcome.message;
-  return `removed marketplace "${outcome.name}"`;
+  return t("cli.claude.marketRemoved", { name: outcome.name });
 }
 
 export function renderPluginMarketplaceListOutcome(outcome: PluginMarketplaceListOutcome): string {
   if (!outcome.ok) return outcome.message;
-  if (outcome.marketplaces.length === 0) return "no marketplaces registered";
+  if (outcome.marketplaces.length === 0) return t("cli.claude.marketNone");
   return outcome.marketplaces.map((m) => `${m.name}  ${m.kind}  ${m.source}`).join("\n");
 }
 
 export function renderPluginMarketplaceUpdateOutcome(outcome: PluginMarketplaceUpdateOutcome): string {
-  return outcome.ok ? "marketplace(s) updated" : outcome.message;
+  return outcome.ok ? t("cli.claude.marketUpdated") : outcome.message;
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // the panel; what rests on it further down (the bar, the bubble, the cards) the editor draws itself, with the same
 // measures (vendor/craft/quiet/moss_quiet.rs). The Office and Media panels use this file too, at bundle time.
 import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { inWords } from "../../office/client/said";
 import { stemOf } from "../shared/rename";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
@@ -170,7 +171,7 @@ export function QuietTop(p: QuietTopProps) {
       {open === "steps" && steps !== undefined ? <Steps names={listed} opener={undoing} close={() => setOpen(undefined)} undo={(n) => { setUndone((u) => u + n); void steps.undo(n); }} /> : null}
       {open === "share" && share !== undefined ? <Menu label={editorText("moss.kit.editor.share")} end groups={[share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
-        <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy === undefined ? undefined : p.held === true ? "held" : true}>{p.busy ?? p.note?.text}</p>
+        <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy === undefined ? undefined : p.held === true ? "held" : true}>{inWords(p.busy ?? p.note?.text ?? "")}</p>
       ) : null}
     </header>
   );

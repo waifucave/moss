@@ -93,6 +93,7 @@ import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
 import { removeRunFolder, windowsProcessesUnder } from "./run-folder";
+import { betaPersonName, personName, shellWord } from "./person";
 import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
@@ -138,13 +139,13 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_WAITING_STEP, creativeLibraryWaitingStep, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { OFFICE_KEPT_STEP, officeKeptStep, OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
+import { CREATIVE_KEPT_STEP, creativeKeptStep, CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_WAITING_STEP, creativeLibraryWaitingStep, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
-import { MEDIA_KEY_STEP, mediaKeyStep, MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
+import { MEDIA_KEPT_STEP, mediaKeptStep, MEDIA_KEY_STEP, mediaKeyStep, MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, previewHardwareUnit } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
@@ -489,9 +490,13 @@ if (keepLogs !== undefined) { try { mkdirSync(keepLogs, { recursive: true }); wr
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
 // The MOSS home is `.moss` in the user home, as on the owner's Mac (the product's own default): a sibling folder hid
 // what the folder rules do with a home inside the user's (lane G's Browser screenshot into the bot's scratch).
-const userHome = kept_?.user ?? join(root, "user");
+// The folder is called as a person's account is (person.ts).
+const person = personName();
+const userHome = kept_?.user ?? join(root, person);
 const home = kept_?.home ?? join(userHome, ".moss");
 const logs = join(root, "logs");
+/** The run's temp folder; on Windows it is among the person's own folders, as theirs is. */
+const runTmp = process.platform === "win32" && kept_ === undefined ? join(userHome, "AppData", "Local", "Temp") : join(root, "tmp");
 /** The run's fake plugin index and npm registry: what it publishes (fake-exa.ts pluginWorldResponse). */
 const pluginWorld = join(root, "plugin-world");
 // The copy's upgrade starts on a keychain file and service of its own: the old run's keys stay with the old install
@@ -651,7 +656,7 @@ function windowsEnv(): Record<string, string> {
   const keep = ["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "COMPUTERNAME", "USERNAME"];
   const out: Record<string, string> = {};
   for (const k of keep) if (process.env[k] !== undefined) out[k] = process.env[k]!;
-  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp") };
+  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: runTmp, TMP: runTmp };
 }
 
 /** For an app whose own window a row presses in and pictures: on CI's Linux, which alone sets this (ci.yml), it really shows that window on the virtual display when it
@@ -664,7 +669,7 @@ function baseEnv(): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
     HOME: userHome,
-    TMPDIR: join(root, "tmp"),
+    TMPDIR: runTmp,
     LANG: "en_US.UTF-8",
     MOSS_HOME: home,
     // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
@@ -705,7 +710,7 @@ function baseEnv(): Record<string, string> {
     ...(tabFlashAlone ? { MOSS_TEST_SLEEP_AFTER_MS: String(TAB_FLASH_SLEEP_MS) } : {}),
   };
 }
-mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
+mkdirSync(runTmp, { recursive: true, mode: 0o700 });
 
 let watchWindowsThread: ReturnType<typeof windowsThreadWatch> | undefined;
 
@@ -3321,7 +3326,7 @@ async function main(): Promise<void> {
       const elsewhere = await install({ from: "folder", path: writeElsewhere(src, here) }, { on: false });
       const off = await until(`${elsewhere.id} off with why`, 30_000, async () => { const p = await stateOf(elsewhere.id); return p?.state === "off" ? p : undefined; }).catch((err: unknown) => { wrong.push(why(err)); return undefined; });
       if (off !== undefined) {
-        if (!(off.reason ?? "").includes("Not for this computer")) wrong.push(`${elsewhere.id} is off, but its reason is ${JSON.stringify(off.reason)}`);
+        if (!(off.reason ?? "").includes("Not for this environment")) wrong.push(`${elsewhere.id} is off, but its reason is ${JSON.stringify(off.reason)}`);
         else done.push(`1.21 platforms without ${here}: installed behind its card, off ("${(off.reason ?? "").slice(0, 80)}")`);
       }
 
@@ -4809,7 +4814,7 @@ async function computersRun(): Promise<void> {
   const linkOf = (name: string, port: string): Record<string, string> => packaged === undefined
     ? { MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_PORT: port }
     : { MOSS_TEST_COMPUTER_NAME: name, MOSS_TEST_LINK_PORT: port };
-  const betaUser = join(root, "beta-user");
+  const betaUser = join(root, betaPersonName(person));
   const betaHome = join(betaUser, ".moss");
   // While this file holds a number, Beta waits that many ms before answering each tree call (the slow-holder row).
   const betaSlowFile = join(root, "beta-slow-ms");
@@ -5256,7 +5261,7 @@ async function computersRun(): Promise<void> {
       // Windows: Git Bash's `pwd` names a folder in its own form (the command's temp folder is its `/tmp`); `pwd -W` names
       // it as Windows does (D:/a/…), compared without regard to slashes or case.
       const win = process.platform === "win32";
-      const r = await callOn("Bash", { command: `cd '${own}' && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
+      const r = await callOn("Bash", { command: `cd ${shellWord(own!)} && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
       const norm = (x: string) => (win ? x.replace(/\//g, "\\").toLowerCase() : x);
       if (r === undefined || r.isError || !norm(r.text).includes(norm(realpathSync.native(own!)))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
     };
@@ -6230,7 +6235,7 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
       // before Beta is asked to stop, so the watch must cover that failure too.
-      const diskWatch = startDiskWatch(join(root, "tmp"));
+      const diskWatch = startDiskWatch(runTmp);
       let diskDone = false;
       const diskSaid = async (): Promise<string> => {
         diskDone = true;
@@ -7301,6 +7306,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_KEY_STEP, () => officeKeyStep(ctx)],
     [OFFICE_LIBRARY_STEP, () => officeLibraryStep(ctx)],
     [OFFICE_LIBRARY_NAME_STEP, () => officeLibraryNameStep(ctx)],
+    [OFFICE_KEPT_STEP, () => officeKeptStep(ctx)],
     [OFFICE_NAME_STEP, () => officeNameStep(ctx)],
     // The Creative plugin: its PDF and Vector panels (the engine's downloads on the runner), the save rules, the preview, the close question.
     [CREATIVE_PDF_STEP, () => creativePdfStep(ctx)],
@@ -7348,6 +7354,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [MEDIA_MOTION_RENDER_STEP, () => mediaMotionRenderStep(ctx)],
     [MEDIA_MOTION_DISCARD_STEP, () => mediaMotionDiscardStep(ctx)],
     [MEDIA_KEY_STEP, () => mediaKeyStep(ctx)],
+    [MEDIA_KEPT_STEP, () => mediaKeptStep(ctx)],
     // MOSS Editor: opened with the server the build ships (no fetch), a file edited and saved; the server's folder unchanged.
     [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
@@ -7365,6 +7372,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_LIBRARY_WAITING_STEP, () => creativeLibraryWaitingStep(ctx)],
     [CREATIVE_LIBRARY_RESTART_STEP, () => creativeLibraryRestartStep(ctx)],
     [CREATIVE_LIBRARY_BROKEN_STEP, () => creativeLibraryBrokenStep(ctx)],
+    [CREATIVE_KEPT_STEP, () => creativeKeptStep(ctx)],
     // The device preview plugin against the real tool (a CI runner's own job): its OK card, then the engine's fetch of the tool.
     [PREVIEW_CARD_STEP, () => previewCardStep(ctx)],
     [PREVIEW_DOWNLOAD_STEP, () => previewDownloadStep(ctx)],

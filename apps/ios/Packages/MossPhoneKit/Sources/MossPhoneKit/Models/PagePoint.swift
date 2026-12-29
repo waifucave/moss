@@ -14,8 +14,8 @@ public struct PagePart: Equatable, Sendable {
         let kind = phoneText(kinds[part.kind] ?? "Part")
         return part.name.isEmpty ? kind : kind + " “\(Sealed.visible(part.name))”"
     }
-    private static let kinds = Dictionary(uniqueKeysWithValues: ["Link", "Button", "Field", "Menu", "Picture", "Video", "Heading", "Text", "Label", "Item", "List", "Table", "Row",
-        "Cell", "Navigation", "Form", "Header", "Footer", "Section", "Tab", "Dialog", "Checkbox", "Switch"].map { ($0.lowercased(), $0) })
+    private static let kinds = Dictionary(["Link", "Button", "Field", "Menu", "Picture", "Video", "Heading", "Text", "Label", "Item", "List", "Table", "Row",
+        "Cell", "Navigation", "Form", "Header", "Footer", "Section", "Tab", "Dialog", "Checkbox", "Switch"].map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
 }
 
 /// What a chosen part or area says, and where in the page it stands.

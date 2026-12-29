@@ -516,8 +516,9 @@ class CoreEngineClient(
                     scope.launch { learnEnvironments() }
                 }
                 if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
-                    if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
-                    if (feedback.activity(it, live = true)) events.tryEmit(EngineEvent.AnswerFinished)
+                    val finished = feedback.activity(it, live = true)
+                    events.tryEmit(EngineEvent.Activity(it, activityKind))
+                    if (finished) events.tryEmit(EngineEvent.AnswerFinished)
                 }
             }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
@@ -563,7 +564,7 @@ class CoreEngineClient(
             val rows = calls.botActivity(activityKind)
             if (generation == activeGeneration) rows.forEach {
                 feedback.activity(it, live = false)
-                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+                events.tryEmit(EngineEvent.Activity(it, activityKind))
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
@@ -1236,6 +1237,7 @@ class CoreEngineClient(
     override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
     override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
     override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
+    override fun sessionActivity(): List<BotActivity> = if (app == PhoneApp.code) feedback.snapshot() else emptyList()
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
@@ -1275,10 +1277,10 @@ class CoreEngineClient(
         settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
     }
 
-    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> = io {
+    override suspend fun settingsChoices(computer: String, list: String): SettingChoices = io {
         val conn = c()
         if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
-        settingsMapped { conn.settingsChoices(computer, list).map(Typed::settingChoice) }
+        settingsMapped { conn.settingsChoices(computer, list).let { SettingChoices(it.choices.map(Typed::settingChoice), it.more) } }
     }
 
     override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry = io {
@@ -1391,13 +1393,20 @@ class CoreEngineClient(
             page(read(), if (before == null) read else null)
         }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+    private suspend fun sending(call: suspend () -> Unit) = io {
+        try { call() } catch (e: CoreException.Rpc) {
+            if (e.computersWords == EnvironmentRefused.ARCHIVED_SESSION) throw EnvironmentRefused(e.computersWords)
+            throw e
+        }
+    }
+
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = sending {
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry
         // after a timeout (which doesn't mean the computer didn't get it) is never a second message.
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = io {
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = sending {
         if (replyTo == null) send(session, text, clientMessageId, images, files)
         else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
     }
@@ -1411,7 +1420,7 @@ class CoreEngineClient(
         MessagePage(p.session, p.items.mapNotNull { message(it) }, p.hasMore)
     }
 
-    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = sending {
         c().sendWaitingMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 

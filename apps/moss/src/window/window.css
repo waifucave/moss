@@ -536,7 +536,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .reply-files__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 /* File cards that stand together are all as wide as the widest of them, one under the other. */
 .reply-files__row:not(:has(> .reply-files__picture)) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: fit-content; max-width: 100%; align-items: stretch; }
-.reply-files__picture { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
+.reply-files__download { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--bot-text); background: var(--bot-bg); pointer-events: none; }
+.reply-files__picture { position: relative; display: block; padding: 0; border: 0; background: none; cursor: pointer; }
 .reply-files__img { display: block; max-width: 320px; max-height: 240px; border-radius: 12px; border: 1px solid var(--line); }
 .reply-files__chip { font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .reply-files__chip[data-gone] { opacity: .55; cursor: default; }
@@ -1270,9 +1271,10 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .file-page .side__sheet[data-player] audio { width: min(480px, 100%); }
 /* Even a tiny clip needs room for the play and seek controls. */
 .library-page video.cl-library__whole, .file-page .side__sheet[data-player] video { min-width: min(360px, 100%); }
-/* Open and Show in folder, at the page's upper right corner. */
+/* Source (a page's), Open and Show in folder, at the page's upper right corner. */
 .file-page__does { position: absolute; z-index: 2; top: 14px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 240px; }
 .file-page__does > .round-button { width: 36px; height: 36px; }
+.file-page__does > .round-button[aria-pressed="true"] { background-image: linear-gradient(color-mix(in srgb, var(--text) 14%, transparent) 0 0); }
 .file-page__does > p { flex: 0 0 100%; margin: 0; padding: 8px 12px; border-radius: 14px; background: var(--bot-bg); font-size: 13px; }
 /* Where a dragged file would go: the bot's face, or the message box of the page. */
 .row[data-drop] .rail-face { scale: 1.16; }

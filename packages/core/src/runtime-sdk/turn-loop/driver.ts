@@ -86,7 +86,9 @@ import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-sett
 import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
-import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { withCardWaits } from "../../approvals/card-waits";
+import { scriptWords } from "../script-words";
+import { coreToolsServer, routedMcpServer, toolUseIdOf, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -434,6 +436,8 @@ export interface BotDriverDeps {
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal: AbortSignal | undefined, ctx: BotSessionContext): Promise<readonly string[] | void>;
+    /** What a plugin that is on still waits for, in words (`registry/waits.ts`), for `Glossary`; `ask` shows the person its sign-in here. */
+    waiting?(ctx: BotSessionContext, pluginId: string, ask: boolean): string | undefined;
     /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
     starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
     /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
@@ -2585,6 +2589,7 @@ export class BotSessionDriver implements SessionDriver {
       told: (change) => this.#textsTold(change),
       loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
       ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
+      ...(this.#d.mcp?.waiting === undefined ? {} : { waiting: (pluginId: string, ask: boolean) => this.#d.mcp!.waiting!(ctx, pluginId, ask) }),
       gone: { ...GONE_TWINS, ...(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS) },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
@@ -2733,7 +2738,7 @@ export class BotSessionDriver implements SessionDriver {
       disallowedTools: [...(base.disallowedTools ?? []), ...(small !== undefined ? [] : GONE_BUILTINS)],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
-      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
+      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, execManualNote: scriptWords(this.#router?.shell, ctx.computer), ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
         hostToolSearch: GLOSSARY_TOOL_NAME,
         toolSearchEnabled: true,
         deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
@@ -2787,7 +2792,9 @@ export class BotSessionDriver implements SessionDriver {
     // The runtime's lock key follows the session's computers from its first call (and again for a runtime opened anew).
     await this.#door?.applyRuntimeHints();
     names.bind(options);
-    const q = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options }));
+    // A script's clock stands still while a card for one of its calls waits, whoever raised it.
+    const forScript = this.#builtExec ? withCardWaits(options, toolUseIdOf, (callId, waits) => { void q.setExecCard?.(callId, waits).catch(() => { /* the runtime ended */ }); }) : options;
+    const q: ReturnType<typeof sdkQuery> = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options: forScript }));
     this.#generation += 1;
     let claimed = 0;
     const projector = createProjector({
@@ -3305,6 +3312,8 @@ export class BotSessionDriver implements SessionDriver {
         // A fresh incarnation repairs damaged tool rounds on opening. Never
         // repeat the failed input, or close a runtime with work still running.
         if (failed.code === "malformed_request") this.#repairHistory = true;
+        // What didn't fit stays in the local model's own conversation, and nothing shortens that: the next turn begins a new one, or it would fail too.
+        if (failed.code === "context_overflow" && this.#d.small !== undefined) this.#smallFull = true;
         t.finish({
           reason: "failed", failure: "error", usage: { ...t.usage }, text: failed.code === "malformed_request" ? failed.message : typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
           said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),

@@ -53,13 +53,18 @@ export function quitQuestion(raw: unknown, strings?: StringTable): QuitQuestion 
 }
 
 /** Keep open during logout prevents the Mac from ending the session. Say so before the person decides. */
-export function unsavedQuitQuestion(titles: readonly string[], source?: string, ends = false, strings?: StringTable): QuitQuestion {
+export function unsavedQuitQuestion(titles: readonly string[], source?: string, ends = false, strings?: StringTable, /** Those of `titles` whose work has its copy: nothing is said to be lost. */ kept: readonly string[] = []): QuitQuestion {
   const t = nativeText(strings);
   if (!titles.length) return noQuestion(t);
-  const shown = [...new Set(titles.filter((title) => title !== ""))];
-  const which = shown.length === 0 ? t("dialog.panel") : shown.length > 2 ? named(shown, 2, t) : together(shown, t);
-  const update = source === "update";
-  const detail = t(update ? "unsaved.update-detail" : "unsaved.quit-detail", { which, count: Math.max(1, shown.length) });
+  const update = source === "update", lost = [...titles];
+  for (const title of kept) if (lost.includes(title)) lost.splice(lost.indexOf(title), 1);
+  const line = (key: "unsaved.update-detail" | "unsaved.quit-detail" | "unsaved.kept-detail", of: readonly string[]): string[] => {
+    if (of.length === 0) return [];
+    const shown = [...new Set(of.filter((title) => title !== ""))];
+    const which = shown.length === 0 ? t("dialog.panel") : shown.length > 2 ? named(shown, 2, t) : together(shown, t);
+    return [t(key, { which, count: Math.max(1, shown.length) })];
+  };
+  const detail = [...line(update ? "unsaved.update-detail" : "unsaved.quit-detail", lost), ...line("unsaved.kept-detail", kept)].join("\n\n");
   return {
     ask: true, message: t(update ? "unsaved.update-title" : "unsaved.quit-title"),
     detail: !update && ends ? detail + "\n\n" + t("unsaved.logout") : detail,
@@ -80,9 +85,9 @@ export function systemEnds(saidAt: number, now: number): boolean {
 /** Whether the app may go on to quit or restart, asking once first when a panel holds unsaved work. `ask` shows the question (a native
  *  dialog, or a test's answer) and answers the button's id. A logout or shutdown, and a quit another process asked for (`launcher`,
  *  `smoke`), never ask: no person is at a card, and a system waiting on one only kills the app. */
-export async function mayLeave(o: { strings?: StringTable; shuttingDown: boolean; source: string; titles: readonly string[]; ends?: boolean; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
+export async function mayLeave(o: { strings?: StringTable; shuttingDown: boolean; source: string; titles: readonly string[]; kept?: readonly string[]; ends?: boolean; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
   if (o.shuttingDown || o.source === "launcher" || o.source === "smoke" || o.source === "signal") return true;
-  const q = unsavedQuitQuestion(o.titles, o.source, o.ends, o.strings);
+  const q = unsavedQuitQuestion(o.titles, o.source, o.ends, o.strings, o.kept);
   if (!q.ask) return true;
   const answer = await o.ask(q);
   o.log?.(`quit (${o.source}): unsaved work in ${o.titles.length} panel(s), ${answer === "cancel" ? "kept open" : "quit anyway"}`);

@@ -43,7 +43,7 @@
 //   `moss-tree:` link, an editor tab) may decode them back into segments.
 import {
   TREE_TRANSFER, callBindingInput, type CallBinding, type Caller, type FileStat, type Level, type SignedCardAnswer, type TreePath, type TurnOrigin,
-  type TreeTransferParams,
+  type TreePatchChange, type TreeTransferParams, type TreeWas,
 } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel } from "./approval-broker";
 import { ContractError, type Unsubscribe } from "./common";
@@ -91,6 +91,7 @@ export type TreeChange =
   | { method: "tree.write"; params: { path: string; data: TreeData; createDirs?: boolean; executable?: boolean } }
   | { method: "tree.remove"; params: { path: string; recursive?: boolean; kind?: "file" | "dir" } }
   | { method: "tree.move"; params: { from: string; to: string; replace?: boolean } }
+  | { method: "tree.patch"; params: { changes: readonly TreePatchChange[] } }
   | { method: "tree.mkdir"; params: { path: string; exact?: boolean } }
   | { method: "tree.writeAt"; params: { path: string; offset: number; data: TreeData } }
   | { method: "tree.create"; params: { path: string; exclusive: boolean; executable?: boolean } }
@@ -168,7 +169,8 @@ export interface Tree {
   stat(path: string, opts: TreeCallOptions & { noFollow?: boolean }): Promise<FileStat | null>;
   /** `noFollow`: as `stat`, in the same call: only a plain file reached without a link is read. */
   read(path: string, opts: TreeCallOptions & { encoding?: "utf8" | "base64"; noFollow?: boolean }): Promise<TreeData>;
-  write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean }): Promise<void>;
+  /** `was`: what the caller saw there when it made the text; a file that is something else at the write is left as it is (`conflict`). */
+  write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean; was?: TreeWas }): Promise<void>;
   list(path: string, opts: TreeCallOptions): Promise<FileStat[]>;
   remove(path: string, opts: TreeCallOptions & { recursive?: boolean }): Promise<void>;
   move(from: string, to: string, opts: TreeCallOptions): Promise<void>;

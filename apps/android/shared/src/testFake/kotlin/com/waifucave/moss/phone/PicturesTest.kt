@@ -304,6 +304,7 @@ val PICTURES = listOf(
     // One a call of its web address starts, and one that has no address yet.
     trigger("-address", "orders", "ember"), trigger("-address-ja", "orders", "ember"), trigger("-address-largest", "orders", "ember"), trigger("-address-none", "door", "ember"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
+    moss("bot-settings-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "hold-face"),
     moss("customize", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "press-name"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
     moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -508,6 +509,7 @@ val PICTURES = listOf(
     code("30-bar-four", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar)),
     code("31-bar-seven-scrolled", FakeLaunch.of(Screen.session, scenario = Scenario.tabBarMany, openID = "m2")),
     code("32-bar-icons", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar)),
+    code("32-bar-icons-largest", FakeLaunch.of(Screen.barIcons, scenario = Scenario.tabBar), fontScale = 2f),
     code("33-bar-edit", FakeLaunch.of(Screen.barEdit, scenario = Scenario.tabBarMany)),
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),

@@ -110,10 +110,10 @@ class FileSavingTest {
         changed()
         press("edit-save")
         val row = runBlocking { fake.sessions().first { it.id == "c1" } }
-        compose.runOnIdle { fake.raise(saveCard("other", "home/Laptop/work/other.md")); fake.changeSession(row.copy(needsYou = NeedsYou(1, 1))) }
+        compose.runOnIdle { fake.raise(saveCard("other", "home/Studio/moss/other.md")); fake.raise(saveCard("deeper", "home/Studio/moss/sub/notes.md")); fake.changeSession(row.copy(needsYou = NeedsYou(1, 1))) }
         compose.waitForIdle()
         compose.onNodeWithTag("edit-waits").assertDoesNotExist()
-        compose.runOnIdle { fake.raise(saveCard("mine", "home/Laptop/work/notes.md")) }
+        compose.runOnIdle { fake.raise(saveCard("mine", "home/Studio/moss/notes.md")) }
         there("edit-waits")
         press("edit-answer"); gone("panel-Files")
         assertEquals("Ready for review", fake.files.getValue("notes.md").first.decodeToString())

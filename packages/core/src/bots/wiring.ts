@@ -65,7 +65,7 @@ import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-lo
 import type { EnvironmentNames } from "../tree/environment-names";
 import type { IdleNotices, SessionWatches } from "../sessions/session-watches";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
+import { clearDeleted, deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
 import type { HeldSteps } from "../platform/rename-retry";
 import { PrivateChats } from "../deletion/private-chats";
@@ -73,6 +73,9 @@ import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-fil
 import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { localModelOffer, notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
+
+/** How long until a bots' folder that couldn't be listed is looked at again. */
+const BOTS_AGAIN_MS = 30_000;
 
 /** The engine's cards for the person's deletions; without a broker that raises cards, an app's ask is refused (the
  *  person's own terminal still works). */
@@ -91,7 +94,7 @@ export interface AgentHooks {
   /** The agents `ListAgents` lists. */
   agents: AgentRows;
   /** `session.setModel` on an agent or coding session. */
-  setAgentModel(id: string, model: string, effort?: string): Promise<void>;
+  setAgentModel(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   agentOffers?(id: string): Promise<AgentOffers>;
@@ -146,6 +149,8 @@ export interface BotSideOptions {
   /** Lane H's lease, as main-computer.ts reads it; without it this computer always runs its bots. */
   main?: MainComputer;
   relay?: BotRelay;
+  /** The names of the person's other environments paired now (`DurableSessionHostOptions.others`). */
+  others?: () => readonly string[];
   /** What sessions and bots asked to hear of with `SendMessage` (`notifyWhenIdle`), once the engine keeps it. */
   notices?: () => (IdleNotices & Pick<SessionWatches, "undelivered">) | undefined;
   reattach?: BotServiceOptions["reattach"];
@@ -378,9 +383,13 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       if (v.kind === "bot" ? !main.runsHere() : host.runsElsewhere(sender)) return;
       host.recordCore(sender, { type: OUTBOUND_DELIVERY_EVENT, ...state, toSession: entry.session, delivery: entry.id });
     },
-    onUndeliverable: (entry, reason) => {
+    onUndeliverable: function undeliverable(entry, reason): void {
       if (entry.kind !== "deliver") return;
       const i = entry.input;
+      // Whoever sent it can't be read now: it hears of it once it can be.
+      const from = senderOfInput(i), of = i.from === "task-notification" ? host.get(i.agent)?.bot : undefined;
+      const unread = [...(from === undefined ? [] : [from]), ...(of === undefined ? [] : [mainSessionIdFor(of)])].find((id) => host.unsure(id));
+      if (unread !== undefined) return host.whenRead(unread, () => undeliverable(entry, reason));
       // An agent's report that won't reach the session it was for goes to its bot's main conversation, as the host's owed
       // report does when that session has ended (the host counted it delivered once the outbox held it). Never dropped
       // while the bot's conversation can take it.
@@ -420,7 +429,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // The bot service, once it exists (it is made over this host): whether a bot let go of its conversation for good.
   let letGo: ((bot: string) => boolean) | undefined;
   const host: DurableSessionHost = new DurableSessionHost({
-    home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(),
+    home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(), ...(o.others === undefined ? {} : { others: o.others }),
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
     forkReport: (id, text, goesOn) => (botsUp === undefined ? (goesOn ? undefined : text) : botsUp.forkReport(id, text, goesOn)),
@@ -505,6 +514,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
       ...(o.warn === undefined ? {} : { warn: o.warn }),
     });
     records = store;
+    // A bots' folder the drive couldn't list is looked at again until it can be.
+    let again: ReturnType<typeof o.clock.setTimeout> | undefined;
+    const look = (): void => { again = store.unlisted ? o.clock.setTimeout(() => { store.lookAgain(); look(); }, BOTS_AGAIN_MS) : undefined; };
+    look();
+    closers.push(() => { if (again !== undefined) o.clock.clearTimeout(again); });
   }
   // `own-bot` with bots as records: a plugin's own-bot parts reach only a bot its record says was moved from it. The
   // default bot (Alpha) keeps her old plugin's stage until lane MC2 makes her figure a pack (the controller's ruling).
@@ -639,6 +653,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
     }
   }, { private: true });
   let deletion: SessionDeletionMethodsDeps | undefined;
+  const clearUnwanted = async (): Promise<void> => {
+    await privateChats.clearLeft();
+    await clearDeleted({ home: o.home, host, bots, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+  };
   const privateChats = new PrivateChats({ home: o.home, host, bots, clock: o.clock, windowOpen: o.codeWindowOpen ?? (() => false), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
   return {
     gate, host, compaction, bots, privateChats,
@@ -747,8 +765,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
     modelsChanged: () => ownWork?.modelsChanged(),
     unasked: (id) => unaskedTurn(host, id, sentOffNow(id)),
     start: async (restored) => {
-      // Private chats never outlive the engine they were written in.
-      await privateChats.clearLeft();
+      // Private chats never outlive the engine they were written in, and what the person deleted stays deleted.
+      await clearUnwanted();
+      // The same for sessions that couldn't be read until now; the others among them go on as at a start.
+      closers.push(host.onReturned((views) => { void clearUnwanted().then(() => bots.returned(views)).catch((err: unknown) => o.warn?.(`sessions that can be read again: ${err instanceof Error ? err.message : String(err)}`)); }));
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });

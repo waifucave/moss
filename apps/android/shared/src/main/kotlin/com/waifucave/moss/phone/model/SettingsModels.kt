@@ -39,6 +39,9 @@ sealed class SettingValue {
         }
 }
 
+/** A long choice list. [more]: it isn't all there is, and a value that isn't on it may be set too. */
+data class SettingChoices(val choices: List<SettingChoice>, val more: Boolean = false)
+
 data class SettingChoice(
     val value: SettingValue,
     val title: String,

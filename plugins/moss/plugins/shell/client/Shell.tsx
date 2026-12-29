@@ -1,4 +1,4 @@
-import { MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The default shell: the `app.root` entry. It holds the route (what `main` shows) and the panels open on each tab, and
 // it places every spot it declares (spec §5.5): the sidebar, `main` keyed by route, the panel host keyed by panel, the
 // column beside the conversation, the status bar, and a dialog layer for Settings. What fills each spot is another
@@ -61,7 +61,7 @@ import { IconApp, IconArchive, IconExpand, IconFindSession, IconGear, IconNewSes
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
-import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, useSideDrafts, type SideAsk } from "./beside";
+import { asQuestion, reasonOf, sideChatsOf, sideTitle, useTabAgents, useSideDrafts, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
 
@@ -414,7 +414,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setEndsPrivate(undefined);
     (core === undefined ? Promise.reject(new Error("no engine")) : core.call("session.closePrivate", { id })).then(then, () => setEndsPrivate({ id, then }));
   };
-  const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
+  const openIds = new Set(tabIds);
+  const tabBackends = new Set(sessions?.filter(x => openIds.has(x.id)).map(x => x.backend).filter(Boolean));
+  const tabAgents = useTabAgents(core as never, [...tabBackends].sort().join(","));
+  const besideAgent = session?.kind === "coding" && session.backend ? tabAgents.get(session.backend) : undefined;
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
   const drafts = useSideDrafts();
@@ -492,19 +495,22 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
   // nothing of this window's to drop.
   const dropTab = (id: string) => { if (pinned === undefined) setTabs((t) => (t.includes(id) ? t.filter((x) => x !== id) : t)); };
+  /** The panels shown that hold unsaved work, and their names in one line. */
+  const heldViews = () => viewIds.filter((v) => guard.holds(elOfView(v)));
+  const titlesOf = (held: string[]) => held.map((v) => titleOfView(v)).join(", ");
   const closeTab = (id: string): boolean => {
     if (shown?.route !== "agent" || shown.params.session !== id) {
       dropTab(id);
       return true;
     }
     const away: ShellRoute = onSide === "chat" ? newRoute("chat") : { route: "start", params: {} };
-    const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
-    if (heldId === undefined) {
+    const held = heldViews();
+    if (held.length === 0) {
       dropTab(id);
       go(away);
       return true;
     }
-    guard.request(titleOfView(heldId), elOfView(heldId), () => { dropTab(id); go(away); });
+    guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, () => { dropTab(id); go(away); }));
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
@@ -659,7 +665,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = titleOfSession(x);
       const title = x?.project && x.project.id !== id ? `${label} · ${x.project.name}` : label;
-      return { id, title, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const backend = x?.backend && x.backend !== "moss" && x.backend !== "moss-code"
+        ? tabAgents.get(x.backend) ?? { id: x.backend, name: x.backend } : undefined;
+      return { id, title, backend, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
@@ -675,9 +683,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
     const leave = () => { dropTab(id); go(to); };
     const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
-    const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
-    if (heldId === undefined) finish();
-    else guard.request(titleOfView(heldId), elOfView(heldId), finish);
+    const held = heldViews();
+    if (held.length === 0) finish();
+    else guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, finish));
   };
   // A page's tab closes back to the session last shown here, if its tab is still open, else to the last tab, else to the start page.
   const lastSession = useRef<string | undefined>(undefined);
@@ -814,7 +822,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const openOfProject = (project: string) => async (id: string) => {
     if (!sessions?.some((x) => x.id === id)) {
       const r = await core?.call("projects.openSession", { project, session: id }) as { refused?: { why: string } } | undefined;
-      if (r?.refused !== undefined) throw new Error(r.refused.why);
+      if (r?.refused !== undefined) throw new Error(saidWords(r.refused.why));
     }
     navigate({ route: "agent", params: { session: id } });
   };
@@ -907,6 +915,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const termControl = (tabId: string) => { let c = termControls.current.get(tabId); if (c === undefined) termControls.current.set(tabId, (c = { current: null })); return c; };
   /** A tab's name: its panel's, and its place among the tabs of its kind when the kind has several. */
   const nameOf = (t: T.PanelTab, base: string) => { const same = T.tabsOfKind(model, t.kind); return same.length > 1 && !shared(t.kind) ? `${base} ${same.findIndex((x) => x.id === t.id) + 1}` : base; };
+  /** The views the person closes with changes in them. */
+  const [closingViews, setClosing] = useState<readonly string[]>([]);
   const views: PanelView[] = kind
     ? [...new Set(model.tabs.map(viewOf))]
         .map((id) => {
@@ -928,7 +938,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               id,
               title: tabTitles.titleOf(id) ?? title,
               content: (header: HTMLElement | null, usedLast: boolean) => (
-                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
+                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, ...(session !== undefined ? { tab: `${tabSession}/${id}`, privateChat: isPrivate(tabSession) } : {}), ...(closingViews.includes(id) ? { closing: true } : {}), sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
               ),
             };
           }
@@ -986,6 +996,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Pages the session's browser holds (a bot opened one) join the row whatever the panel is doing: while no browser page is in front, a hidden view watches.
   const watchesPages = kind !== undefined && settled && filled.has("browser") && !(model.shown && T.frontTab(model)?.kind === "browser");
 
+  /** "Close anyway" is the person's word that the changes may go: each part lets its copy of them go first (it holds nothing then), or a second is up. */
+  const letGo = (vids: string[], done: () => void) => {
+    const kept = vids.filter((v) => guard.holds(elOfView(v), true));
+    if (kept.length === 0) return done();
+    setClosing(kept);
+    const until = Date.now() + 1_000;
+    const look = () => { if (kept.some((v) => guard.holds(elOfView(v))) && Date.now() < until) return void setTimeout(look, 30); setClosing([]); done(); };
+    setTimeout(look, 30);
+  };
   /** Closes one tab. A tab whose frame (or one under it) holds unsaved work asks first. A browser page's tab closes its page. */
   const closeTabAsking = (id: string) => {
     const tab = model.tabs.find((t) => t.id === id);
@@ -1000,7 +1019,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.closeTab(m, id));
     };
     const el = shared(tab.kind) ? null : elOfView(vid);
-    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, done);
+    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, () => letGo([vid], done));
     else done();
   };
   /** What a side chat's tab says of a question on its way, or one that didn't go. */

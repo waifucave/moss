@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller, HostProcess } from "@waifucave/moss-protocol";
+import { whileCardWaits, withCardWaits } from "../../approvals/card-waits";
 import { ContractError } from "../../contracts/common";
 import { SystemClock } from "../../clock/system-clock";
 import { FakeClock, advanceAndSettle, flush } from "../../contracts/fakes/clock";
@@ -37,7 +38,7 @@ export const big = (args) => ({ n: args.data.length, back: new Uint8Array(args.n
 export const mcp = {
   tools: async (transport, api) => {
     transport.onmessage = async (msg) => {
-      const seen = await api.storage.synced.get("who");
+      const seen = msg.params?.name === "ask" ? await api.confirm("Go on?") : await api.storage.synced.get("who");
       await transport.send({ jsonrpc: "2.0", id: msg.id, result: { meta: msg.params?._meta ?? null, seen } });
     };
   },
@@ -57,7 +58,7 @@ afterAll(() => {
   for (const p of processes) p.kill();
 });
 
-function realHost(o: { begins?: () => Promise<void>; logs?: string[][]; sessionsWatch?: (listener: (v: unknown) => void) => () => void } = {}) {
+function realHost(o: { begins?: () => Promise<void>; logs?: string[][]; sessionsWatch?: (listener: (v: unknown) => void) => () => void; confirm?: (text: string) => Promise<boolean> } = {}) {
   const folder = plugin();
   const records = new Map<string, HostedRecord>([["tarot", { id: "tarot", source: "local", folder, entry: "host/index.js", dataFolder: join(folder, "data"), self: { namespace: "tarot", version: "1.2.3" } }]]);
   const links = new Map<string, RpcPeer>();
@@ -78,6 +79,7 @@ function realHost(o: { begins?: () => Promise<void>; logs?: string[][]; sessions
     log: (id, lines) => o.logs?.push([id, ...lines]),
   });
   host.serveApi(async (call) => {
+    if (call.path === "confirm") return o.confirm!(String(call.args[0]));
     if (call.path === "sessions.watch") return o.sessionsWatch?.(call.args[0] as (v: unknown) => void) ?? (() => {});
     if (call.path === "storage.synced.get" && call.args[0] === "boom") throw new ContractError("not_found", "tarot has no item boom");
     return call.path === "storage.synced.get" ? { [String(call.args[0])]: call.caller } : undefined;
@@ -150,6 +152,26 @@ describe("a real plugin-host process", () => {
     const answer = new Promise<Record<string, unknown>>((resolve) => ch.onMessage(resolve));
     ch.send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x", _meta: { [MCP_INVOCATION_META]: "forged", other: 1 } } }, SESSION);
     expect(await answer).toEqual({ jsonrpc: "2.0", id: 1, result: { meta: { other: 1 }, seen: { who: SESSION } } });
+    ch.close();
+  }, 30_000);
+
+  test("a card a plugin's tool raises from the plugin's own process is the card of the call that runs the tool: its script hears it open and close, and no other call does", async () => {
+    const heard: [string, boolean][] = [];
+    const host = realHost({ confirm: (text) => whileCardWaits(async () => { await Bun.sleep(20); return text === "Go on?"; }) });
+    const ch = await host.openMcp("tarot", "tools");
+    let n = 0;
+    const callTool = (name: string) => new Promise<unknown>((resolve) => {
+      const id = ++n;
+      const off = ch.onMessage((m) => { if (m.id === id) { off(); resolve((m.result as { seen: unknown }).seen); } });
+      ch.send({ jsonrpc: "2.0", id, method: "tools/call", params: { name } }, SESSION);
+    });
+    const { mcpServers } = withCardWaits({ mcpServers: { tarot: { type: "sdk", name: "tarot", instance: { listTools: () => [], callTool } } } } as never, (extra) => extra?._meta?.["id"] as string, (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { tarot: { instance: { callTool(name: string, args: unknown, extra: unknown): Promise<unknown> } } } };
+    const run = (name: string, id: string) => mcpServers.tarot.instance.callTool(name, {}, { _meta: { id } });
+    expect(await Promise.all([run("ask", "exec_1__n1"), run("look", "exec_1__n2")])).toEqual([true, { who: SESSION }]);
+    expect(heard).toEqual([["exec_1__n1", true], ["exec_1__n1", false]]);
+    // Asked outside any script's call: nobody to tell.
+    expect(await callTool("ask")).toBe(true);
+    expect(heard).toHaveLength(2);
     ch.close();
   }, 30_000);
 

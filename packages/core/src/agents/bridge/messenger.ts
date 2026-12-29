@@ -26,7 +26,7 @@ import type { SessionMessenger, SessionMessengerWorld } from "../../contracts/se
 import type { DeliveredInput, Disposition, TurnInput } from "../../contracts/session-host";
 import { isNotDeliveredOff } from "../../links/outbox";
 import { EXCHANGE_DEPTH_LIMIT, ExchangeDepths, brakeRefusal } from "../../sessions/exchange-depth";
-import { drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendWithNotice, TOO_MANY, type NoticeAsked, type ReportsTo } from "../../sessions/send-message";
+import { archivedMessage, drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendWithNotice, TOO_MANY, type NoticeAsked, type ReportsTo } from "../../sessions/send-message";
 import type { IdleNotices } from "../../sessions/session-watches";
 
 export { EXCHANGE_DEPTH_LIMIT };
@@ -183,7 +183,8 @@ export class EngineSessionMessenger implements SessionMessenger {
       if (input.to.trim() === me.id) return { refused: reachRefusal(me, me, wrote)! };
       // ProjectMessage already names a member by exact id. A stopped one is absent from title
       // resolution, but still goes through the reach, resume and delivery checks below.
-      const member = views.get(input.to);
+      const member = views.get(input.to.trim());
+      if (member?.archived && reachRefusal(me, member, wrote) === undefined) return { refused: archivedMessage() };
       const hit = me.project?.id === me.id && member?.project?.id === me.id
         ? { session: member.id } : resolveSessionTo(input.to, reachable);
       if ("error" in hit) return { refused: hit.error };
@@ -195,6 +196,7 @@ export class EngineSessionMessenger implements SessionMessenger {
     if (target === undefined || reachRefusal(me, target, wrote) !== undefined) {
       return { refused: input.to === undefined ? "The session that started you can't be messaged now." : `No session you may message is "${input.to.trim()}"; ListSessions lists the ones you may.` };
     }
+    if (target.archived) return { refused: archivedMessage() };
     if (isEnded(target) && this.#world.resumable?.(to) !== true && !(target.status === "stopped" && this.#world.runsElsewhere?.(to) === true)) {
       return { refused: hasEnded(to, this.#world.endedWhy?.(to)) };
     }

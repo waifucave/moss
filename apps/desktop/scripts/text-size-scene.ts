@@ -37,7 +37,7 @@ const FILE = "books-for-the-train.txt";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** What a document cuts off or lets out of the window: words in a place too narrow for them, and controls past the window's side. */
-const CUT = `(() => {
+export const CUT = `(() => {
   const name = (e) => (e.className && e.className.toString ? e.className.toString().split(' ')[0] : '') || e.tagName;
   const seen = new Set();
   for (const e of document.querySelectorAll('body *')) {

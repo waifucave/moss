@@ -7,7 +7,7 @@ import { speechConversationHandlers, speechListenerHandlers, speechSpeakerHandle
 import { heedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
 
 export const { listen, ready } = heedingOwnAddress("xAI", speechListenerHandlers({ model: "xai/grok-voice-transcribe-2.0", auth: "api-key", name: "xAI" }));
-export const { speak } = speechSpeakerHandlers({ models: ["xai/tts"], auth: "api-key", name: "xAI" });
+export const { speak, voices } = speechSpeakerHandlers({ models: ["xai/tts"], auth: "api-key", name: "xAI" });
 
 /** Holds a talk with a bot or a session (`moss.voice.conversations`), once the person opens one and it is what they talk through. */
 export const { talk } = speechConversationHandlers({ auth: "api-key", name: "xAI", models: ["xai/grok-voice-3.0"] });

@@ -10,7 +10,7 @@ import type { Caller, HostProcess, PluginSource } from "@waifucave/moss-protocol
 import type { Clock, TimerHandle } from "../clock";
 import { ContractError, Listeners, type Unsubscribe } from "../common";
 import {
-  CRASH_LIMIT, CRASH_WINDOW_MS, MCP_INVOCATION_META, PLUGIN_CALL_MAX_TIMEOUT_MS, PLUGIN_CALL_TIMEOUT_MS, RELOAD_GRACE_MS, crashBackoffMs, crashStopReason, hostProcessFor, resolveHandler,
+  CRASH_LIMIT, CRASH_WINDOW_MS, MCP_INVOCATION_META, PLUGIN_CALL_MAX_TIMEOUT_MS, PLUGIN_CALL_TIMEOUT_MS, RELOAD_GRACE_MS, crashBackoffMs, crashStopReason, hostProcessFor, resolveHandler, stopSaid,
   type ApiRouter, type HostedState, type HostedStatus, type InvokeRequest, type McpChannel, type PluginHost, type StreamRequest,
 } from "../plugin-host";
 import type { HandlerContext, HostModule, McpServerTransport, PluginApi } from "../sdk-types";
@@ -138,7 +138,7 @@ export class FakePluginHost implements PluginHost {
           const copy = structuredClone(result) as R;
           finish(() => resolve(copy));
         } catch (err) {
-          call.reject(err instanceof ContractError ? err : new ContractError("failed", err instanceof Error ? err.message : String(err)));
+          call.reject(err instanceof ContractError ? new ContractError(err.code, err.message, { ...err.detail, said: "" }) : new ContractError("failed", err instanceof Error ? err.message : String(err)));
         }
       })();
     });
@@ -354,7 +354,7 @@ export class FakePluginHost implements PluginHost {
   }
 
   #stoppedError(pluginId: string, h: Hosted): ContractError {
-    return new ContractError("plugin_stopped", `plugin stopped: ${h.reason ?? "stopped"}`, { pluginId });
+    return new ContractError("plugin_stopped", `plugin stopped: ${stopSaid(h.reason)}`, { pluginId });
   }
 
   #set(pluginId: string, h: Hosted, state: HostedState, reason?: string): void {

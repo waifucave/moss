@@ -12,7 +12,7 @@ import { askedParam } from "../../src/tree/remote";
 import { TREE_PEER_PARAMS } from "../../src/tree/service";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { peerOpenLevel } from "../../src/tree/peer-open";
-import { reviewInputFor } from "../../src/computers/node-parts";
+import { peerReviewer, reviewInputFor } from "../../src/computers/node-parts";
 import { REVIEWER_SILENT } from "../../src/contracts/approval-broker";
 import { answerNeeded, judgePeer, type NeedsAnswer, type PeerReviewer } from "../../src/tree/judge";
 import { Cluster } from "../tree/cluster-support";
@@ -177,6 +177,18 @@ describe("a command on another environment", () => {
     expect(reviewInputFor({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "make" } }, as, open: { cwd: "/w" } }, ["~/private"]))
       .toMatchObject({ class: "bash", command: "make", open: true, cwd: "/w", rules: ["~/private"] });
     expect(reviewInputFor({ computer: "Beta", method: "tree.write", params: { path: "home/Beta/.zshrc" }, as, open: {} })).toMatchObject({ class: "fs", open: true });
+  });
+
+  test("the reviewer is shown every file of a patch and what happens to it, never its text; a patch of more than it can be shown is the person's", async () => {
+    const as = { kind: "peer", device: "desk0000000000000001", sessionId: "s_1" } as const;
+    const call = (changes: unknown[]) => ({ computer: "Beta", method: "tree.patch", params: { changes }, as, effect: "delete" as const });
+    const shown = reviewInputFor(call([{ path: "home/Beta/a", was: "x", now: "abc" }, { path: "home/Beta/b", was: null, now: "n", from: { path: "home/Beta/c", was: "n" } }, { path: "home/Beta/d", was: "gone", now: null }])) as { class: string; precis: string };
+    expect(shown.class).toBe("fs");
+    expect(shown.precis).toStartWith("tree.patch, all or none: change home/Beta/a (3 characters); move home/Beta/c to home/Beta/b (1 characters); remove home/Beta/d (Asked of Beta");
+    let read = 0;
+    const review = peerReviewer({ review: async () => { read++; return { verdict: "safe" } as never; } } as never);
+    const files = (n: number) => call(Array.from({ length: n }, (_, i) => ({ path: `home/Beta/${"long/".repeat(20)}${i}`, was: null, now: "x" })));
+    expect([await review(files(10)), read, await review(files(100)), read]).toEqual(["safe", 1, "unavailable", 1]);
   });
 });
 

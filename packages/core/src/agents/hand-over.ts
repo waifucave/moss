@@ -1,6 +1,7 @@
 // A session that comes to this computer to stay (agents/moves.ts, move-halves.ts): what of it arrives besides its files, and how
 // it becomes this computer's. The computer it leaves lets go of it first and waits for the answer, so `arrive` is the one moment
 // at which who keeps it changes; asked again later, `kept` says whether it did.
+import { missing, type TellsMissing } from "../sessions/missing";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { BotId, LEVELS, ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionId, SessionPlanning, SessionView, utf16 } from "@waifucave/moss-protocol";
@@ -57,7 +58,7 @@ export type StartAgentThere = (computer: string, p: Omit<z.input<typeof BeginAge
 type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
-  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list"> & Partial<Pick<DurableSessionHost, "settled">>;
+  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list"> & Partial<Pick<DurableSessionHost, "settled">> & TellsMissing;
   manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat" | "firstWords" | "checkImported">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
@@ -163,8 +164,9 @@ export class HandOver {
     return got.view.id;
   }
 
-  /** Where it lies, if that move brought it here to stay. */
+  /** Where it lies, if that move brought it here to stay. One that can't be read now may have: that is asked again, never answered with no. */
   kept(id: string, move: string): string | undefined {
+    if (this.o.host.get(id) === undefined && this.o.host.unsure?.(id) === true) throw missing(this.o.host, id);
     const k = this.o.host.handed(id);
     return k?.move === move && this.o.host.keptHere(id) ? this.o.host.get(id)?.root : undefined;
   }

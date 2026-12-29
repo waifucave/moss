@@ -69,6 +69,14 @@ final class SettingsTests: XCTestCase {
         await moss.choose(modelEntry, value: .text("anthropic/claude-sonnet"))
         XCTAssertEqual(moss.entry(id: "model.default")?.value, .text("anthropic/claude-sonnet"))
 
+        // Only beside a list that isn't all there is can another value be typed.
+        XCTAssertNil(moss.typedChoice("my own", for: modelEntry))
+        await client.setSettingsChoices("models", moss.choices(for: modelEntry), more: true)
+        await moss.loadChoices(for: modelEntry)
+        XCTAssertEqual(moss.typedChoice("  声-9 ", for: modelEntry), "声-9")
+        XCTAssertNil(moss.typedChoice("   ", for: modelEntry))
+        XCTAssertNil(moss.typedChoice("openai/gpt-5", for: modelEntry))
+
         let botName = try XCTUnwrap(moss.entry(id: "bot:alpha.name"))
         await moss.setText(botName, text: "Alpha Prime")
         XCTAssertEqual(moss.entry(id: "bot:alpha.name")?.value, .text("Alpha Prime"))

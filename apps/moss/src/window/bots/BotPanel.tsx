@@ -489,6 +489,7 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
   if (r.type === "enum") {
     const opts = r.options ?? [];
     const value = typeof r.value === "string" ? r.value : "";
+    if (r.more === true) return <PickOrType row={r} value={value} onSet={props.onSet} />;
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
@@ -505,6 +506,22 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
     );
   }
   return <Typed row={r} onSet={props.onSet} />;
+}
+
+/** A list that isn't all there is: a press opens a field for another, and what he has that isn't on it stands there as it is. */
+function PickOrType({ row, value, onSet }: { row: BotSetting; value: string; onSet: (value: unknown) => void }) {
+  const [typing, setTyping] = useState(false);
+  const opts = row.options ?? [];
+  if (typing) return <Typed row={{ ...row, type: "string" }} onSet={(v) => { setTyping(false); onSet(typeof v === "string" ? v.trim() : v); }} />;
+  return (
+    <span className="ma2-inline">
+      <Pick
+        value={value} label={row.title} onSave={onSet}
+        options={[...(opts.some((o) => o.value === value) ? [] : [value === "" ? { value, label: windowText("moss.bots.choose"), disabled: true } : { value, label: value }]), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+      />
+      <button type="button" className="text-button" onClick={() => setTyping(true)}>{windowText("moss.bots.typeAnother")}</button>
+    </span>
+  );
 }
 
 /** A typed value (a string, a number, a colour or a secret): set with Enter or the Set button. A secret's field starts

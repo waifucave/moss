@@ -75,6 +75,63 @@ describe("the outbox for other environments' sessions", () => {
     expect(outbox.waiting).toBe(0);
   });
 
+  test("a delivery dials even after a recent failed connection when the peer is back", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 30_000, redialBackoffMs: [60_000] } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!, laptop = c.devices.get("Laptop")!, r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    c.net.partition(studio.key.publicKey);
+    await expect(laptop.transport.connect(studio.key.id)).rejects.toThrow();
+    c.net.heal(studio.key.publicKey);
+    const send = linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+    const box = new LinkOutbox({ dir: tempDir(), send, now: () => clock.now(), offlineWindowMs: 0 });
+    stops.push(() => box.close());
+    expect(await box.deliver("Studio", "c_studio1", msg("hello"))).toEqual({ disposition: "turn", seq: 1 });
+    expect(r.taken).toHaveLength(1);
+  });
+
+  test("a network change restarts the known offline interval even after an earlier refusal", async () => {
+    let now = 1000;
+    const wall = new SystemClock();
+    wall.now = () => now;
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock: wall, transport: { failFastMs: 0, redialBackoffMs: [60_000] } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!, laptop = c.devices.get("Laptop")!, r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    c.net.partition(studio.key.publicKey);
+    await expect(laptop.transport.connect(studio.key.id)).rejects.toThrow();
+    const send = linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+    let tries = 0;
+    const box = new LinkOutbox({ dir: tempDir(), now: () => now, retryFirstMs: 20,
+      send: { ...send, deliver: async (...args) => { tries++; return send.deliver(...args); } } });
+    stops.push(() => box.close());
+    now += 60_000;
+    await expect(box.deliver("Studio", "c_studio1", msg("first"))).rejects.toThrow("Studio is off");
+    laptop.transport.networkChanged();
+    expect(send.downSince!("Studio")).toBe(now);
+    const sent = box.deliver("Studio", "c_studio1", msg("second"));
+    await until("tried again after wake", () => tries >= 3);
+    c.net.heal(studio.key.publicKey);
+    expect(await sent).toMatchObject({ seq: 1 });
+    expect(r.taken.map((t) => t.text)).toEqual(["second"]);
+  });
+
+  test("the link remembers when a peer was first found away, even before its first connection", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 0, dialTimeoutMs: 200 } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!, laptop = c.devices.get("Laptop")!;
+    const sender = linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+    c.net.partition(studio.key.publicKey);
+    await expect(laptop.transport.connect(studio.key.id)).rejects.toThrow();
+    const since = sender.downSince!("Studio");
+    expect(since).toBeNumber();
+    await expect(laptop.transport.connect(studio.key.id)).rejects.toThrow();
+    expect(sender.downSince!("Studio")).toBe(since);
+    c.net.heal(studio.key.publicKey);
+    await laptop.transport.connect(studio.key.id);
+    expect(sender.downSince!("Studio")).toBeUndefined();
+  });
+
   test("a routine's result sent while the other environment is off is held, and arrives once when it comes back, in order", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
     stops.push(() => c.close());
@@ -205,6 +262,23 @@ describe("the outbox for other environments' sessions", () => {
     stops.push(() => outbox.close());
     expect(isContractError(await outbox.deliver("Studio", "c_studio1", msg("late")).catch((e: unknown) => e), "closed")).toBe(true);
     expect(entries(dir)).toEqual([]);
+  });
+
+  test("a late archived refusal tells the sender how to restore the session", async () => {
+    let open = false;
+    const why = "This session is archived. Restore it first.";
+    const send: DeliverySender = {
+      deliver: async () => { throw open ? new ContractError("closed", why, { archived: true }) : new ContractError("offline", "away"); },
+      stop: async () => ({ stopped: true }),
+    };
+    const told: string[] = [];
+    const box = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20 });
+    stops.push(() => box.close());
+    box.attach({ onUndeliverable: (_, reason) => told.push(reason) });
+    expect(await box.deliver("Studio", "c_studio1", report("x"))).toMatchObject({ waitingFor: "Studio" });
+    open = true;
+    await until("the refusal", () => told.length === 1);
+    expect(told).toEqual([why]);
   });
 
   test("an ended session's answer that comes after a report's sender was told it waits is said to the sending session", async () => {
@@ -892,6 +966,30 @@ describe("what an outbox entry waits through", () => {
 
 describe("the person's own message, tried through the window and never kept", () => {
   const params = { message: { text: "go on", clientMessageId: "m-1" }, device: "devlaptop000000000", sentAt: 5 } as Parameters<NonNullable<DeliverySender["sendUser"]>>[2];
+  test("the first message after a long disconnect gets one try, and a reachable environment answers", async () => {
+    let tries = 0, back = false;
+    const attempt = async () => {
+      tries++;
+      if (!back) throw new ContractError("offline", "away");
+      return { seq: 1, disposition: "turn" as const };
+    };
+    const send: DeliverySender = { downSince: () => 1, deliver: attempt, sendUser: attempt, stop: async () => ({ stopped: true }) };
+    const make = () => {
+      const box = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, offlineWindowMs: 200, retryFirstMs: 10 });
+      stops.push(() => box.close());
+      box.attach({});
+      return box;
+    };
+    await expect(make().sendUser("Studio", "c_studio1", params)).rejects.toThrow("Studio is off");
+    expect(tries).toBe(1);
+    const box = make();
+    await expect(box.deliver("Studio", "c_studio1", msg("hello"))).rejects.toThrow("Studio is off");
+    expect([tries, box.waiting]).toEqual([2, 0]);
+    back = true;
+    expect(await box.deliver("Studio", "c_studio1", msg("again"))).toMatchObject({ seq: 1 });
+    expect(await box.sendUser("Studio", "c_studio1", params)).toMatchObject({ seq: 1 });
+  });
+
   /** A sender whose `sendUser` answers from a script: each try's params are kept, to show they are the same. */
   function scripted(answers: ((o?: { timeoutMs?: number }) => Promise<{ seq: number }>)[], opts: { userAnswerMs?: number; offlineWindowMs?: number } = {}) {
     const tries: unknown[] = [];

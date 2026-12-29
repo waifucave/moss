@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { windowText } from "../shared/window-words";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import japanese from "../window/locales/ja.json" with { type: "json" };
@@ -7,7 +8,7 @@ import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`. Its fixed top page never mounts a plugin.
-// Built-in editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
+// Installed editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
@@ -21,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { BRING_ANSWER_MS, createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
-import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
+import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, startUpdater, updateNotice, WentBack, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
@@ -41,7 +42,7 @@ import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
 import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
-import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
+import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice, releaseCard, updateLine } from "./release";
 import { MossEngine, routineEditOf, routineNewOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
@@ -301,6 +302,8 @@ let updater: Updater | undefined;
 let updaterStarts: Promise<void> | undefined;
 /** What came of the installs this version started. */
 const attempts = new InstallAttempts(home, "moss", app.getVersion(), log);
+/** Whether the person put this earlier copy in a newer one's place. */
+const wentBack = new WentBack(home, "moss", app.getVersion(), log);
 /** Whether nothing answers on the engine's endpoint and its process has ended, within `maxMs`. */
 const noEngine = (maxMs?: number) => engineGone({ home, log: maxMs === undefined ? log : () => {}, answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
@@ -313,7 +316,10 @@ const installs = new InstallGate(mossInstallGateDeps({
   engineDown: () => noEngine(1_000),
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
+  heldBack: (version) => wentBack.holds(version),
+  changed: () => showUpdate(),
   began: (version) => attempts.began(version),
+  withdrawn: () => attempts.withdrawn(),
   notBegun: (version) => attempts.notBegun(version),
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
@@ -340,6 +346,9 @@ const { catchUp, event: releaseEvent, bringWatch } = createRelease({
   // This MOSS can do nothing until it is updated, so a second try comes at once.
   mayTry: (version) => attempts.mayTry(version, 2),
   began: (version) => attempts.began(version),
+  whyNot: () => attempts.whyNot,
+  withdrawn: () => attempts.withdrawn(),
+  heldBack: (version) => wentBack.holds(version) ? wentBack.from : undefined,
   mayInstall: async () => !editors.dirty,
   // The way out for a MOSS that can never connect: its own engine takes the home's out (`engine reset`); the next start installs its own.
   resetCommand: () => (bundledEngine === undefined ? undefined : `"${bundledEngine}" engine reset`),
@@ -353,6 +362,7 @@ const { catchUp, event: releaseEvent, bringWatch } = createRelease({
     const before = releaseNow;
     releaseNow = n;
     showConnection(connection.state);
+    showUpdate();
     if (asksAgain(before, n)) void offerReleaseChoice(n);
   },
   log: (line) => log(line),
@@ -418,9 +428,15 @@ function showConnection(s: ConnectionState): void {
   engine.setReleaseNotice(undefined);
   if (releaseNow !== undefined) {
     const b = releaseBanner(releaseNow);
-    engine.setConnection(b.kind, b.reason);
-  } else if (s.kind === "ahead") engine.setConnection("connecting", windowText("moss.bots.pages.ahead", { release }));
-  else engine.setConnection(s.kind, "reason" in s ? s.reason : s.kind === "behind" ? windowText("moss.bots.pages.behind", { version: s.needs }) : undefined);
+    engine.setConnection(b.kind, b.reason, undefined, releaseCard(releaseNow));
+  } else if (s.kind === "ahead") engine.setConnection("connecting", windowText("moss.bots.pages.ahead", { release }), undefined, releaseCard({ kind: "switching", incoming: release }));
+  else if (s.kind === "behind") engine.setConnection(s.kind, windowText("moss.bots.pages.behind", { version: s.needs }), undefined, releaseCard({ kind: "cannot", needs: s.needs }));
+  else engine.setConnection(s.kind, "reason" in s ? s.reason : undefined);
+}
+
+/** The line of an update that waits for the person's press alone (`updateLine`). */
+function showUpdate(): void {
+  engine.setUpdate(updateLine(releaseNow, installs.stand, installs.ready, wentBack.from));
 }
 
 /** The person's choice a release notice offers ("Switch now", "Try again"): a sheet on MOSS's window. Never in a headless run. */
@@ -676,7 +692,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const unlock = sealed.unlocks.fieldOf(card.id);
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
-      language: lastLanguage,
+      language: lastLanguage, kind: card.kind,
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
       ...(card.children !== undefined ? { children: sealed.childrenOf(card)! } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}),
@@ -685,7 +701,7 @@ async function hardenSession(ses: Session): Promise<void> {
       ...((card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
       ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
-      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
+      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: saidWords(OWN_KEY_CARD_WORDS) } : {}),
       ...(stands !== undefined ? { stands } : {}), answers: answerColours(bot),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });
@@ -773,14 +789,18 @@ async function openWindow(): Promise<BrowserWindow> {
 }
 
 let leavingEditors = false;
-function leaveEditors(win: BrowserWindow | undefined): boolean {
+/** `again`: what was asked for, once the person said that the changes may go and the editors let their copies of them go. */
+function leaveEditors(win: BrowserWindow | undefined, again: () => void): boolean {
   if (!win || win.isDestroyed() || !editors.dirty || leavingEditors) return true;
   const leave = dialog.showMessageBoxSync(win, {
     type: "question", message: windowText("moss.bots.editor.discard"),
     buttons: [windowText("moss.bots.editor.stay"), windowText("moss.bots.editor.discardButton")], defaultId: 0, cancelId: 0,
   }) === 1;
-  if (leave) leavingEditors = true;
-  return leave;
+  if (leave) {
+    leavingEditors = true;
+    void editors.letGo().then(again);
+  }
+  return false;
 }
 
 function wireWindow(win: BrowserWindow, panel: boolean): void {
@@ -833,7 +853,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
   });
   if (!panel) win.on("close", event => {
-    if (!leaveEditors(win)) event.preventDefault();
+    if (!leaveEditors(win, () => { if (!win.isDestroyed()) win.close(); })) event.preventDefault();
   });
   win.on("closed", () => {
     if (!panel) editors.clear();
@@ -1274,6 +1294,7 @@ function wireBridge(): void {
     return page === undefined ? undefined : pages.add(page);
   });
   editors.wire();
+  handle("moss:editor-catalogue", () => editors.catalogue(lastLanguage ?? "en"));
   handle("moss:editor-open", (_w, a) => editors.open(a.file, a.mode, lastLanguage ?? "en"));
   on("moss:editor-close", (_w, a) => { if (typeof a.src === "string") editors.drop(a.src); });
   handle("moss:file-look", async (_w, a) => {
@@ -1469,6 +1490,13 @@ function wireBridge(): void {
   });
   // The look: read (and applied) when the window asks; a pick is the person's own press, applied once the engine kept it.
   handle("moss:retry-engine", () => { connection.retryNow(); });
+  // The version the person went back from: their own press installs it, through the catch-up while MOSS is behind its engine, else through the gate.
+  handle("moss:install-update", (w) => {
+    if (!personPressed(w)) return false;
+    if (releaseNow?.kind === "cannot" && releaseNow.way === "back") catchUp.press();
+    else void installs.press();
+    return true;
+  });
   handle("moss:appearance", async () => {
     const r = await engine.appearance();
     if ("theme" in r) applyTheme(r.theme);
@@ -1504,8 +1532,11 @@ function wireBridge(): void {
   handle("moss:settings-call", (w, a) => {
     const method = str(a.method, 64);
     const kind = method !== undefined && Object.hasOwn(SETTINGS_CALLS, method) ? SETTINGS_CALLS[method] : undefined;
-    if (method === undefined || kind === undefined || (kind === "press" && !personPressed(w))) return { ok: false as const };
-    return engine.settingsCall(method, settingsParams(method, a.params));
+    if (method === undefined || kind === undefined) return { ok: false as const };
+    const params = settingsParams(method, a.params);
+    const listing = method === "plugin.update" && params.list === true;
+    if (kind === "press" && !listing && !personPressed(w)) return { ok: false as const };
+    return engine.settingsCall(method, params);
   });
   // How agents reach other environments: the person's own pick in Settings, through the one settings list.
   handle("moss:set-attach-mode", (w, a) => {
@@ -2027,6 +2058,8 @@ if (!app.requestSingleInstanceLock()) {
   // A first launch that only says "quit": nothing is running to quit, and none is started.
   app.exit(0);
 } else {
+  // Only the copy that runs: a second one that met the lock has left, and says nothing of what ran here.
+  wentBack.runs();
   gpuGuard.ownStart();
   // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
   app.on("second-instance", (_event, argv) => {
@@ -2061,7 +2094,7 @@ if (!app.requestSingleInstanceLock()) {
     if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
-      if (!leaveEditors(mainWindow)) return;
+      if (!leaveEditors(mainWindow, () => app.quit())) return;
       quitTold = true;
       // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
       const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);
@@ -2171,7 +2204,8 @@ if (!app.requestSingleInstanceLock()) {
       updaterStarts = startUpdater({
         packaged: true, home, fixedPlace: runsFromImage(ownBundle()), resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
-          if (installs.ready !== version) attempts.cameToNothing(version) ? say("moss.bots.pages.updateFailedTitle", "moss.bots.pages.updateFailed", version) : say("moss.bots.engine.update", "moss.bots.pages.update", version);
+          const told = installs.ready === version ? undefined : updateNotice(attempts.cameToNothing(version), wentBack.holds(version));
+          if (told !== undefined) told === "failed" ? say("moss.bots.pages.updateFailedTitle", "moss.bots.pages.updateFailed", version) : say("moss.bots.engine.update", "moss.bots.pages.update", version);
           void installs.downloaded(version);
         },
         onFound: (version) => installs.newer(version),

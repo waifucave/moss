@@ -706,7 +706,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   on("moss:drawn", (event) => runtime.reportDrawn(sender(event).frame));
   // A frame holds itself awake: the sender is the frame, never an argument, so it can hold no other.
   on("moss:hold", (event, a) => {
-    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
+    if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true, a.kept === true || a.kept === "older" ? a.kept : false);
   });
   on("moss:typing", (event, a) => {
     if (typeof a.on === "boolean") runtime.typing(sender(event).frame, a.on);
@@ -803,7 +803,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   hooks.placesAgain?.((windowId) => {
     for (const [key, p] of [...placed]) {
       if (p.windowId !== windowId) continue;
-      // (Its document may be gone, or in another place: then it says so itself, if it is there at all.)
+      // (Its document may be gone, or in another place: then it says so itself, if it is there at all. A part that went with its panel can't: `partOf`,
+      // for a web page `webOf`, throws for it, and nothing is put back.)
       try { p.again(); } catch { placed.delete(key); }
     }
   });
@@ -831,7 +832,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = (byUse: boolean): void => {
       const place = runtime.placeOf(s.frame);
-      placed.set(`view|${key}`, { windowId: place.windowId, again: () => put(false) });
+      placed.set(`view|${key}`, { windowId: place.windowId, again: () => { runtime.partOf(s.frame, mount); put(false); } });
       void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
         if (viewSeq.get(key) !== seq) return;
         hooks.viewFrame(place.windowId, mount, name, inPoints(r, chain, place.windowId), byUse);
@@ -856,7 +857,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = (): void => {
       const place = runtime.placeOf(s.frame);
-      placed.set(`web|${mount}`, { windowId: place.windowId, again: put });
+      placed.set(`web|${mount}`, { windowId: place.windowId, again: () => { runtime.webOf(s.frame, mount); put(); } });
       void Promise.all(place.steps.map((step) => askRect(step.parent, step.child))).then((chain) => {
         if (webSeq.get(mount) !== seq) return;
         hooks.webFrame(place.windowId, mount, web, inPoints(r, chain, place.windowId));
@@ -905,7 +906,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     const put = async () => {
       const place = runtime.placeOf(frame);
-      placed.set(`app|${key}`, { windowId: place.windowId, again: () => void put().catch(() => placed.delete(`app|${key}`)) });
+      placed.set(`app|${key}`, { windowId: place.windowId, again: () => { runtime.partOf(frame, mount); void put().catch(() => placed.delete(`app|${key}`)); } });
       const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
       if (appSeq.get(key) !== seq) return { state: "pending" };
       return show(inPoints(r, chain, place.windowId), place.windowId);

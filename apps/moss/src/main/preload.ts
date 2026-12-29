@@ -19,6 +19,7 @@ if (where === "moss-editor:" && window.parent === window.top && window !== windo
     event: receive => { ipcRenderer.on("moss:editor-event", (_e, method, params) => receive(method, params)); },
     placed: id => ipcRenderer.invoke("moss:editor-placed", id),
     held: value => ipcRenderer.send("moss:editor-held", value),
+    closing: receive => { ipcRenderer.on("moss:editor-closing", () => receive()); },
     place: (name, extension) => ipcRenderer.invoke("moss:editor-place", name, extension),
   };
   contextBridge.exposeInMainWorld("editor", editor);
@@ -113,6 +114,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
+    editorCatalogue: () => ipcRenderer.invoke("moss:editor-catalogue"),
     editorOpen: (file, mode) => ipcRenderer.invoke("moss:editor-open", { file: named(file), mode }),
     editorClose: (src) => ipcRenderer.send("moss:editor-close", { src }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
@@ -161,6 +163,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     settingsCall: (method, params) => ipcRenderer.invoke("moss:settings-call", { method, params }),
     setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
     retryEngine: () => ipcRenderer.invoke("moss:retry-engine"),
+    installUpdate: () => ipcRenderer.invoke("moss:install-update"),
     setBotToolType: (bot, value) => ipcRenderer.invoke("moss:set-bot-tool-type", { bot, value }),
     setBotLan: (bot, on) => ipcRenderer.invoke("moss:set-bot-lan", { bot, on }),
     appearance: () => ipcRenderer.invoke("moss:appearance"),

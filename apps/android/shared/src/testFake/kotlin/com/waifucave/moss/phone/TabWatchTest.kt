@@ -451,6 +451,18 @@ class TabWatchTest {
         assertNull(m.pointing); assertEquals("The page couldn't be read. Try again.", m.pointNote)
     }
 
+    @Test fun aPartThatWasReadButCouldNotBePutIntoTheMessageIsSaidAsThat() = runTest {
+        val client = FakeEngineClient(Scenario.browserTab).also { it.setTabScript(jpegScript(1000)); it.code.pagePicture = { byteArrayOf(1) } }
+        val m = TabWatchModel(SampleData.alphaTab, client, StubVideo(), { TabPicture(null) }, backgroundScope, into = { error("not added") },
+            cut = { _, _ -> com.waifucave.moss.phone.vm.BoxPicture(byteArrayOf(1), byteArrayOf(1)) })
+        m.start(); testScheduler.runCurrent()
+        m.startPointing(); testScheduler.runCurrent()
+        m.choose(PageChoice.Part(0))
+        m.addPointed { fail("not added") }; testScheduler.runCurrent()
+        assertEquals("This part couldn't be added to your message. Try again.", m.pointNote)
+        assertNotNull(m.pointing); assertEquals(PageChoice.Part(0), m.chosen)
+    }
+
     @Test fun anEnvironmentThatOffersNeitherShowsNeither() = runTest {
         val (m, client) = pointing()
         assertTrue(m.canPoint && m.canResize)
