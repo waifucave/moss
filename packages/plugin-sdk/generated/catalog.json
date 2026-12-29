@@ -2264,6 +2264,7 @@
       "shape": "list",
       "declaredBy": "pill",
       "botsOffer": false,
+      "acceptsText": true,
       "context": [
         "surface"
       ],

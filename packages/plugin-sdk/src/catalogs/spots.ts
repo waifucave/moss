@@ -17,6 +17,8 @@ import { foldTitle } from "./fold";
 export { foldTitle, lookalikeOf } from "./fold";
 
 export interface SpotInfo {
+  /** This spot's handlers accept a person's text through user.send, as the recipient plugin. */
+  readonly acceptsText?: true;
   readonly name: string;
   readonly shape: "single" | "list" | "keyed";
   /** Who declares it: the app's plugin runtime (a core point), or a bundled part of `moss`. */
@@ -148,7 +150,7 @@ export const SPOTS: readonly SpotInfo[] = [
     fields: z.object({ title: Text, icon: Path.optional(), size: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(), idle: z.boolean().optional(), attention: z.enum(["never", "badge", "expand"]).optional() }),
     props: z.object({ expanded: z.boolean() }), reserved: { ids: ["needs-you"], titles: ["Needs you"] },
     doc: "A tab of the island, such as Needs you, Devices or Usage. The island labels a third-party tab with its plugin's name, and only the `moss` tree's tabs raise the strip's attention." },
-  { name: "pill.target", shape: "list", declaredBy: "pill", botsOffer: false, context: ["surface"], fields: titled.extend({ handler: HandlerName }), props: none,
+  { name: "pill.target", acceptsText: true, shape: "list", declaredBy: "pill", botsOffer: false, context: ["surface"], fields: titled.extend({ handler: HandlerName }), props: none,
     doc: "Something the Dispatch pill can message besides the bots: `handler` (a `PillTargetHandler`) gets the user's words. The pill names it with its plugin's name, and leaves out one titled as a bot." },
 ];
 
