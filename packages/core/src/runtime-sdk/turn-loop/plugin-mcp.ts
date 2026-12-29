@@ -111,9 +111,11 @@ export function serversNamingSetting(manifest: unknown, key: string): string[] {
   const servers = ((manifest as { contributes?: { mcpServers?: unknown } } | undefined)?.contributes?.mcpServers ?? {}) as Record<string, unknown>;
   const out: string[] = [];
   for (const [name, raw] of Object.entries(servers)) {
-    const s = raw as { type?: unknown; command?: unknown; args?: unknown; env?: unknown } | null;
-    if (s === null || typeof s !== "object" || s.type !== "stdio") continue;
-    const values = [s.command, ...(Array.isArray(s.args) ? s.args : []), ...(s.env !== null && typeof s.env === "object" ? Object.values(s.env as Record<string, unknown>) : [])];
+    const s = raw as { type?: unknown; command?: unknown; args?: unknown; env?: unknown; url?: unknown; headers?: unknown; oauth?: { clientId?: unknown; clientSecret?: unknown } } | null;
+    if (s === null || typeof s !== "object" || (s.type !== "stdio" && s.type !== "http")) continue;
+    const fields = (v: unknown): unknown[] => (v !== null && typeof v === "object" ? Object.values(v as Record<string, unknown>) : []);
+    const values = s.type === "http" ? [s.url, ...fields(s.headers), s.oauth?.clientId, s.oauth?.clientSecret]
+      : [s.command, ...(Array.isArray(s.args) ? s.args : []), ...fields(s.env)];
     const names = values.some((v) => {
       if (typeof v !== "string") return false;
       const r = parseInterpolation(v);
