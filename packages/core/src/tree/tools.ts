@@ -451,7 +451,7 @@ export class TreeTools {
           // Not text (a NUL byte): said with the way that does copy it.
           const notTextHere = (e: unknown): never => {
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
-              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Environment>/…`, e.detail);
+              throw new ContractError("invalid", `${e.message}. To copy it to another environment, use Bash: cp ${path} home/<Environment>/…`, e.detail);
             }
             throw e;
           };
