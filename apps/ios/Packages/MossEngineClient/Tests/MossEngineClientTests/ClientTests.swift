@@ -873,6 +873,46 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(page.next, "next")
     }
 
+    /// A file saved as it was opened, over whatever is there by choice, and what the environment says when it changed.
+    func testAFileIsSavedAsItWasOpenedAndWhatChangedIsSaid() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        func sent() throws -> NSDictionary { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last).1.utf8)) as? NSDictionary) }
+        conn.answers["session.saveFile"] = #"{"saved":true,"size":3,"modified":9}"#
+        let saved = try await c.saveFile(session: "c1", path: "a.txt", data: Data("abc".utf8), was: FileStamp(size: 2, modified: 5))
+        XCTAssertEqual(saved, .saved(FileStamp(size: 3, modified: 9)))
+        XCTAssertEqual(try sent(), ["id": "c1", "path": "a.txt", "data": "YWJj", "was": ["size": 2, "modified": 5]])
+        conn.answers["session.saveFile"] = #"{"saved":false,"why":"changed"}"#
+        let changed = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)
+        XCTAssertEqual(changed, .changed)
+        XCTAssertNil(try sent()["was"])
+        conn.answers["session.saveFile"] = #"{"saved":false,"why":"gone"}"#
+        let gone = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: FileStamp(size: 2, modified: 5))
+        XCTAssertEqual(gone, .gone)
+    }
+
+    /// A page pointed at, and shown as a phone's, on the environment it is on.
+    func testAPageIsPointedAtAndShownAsAPhones() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        func sent() throws -> NSDictionary { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last).1.utf8)) as? NSDictionary) }
+        conn.answers["browser.point"] = #"{"title":"Shop","url":"https://example.com","width":400,"height":300,"parts":[{"x":1,"y":2,"width":3.5,"height":4,"kind":"button","name":"Pay"}],"picture":{"format":"jpeg","data":"AQID"}}"#
+        let page = try await c.pointAt(tab: "t1", on: "Studio")
+        XCTAssertEqual(page, PageReading(title: "Shop", url: "https://example.com", size: CGSize(width: 400, height: 300), parts: [PagePart(at: CGRect(x: 1, y: 2, width: 3.5, height: 4), kind: "button", name: "Pay")], picture: Data([1, 2, 3])))
+        XCTAssertEqual(try sent(), ["id": "t1", "computer": "Studio"])
+        conn.answers["browser.point"] = #"{"words":"Pay now","place":"main"}"#
+        let part = try await c.pointed(tab: "t1", at: .part(0), on: nil)
+        XCTAssertEqual(part, PartWords(words: "Pay now", place: "main"))
+        XCTAssertEqual(try sent(), ["id": "t1", "of": 0])
+        _ = try await c.pointed(tab: "t1", at: .area(CGRect(x: 1, y: 2, width: 30, height: 40)), on: "Studio")
+        XCTAssertEqual(try sent(), ["id": "t1", "computer": "Studio", "of": ["x": 1, "y": 2, "width": 30, "height": 40]])
+        conn.answers["browser.device"] = #"{"ok":true}"#
+        try await c.showPage(tab: "t1", stream: "st", as: PageDevice(kind: .tablet, width: 820, height: 1180), on: nil)
+        XCTAssertEqual(try sent(), ["id": "t1", "stream": "st", "device": ["kind": "tablet", "width": 820, "height": 1180]])
+        try await c.showPage(tab: "t1", stream: "st", as: nil, on: "Studio")
+        XCTAssertEqual(try sent(), ["id": "t1", "stream": "st", "computer": "Studio"])
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()

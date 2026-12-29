@@ -141,6 +141,7 @@
 "Add %lld, %@" = "Add %1$lld, %2$@";
 "Add %lld, %lld" = "Add %1$lld, %2$lld";
 "Added" = "Added";
+"Added to your message." = "Added to your message.";
 "Additional folders" = "Additional folders";
 "Address" = "Address";
 "Advanced" = "Advanced";
@@ -499,6 +500,7 @@
 "Choose a different AWS Region or change where Claude runs." = "Choose a different AWS Region or change where Claude runs.";
 "Choose a folder" = "Choose a folder";
 "Choose a folder instead" = "Choose a folder instead";
+"Choose a part of the page, or drag over an area. It goes into your message." = "Choose a part of the page, or drag over an area. It goes into your message.";
 "Choose a recent folder or enter a path relative to your home folder." = "Choose a recent folder or enter a path relative to your home folder.";
 "Choose a session" = "Choose a session";
 "Choose an icon" = "Choose an icon";
@@ -648,6 +650,7 @@
 "Cost" = "Cost";
 "Cost per day" = "Cost per day";
 "Couldn't change the mode." = "Couldn't change the mode.";
+"Couldn't change the page's size." = "Couldn't change the page's size.";
 "Couldn't get it. Press to go on." = "Couldn't get it. Press to go on.";
 "Couldn't load choices." = "Couldn't load choices.";
 "Couldn't read them. Try again." = "Couldn't read them. Try again.";
@@ -889,6 +892,11 @@
 "Drop mine and load the new one" = "Drop mine and load the new one";
 "Each run starts a session in this folder, with the environment’s time and approval level." = "Each run starts a session in this folder, with the environment’s time and approval level.";
 "Each runs with only the OKs you gave it. Turn one off to stop everything it adds." = "Each runs with only the OKs you gave it. Turn one off to stop everything it adds.";
+"Each side is between {0} and {1}." = "Each side is between {0} and {1}.";
+"Each side is between %@ and %@." = "Each side is between %1$@ and %2$@.";
+"Each side is between %@ and %lld." = "Each side is between %1$@ and %2$lld.";
+"Each side is between %lld and %@." = "Each side is between %1$lld and %2$@.";
+"Each side is between %lld and %lld." = "Each side is between %1$lld and %2$lld.";
 "Each tool" = "Each tool";
 "Earlier" = "Earlier";
 "Earlier conversation" = "Earlier conversation";
@@ -1480,6 +1488,7 @@
 "Mark seen" = "Mark seen";
 "Mark unread" = "Mark unread";
 "Mark unseen" = "Mark unseen";
+"Marked area" = "Marked area";
 "Material" = "Material";
 "Max" = "Max";
 "Measure" = "Measure";
@@ -1634,6 +1643,7 @@
 "Newest first" = "Newest first";
 "Next" = "Next";
 "Next Bot" = "Next Bot";
+"Next bot" = "Next bot";
 "Next entries" = "Next entries";
 "Next question" = "Next question";
 "Next run · " = "Next run · ";
@@ -2086,6 +2096,7 @@
 "Plugin log" = "Plugin log";
 "Plugin updated." = "Plugin updated.";
 "Plugins" = "Plugins";
+"Point at a part of the page" = "Point at a part of the page";
 "Prepare export" = "Prepare export";
 "Presentation" = "Presentation";
 "Presentation · PPTX" = "Presentation · PPTX";
@@ -2101,6 +2112,7 @@
 "Preview: %lld" = "Preview: %1$lld";
 "Previous" = "Previous";
 "Previous Bot" = "Previous Bot";
+"Previous bot" = "Previous bot";
 "Previous question" = "Previous question";
 "Previous tab" = "Previous tab";
 "Previous version" = "Previous version";
@@ -2572,6 +2584,7 @@
 "Signed out" = "Signed out";
 "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name." = "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.";
 "Site" = "Site";
+"Size" = "Size";
 "Skill" = "Skill";
 "Skills" = "Skills";
 "Skip" = "Skip";
@@ -2858,6 +2871,7 @@
 "The oldest changes are no longer available." = "The oldest changes are no longer available.";
 "The other environment did not confirm deletion." = "The other environment did not confirm deletion.";
 "The page can’t be shown now." = "The page can’t be shown now.";
+"The page couldn't be read. Try again." = "The page couldn't be read. Try again.";
 "The page isn't taking input right now." = "The page isn't taking input right now.";
 "The page isn't taking your input right now." = "The page isn't taking your input right now.";
 "The part that matters" = "The part that matters";
@@ -2959,6 +2973,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.";
 "This page couldn't load." = "This page couldn't load.";
+"This part couldn't be read. Choose it again." = "This part couldn't be read. Choose it again.";
 "This phone" = "This phone";
 "This phone can now see {0} and answer cards from it." = "This phone can now see {0} and answer cards from it.";
 "This phone can now see %@ and answer cards from it." = "This phone can now see %1$@ and answer cards from it.";
@@ -3262,6 +3277,7 @@
 "What starts it" = "What starts it";
 "What the agent may do without asking you" = "What the agent may do without asking you";
 "What the bot does" = "What the bot does";
+"What the page says.txt" = "What the page says.txt";
 "What this session changed in its folder" = "What this session changed in its folder";
 "What you copied there couldn't be put on this phone's clipboard." = "What you copied there couldn't be put on this phone's clipboard.";
 "What your bots and agents make shows here" = "What your bots and agents make shows here";
@@ -3291,6 +3307,7 @@
 "Whose" = "Whose";
 "Whose and order" = "Whose and order";
 "Why" = "Why";
+"Width" = "Width";
 "Will summarise after this turn" = "Will summarise after this turn";
 "Windows key" = "Windows key";
 "Wink" = "Wink";
@@ -3374,12 +3391,14 @@
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice.";
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Android may pause the microphone when the screen locks.";
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it.";
+"Your message has no room for this. Send it first." = "Your message has no room for this. Send it first.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
 "Your name in Documents" = "Your name in Documents";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.";
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "Your plan with {0} is used up for now. Try again later, or choose another model.";
 "Your plan with %@ is used up for now. Try again later, or choose another model." = "Your plan with %1$@ is used up for now. Try again later, or choose another model.";
 "Your plan with %lld is used up for now. Try again later, or choose another model." = "Your plan with %1$lld is used up for now. Try again later, or choose another model.";
+"Your private chat was deleted: this phone was disconnected for more than a minute." = "Your private chat was deleted: this phone was disconnected for more than a minute.";
 "Your reaction wasn't sent." = "Your reaction wasn't sent.";
 "Your reaction: " = "Your reaction: ";
 "Your reaction: {0}" = "Your reaction: {0}";
@@ -3855,6 +3874,11 @@
 "{0} · Off" = "{0} · Off";
 "%@ · Off" = "%1$@ · Off";
 "%lld · Off" = "%1$lld · Off";
+"{0} × {1}" = "{0} × {1}";
+"%@ × %@" = "%1$@ × %2$@";
+"%@ × %lld" = "%1$@ × %2$lld";
+"%lld × %@" = "%1$lld × %2$@";
+"%lld × %lld" = "%1$lld × %2$lld";
 "{0}% at {1}" = "{0}% at {1}";
 "%@%% at %@" = "%1$@%% at %2$@";
 "%@%% at %lld" = "%1$@%% at %2$lld";

@@ -1111,7 +1111,25 @@ public final class ConversationModel {
     }
 
     /// The watching of the conversation's tab, for the Browser screen.
-    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client, on: browserOn) } }
+    public func watchModel() -> TabWatchModel? { browserTab.map { watchModel(of: $0, on: browserOn) } }
+    func watchModel(of tab: ViewableTab, on: String?) -> TabWatchModel {
+        TabWatchModel(tab: tab, client: client, on: on) { [weak self] part in
+            guard let self else { throw SessionPanelUnavailable() }
+            return try await self.stagePointed(part)
+        }
+    }
+    /// A part of a page the person pointed at: its picture and the page's words about it, both or neither. False: the message has no room for them.
+    func stagePointed(_ part: PointedPart) async throws -> Bool {
+        if let offers, !offers.pictures || !offers.files { return false }
+        guard stagedFiles.count < offers?.maxFiles ?? StagingLimits.maxFilesPerMessage else { return false }
+        let said = errorText, pictures = staged
+        await stagePicture(part.picture)
+        guard let picture = staged.first(where: { new in !pictures.contains { $0.path == new.path } }) else { errorText = said; throw SessionPanelUnavailable() }
+        let files = stagedFiles.count, words = Data(part.words.utf8)
+        await stageFile(name: part.file, size: Int64(words.count), data: words)
+        guard stagedFiles.count > files else { dropCopy(picture.path); staged.removeAll { $0.path == picture.path }; errorText = said; throw SessionPanelUnavailable() }
+        return true
+    }
 
     /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
     /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from

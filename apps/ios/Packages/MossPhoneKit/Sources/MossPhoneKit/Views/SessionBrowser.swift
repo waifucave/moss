@@ -63,7 +63,10 @@ struct SessionBrowser: View {
             await load()
         }.refreshable { await load() }
         .navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $page, onDismiss: { Task { await load() } }) { tab in NavigationStack { TabWatchScreen(model: tab) } }
+        .sheet(item: $page, onDismiss: { Task { await load() } }) { tab in
+            // What was pointed at is in the message: the panel over it goes too.
+            NavigationStack { TabWatchScreen(model: tab, added: { page = nil; board.showing = nil }) }
+        }
         .alert("Couldn’t open this page", isPresented: $failed) { Button("OK") {} }
     }
 
@@ -73,7 +76,7 @@ struct SessionBrowser: View {
         tabs = (try? await board.client.watchableTabs(on: there))?.filter { $0.owner == .session(row.id) } ?? []
         servers = try? await board.client.servers(row.id)
     }
-    private func watch(_ tab: ViewableTab) { page = TabWatchModel(tab: tab, client: board.client, on: there) }
+    private func watch(_ tab: ViewableTab) { page = board.conversation?.watchModel(of: tab, on: there) ?? TabWatchModel(tab: tab, client: board.client, on: there) }
     private func go(_ address: String) {
         guard !busy, let url = Self.webAddress(address) else { return }
         busy = true

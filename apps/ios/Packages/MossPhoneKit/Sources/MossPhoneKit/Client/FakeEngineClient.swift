@@ -2197,6 +2197,32 @@ public actor FakeEngineClient: EngineClient {
         watches.append(w)
         return w
     }
+    /// What was pointed at, and what each page was asked to be shown as, in order.
+    public private(set) var pointedAt: [PageChoice] = []
+    public private(set) var shownAs: [PageDevice?] = []
+    /// The page isn't there to be read or resized.
+    private var pageAway = false
+    public func setPageAway(_ away: Bool) { pageAway = away }
+    public func pointAt(tab: String, on: String?) async throws -> PageReading {
+        if pageAway { throw Failure("away") }
+        return PageReading(title: "Quarterly report", url: "https://example.com/reports/q3", size: CGSize(width: 640, height: 400), parts: [
+            PagePart(at: CGRect(x: 16, y: 24, width: 420, height: 72), kind: "heading", name: "Quarterly report"),
+            PagePart(at: CGRect(x: 16, y: 120, width: 600, height: 200), kind: "section", name: ""),
+            PagePart(at: CGRect(x: 40, y: 240, width: 160, height: 48), kind: "button", name: "Download"),
+        ], picture: SampleData.pageJPEG(CGSize(width: 640, height: 400)))
+    }
+    public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
+        if pageAway { throw Failure("away") }
+        pointedAt.append(choice)
+        return PartWords(words: "Download\nas a table", place: "main > section")
+    }
+    public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
+        guard !pageAway, let w = watches.last, w.stream == stream else { throw Failure("away") }
+        shownAs.append(device)
+        // The page lays out anew: the stream says its size, and a picture comes.
+        w.bring(.config(codec: .jpeg, width: device?.width ?? 640, height: device?.height ?? 400, codecString: "jpeg"))
+        w.bring(.frame(key: true, timestamp: 9_000 + Int64(shownAs.count), data: SampleData.pageJPEG(CGSize(width: device?.width ?? 640, height: device?.height ?? 400))))
+    }
     // MARK: Watching the computer's screen
 
     /// What a watch of a display brings (set by a test; the default is two still pictures).
@@ -2954,6 +2980,9 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     public var refusesTake = false
     /// Whether this scripted watch is over a slow relay.
     public let relayed: Bool
+    public let stream = "st_" + UUID().uuidString
+    /// Something more the watch brings.
+    func bring(_ piece: TabPiece) { continuation.yield(piece) }
 
     public init(pieces: [TabPiece], relayed: Bool = false) {
         self.relayed = relayed

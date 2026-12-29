@@ -2,7 +2,7 @@ import CryptoKit
 import UIKit
 import XCTest
 
-/// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key, a file changed and saved. Pictures of each go into the log (`code-phone-rest-…`) or,
+/// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key, a file changed and saved, a place on a page pointed at, the page as a phone's. Pictures of each go into the log (`code-phone-rest-…`) or,
 /// on an iPad, into the runner's folder (`code-ipad-rest-…`).
 @MainActor
 final class CodeRestUITests: XCTestCase {
@@ -131,6 +131,70 @@ final class CodeRestUITests: XCTestCase {
             XCTAssertTrue(edit.waitForExistence(timeout: 10))
             let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@", "-- wait", "wait!")).firstMatch
             XCTAssertTrue(shown.waitForExistence(timeout: 10), "the page shows what was saved")
+        }
+    }
+
+    /// A sample page the session opened, watched.
+    private func watchPage(_ more: [String]) {
+        open("Browser", more)
+        let address = app.textFields.firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10))
+        address.tap(); address.typeText("https://example.com/reports/q3")
+        app.buttons["Open in session"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-point"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20))
+    }
+
+    /// A part of the page, or an area of it, goes into the message.
+    func testAPlaceOnAPageGoesIntoTheMessage() throws {
+        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
+            watchPage(more)
+            app.buttons["tab-point"].firstMatch.tap()
+            let page = app.descendants(matching: .any)["page-pointer"].firstMatch, name = app.staticTexts["page-chosen-name"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["point-add"].firstMatch.isEnabled, "nothing is chosen yet")
+            func at(_ x: Double, _ y: Double) -> XCUICoordinate { page.coordinate(withNormalizedOffset: CGVector(dx: x / 640, dy: y / 400)) }
+            at(400, 180).press(forDuration: 0.1, thenDragTo: at(600, 300))
+            XCTAssertTrue(name.wait(for: \.label, toEqual: "Marked area", timeout: 10), name.label)
+            if look == "light" { try shot("page-area-\(look)") }
+            at(120, 262).tap()
+            XCTAssertTrue(name.wait(for: \.label, toEqual: "Button “Download”", timeout: 10), name.label)
+            try shot("page-part-\(look)")
+            app.buttons["point-add"].firstMatch.tap()
+            XCTAssertTrue(page.waitForNonExistence(timeout: 10))
+            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'What the page says'")).firstMatch
+            XCTAssertTrue(file.wait(for: \.isHittable, toEqual: true, timeout: 10), "back at the message, with what was chosen in it")
+            try shot("page-message-\(look)")
+        }
+    }
+
+    /// The page as a phone's, turned, at a size of the person's, and as it was.
+    func testAPageIsShownAsAPhones() throws {
+        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
+            watchPage(more)
+            let device = app.buttons["page-device"].firstMatch
+            func says(_ size: String) {
+                let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
+                XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? "")")
+            }
+            func press(_ row: String) {
+                device.tap()
+                let there = app.buttons[row].firstMatch
+                XCTAssertTrue(there.wait(for: \.isHittable, toEqual: true, timeout: 10), row)
+                if row == "Rotate" { try? shot("page-devices-\(look)") }
+                there.tap()
+            }
+            press("Phone"); says("390 × 844")
+            try shot("page-phone-\(look)")
+            press("Rotate"); says("844 × 390")
+            guard look == "light" else { continue }
+            press("Size")
+            let width = app.textFields["Width"].firstMatch
+            XCTAssertTrue(width.waitForExistence(timeout: 10))
+            try shot("page-size-\(look)")
+            width.tap(); width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
+            app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
+            press("Tablet"); says("820 × 1180")
+            press("Fit"); says("Fit")
         }
     }
 }

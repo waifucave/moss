@@ -2415,6 +2415,32 @@ public actor CoreEngineClient: EngineClient {
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }
+    public func pointAt(tab: String, on: String?) async throws -> PageReading {
+        struct Part: Decodable { let x, y, width, height: Double; let kind, name: String }
+        struct Picture: Decodable { let data: Data }
+        struct Page: Decodable { let title, url: String; let width, height: Double; let parts: [Part]; let picture: Picture }
+        let page = try JSONDecoder().decode(Page.self, from: try await boxCall("browser.point", on.map { ["id": tab, "computer": $0] } ?? ["id": tab], link()))
+        guard page.width > 0, page.height > 0 else { throw SessionPanelUnavailable() }
+        return PageReading(title: page.title, url: page.url, size: CGSize(width: page.width, height: page.height),
+                           parts: page.parts.map { PagePart(at: CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height), kind: $0.kind, name: $0.name) }, picture: page.picture.data)
+    }
+    public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
+        struct Said: Decodable { let words, place: String }
+        var p: [String: Any] = ["id": tab]
+        if let on { p["computer"] = on }
+        switch choice {
+        case .part(let index): p["of"] = index
+        case .area(let at): p["of"] = ["x": at.minX, "y": at.minY, "width": at.width, "height": at.height]
+        }
+        let said = try JSONDecoder().decode(Said.self, from: try await boxCall("browser.point", p, link()))
+        return PartWords(words: said.words, place: said.place)
+    }
+    public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
+        var p: [String: Any] = ["id": tab, "stream": stream]
+        if let on { p["computer"] = on }
+        if let device { p["device"] = ["kind": device.kind.rawValue, "width": device.width, "height": device.height] as [String: Any] }
+        _ = try await boxCall("browser.device", p, link())
+    }
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try await screenMapped { try await link().botScreen(bot: bot, after: after, on: on) }
     }
