@@ -77,16 +77,18 @@ class KeyboardPullTest {
             app.onActivity { width = it.window.decorView.width.toFloat(); height = it.window.decorView.height.toFloat() }
             val random = Random(repeats)
             var withKeyboard = 0
-            var found = 0
+            // Where the box stands with the keyboard down: found once, before anything is touched.
+            var box: Rect? = null
+            val asked = SystemClock.uptimeMillis()
+            while (box == null && SystemClock.uptimeMillis() - asked < 20_000) { SystemClock.sleep(200); box = composer() }
+            checkNotNull(box) { "no message box" }
             repeat(repeats) { turn ->
-                val box = composer()
-                if (box != null) found++
-                if (box != null && !keyboardUp()) tap(box.exactCenterX(), box.exactCenterY())
+                if (!keyboardUp()) tap(box.exactCenterX(), box.exactCenterY())
                 SystemClock.sleep(random.nextLong(0, 450))
                 if (keyboardUp()) withKeyboard++
-                // Over the conversation, between its title and the box.
-                val top = height * .14f + random.nextFloat() * height * .14f
-                val length = height * (.04f + random.nextFloat() * .36f)
+                // Over the conversation: under its title and above where the box stands with the keyboard up, so no touch begins on a key.
+                val top = height * .14f + random.nextFloat() * height * .08f
+                val length = height * (.03f + random.nextFloat() * .24f)
                 pull(width * (.3f + random.nextFloat() * .4f), top, top + length, random.nextInt(20, 220))
                 SystemClock.sleep(random.nextLong(0, 90))
                 when (random.nextInt(4)) {
@@ -95,9 +97,9 @@ class KeyboardPullTest {
                     2 -> pull(width * .5f, top, top + length, random.nextInt(20, 120))
                 }
                 SystemClock.sleep(random.nextLong(0, 160))
-                if (turn % 25 == 0) Log.i("KeyboardPull", "turn $turn of $repeats, keyboard was up in $withKeyboard, box found in $found")
+                if (turn % 25 == 0) Log.i("KeyboardPull", "turn $turn of $repeats, keyboard was up in $withKeyboard")
             }
-            Log.i("KeyboardPull", "done $repeats, keyboard was up in $withKeyboard, box found in $found")
+            Log.i("KeyboardPull", "done $repeats, keyboard was up in $withKeyboard")
             instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up in $withKeyboard of $repeats\n") })
             // A run whose keyboard never came up proves nothing.
             assertTrue("the keyboard was up in only $withKeyboard of $repeats turns", withKeyboard > repeats / 4)

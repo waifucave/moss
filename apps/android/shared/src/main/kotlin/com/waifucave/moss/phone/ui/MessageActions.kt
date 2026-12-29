@@ -1,11 +1,5 @@
 package com.waifucave.moss.phone.ui
 
-import android.os.Build
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -33,27 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import kotlin.math.abs
 
-/**
- * The keyboard follows a finger that pulls it down (Android 11 and newer). Compose's `imeNestedScroll` ends the app when it is taken
- * away while it waits for the keyboard, and closing the keyboard by the finger is such a moment. So it stays, and with the keyboard
- * closed it is not told of a pull up, which would open it.
- */
+/** The keyboard follows a finger that pulls it down (Android 11 and newer), while it is up. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier {
-    if (Build.VERSION.SDK_INT < 30) return this
-    val isOpen by rememberUpdatedState(open)
-    val whileClosed = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-                if (isOpen) Offset.Zero else Offset(0f, available.y.coerceAtMost(0f))
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
-                if (isOpen) Velocity.Zero else Velocity(0f, available.y.coerceAtMost(0f))
-        }
-    }
-    return imeNestedScroll().nestedScroll(whileClosed)
-}
+internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier = then(if (open) Modifier.imeNestedScroll() else Modifier)
 
 /** Observe vertical drags without consuming the scroll, including a drag at the end of the list. */
 internal fun Modifier.dismissOnDown(taps: Boolean = false, drags: Boolean = true, dismiss: () -> Unit): Modifier = pointerInput(taps, drags, dismiss) {

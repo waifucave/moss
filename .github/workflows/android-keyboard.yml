@@ -5,7 +5,7 @@ name: Android keyboard pulls
 on:
   push:
     branches: ["lane/hunt-android"]
-    paths: [".github/workflows/android-keyboard.yml", "apps/android/changesTest/KeyboardPullTest.kt", "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/Conversation.kt"]
+    paths: [".github/workflows/android-keyboard.yml", "apps/android/changesTest/KeyboardPullTest.kt", "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/Conversation.kt", "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/MessageActions.kt"]
 
 permissions:
   contents: read
