@@ -163,6 +163,19 @@ export class SceneGraph {
     return n;
   }
 
+  /** The names of the models that are to be seen and aren't there: their file couldn't be loaded, or lacks the part they name. */
+  get notLoaded(): string[] {
+    const shown = (o: Object3D | null): boolean => o === null || (o.visible && shown(o.parent));
+    return [...this.entries.values()].filter((e) => e.path !== undefined && !e.loading && e.model === undefined && shown(e.object)).map((e) => e.object.name);
+  }
+
+  /** Whether anything is to be seen. */
+  get drawn(): boolean {
+    let any = false;
+    this.root.traverseVisible((o) => { any ||= (o as Mesh).isMesh === true || (o as { isPoints?: boolean }).isPoints === true || (o as { isLine?: boolean }).isLine === true; });
+    return any;
+  }
+
   /** The node id an object, or one of its ancestors under the root, stands for. */
   nodeIdOf(object: Object3D | null): string | undefined {
     for (let at = object; at !== null && at !== this.root; at = at.parent) if (typeof at.userData.nodeId === "string") return at.userData.nodeId;

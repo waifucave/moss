@@ -1,4 +1,6 @@
 // Every string the 3D panel and the model preview show.
+import { kitText } from "@waifucave/moss-plugin-sdk/ui";
+import { UNREADABLE } from "../shared/contract";
 import type { Shape } from "../shared/doc";
 
 export const S = {
@@ -43,7 +45,11 @@ export const S = {
   openIn3d: "Open in 3D",
   addedTo3d: "Added to the 3D scene.",
   previewFailed: "Couldn't show this model.",
-  refused: (why: string) => why,
+  refused: (why: string): string => (why === UNREADABLE ? kitText("moss.kit.scene.unreadable") : why),
+  get dropped() { return kitText("moss.kit.scene.dropped"); },
+  get stillLoading() { return kitText("moss.kit.scene.stillLoading"); },
+  notLoaded: (name: string) => kitText("moss.kit.scene.notLoaded", { name }),
+  get nothing() { return kitText("moss.kit.scene.nothing"); },
   noFilesPlugin: "Opening files needs the 3D files plugin, which isn't running.",
   callFailed: "The 3D plugin didn't answer.",
 };

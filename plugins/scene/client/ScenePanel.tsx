@@ -6,7 +6,7 @@ import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 import { MossIcon, Spot, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
+  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, UNREADABLE, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
 } from "../shared/contract";
 import { TOOLBAR_SPOT, type OpenedMessage } from "../shared/points";
 import { SHAPES, emptyDoc, type SceneDoc, type Shape } from "../shared/doc";
@@ -37,6 +37,8 @@ export interface ScenePanelProps { app?: string; session?: string; bot?: string 
 const MODES: readonly Mode[] = ["translate", "rotate", "scale"];
 /** While a handle is dragged, its node's new transform goes to the host at most this often (the plugin's calls are 20 a second). */
 const DRAG_SEND_MS = 100;
+/** How long an export waits for a model that is still loading: well under what the host half waits for the first piece (EXPORT_MS). */
+const LOAD_WAIT_MS = 15_000;
 
 export const scopeOf = (p: { session?: string; bot?: string } | undefined): Scope | undefined =>
   p?.bot !== undefined && p.bot !== "" ? { bot: p.bot } : p?.session !== undefined && p.session !== "" ? { session: p.session } : undefined;
@@ -64,6 +66,9 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const viewRef = useRef<SceneView | undefined>(undefined);
   const docRef = useRef(doc);
   docRef.current = doc;
+  /** The scene was read from the host (a sentence: why it couldn't be), and the document the objects show. */
+  const got = useRef<boolean | string>(false);
+  const drawnDoc = useRef<SceneDoc | undefined>(undefined);
   const editorsRef = useRef<Editors | undefined>(undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [editTick, setEditTick] = useState(0);
@@ -83,7 +88,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       const r = await call<ApplyResult>("apply", { ...scope, op });
       if (r.ok) {
         setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
-        setMessage(r.note ?? null);
+        setMessage(r.dropped !== undefined ? S.dropped : r.note ?? null);
       } else setMessage(S.refused(r.error));
       return r;
     } catch (e) {
@@ -160,6 +165,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // The document into the graph: a diff, so a model whose path did not change stays as it is.
   useEffect(() => {
     graphRef.current?.apply(doc, dragging.current !== undefined ? { keepTransform: dragging.current } : {});
+    drawnDoc.current = doc;
     if (graphRef.current !== undefined) editorsRef.current?.keepUnder(graphRef.current.root);
     setStrokes(editorsRef.current?.unsaved === true);
     if (selected !== null && !doc.nodes.some((n) => n.id === selected)) setSelected(null);
@@ -171,7 +177,15 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // ---- the host: the document, its changes, and the requests only an open panel can answer ------------------------
   useEffect(() => {
     let live = true;
-    call<{ doc: SceneDoc }>("get", scope).then((r) => { if (live) setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev)); }, () => { if (live) setMessage(S.callFailed); });
+    call<{ doc: SceneDoc }>("get", scope).then((r) => {
+      if (!live) return;
+      got.current = true;
+      setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
+    }, (e: unknown) => {
+      if (!live) return;
+      got.current = e instanceof Error && e.message === UNREADABLE ? S.refused(UNREADABLE) : S.callFailed;
+      setMessage(got.current);
+    });
     const offs = [
       api.host.on(EVENT_CHANGED, (d) => {
         const m = d as ChangedMessage;
@@ -270,6 +284,15 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     const graph = graphRef.current;
     if (graph === undefined) return void (await done({ ok: false, error: S.callFailed }));
     try {
+      // A file without a model that belongs in it is not the scene: a model on its way is waited for, one that didn't come is said.
+      const ready = () => got.current === true && drawnDoc.current === docRef.current && graph.loading === 0;
+      for (const end = Date.now() + LOAD_WAIT_MS; !ready(); await new Promise((r) => setTimeout(r, 100))) {
+        if (typeof got.current === "string") return void (await done({ ok: false, error: got.current }));
+        if (Date.now() > end) return void (await done({ ok: false, error: S.stillLoading }));
+      }
+      const gone = graph.notLoaded;
+      if (gone.length > 0) return void (await done({ ok: false, error: S.notLoaded(gone.join(", ")) }));
+      if (!graph.drawn) return void (await done({ ok: false, error: S.nothing }));
       const bytes = await exportObject(graph.root, req.format);
       const r = await writeOut(writer, req.id, req.path, bytes, 10, true);
       await done(r.ok ? { ok: true, bytes: r.bytes } : { ok: false, error: r.error });
