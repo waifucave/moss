@@ -87,6 +87,7 @@ const coding: Caller = { kind: "session", sessionId: "c1", sessionKind: "coding"
     writeFileSync(join(moss, "run", "app.token"), MARKER);
     writeFileSync(join(moss, "credentials", "index.json"), MARKER);
     const spawner = fencedSpawner({ fence: new MossFence({ os: "linux", home, mossHome: moss, temp }) });
+    await spawner.look?.();
     if (!spawner.available && process.env.CI !== undefined) throw new Error("bubblewrap cannot start on this CI runner, so the fence's proof did not run");
     const env: Record<string, string> = { PATH: "/usr/bin:/bin", HOME: home, ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}) };
     const run = (command: string, caller: Caller) => spawner.run({ command, cwd: join(home, "project"), env, timeoutMs: 60_000, who: { caller } });
@@ -103,6 +104,7 @@ const coding: Caller = { kind: "session", sessionId: "c1", sessionKind: "coding"
   for (const [label, caller] of [["a coding agent's command", coding], ["a bot's command", bot("luna", "s1")]] as const) {
     test(`${label} reads none of the file, the key files or the run folder, by any road`, async () => {
       const w = await world();
+      await w.spawner.look?.();
       if (!w.spawner.available) return;
       const secret = (n: string) => join(w.moss, n);
       const prev = join(w.moss, ...SECRETS_BACKUP_SEGMENTS);
@@ -151,6 +153,7 @@ const coding: Caller = { kind: "session", sessionId: "c1", sessionKind: "coding"
 
     test(`${label} neither changes nor moves the file, nor makes its key over again`, async () => {
       const w = await world();
+      await w.spawner.look?.();
       if (!w.spawner.available) return;
       const before = readFileSync(join(w.moss, SECRETS_FILE_NAME));
       const keyBefore = readFileSync(join(w.moss, SECRETS_KEY_FILE_NAME));
@@ -173,6 +176,7 @@ const coding: Caller = { kind: "session", sessionId: "c1", sessionKind: "coding"
 
     test(`${label}: a secrets file made while the command runs never shows in it`, async () => {
       const w = await world();
+      await w.spawner.look?.();
       if (!w.spawner.available) return;
       const late = join(w.moss, "secrets.enc.late");
       const loop = `i=0; while [ $i -lt 60 ]; do for f in '${late}' '${join(w.moss, SECRETS_FILE_NAME)}'; do [ -e "$f" ] && cat "$f"; done; i=$((i+1)); sleep 0.1; done; echo done`;
@@ -188,6 +192,7 @@ const coding: Caller = { kind: "session", sessionId: "c1", sessionKind: "coding"
 
   test("the user's session bus is closed: the Secret Service and systemd-run --user are out of reach, as an unfenced command's are not", async () => {
     const w = await world();
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const address = process.env.DBUS_SESSION_BUS_ADDRESS;
     // Connect to the session bus' socket, whatever its form (a path, or an abstract name), and say what happened.

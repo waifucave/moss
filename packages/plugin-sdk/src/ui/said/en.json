@@ -120,11 +120,11 @@
     "moss.kit.said.doThisOn": "Do this on {name}",
     "moss.kit.said.runsOnThisEnvironmentItAnswers": "{name} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. Its licence doesn't cover commercial use by companies with a yearly revenue of 10 million US dollars or more.",
     "moss.kit.said.onThisEnvironment": "On this environment, {size}",
-    "moss.kit.said.downloadingOf": "Downloading, {part}% of {size}",
+    "moss.kit.said.downloadingOf": "Downloading, {percent}% of {size}",
     "moss.kit.said.downloading": "Downloading, {size}",
-    "moss.kit.said.goesOnByItselfOf": "Goes on by itself, {part}% of {size}",
+    "moss.kit.said.goesOnByItselfOf": "Goes on by itself, {percent}% of {size}",
     "moss.kit.said.goesOnByItself": "Goes on by itself, {size}",
-    "moss.kit.said.pausedOf": "Paused, {part}% of {size}",
+    "moss.kit.said.pausedOf": "Paused, {percent}% of {size}",
     "moss.kit.said.paused": "Paused, {size}",
     "moss.kit.said.download": "Download, {size}",
     "moss.kit.said.onAllowScreenRecordingForViewing": "On {name}, allow Screen Recording for viewing and Accessibility for control in System Settings → Privacy & Security for MOSS Screen.",
@@ -1096,6 +1096,9 @@
     "moss.kit.said.thisReplyCantBeSpoken": "{a} This reply can't be spoken.",
     "moss.kit.said.isntSetUp": "{a} isn't set up: {b}",
     "moss.kit.said.itsVoiceCouldntSpeakThisReply": "Its voice couldn't speak this reply: {a}",
-    "moss.kit.said.phoneAlertsForName": "Phone alerts for {name}"
+    "moss.kit.said.phoneAlertsForName": "Phone alerts for {name}",
+    "moss.kit.said.downloadOff": "Off, with {percent}% of {size} downloaded",
+    "moss.kit.said.downloadNoRoom": "It needs 3 GB of free space, and there is {size}.",
+    "moss.kit.said.downloadCantSave": "It can't be saved in {folder}. See whether that disk works and MOSS may write there."
   }
 }

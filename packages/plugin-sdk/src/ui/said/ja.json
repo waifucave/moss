@@ -119,12 +119,12 @@
     "moss.kit.said.setToAnAddressOfYour": "自分で指定したアドレスを使う設定です。MOSSは音声にこのアドレスを使いません",
     "moss.kit.said.doThisOn": "{name}で操作してください",
     "moss.kit.said.runsOnThisEnvironmentItAnswers": "{name}はこの環境で動作します。プロバイダーが未設定の場合に回答します。インターネットに接続できないときの動作は下で選べます。小型のため、質問、メモ、ファイルの操作には向いていますが、大きな作業には向きません。入力した内容は外部に送信されません。年間売上高が1,000万米ドル以上の企業による商用利用は、ライセンスの対象外です。",
-    "moss.kit.said.onThisEnvironment": "この環境に保存済み（{size}）",
-    "moss.kit.said.downloadingOf": "ダウンロード中（{size}の{part}%）",
+    "moss.kit.said.onThisEnvironment": "この環境にあります（{size}）",
+    "moss.kit.said.downloadingOf": "ダウンロード中（{size}の{percent}%）",
     "moss.kit.said.downloading": "ダウンロード中（{size}）",
-    "moss.kit.said.goesOnByItselfOf": "自動で再開します（{size}の{part}%）",
+    "moss.kit.said.goesOnByItselfOf": "自動で再開します（{size}の{percent}%）",
     "moss.kit.said.goesOnByItself": "自動で再開します（{size}）",
-    "moss.kit.said.pausedOf": "一時停止中（{size}の{part}%）",
+    "moss.kit.said.pausedOf": "一時停止中（{size}の{percent}%）",
     "moss.kit.said.paused": "一時停止中（{size}）",
     "moss.kit.said.download": "ダウンロード（{size}）",
     "moss.kit.said.onAllowScreenRecordingForViewing": "{name}のシステム設定 → プライバシーとセキュリティで、MOSS Screenに画面収録（表示用）とアクセシビリティ（操作用）を許可してください。",
@@ -1096,6 +1096,9 @@
     "moss.kit.said.thisReplyCantBeSpoken": "{a}この返信は読み上げられません。",
     "moss.kit.said.isntSetUp": "{a}が設定されていません：{b}",
     "moss.kit.said.itsVoiceCouldntSpeakThisReply": "この返信を読み上げられませんでした：{a}",
-    "moss.kit.said.phoneAlertsForName": "{name}のスマートフォン通知"
+    "moss.kit.said.phoneAlertsForName": "{name}のスマートフォン通知",
+    "moss.kit.said.downloadOff": "オフ（{size}の{percent}%をダウンロード済み）",
+    "moss.kit.said.downloadNoRoom": "3 GBの空き容量が必要ですが、残りは{size}です。",
+    "moss.kit.said.downloadCantSave": "{folder}に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。"
   }
 }

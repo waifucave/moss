@@ -38,7 +38,8 @@ import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { afterRunning } from "../../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
-import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
+import { historyDetail } from "../../projector/errors";
+import { agentFailure, providerOfModel } from "../../projector/failure-words";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
@@ -648,7 +649,9 @@ export class AcpAgentSession implements AgentSession {
       }
       if (stopReason === "end_turn" && this.#quirks.turns.refusal === "ends-turn" && turn.endedOnRefusal) stopReason = "refusal";
       if (stopReason === "cancelled") this.#closeOpenCalls(turn);
-      return { stopReason, text: turn.text || (errorText ?? ""), ...(errorText ? { said: agentFailureWords(errorText, this.#asks()), ...(turn.text ? { error: errorText } : {}) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
+      const failed = errorText ? agentFailure(errorText, this.#asks()) : undefined;
+      const detail = failed?.code === "malformed_request" ? historyDetail(errorText) : undefined;
+      return { stopReason, text: turn.text || (errorText ?? ""), ...(failed ? { said: failed.words, ...(failed.code === undefined ? {} : { failureCode: failed.code }), ...(detail === undefined ? {} : { failureDetail: detail }), ...(turn.text ? { error: errorText } : {}) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
     })();
     this.#turnDone = run.catch(() => undefined);
     try {

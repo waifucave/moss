@@ -42,12 +42,17 @@ export function closedSddl(sid: string): string {
   return `O:${sid}D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;${sid})`;
 }
 
-/** One entry, opened itself (never through a link), given `sid` as owner and the closed access list. Why not, or undefined. */
-function closeOne(path: string, sid: string): string | undefined {
+/** The person's own file: theirs alone, protected. */
+export function personSddl(sid: string): string {
+  return `O:${sid}D:P(A;;FA;;;${sid})`;
+}
+
+/** One entry, opened itself (never through a link), given `sid` as owner and the closed access list (or `sddl`'s). Why not, or undefined. */
+export function closeOne(path: string, sid: string, sddl: string = closedSddl(sid)): string | undefined {
   const l = libs();
   if (l === null) return "the system's security calls aren't available";
   const sdBuf = new BigUint64Array(1);
-  if (l.a.ConvertStringSecurityDescriptorToSecurityDescriptorW!(ffiPtr(Buffer.from(`${closedSddl(sid)}\0`, "utf16le")), 1, ffiPtr(sdBuf), null) === 0) return "its access list couldn't be built";
+  if (l.a.ConvertStringSecurityDescriptorToSecurityDescriptorW!(ffiPtr(Buffer.from(`${sddl}\0`, "utf16le")), 1, ffiPtr(sdBuf), null) === 0) return "its access list couldn't be built";
   const sd = sdBuf[0]!;
   try {
     const owner = new BigUint64Array(1), dacl = new BigUint64Array(1), present = new Int32Array(1), defaulted = new Int32Array(1);
