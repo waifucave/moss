@@ -4,6 +4,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { waitFor } from "./world";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MEMORY_GONE, NOT_OPENED_AGAIN } from "../heard";
+import { CHOOSE_ANOTHER } from "../../projector/failure-words";
 import { oddWorld, type OddWorld } from "./odd-agent";
 
 setDefaultTimeout(60_000);
@@ -39,6 +40,17 @@ on["session/set_config_option"] = () => { if (first("taken")) return { configOpt
   for (const [n, text] of [[2, "two"], [3, "three"]] as const) { await o.send(text); await o.ended(n); }
   expect(o.asked("session/new")).toHaveLength(1);
   expect(o.told()).not.toContain(NOT_OPENED_AGAIN);
+});
+
+test("the same for an agent that lists its models apart (Gemini CLI)", async () => {
+  const o = (odd = await oddWorld(`${ENDS}
+const models = () => ({ models: { currentModelId: "auto", availableModels: [{ modelId: "auto", name: "Auto" }, { modelId: "old", name: "Old" }] } });
+on["session/new"] = () => ({ sessionId: "s1", ...models() }); on["session/load"] = models;
+on["session/set_model"] = () => { if (first("taken")) return {}; throw new Error("this model isn't there any more"); };`, { model: "old" }));
+  await again(o);
+  for (const [n, text] of [[2, "two"], [3, "three"]] as const) { await o.send(text); await o.ended(n); }
+  expect(o.asked("session/new")).toHaveLength(1);
+  expect(o.told()).toEqual([CHOOSE_ANOTHER, `This happened again. ${CHOOSE_ANOTHER}`]);
 });
 
 const CANT = { load: { supported: false, replays: false }, resume: { supported: false, replays: false } };
