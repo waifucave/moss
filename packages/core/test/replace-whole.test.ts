@@ -2,7 +2,7 @@
 // than the one it replaces, with nothing left behind by a save that was cut, and a save that landed is not called failed.
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TrustStore } from "../src/agent/trust";
@@ -75,4 +75,26 @@ test.skipIf(process.platform === "win32")("a save whose folder can't be flushed 
   expect(loadSettings(path).provider?.model).toBe(MODEL);
   expect(readdirSync(at)).toEqual(["settings.json"]);
   expect(readFileSync(path, "utf8")).toContain(MODEL);
+});
+
+test.skipIf(process.platform === "win32")("a list linked to a drive that isn't there stays a link, and nothing is saved over the person's own", () => {
+  const at = dir();
+  const path = join(at, "trust.json");
+  symlinkSync(join(at, "drive", "trust.json"), path);
+  expect(() => new TrustStore(path).trust(at)).toThrow("isn't there");
+  expect(lstatSync(path).isSymbolicLink()).toBe(true);
+  // The drive is back, with the person's own list on it.
+  mkdirSync(join(at, "drive"));
+  writeFileSync(join(at, "drive", "trust.json"), JSON.stringify({ version: 1, trustedDirs: ["/kept"] }));
+  expect(new TrustStore(path).list()).toEqual(["/kept"]);
+});
+
+test.skipIf(process.platform === "win32")("a link to a file that isn't made yet is written through, by a relative name too", () => {
+  const at = dir();
+  mkdirSync(join(at, "dotfiles"));
+  const path = join(at, "trust.json");
+  symlinkSync(join("dotfiles", "trust.json"), path);
+  new TrustStore(path).trust(at);
+  expect(lstatSync(path).isSymbolicLink()).toBe(true);
+  expect(JSON.parse(readFileSync(join(at, "dotfiles", "trust.json"), "utf8")).trustedDirs).toEqual([at]);
 });

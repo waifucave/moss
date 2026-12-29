@@ -2,8 +2,8 @@
 // beside the target, flushed to the drive, then renamed over it, and the folder flushed, so a crash or a power cut
 // leaves either the old file or the new one, never half of one. Owner: lane D.
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fchmodSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { closeSync, existsSync, fchmodSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { queuedText } from "../file-writes";
 import { syncDir, syncFile, writeAll } from "./durable-io";
 import { renameOverSync } from "../platform/rename-retry";
@@ -38,14 +38,26 @@ const running = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
 };
 
+/** Where `path` leads, link by link, whether or not what it leads to is there; `path` itself when it is no link. */
+function linkedTo(path: string): string {
+  let at = path;
+  for (let i = 0; i < 40; i++) {
+    let to: string;
+    try { to = readlinkSync(at); } catch { return at; }
+    at = resolve(realpathSync(dirname(at)), to);
+  }
+  throw Object.assign(new Error(`${path} leads round in links, so nothing was saved.`), { code: "ELOOP" });
+}
+
 /** Removes what a `replaceJsonFile` save of `path` left beside it when the program stopped between its write and its rename. One that
  *  another running program is writing now is left to it. */
 export function removeCutSaves(path: string): void {
-  let target = path;
-  try { target = realpathSync(path); } catch { /* a first save that was cut leaves its file alone beside none */ }
-  const folder = dirname(target), name = basename(target);
-  let names: string[];
-  try { names = readdirSync(folder); } catch { return; }
+  let folder: string, name: string, names: string[];
+  try {
+    const target = linkedTo(path);
+    [folder, name] = [dirname(target), basename(target)];
+    names = readdirSync(folder);
+  } catch { return; }
   for (const n of names) {
     if (!n.startsWith(`${name}.tmp-`)) continue;
     const made = /^(\d+)-[0-9a-f]{8}$/.exec(n.slice(name.length + 5));
@@ -62,15 +74,18 @@ export function removeCutSaves(path: string): void {
  *  replaces: the temporary file has that file's permissions before the first byte is in it. Where they linked the file elsewhere, the file
  *  the link leads to is replaced and the link stays. `mode`: the permissions of a file that isn't there yet. */
 export function replaceJsonFile(path: string, value: unknown, opts: { mode?: number } = {}): void {
-  let target = path;
+  const target = linkedTo(path);
   let kept: number | undefined;
   try {
-    target = realpathSync(path);
     kept = statSync(target).mode & 0o777;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
-  if (kept === undefined) mkdirSync(dirname(target), { recursive: true });
+  if (kept === undefined) {
+    if (target === path) mkdirSync(dirname(target), { recursive: true });
+    // A link to a place that isn't there (a drive not mounted) is not replaced by a file of its own: the person's file is there when the drive is back.
+    else if (!existsSync(dirname(target))) throw Object.assign(new Error(`${path} links to ${target}, which isn't there, so nothing was saved.`), { code: "ENOENT" });
+  }
   const mode = kept ?? opts.mode;
   removeCutSaves(target);
   const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
