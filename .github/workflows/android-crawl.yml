@@ -1,0 +1,69 @@
+name: Android crawl
+
+# The scripted walk on the JVM (WalkTest), long, on every start, with the link up and lost. For the lane that hunts; started by its own pushes.
+on:
+  push:
+    branches: ["lane/hunt-android"]
+    paths: [".github/workflows/android-crawl.yml", "apps/android/shared/src/testFake/kotlin/com/waifucave/moss/phone/WalkTest.kt"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-crawl-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crawl:
+    name: crawl · ${{ matrix.walk }} · ${{ matrix.test }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: [up, lost]
+        test: [WalkTest, WalkOldestTest]
+    env:
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      - name: Fetch Robolectric's Android jars, the pinned ones (bounded retry)
+        env:
+          ANDROID_ALLS: |
+            15-robolectric-12650502-i7 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
+            8.0.0_r4-robolectric-r1-i7 712196356bf61fbcb186f41135c33e6d3416be31543d7be120a33bc898cc1208
+        run: |
+          set -euo pipefail
+          while read -r version sha256; do
+            [ -n "$version" ] || continue
+            path="org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version.jar"
+            jar="$HOME/.m2/repository/$path"
+            mkdir -p "$(dirname "$jar")"
+            for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+              if curl -fsSL --retry 3 --retry-delay 20 --retry-all-errors --max-time 600 -o "$jar" "$repo/$path"; then break; fi
+              rm -f "$jar"
+            done
+            echo "$sha256  $jar" | sha256sum -c -
+          done <<< "$ANDROID_ALLS"
+      - name: Walk on the JVM
+        working-directory: apps/android
+        env:
+          MOSS_WALK: ${{ matrix.walk }}
+        run: gradle --no-daemon --continue :shared:testFakeDebugUnitTest --tests 'com.waifucave.moss.phone.${{ matrix.test }}' > walk.log 2>&1
+      - name: What it found
+        if: always()
+        working-directory: apps/android
+        run: |
+          grep -E "^e: |error: |BUILD |Tests? (completed|FAILED)|tests completed" walk.log | head -60
+          grep -n -A75 "WALK-FOUND" walk.log | cut -c1-300 | head -1500
+          echo "walked: $(grep -cE 'PASSED|FAILED' walk.log) starts, found: $(grep -c 'WALK-FOUND' walk.log)"
