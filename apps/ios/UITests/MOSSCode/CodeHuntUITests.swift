@@ -135,12 +135,18 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertTrue(name.waitForNonExistence(timeout: 10))
     }
 
-    func testAProjectsChangesStayUnderASwipeAndItsMessageOverAStepBack() {
+    /// The sample project's page, by the list's search. Two rows: one walk through both outlasts a row's time on a busy machine.
+    private func openProject() -> XCUIElement {
         launch(["-screen", "sessions", "-scenario", "work"])
         search("shop")
         press("search-project-c3")
         let bar = app.navigationBars["Shop"].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        return bar
+    }
+
+    func testAProjectsChangesStayUnderASwipe() {
+        _ = openProject()
         app.segmentedControls.buttons["Context"].firstMatch.tap()
         press("Edit project")
         let name = app.textFields["Name"].firstMatch
@@ -151,15 +157,16 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertEqual(name.value as? String, typed)
         press("Cancel")
         XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+    }
 
-        app.segmentedControls.buttons["Sessions"].firstMatch.tap()
+    func testAMessageToAllSessionsStaysOverAStepBack() {
+        let bar = openProject()
         // By its own name: the start box, off to the side, says "Message" too.
         let message = app.descendants(matching: .any)["project-message"].firstMatch
         for _ in 0..<4 where !message.isHittable { app.swipeUp() }
         type("Stop after the tests.", in: message)
         bar.buttons.firstMatch.tap()
-        let row = app.buttons["search-project-c3"].firstMatch
-        if !row.waitForExistence(timeout: 5) { search("shop") }
+        // The search stands as it was left.
         press("search-project-c3")
         XCTAssertTrue(bar.waitForExistence(timeout: 15))
         for _ in 0..<4 where !message.isHittable { app.swipeUp() }
