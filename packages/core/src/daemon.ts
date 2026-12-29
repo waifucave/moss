@@ -4763,6 +4763,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () => {
     const registry = pluginHostForProxy()?.registry;
     return registry ? phoneSpeakers(registry) : [];
+  }, (preferred, actual) => {
+    const from = pluginNameOf(preferred), to = pluginNameOf(actual);
+    void uiLanguage(mossHome).then(lang => engineNotices.add({
+      kind: "phone-voice-fallback",
+      text: lang.startsWith("ja") ? `${from} が応答しないため、スマートフォンの通話には ${to} を使います。`
+        : `${from} isn't responding. ${to} is handling the phone call.`,
+    })).catch(err => console.error("[talk] voice notice failed", err));
   }));
   Object.assign(mossLaneHandlers, phoneSimulatorMethods((id) => {
     const plugin = pluginHostForProxy();
