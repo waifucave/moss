@@ -1,0 +1,47 @@
+name: Android rows on an emulator
+
+# The fake apps' rows that need a real Android, for the lane that hunts; started by its own pushes.
+on:
+  push:
+    branches: ["lane/hunt-android"]
+    paths: [".github/workflows/android-rows.yml", "apps/android/changesTest/**", "apps/android/moss/src/main/AndroidManifest.xml", "apps/android/code/src/main/AndroidManifest.xml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      - name: Build
+        working-directory: apps/android
+        run: gradle --no-daemon --stacktrace :moss:assembleFakeDebugAndroidTest :code:assembleFakeDebugAndroidTest :moss:assembleFakeDebug :code:assembleFakeDebug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The rows
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/android
+          script: gradle --no-daemon --continue -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.changes.KeptThroughChangesTest :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest
