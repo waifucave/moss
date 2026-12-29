@@ -269,6 +269,8 @@ final class CodeRestUITests: XCTestCase {
         let week = app.buttons["Every week"].firstMatch
         XCTAssertTrue(week.wait(for: \.isHittable, toEqual: true, timeout: 10)); week.tap()
         let day = app.descendants(matching: .any)["code-routine-day"].firstMatch
+        // The form makes a row when it comes near the screen: at the largest text this one may stand under it.
+        reach(day)
         XCTAssertTrue(day.waitForExistence(timeout: 10), "a week has its day")
         try shot("routine-when-\(look)")
         let agent = app.descendants(matching: .any)["code-routine-agent"].firstMatch
