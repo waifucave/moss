@@ -25,6 +25,8 @@ export interface FilesPanelProps {
   root: string;
   /** Each listed folder's entries, by its path. A folder not here is still to be listed. */
   listing: Readonly<Record<string, readonly FileEntry[]>>;
+  /** Folders whose entries couldn't be read. */
+  unread?: ReadonlySet<string>;
   /** A folder opened whose entries aren't listed yet: the host lists it. */
   onList?: (path: string) => void;
   /** Folders drawn open at first. */
@@ -36,7 +38,7 @@ export interface FilesPanelProps {
   /** Search inside files: a filter that starts with `?` (`files.grep`). */
   onSearch?: (query: string) => void;
   /** What the last search found, shown in place of the tree while the filter still asks for it. */
-  matches?: { query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean };
+  matches?: { query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean; /** The search didn't run. */ failed?: true };
 }
 
 export interface FilesTitleProps {
