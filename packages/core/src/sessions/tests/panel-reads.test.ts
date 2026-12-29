@@ -342,7 +342,7 @@ describe("the session panels' reads", () => {
           stat: async (path) => ({ path, type: "file", size: text.length, modifiedAt: 5, executable: false }),
           list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
           write: async (_path, data, opts) => {
-            asked.push(opts);
+            asked.push({ as: opts.as, level: opts.level });
             if (level === "read-only") throw new ContractError("refused", why);
             text = data.encoding === "base64" ? Buffer.from(data.data, "base64").toString() : data.text;
           },
@@ -356,6 +356,27 @@ describe("the session panels' reads", () => {
     expect(await save()).toMatchObject({ saved: true, size: 4 });
     expect(text).toBe("mine");
     expect(asked).toEqual(Array(2).fill({ as: { kind: "session", sessionId: "s_code", sessionKind: "coding" }, level: "ask" }));
+  });
+
+  test("a file whose id could be read only after the yes is the same file: the save goes through", async () => {
+    const dir = repo(), root = "home/Laptop/work", phone = { caller: { kind: "user", client: "android", device: "phone00000000000000" } } as const;
+    for (const [before, after, saved] of [[undefined, "7", true], ["7", undefined, true], ["7", "8", false]] as const) {
+      let id: string | undefined = before, written = false;
+      const m = sessionPanelMethods({
+        home: dir, view: () => view({ root }), history: () => [], length: () => 0, localFolder: () => ({ reason: "on Laptop" }),
+        access: {
+          self: "Studio", refused: async () => undefined,
+          tree: {
+            resolve: (path) => ({ computer: "Laptop", path, area: "home" }),
+            stat: async (path) => ({ path, type: "file", size: 3, modifiedAt: 5, executable: false, ...(id === undefined ? {} : { id }) }),
+            list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
+            write: async (_path, _data, opts) => { id = after; await opts.afterAnswer!(); written = true; },
+          },
+        },
+      });
+      expect(await m["session.saveFile"]!({ id: "s_code", path: "a.txt", data: "bWluZQ==", was: { size: 3, modified: 5 } }, phone)).toEqual(saved ? { saved: true, size: 3, modified: 5 } : { saved: false, why: "changed" });
+      expect(written).toBe(saved);
+    }
   });
 
   test("a phone saves the file it opened, never one that changed since unless the person chose to, and never a private one, a link or a path outside", async () => {

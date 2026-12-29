@@ -260,7 +260,7 @@ interface EngineClient {
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
-    suspend fun unpair()
+    suspend fun unpair(pressed: String? = null)
 
     /** `events.subscribe`: what happens next, until the collector stops. */
     fun events(): Flow<EngineEvent>

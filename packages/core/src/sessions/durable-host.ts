@@ -3665,6 +3665,12 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.queue.length ?? 0;
   }
 
+  /** Whether a message of the person's waits here to be answered: in line, or handed to a turn that runs and wasn't begun by it. */
+  userWaits(id: string): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && [...s.queue, ...(s.running === undefined ? [] : [...s.running.folds.handed(), ...s.running.folds.unclaimed()])].some((i) => i.input.from === "user");
+  }
+
   /** Whether the session is compacting now: between turns (`compact`) or inside one (the runtime's own). */
   isCompacting(id: string): boolean {
     const s = this.#sessions.get(id);
