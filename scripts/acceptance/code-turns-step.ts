@@ -106,7 +106,7 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     const count = await answers();
     await type("after the stop, are you there");
     await until(`the next message answered after ${what}`, 60_000, async () => ((await answers()) > count ? true : undefined), async () => (await words()).slice(-300));
-    if ((await view()).status === "prompting") await rpc.request("session.interrupt", { sessionId: session });
+    if ((await view()).status === "prompting") await rpc.request("session.interrupt", { id: session });
     await idle("the answered turn over");
     return `${what}: the turn ended, nothing said to have failed${running > 0 ? `, ${running} call(s) still drawn as running` : ""}, and the next message was answered`;
   };
@@ -120,7 +120,7 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
       console.error(`walk-turns: ${what}: ${why.replace(/\s+/g, " ").slice(0, 700)}`);
       found.push(`${what}: ${why.replace(/\s+/g, " ").slice(0, 120)}`);
       await picture(ctx, `turns-${what.replace(/\W+/g, "-")}`).catch(() => undefined);
-      await rpc.request("session.interrupt", { sessionId: session }).catch(() => undefined);
+      await rpc.request("session.interrupt", { id: session }).catch(() => undefined);
       await idle("the session at rest again").catch(() => undefined);
     }
   };
@@ -233,8 +233,11 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     await busy("the turn started while it stands in its own window");
     await sleep(2_500);
     // (A page's own `window.close()` closes nothing here.)
+    const target = cdp.frames.get(own)?.targetId ?? fail("its window has no target");
     await cdp.send("Page.close", {}, own).catch(() => undefined);
-    await until("its window closed", 30_000, () => (pages().includes(own) ? undefined : true));
+    // The list of attached pages can keep one that has closed: DevTools says which there are.
+    await until("its window closed", 30_000, async () => ((await cdp.send<{ targetInfos: { targetId: string }[] }>("Target.getTargets", {})).targetInfos.some((t) => t.targetId === target) ? undefined : true));
+    for (const f of [...cdp.frames.values()]) if (topOf(f.session) === own) cdp.frames.delete(f.session);
     await open();
     await holds(main, HALF + MORE, "both halves in the main window's box");
     if ((await view()).status !== "prompting") fail(`closing its window left the session ${(await view()).status}`);
