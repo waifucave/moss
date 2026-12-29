@@ -48,12 +48,22 @@ export class Scenes {
   /** What a panel shows of a scope: its scene, the copies kept of it, and where a scene is that hasn't come here. */
   async get(scope: Scope): Promise<GetResult> {
     const doc = await this.read(scope), copies = await this.store.copies(scope), elsewhere = await this.store.elsewhere(scope);
-    return { doc, ...(copies.length === 0 ? {} : { copies }), ...(elsewhere === undefined ? {} : { elsewhere }) };
+    return { doc, ...(copies.length === 0 ? {} : { copies: copies.slice(0, 20), moreCopies: copies.length > 20 }), ...(elsewhere === undefined ? {} : { elsewhere }) };
   }
 
   async #taken(key: string): Promise<void> {
     const scope = this.#scopes.get(sceneOf(key));
     if (scope !== undefined) await this.announce(scope, await this.store.read(scope), await this.store.copies(scope));
+  }
+
+  removeCopy(scope: Scope, id: string): Promise<ApplyResult> {
+    return this.store.locked(scope, async () => {
+      const result = await this.store.removeCopy(scope, id);
+      if (!result.ok) return result;
+      const doc = await this.read(scope);
+      await this.announce(scope, doc, await this.store.copies(scope));
+      return { ok: true as const, doc };
+    });
   }
 
   /** Shows a kept copy as the scene; what was shown is kept in its place. */
@@ -88,7 +98,7 @@ export class Scenes {
 
   /** Tells the open panels the scene changed (they redraw). A failed send never undoes a saved scene. */
   async announce(scope: Scope, doc: SceneDoc, copies?: readonly SceneCopy[]): Promise<void> {
-    const message: ChangedMessage = { scope, doc, ...(copies === undefined ? {} : { copies }) };
+    const message: ChangedMessage = { scope, doc, ...(copies === undefined ? {} : { copies: copies.slice(0, 20), moreCopies: copies.length > 20 }) };
     try {
       await this.#api.ui.send(EVENT_CHANGED, message);
     } catch {

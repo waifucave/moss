@@ -192,6 +192,31 @@ describe("the 3D panel", () => {
     expect(asked).toEqual(["seen", "swap"]);
   });
 
+  test("the list reaches an older page and removal is confirmed for just the chosen copy", async () => {
+    const f = fakes(), original = f.api.host.call;
+    const item = (n: number) => ({ id: n.toString(16).padStart(8, "0"), by: "Desk " + n, at: 1000, seen: true });
+    const removed: string[] = [];
+    f.api.host.call = (async (name: string, args: { start?: number; copy: string }) => {
+      if (name === "get") return { doc: f.doc, copies: Array.from({ length: 20 }, (_, i) => item(i)), moreCopies: true };
+      if (name === "copyPage") return { copies: [item(args.start!)], moreCopies: false };
+      if (name === "removeCopy") { removed.push(args.copy); return { ok: true, doc: f.doc }; }
+      return original(name, args);
+    }) as never;
+    mount(f);
+    await flush();
+    fireEvent.click(screen.getByText("Show more copies"));
+    await flush();
+    expect(screen.getByRole("option", { name: /Desk 20/ })).toBeTruthy();
+    fireEvent.click(screen.getByText("Remove a kept copy"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" }).at(-1)!);
+    expect(removed).toEqual([]);
+    fireEvent.click(screen.getByText("Remove this copy"));
+    await flush();
+    expect(removed).toEqual([item(20).id]);
+    expect(screen.queryByRole("option", { name: /Desk 20/ })).toBeNull();
+    expect(screen.getByRole("option", { name: /Desk 19/ })).toBeTruthy();
+  });
+
   test("a scene that hasn't come here says on which environment it is, and never looks empty without a word", async () => {
     const f = fakes(), call = f.api.host.call;
     f.api.host.call = (async (name: string, args: unknown) => (name === "get" ? { doc: f.doc, elsewhere: { by: "Laptop", at: Date.UTC(2026, 11, 3, 12) } } : call(name, args))) as never;

@@ -85,6 +85,62 @@ describe("two environments", () => {
     }
   });
 
+  test("successive unseen conflicts keep the whole later copy, and a seen copy stays separate", async () => {
+    const [a, b] = await two();
+    day(14); await add(b, X, "shown");
+    const arrive = async (label: string) => {
+      await add(a, X, label);
+      b.arrive(a.store);
+      await b.scenes.store.settled();
+      await b.scenes.store.settled();
+      return b.scenes.store.copies(X);
+    };
+    day(2);
+    const first = (await arrive("box"))[0]!;
+    const second = await arrive("chair");
+    expect(second).toHaveLength(1);
+    expect(second[0]!.id).not.toBe(first.id);
+    expect((await b.scenes.removeCopy(X, first.id)).ok).toBe(false);
+    await b.scenes.store.seen(X);
+    expect(await arrive("lamp")).toHaveLength(2);
+    expect((await b.scenes.swap(X, second[0]!.id)).ok).toBe(true);
+    expect(await names(b, X)).toEqual(["box", "chair"]);
+  });
+
+  test("removing a kept version survives another store arrival and keeps the current scene", async () => {
+    const [a, b] = await two();
+    await add(a, X, "earlier");
+    day(4); await add(b, X, "shown");
+    await sync(a, b);
+    const snapshot = new Map(a.store);
+    const copy = (await b.scenes.store.copies(X))[0]!;
+    expect((await b.scenes.removeCopy(X, copy.id)).ok).toBe(true);
+    expect((await b.scenes.swap(X, copy.id)).ok).toBe(false);
+    b.arrive(snapshot);
+    await b.scenes.store.settled();
+    await sync(b, a);
+    for (const e of [a, b]) expect(await shown(e, X)).toEqual([["shown"], []]);
+  });
+
+  test("older copies stay reachable past the panel's first page", async () => {
+    const [a, b] = await two();
+    day(21); await add(b, X, "shown");
+    day(2);
+    for (let i = 0; i < 22; i++) {
+      await add(a, X, "version " + i);
+      b.arrive(a.store);
+      await b.scenes.store.settled();
+      await b.scenes.store.seen(X);
+    }
+    const all = await b.scenes.store.copies(X);
+    expect(all).toHaveLength(22);
+    const page = await b.scenes.get(X);
+    expect(page.copies).toHaveLength(20);
+    expect(page.moreCopies).toBe(true);
+    expect((await b.scenes.removeCopy(X, all[21]!.id)).ok).toBe(true);
+    expect(await b.scenes.store.copies(X)).toHaveLength(21);
+  }, 30_000);
+
   test("the kept one can be shown instead, on both, and what was shown is kept in its place", async () => {
     const [a, b] = await two();
     await add(a, X, "from the studio");

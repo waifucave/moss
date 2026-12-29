@@ -68,6 +68,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const [loading, setLoading] = useState(0);
   const [gpu, setGpu] = useState(webglAvailable);
   /** Copies kept of this scene, and where a newer one is that hasn't come here. */
+  const [moreCopies, setMoreCopies] = useState(false);
+  const [remove, setRemove] = useState<SceneCopy | null>(null);
   const [copies, setCopies] = useState<readonly SceneCopy[]>([]);
   const [elsewhere, setElsewhere] = useState<Elsewhere | undefined>(undefined);
   /** The change that brought another environment's scene: nothing was removed by it. */
@@ -121,10 +123,25 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       setMessage(e instanceof Error && e.message !== "" ? e.message : S.callFailed);
     }
   };
+  const loadMore = async () => {
+    try {
+      const page = await call<{ copies: SceneCopy[]; moreCopies: boolean }>("copyPage", { ...scope, start: copies.length });
+      setCopies((list) => [...list, ...page.copies.filter((c) => !list.some((item) => item.id === c.id))]);
+      setMoreCopies(page.moreCopies);
+    } catch { setMessage(S.callFailed); }
+  };
+  const removeCopy = async (copy: SceneCopy) => {
+    try {
+      const result = await call<ApplyResult>("removeCopy", { ...scope, copy: copy.id });
+      if (!result.ok) return setMessage(S.refused(result.error));
+      setCopies((list) => list.filter((item) => item.id !== copy.id));
+      setRemove(null);
+    } catch { setMessage(S.callFailed); }
+  };
   const untold = copies.find((c) => c.seen !== true);
   const known = (): void => {
     setCopies((all) => all.map((c) => ({ ...c, seen: true })));
-    void call("seen", scope).catch(() => {});
+    void call("seen", { ...scope, ids: copies.map((c) => c.id) }).catch(() => {});
   };
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -215,6 +232,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       if (!live) return;
       got.current = true;
       setCopies(r.copies ?? []);
+      setMoreCopies(!!r.moreCopies);
+      setRemove(null);
       setElsewhere(r.elsewhere);
       setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
     }, (e: unknown) => {
@@ -232,6 +251,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         if (m.copies !== undefined) {
           brought.current = m.doc.rev;
           setCopies(m.copies);
+          setMoreCopies(!!m.moreCopies);
+          setRemove(null);
           setElsewhere(undefined);
         }
         setDoc((prev) => (m.doc.rev >= prev.rev ? m.doc : prev));
@@ -440,6 +461,17 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
             {copies.map((c) => <option key={c.id} value={c.id}>{S.copy(c)}</option>)}
           </select>
         ) : null}
+        {moreCopies ? <button type="button" className="moss-scene__link" onClick={() => void loadMore()}>{S.moreCopies}</button> : null}
+        {copies.length > 0 ? <details>
+          <summary>{S.removeCopy}</summary>
+          {copies.map((c) => <div key={c.id} className="moss-scene__line">
+            <span>{S.copy(c)}</span>
+            {remove?.id === c.id ? <>
+              <button type="button" onClick={() => void removeCopy(c)}>{S.confirmRemove}</button>
+              <button type="button" onClick={() => setRemove(null)}>{S.cancel}</button>
+            </> : <button type="button" onClick={() => setRemove(c)}>{S.remove}</button>}
+          </div>)}
+        </details> : null}
         <Properties node={node} send={(op) => void send(op)} />
       </div>
     </div>

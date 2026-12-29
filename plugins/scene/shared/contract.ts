@@ -13,6 +13,8 @@
 // 2. THE HOST'S `ui` TABLE (what the panel calls with `host.call(name, args)`; 64 KiB of args, 20 calls a second per plugin):
 //      get(GetArgs) -> GetResult                 the scene now
 //      swap(SwapArgs) -> ApplyResult             a kept copy becomes the scene, the scene a kept copy
+//      copyPage(Scope & {start})                another page of up to 20 kept copies
+//      removeCopy(SwapArgs) -> ApplyResult       remove the chosen kept version
 //      seen(Scope) -> void                       the person has been told of the kept copies
 //      apply(ApplyArgs) -> ApplyResult           one operation (shared/ops.ts `applyOp`), saved and announced
 //      snapshotDone(SnapshotDone) -> void        a piece of the panel's answer to a `snapshot` request, or its failure
@@ -46,7 +48,7 @@ export type GetArgs = Scope;
 export interface SceneCopy { readonly id: string; readonly by: string; readonly at: number; readonly seen?: boolean }
 /** A scene (or a newer version of it) that is on another environment and hasn't reached this one. */
 export interface Elsewhere { readonly by: string; readonly at: number }
-export interface GetResult { readonly doc: SceneDoc; readonly copies?: readonly SceneCopy[]; readonly elsewhere?: Elsewhere }
+export interface GetResult { readonly doc: SceneDoc; readonly moreCopies?: boolean; readonly copies?: readonly SceneCopy[]; readonly elsewhere?: Elsewhere }
 /** `swap` shows the kept copy `copy` as the scene (what was shown is kept in its place); `seen` says the person knows of the copies. */
 export type SwapArgs = Scope & { readonly copy: string };
 
@@ -59,7 +61,7 @@ export type ApplyResult =
   | { readonly ok: false; readonly error: string };
 
 /** host -> panel: the scene changed (the whole document: it is at most MAX_DOC_BYTES). */
-export interface ChangedMessage { readonly scope: Scope; readonly doc: SceneDoc; /** With a scene taken over from another environment, or two kept. */ readonly copies?: readonly SceneCopy[] }
+export interface ChangedMessage { readonly scope: Scope; readonly doc: SceneDoc; /** With a scene taken over from another environment, or two kept. */ readonly moreCopies?: boolean; readonly copies?: readonly SceneCopy[] }
 
 /** Both chunked streams (a picture, a file) go through calls of at most 64 KiB, 20 a second per plugin; a piece is at
  *  most CHUNK_B64 characters of base64 (a multiple of 4, so each piece decodes alone and the host just appends). The

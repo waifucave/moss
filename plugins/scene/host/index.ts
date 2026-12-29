@@ -106,7 +106,13 @@ export const ui = {
   },
   /** A kept copy becomes the scene, and the scene a kept copy. */
   swap: async (args: unknown): Promise<ApplyResult> => running().swap(scopeOf(args), String((args as { copy?: unknown }).copy)),
-  seen: async (args: unknown): Promise<void> => running().store.seen(scopeOf(args)),
+  removeCopy: async (args: unknown) => running().removeCopy(scopeOf(args), String((args as { copy?: unknown }).copy)),
+  copyPage: async (args: unknown) => {
+    const start = Math.max(0, Math.trunc(Number((args as { start?: number }).start) || 0));
+    const all = await running().store.copies(scopeOf(args));
+    return { copies: all.slice(start, start + 20), moreCopies: all.length > start + 20 };
+  },
+  seen: async (args: unknown): Promise<void> => running().store.seen(scopeOf(args), (args as { ids?: string[] }).ids),
   snapshotDone: (args: unknown): void => void scenes?.requests.deliver(args as SnapshotPiece),
   exportDone: (args: unknown): void => void scenes?.requests.deliver(args as ExportDone),
   /** The panel's answer to a mesh operation (the bot's `scene_decimate`, `scene_paint`). */

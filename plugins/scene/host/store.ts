@@ -71,6 +71,12 @@ export function contentId(doc: Record<string, unknown>): string {
 }
 const holdsWork = (doc: Record<string, unknown>): boolean => !Array.isArray(doc.nodes) || doc.nodes.length > 0;
 
+function containsWork(next: Kept, old: Kept): boolean {
+  if (!Array.isArray(next.doc.nodes) || !Array.isArray(old.doc.nodes)) return false;
+  const nodes = new Set(next.doc.nodes.map((n) => JSON.stringify(n)));
+  return old.doc.nodes.every((n) => nodes.has(JSON.stringify(n)));
+}
+
 const joined = (a: Counts, b: Counts): Counts => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, Math.max(a[k] ?? 0, b[k] ?? 0)]));
 const covers = (a: Counts, b: Counts): boolean => Object.entries(b).every(([k, n]) => (a[k] ?? 0) >= n);
 /** What `a` is to `b`. */
@@ -175,16 +181,38 @@ export class SceneStore {
     return mine === undefined || compare(v, mine) === "newer" || compare(v, mine) === "apart" ? { by: v.by, at: v.at } : undefined;
   }
 
-  /** The kept copies of a scope's scene, the latest first: what was changed elsewhere at the same time, or was shown before one was. */
+  /** One slot can hold successive versions of the same unseen conflict.
+   * Address a displayed option by its content, so an old click cannot remove
+   * the newer work now in that slot. */
+  async #copies(key: string): Promise<Array<{ slot: string; kept: Kept }>> {
+    const out: Array<{ slot: string; kept: Kept }> = [];
+    for (const slot of await this.#files()) {
+      if (!COPY.test(slot) || sceneOf(slot) !== key) continue;
+      const kept = await this.#read(slot).catch(() => undefined);
+      if (kept && holdsWork(kept.doc)) out.push({ slot, kept });
+    }
+    return out.sort((a, b) => b.kept.at - a.kept.at || a.slot.localeCompare(b.slot));
+  }
+
   async copies(scope: Scope): Promise<SceneCopy[]> {
     if (this.#folder === undefined) return [];
-    const key = storeKey(scope), shown = (await this.#read(key).catch(() => undefined))?.id, out: SceneCopy[] = [];
-    for (const k of await this.#files()) {
-      if (!k.startsWith(`${key}.k`) || !COPY.test(k)) continue;
-      const c = await this.#read(k).catch(() => undefined);
-      if (c !== undefined && c.id !== shown) out.push({ id: k.slice(-8), by: c.by, at: c.at, ...(c.seen === true ? { seen: true } : {}) });
-    }
-    return out.sort((a, b) => b.at - a.at).slice(0, 20);
+    const key = storeKey(scope), shown = (await this.#read(key).catch(() => undefined))?.id;
+    return (await this.#copies(key)).filter(({ kept }) => kept.id !== shown)
+      .map(({ kept: c }) => ({ id: c.id.slice(0, 8), by: c.by, at: c.at, ...(c.seen ? { seen: true } : {}) }));
+  }
+
+  /** Clearing a kept version uses the same versioned empty document as Clear.
+   * An older store arriving later cannot bring its contents back. */
+  async removeCopy(scope: Scope, id: string): Promise<Saved> {
+    if (this.#folder === undefined || !/^[0-9a-f]{8}$/.test(id)) return { ok: false, error: "there is no such copy" };
+    const key = storeKey(scope);
+    return this.#inLine(async () => {
+      const match = (await this.#copies(key)).find(({ kept }) => kept.id.startsWith(id));
+      if (!match || match.kept.id === (await this.#read(key))?.id) return { ok: false, error: "there is no such copy" };
+      const doc = { ...emptyDoc(), rev: count(match.kept.doc.rev) + 1 };
+      await this.#change(match.slot, doc as unknown as Record<string, unknown>, match.kept);
+      return { ok: true };
+    });
   }
 
   /** Saves a scope's scene: to its file here, then to the synced store for the person's other environments. */
@@ -214,12 +242,14 @@ export class SceneStore {
 
   /** Shows a kept copy as the scope's scene; what was shown is kept as a copy in its place. */
   async swap(scope: Scope, id: string): Promise<Saved> {
-    const key = storeKey(scope), from = `${key}.k${id}`;
-    if (this.#folder === undefined || !COPY.test(from)) return { ok: false, error: "there is no such copy" };
+    const key = storeKey(scope);
+    if (this.#folder === undefined || !/^[0-9a-f]{8}$/.test(id)) return { ok: false, error: "there is no such copy" };
     return this.#inLine(async () => {
       try {
-        const copy = await this.#read(from), shown = await this.#read(key);
-        if (copy === undefined) return { ok: false, error: "there is no such copy" };
+        const found = (await this.#copies(key)).find(({ kept }) => kept.id.startsWith(id));
+        if (!found) return { ok: false, error: "there is no such copy" };
+        const { slot: from, kept: copy } = found, shown = await this.#read(key);
+        if (shown?.id === copy.id) return { ok: false, error: "there is no such copy" };
         if ("error" in validateDoc(copy.doc)) return { ok: false, error: UNREADABLE };
         if (shown !== undefined) await this.#keepCopy(key, shown, true);
         await this.#write(from, { ...copy, seen: true });
@@ -233,12 +263,11 @@ export class SceneStore {
   }
 
   /** The person has been told of the copies kept so far. */
-  async seen(scope: Scope): Promise<void> {
-    const copies = await this.copies(scope);
+  async seen(scope: Scope, ids?: readonly string[]): Promise<void> {
+    if (this.#folder === undefined) return;
     await this.#inLine(async () => {
-      for (const c of copies) {
-        const k = `${storeKey(scope)}.k${c.id}`, kept = c.seen === true ? undefined : await this.#read(k);
-        if (kept !== undefined) await this.#write(k, { ...kept, seen: true });
+      for (const { slot, kept } of await this.#copies(storeKey(scope))) {
+        if (!kept.seen && (!ids || ids.includes(kept.id.slice(0, 8)))) await this.#write(slot, { ...kept, seen: true });
       }
     });
   }
@@ -322,9 +351,28 @@ export class SceneStore {
 
   /** Keeps a version as a scene of its own beside `key`'s; an empty one holds no work. */
   async #keepCopy(key: string, v: Kept, seen = false, room = true): Promise<void> {
-    const at = copyKey(key, v.id);
-    if (!holdsWork(v.doc) || (await this.#read(at).catch(() => undefined)) !== undefined) return;
-    const copy: Kept = { vv: v.vv, at: v.at, by: v.by, id: v.id, doc: v.doc, ...(seen ? { seen: true } : {}) };
+    if (!holdsWork(v.doc)) return;
+    const copies = await this.#copies(key);
+    if (copies.some(({ kept }) => kept.id === v.id)) return;
+    // The losing environment has continued the same line of work. Only a
+    // strict descendant with every old node intact can replace an unseen copy.
+    const previous = !seen && v.by !== "" ? copies.find(({ kept }) =>
+      !kept.seen && kept.by === v.by && compare(v, kept) === "newer" && containsWork(v, kept)) : undefined;
+    let at = previous?.slot ?? copyKey(key, v.id);
+    let vv = v.vv;
+    if (!previous) {
+      const prior = await this.#read(at);
+      if (prior && !holdsWork(prior.doc)) {
+        if (!seen && covers(prior.vv, v.vv)) return;
+        vv = joined(vv, prior.vv);
+        const me = await this.#self();
+        vv[me] = (vv[me] ?? 0) + 1;
+      } else if (prior) {
+        // A previous slot may have advanced to another version already.
+        do { at = copyKey(key, randomUUID()); } while (await this.#read(at));
+      }
+    }
+    const copy: Kept = { vv, at: v.at, by: v.by, id: v.id, doc: v.doc, ...(seen ? { seen: true } : {}) };
     await this.#write(at, copy);
     if (room) await this.#carry(at, copy).catch(() => undefined);
   }
@@ -386,13 +434,25 @@ export class SceneStore {
         return mine;
       case "newer":
         // It was put over what is here by an environment that saw both: what is here is kept.
-        if (theirs.over?.includes(mine.id) === true) await this.#keepCopy(key, mine, false, room);
+        if (!COPY.test(key) && theirs.over?.includes(mine.id) === true) await this.#keepCopy(key, mine, false, room);
         await this.#write(key, theirs);
         this.#o.taken?.(key);
         return theirs;
       case "apart": {
         const [shown, other] = later(theirs, mine) ? [theirs, mine] : [mine, theirs];
-        await this.#keepCopy(key, other, false, room);
+        // A concurrent edit of the same copy slot must stay accessible
+        // beside the scene, never hidden inside a copy of a copy.
+        if (COPY.test(key)) {
+          if (holdsWork(other.doc)) {
+            const parent = sceneOf(key);
+            let spare = copyKey(parent, other.id);
+            if (spare === key) spare = copyKey(parent, randomUUID());
+            if (!await this.#read(spare)) {
+              await this.#write(spare, other);
+              if (room) await this.#carry(spare, other).catch(() => undefined);
+            }
+          }
+        } else await this.#keepCopy(key, other, false, room);
         const now: Kept = {
           ...metaOf(shown), vv: joined(mine.vv, theirs.vv), over: [...new Set([other.id, ...(shown.over ?? []), ...(other.over ?? [])])].slice(0, OVER_MAX),
           doc: { ...shown.doc, rev: Math.max(count(mine.doc.rev), count(theirs.doc.rev)) + 1, next: Math.max(count(mine.doc.next), count(theirs.doc.next), 1) },
