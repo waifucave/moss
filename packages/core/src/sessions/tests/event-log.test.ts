@@ -213,6 +213,29 @@ describe("loading", () => {
     expect(later).toEqual([]);
   });
 
+  test("damage over several records, their newlines too, loses those alone: what comes after them stays", () => {
+    const path = logPath();
+    const whole = Buffer.from(Array.from({ length: 40 }, (_, i) => line(i)).join(""), "utf8");
+    const from = whole.indexOf('"seq":10,') - 20, to = whole.indexOf('"seq":14,');
+    whole.fill(0, from, to);
+    writeFileSync(path, whole);
+    const { log, seqs, result } = loaded(path);
+    expect(result).toEqual({ records: 40, lost: 5 });
+    expect(seqs).toEqual([...Array.from({ length: 10 }, (_, n) => n), ...Array.from({ length: 25 }, (_, n) => n + 15)]);
+    expect(log.read(0).map((r) => r.seq)).toEqual(Array.from({ length: 40 }, (_, n) => n));
+    log.append(record(40), { durable: false });
+    expect(loaded(path).result).toEqual({ records: 41 });
+  });
+
+  test("a line that says it is a message or an event and holds none is a lost record", () => {
+    const path = logPath();
+    const bare = (type: string, seq: number) => `${JSON.stringify({ type, seq, sessionId: "b_alpha", ts: 1 })}\n`;
+    writeFileSync(path, line(0) + bare("driver", 1) + bare("input", 2) + bare("a_later_kind", 3) + line(4));
+    const { seqs, result } = loaded(path);
+    expect(seqs).toEqual([0, 3, 4]);
+    expect(result).toEqual({ records: 5, lost: 2 });
+  });
+
   test("a line that was no record at all is dropped from the middle; bad lines at the end are cut", () => {
     const path = logPath();
     writeFileSync(path, line(0) + "{not a record}\n" + line(1) + line(2) + "bad\n" + "worse\n");
