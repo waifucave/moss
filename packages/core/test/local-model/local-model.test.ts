@@ -645,11 +645,13 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
   test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
     const f = fakeLocalModel({ crashes: true });
     await f.service.apply();
-    const ask = async (): Promise<string> => {
+    // An answer that breaks off is asked again by the runtime; a 422 is the last word on it.
+    const ask = async (): Promise<number | undefined> => {
       const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
-      return res === undefined ? "" : await res.text().catch(() => "");
+      await res?.text().catch(() => "");
+      return res?.status;
     };
-    const stopped = (said: string[]) => said.some((s) => s.includes("The local model stopped while it was answering."));
+    const stopped = (answers: (number | undefined)[]) => answers.includes(422);
     expect(stopped([await ask()])).toBe(false);
     expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
     expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);

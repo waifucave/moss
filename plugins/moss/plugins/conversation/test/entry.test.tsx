@@ -1,5 +1,4 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
-import failureCodes from "../../../../../packages/plugin-sdk/src/ui/failure-codes.json" with { type: "json" };
 import { GATHER } from "../client/live-output";
 import { bridgeCalls, card, deviceView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOTE_GRACE_MS } from "../client/card-notes";
@@ -42,8 +41,8 @@ describe("project", () => {
       return note.shorten ? "shorten" : note.retry ? "again" : "none";
     };
     const helpless = { context_overflow: "shorten", malformed_request: "shorten", image_limit: "none", history_still_invalid: "none", retry_still_failed: "none" } as Record<string, string>;
-    const codes = Object.keys(failureCodes.codes);
-    expect(codes).toContain("rate_limit");
+    // The codes that have a sentence of their own (`failure-codes.json` of the plugin SDK).
+    const codes = "network rate_limit server auth billing model_not_found access_denied context_overflow malformed_request image_limit request_conflict bad_request max_output_tokens max_turns max_budget structured_output_exhausted tool_failure unknown_error refusal pause_turn_limit data_retention aborted process_death protocol_decode connection_closed store_error store_lease history_still_invalid retry_still_failed".split(" ");
     for (const code of [undefined, "a_later_code", ...codes]) expect([code, offers(code, true)]).toEqual([code, helpless[code ?? ""] ?? "again"]);
     for (const code of ["rate_limit", "auth", "bad_request", "unknown_error"]) expect([code, offers(code, false)]).toEqual([code, "none"]);
   });
