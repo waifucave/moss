@@ -442,7 +442,12 @@ describe("settings.set on this environment", () => {
       expect(await line()).toEqual({ now: says, can: [...can] });
     }
     state = "off";
-    expect((await line())!.now).toBe("On this environment, 1.2 GB");
+    // Off: nothing is fetched, so nothing is said to go on, and only what works then is offered.
+    expect(await line()).toEqual({ now: "On this environment, 1.2 GB", can: ["Remove"] });
+    files = { at: "waiting", bytes, total };
+    expect(await line()).toEqual({ now: "Off, with 42% of 1.2 GB downloaded", can: ["Remove"] });
+    await expect(w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "on" })).rejects.toThrow();
+    expect(did).toEqual(["paused"]);
     files = { at: "waiting", bytes: 0, total };
     expect(await line()).toBeUndefined();
   });

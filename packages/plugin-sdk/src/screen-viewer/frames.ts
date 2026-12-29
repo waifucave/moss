@@ -34,7 +34,7 @@ export type ScreenFrame =
   | { kind: "sound"; timestamp: bigint; data: Uint8Array }
   | { kind: "event"; event: ScreenControlEvent }
   /** The computer's one plain line for the person (`ScreenControlNotice`): control needs Accessibility there. */
-  | { kind: "notice"; text: string; brief?: true }
+  | { kind: "notice"; text: string; brief?: true; over?: true }
   /** How the session runs, once a second (`ScreenControlStats`), and the answer to a mark (`ScreenControlMark`). */
   | { kind: "stats"; stats: ScreenControlStats }
   | { kind: "mark"; mark: ScreenControlMark };
@@ -85,7 +85,7 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
   }
   if (kind === FRAME_KIND.event) {
     const body = json(payload) as Record<string, unknown> | undefined;
-    if (body !== undefined && body !== null && body.ev === "notice") return typeof body.text === "string" && body.text.length > 0 ? { kind: "notice", text: body.text.slice(0, NOTICE_MAX), ...(body.brief === true ? { brief: true as const } : {}) } : undefined;
+    if (body !== undefined && body !== null && body.ev === "notice") return typeof body.text === "string" && body.text.length > 0 ? { kind: "notice", text: body.text.slice(0, NOTICE_MAX), ...(body.brief === true ? { brief: true as const } : {}), ...(body.over === true ? { over: true as const } : {}) } : undefined;
     if (body !== undefined && body !== null && body.ev === "stats") {
       const path = PATHS.find((p) => p === body.path);
       const limit = LIMITS.find((l) => l === body.limit);

@@ -38,6 +38,21 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.text("Settings"), "Settings")
     }
 
+    func testTheLocalModelsDownloadIsSaidWithItsNumbersInTheLanguageChosen() {
+        let before = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(before) }
+        let id = "model.localFiles"
+        PhoneWords.current.choose("en")
+        for said in ["Downloading, 42% of 1.2 GB", "On this environment, 1.2 GB", "Pause"] { XCTAssertEqual(choiceWords(id, said), said) }
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(choiceWords(id, "Downloading, 42% of 1.2 GB"), "ダウンロード中（1.2 GBの42%）")
+        XCTAssertEqual(choiceWords(id, "Off, with 42% of 1.2 GB downloaded"), "オフ（1.2 GBの42%をダウンロード済み）")
+        XCTAssertEqual(choiceWords(id, "On this environment, 1.2 GB"), "この環境にあります（1.2 GB）")
+        XCTAssertEqual(choiceWords(id, "It can't be saved in /home/sam/run. See whether that disk works and MOSS may write there."), "/home/sam/runに保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。")
+        XCTAssertEqual(choiceWords(id, "Download now"), "今すぐダウンロード")
+        XCTAssertEqual(choiceWords("model.other", "Paused, 3% of a day"), "Paused, 3% of a day")
+    }
+
     func testAModelsPriceAndWhyItIsNotThereAreSaidInTheLanguageChosen() {
         let before = PhoneWords.current.choice
         defer { PhoneWords.current.choose(before) }

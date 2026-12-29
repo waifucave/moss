@@ -3,11 +3,12 @@
 // phone; a 4 MiB picture goes here in 512 KiB chunks, each request under the frame, is checked by its first bytes at once and as a whole at the
 // end by the desktop door's own checks, and is named by the phone's next `session.send` as `images`. The desktop's `session.stageImage` is untouched.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { ContractError } from "../../contracts/common";
 import { join } from "node:path";
 import { IROH_MAX_FRAME_BYTES, STAGE_FILE_CHUNK_BYTES, STAGE_IMAGE_MAX_BYTES, type Caller } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
+import { taskPictures } from "../../agents/task-pictures";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { pairedPhone } from "../../agents/tests/phone";
 import type { StageLimits } from "../staged-files";
@@ -295,5 +296,50 @@ describe("a picture from a paired phone", () => {
     await s.phone.revoke();
     expect(await fail(s.call("session.stagePicture", params))).toMatch(/isn't paired with an answer key/);
     await s.b.shutdown();
+  });
+});
+
+/** A photo as a phone's camera stores one held upright: 40 by 20 pixels as they lie, and a tag saying to turn them a quarter. */
+async function turnedPhoto(): Promise<Uint8Array> {
+  // A real 40×20 picture: red on the left, blue on the right (a plain BMP, which the engine's own decoder reads).
+  const w = 40, h = 20, row = w * 3, bmp = Buffer.alloc(54 + row * h);
+  bmp.write("BM", 0); bmp.writeUInt32LE(bmp.length, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(w, 18); bmp.writeInt32LE(h, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) bmp[54 + y * row + x * 3 + (x < w / 2 ? 2 : 0)] = 255;
+  const straight = Buffer.from(await new Bun.Image(bmp).jpeg({ quality: 90 }).bytes());
+  // The tag (EXIF 0x0112 = 6), in the segment a camera writes it in.
+  const body = Buffer.concat([Buffer.from("Exif\0\0"), Buffer.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0])]);
+  const tag = Buffer.concat([Buffer.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
+  return Buffer.concat([straight.subarray(0, 2), tag, straight.subarray(2)]);
+}
+/** The pixels as they lie, with no tag to turn them: what a model is shown. */
+async function lies(bytes: Uint8Array): Promise<{ width: number; height: number; tagged: boolean }> {
+  const { width, height } = await new Bun.Image(bytes).metadata();
+  return { width, height, tagged: Buffer.from(bytes).includes("Exif") };
+}
+
+describe("a photo that says it lies turned", () => {
+  test("is staged with its pixels upright, from a phone and from the desktop; one that doesn't say so is kept byte for byte", async () => {
+    const s = await setup();
+    const photo = await turnedPhoto();
+    for (const id of [s.session, "s_code"]) {
+      const sent = await s.picture(id, "image/jpeg", photo);
+      expect(await lies(readFileSync(sent.path))).toEqual({ width: 20, height: 40, tagged: false });
+      const own = await s.call("session.stageImage", { id, mediaType: "image/jpeg", dataBase64: b64(photo) }, DESKTOP);
+      expect(await lies(readFileSync(own.path))).toEqual({ width: 20, height: 40, tagged: false });
+      // The phone's message names the upright one.
+      await s.call("session.send", { id, message: { text: "look [Image #1]", clientMessageId: `turned-${id}`, images: [{ n: 1, path: sent.path }] } });
+    }
+    const ordinary = jpeg(2_000);
+    const kept = await s.picture(s.session, "image/jpeg", ordinary);
+    expect(Buffer.from(readFileSync(kept.path)).equals(Buffer.from(ordinary))).toBe(true);
+    await s.b.shutdown();
+  });
+
+  test("goes upright with a delegated task's picture line", async () => {
+    const folder = tempDir();
+    writeFileSync(join(folder, "photo.jpg"), await turnedPhoto());
+    const [picture] = await taskPictures(`see\n[Image #1: ${join(folder, "photo.jpg")}]`, folder, () => true);
+    expect(await lies(Buffer.from(picture!.data, "base64"))).toEqual({ width: 20, height: 40, tagged: false });
   });
 });

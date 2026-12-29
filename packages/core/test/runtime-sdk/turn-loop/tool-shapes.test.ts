@@ -173,7 +173,7 @@ describe("the house rule for answers", () => {
     };
     const o = { self: "c_2", readOnly: false, ask };
     expect((await sessionsCall({ do: "read", session: "c_1" }, o)).text).toEndWith("(cut at 4000 of 5000 characters; read it whole with message 7)");
-    expect((await sessionsCall({ do: "read", session: "c_1", message: 7 }, o)).text).toEndWith(`[7] The agent:\n${long}`);
+    expect((await sessionsCall({ do: "read", session: "c_1", message: 7 }, o)).text).toEndWith(`[7] The agent:\n    ${long}`);
     expect(asked.at(-1)).toEqual({ id: "c_1", limit: 1, before: 8 });
   });
 

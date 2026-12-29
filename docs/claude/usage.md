@@ -28,7 +28,7 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 - A source's log lines are written once while they stay the same, again when they change, and once more when the plan is read again. Codex's refusals name the method, its error code and, for the known cases, what it was about; never its own text.
 - Sources are called only by an engine on the person's own home. A test has none unless it names them; both test preloads switch them off.
 - A program that ran out of time may ask for a pause (`retryAfterMs`; Antigravity: an hour). The pause ends early when the links' network watch sees a wake or a new address (`networkBack`): then it is asked once at the next read.
-- Reading happens when someone looks, not all the time. Plans are also read every half hour, and more often while an alarm is set.
+- Reading happens when someone looks, not all the time. The page and the island's tab read again once a minute while they are open; a read that fails takes nothing away. Plans are also read every half hour, and more often while an alarm is set.
 
 How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).
 
@@ -38,6 +38,7 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 - `reasoning` is part of the output for the sources that report it, and is never added to a total.
 - **A cost says where it comes from** (`cost_basis`): `list`, the catalog's price; `estimate`, what a subscription's tokens would cost at list price; `reported`, the program's own figure; `unknown`. Only an official price in the catalog counts. There is no guess.
 - **Free is a cost of 0, not a missing one** (`usage/free.ts`): MOSS Cloud, a model server on the person's own computer and the small model MOSS runs. The page says "Free", and beside paid use only the paid sum. Free use beside a model without a price has no cost: "not priced".
+- The same holds for a day: a free morning and an evening without a price are "not priced". Whether a sum is only part of the cost is told by the models of the period, whatever the page is grouped by.
 - **Open:** AI Horde, NVIDIA and uncloseai are marked free in the catalog, and nobody has checked what they really charge. Until then they have no price.
 - A row read twice counts once: each has a unique `dedupe` key. Only two kinds of row are ever replaced: estimates made from Claude Code's statistics, and OpenCode's days.
 - In `usage.db` MOSS's own rows carry the source `winter`. That is stored data; leave it.

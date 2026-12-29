@@ -82,7 +82,7 @@ test("the value is not in the log, tool results or command output", async () => 
   expect(await call({ action: "remove", name })).toEqual({ isError: true, text: "The person didn't allow it. Nothing was used or changed." });
   approve = true;
   expect((await call({ action: "remove", name })).isError).toBe(false);
-  expect((await call({ action: "list" })).text).toBe("[]");
+  expect((await call({ action: "list" })).text).toBe("No secret is saved here yet: request adds one.");
   expect(JSON.stringify(events).includes(value)).toBe(false);
   expect(readFileSync(log.path, "utf8").includes(value)).toBe(false);
 });

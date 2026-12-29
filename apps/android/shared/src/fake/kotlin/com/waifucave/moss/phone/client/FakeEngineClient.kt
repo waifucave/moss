@@ -1379,7 +1379,10 @@ class FakeEngineClient(
         staged.add(path); return path
     }
     val stagedFiles = mutableListOf<String>()
+    /** An upload that stands still until this is completed. */
+    var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile {
+        uploadGate?.await()
         maybeFail()
         if (data.size > FILE_LIMIT) throw FileTooLarge(FILE_LIMIT)
         val path = "staged/$session/$name"
@@ -1926,7 +1929,8 @@ class FakeEngineClient(
     fun setConnection(c: ConnectionState) { connection = c; emit(EngineEvent.Connection(c)) }
     var unpairCount = 0
         private set
-    override suspend fun unpair() {
+    override suspend fun unpair(pressed: String?) {
+        if (pressed != null && pressed != activeHostId) return
         unpairCount += 1
         val id = activeHostId
         if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }

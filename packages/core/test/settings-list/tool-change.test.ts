@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { settingsCall } from "../../src/agents/bridge/settings";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { ContractError } from "../../src/contracts/common";
 import { settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { toolPermissionTools } from "../../src/settings-list/tool-change";
 
@@ -79,4 +80,17 @@ test("a coding session's agent reads the tools in their two groups; at read only
   expect(JSON.parse((await say({ do: "tools", server: "notion" }, true)).text)).toEqual({ server: "notion", name: "Notion", "read-only": { search: "allow", fetch: "allow" }, "can-change": { create_page: "ask", delete_page: "deny" } });
   expect((await say({ do: "set_tools", server: "notion", tool: "search", permission: "ask" }, true)).isError).toBe(true);
   expect(c.cards).toHaveLength(0);
+});
+
+test("a coding session's agent is told why a change of a connector's tools was refused", async () => {
+  const why = "That connector was removed meanwhile.";
+  const c = chat("agent", true, { dispatch: async (method: string) => { if (method === "tool.permissions") return ROWS; throw new ContractError("refused", why); } });
+  expect(await settingsCall({ do: "set_tools", server: "notion", tool: "search", permission: "ask" }, { tools: [...settingsTools(c.d), ...toolPermissionTools(c.d)], readOnly: false }))
+    .toEqual({ isError: true, text: `No change made. ${why}` });
+});
+
+test("reading the tools over a link that dropped isn't said to have perhaps done something", async () => {
+  const c = chat("agent", true, { dispatch: async () => { throw new ContractError("computer_offline", "Beta can't be reached now.", { lostInFlight: true }); } });
+  const read = toolPermissionTools(c.d).find((t) => t.name === "ToolPermissions")!;
+  expect(await read.run({})).toEqual({ isError: true, text: "No change made. Beta can't be reached now." });
 });

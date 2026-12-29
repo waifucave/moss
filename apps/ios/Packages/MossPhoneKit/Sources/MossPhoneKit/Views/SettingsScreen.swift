@@ -197,7 +197,7 @@ public struct SettingsScreen: View {
             if let bytes = pending.entry.downloadBytes {
                 Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
             } else {
-                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
             }
         }
         .task {
@@ -656,14 +656,14 @@ struct SettingEntryRow: View {
                     }
                 } else {
                     let options = model.choices(for: entry)
-                    let current = phoneText(model.displayTitle(forChoice: entry))
+                    let current = choiceWords(entry.id, model.displayTitle(forChoice: entry))
                     rowLayout(under: saysItsState || ownLine) {
                         if editable {
                             FadingMenuPicker(
                                 accessibilityLabel: phoneText(entry.title),
                                 currentTitle: current,
                                 options: options.map { choice in
-                                    MenuOption(id: choice.id, title: phoneText(choice.title), selected: choice.value == entry.value)
+                                    MenuOption(id: choice.id, title: choiceWords(entry.id, choice.title), selected: choice.value == entry.value)
                                 },
                                 whole: saysItsState || ownLine,
                                 onSelect: { pickedId in

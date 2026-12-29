@@ -127,11 +127,16 @@ export const MEMORY_GONE_EMPTY = "The agent's own memory of this conversation is
 
 /** A start that failed at opening the saved session. What says itself what to do (signed out, a folder that isn't there, a model the agent
  *  doesn't take) keeps its own words. */
-export function failedToOpen(err: unknown): boolean {
+export function failedToOpen(err: unknown, own = true): boolean {
   if (isContractError(err, "closed")) return true;
   if (!isContractError(err, "failed")) return false;
-  if (err.detail?.method === undefined) return false;
+  const { method, code, waited } = err.detail ?? {};
+  if (method === undefined) return false;
+  // Whatever it is refused with: many agents have no such session by an "invalid params".
+  if (method === "session/load" || method === "session/resume") return true;
+  // Another maker's agent that got as far as its options, or its model, has its session open.
+  if (!own && (method === "session/set_config_option" || method === "session/set_model") && waited !== true) return false;
   // Invalid params are a model or an option it doesn't take, or a session it doesn't have: MOSS's own runtime up to 0.0.138 calls a session it
   // couldn't open opened, and says so only at the next step.
-  return err.detail.code !== -32602 || err.message.includes(": no session ");
+  return code !== -32602 || err.message.includes(": no session ");
 }

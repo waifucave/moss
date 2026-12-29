@@ -4,8 +4,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MOSS_ERR, type SessionView } from "@waifucave/moss-protocol";
+import { oldCodeSessions } from "../archive-rpc";
 import { sessionLogPath } from "../ids";
-import { oldCodeSessions, sessionSearch } from "../search-rpc";
+import { sessionSearch } from "../search-rpc";
+import type { SessionRow } from "../store";
 
 const homes: string[] = [];
 afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
@@ -30,6 +32,11 @@ test("coding sessions and agents are searched, a bot's conversation isn't; only 
   s.close();
 });
 
-test("of the previous app's sessions, its coding ones", () => {
-  expect(oldCodeSessions({ sessions: [{ id: "a", mode: "code", title: "A", updatedAt: 2 }, { id: "b", mode: "chat", updatedAt: 1 }, { id: "c", mode: "code", updatedAt: 1 }] })).toEqual([{ id: "a", title: "A", at: 2 }, { id: "c", at: 1 }]);
+test("the previous app's coding sessions are found behind any number of its chats, in one pass over them", () => {
+  const rows = Array.from({ length: 450 }, (_, n) => ({ sessionId: `o${n}`, scope: "global", createdAt: 1, lastSeq: 1, approvalPolicy: "ask", mode: n >= 420 ? "code" : "chat", title: `The lantern ${n}` })) as unknown as SessionRow[];
+  let passes = 0, stats = 0;
+  const store = { list: () => { passes++; return rows; }, lastEventTs: (id: string) => { stats++; return 1_000 - Number(id.slice(1)); }, firstMessage: () => undefined, messageCount: () => 0, readRange: () => ({ events: [], more: false }) };
+  expect(oldCodeSessions(store as never, "lantern")).toEqual(Array.from({ length: 20 }, (_, n) => ({ id: `o${420 + n}`, title: `The lantern ${420 + n}`, at: 580 - n })));
+  expect([passes, stats]).toEqual([1, 30]);
+  expect(oldCodeSessions(store as never, "harbour")).toEqual([]);
 });

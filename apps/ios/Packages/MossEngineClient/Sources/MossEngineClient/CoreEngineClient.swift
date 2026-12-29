@@ -1662,6 +1662,23 @@ public actor CoreEngineClient: EngineClient {
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
     }
+    public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
+        struct Said: Decodable { let saved: Bool; let why: String?; let size: Int?; let modified: Int64? }
+        var p: [String: Any] = ["id": session, "path": path, "data": data.base64EncodedString()]
+        if let was { p["was"] = ["size": was.size, "modified": was.modified] }
+        // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
+        let data: Data
+        do { data = try await boxCall("session.saveFile", p, link()) }
+        catch LinkError.timeout { return .unanswered }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && !words.isEmpty { throw EnvironmentRefused(words: words) }
+        let said = try JSONDecoder().decode(Said.self, from: data)
+        if said.saved, let size = said.size, let modified = said.modified { return .saved(FileStamp(size: size, modified: modified)) }
+        switch said.why {
+        case "changed": return .changed
+        case "gone": return .gone
+        default: throw SessionPanelUnavailable()
+        }
+    }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await link().organize(session: session, edit: edit)
     }
@@ -1872,7 +1889,9 @@ public actor CoreEngineClient: EngineClient {
         struct Saved: Decodable { let routine: CodeSchedule }
         let c = try await link()
         guard let p = try JSONSerialization.jsonObject(with: draft.request(editing: editing)) as? [String: Any] else { throw SessionPanelUnavailable() }
-        let data = try await boxCall(editing == nil ? "coderoutines.create" : "coderoutines.edit", p, c)
+        let data: Data
+        do { data = try await boxCall(editing == nil ? "coderoutines.create" : "coderoutines.edit", p, c) }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && !words.isEmpty { throw EnvironmentRefused(words: words) }
         return try JSONDecoder().decode(Saved.self, from: data).routine
     }
     public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
@@ -2240,8 +2259,9 @@ public actor CoreEngineClient: EngineClient {
         if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName && $0.request.chat == r.chat && $0.request.worktree == r.worktree && $0.request.base == r.base }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
-            if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
-            unsureStarts.remove(at: i)
+            // By what it is, not by its place: while the list was read, another call may have taken it, or another environment emptied them all.
+            unsureStarts.removeAll { $0.request == u.request && $0.at == u.at }
+            if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { return made }
         }
         // What exists before, to tell a session this start made from one already there; unknown when the list can't be read.
         let before: Set<String>? = (try? await c.sessions()).map { Set($0.map(\.id)) }
@@ -2363,7 +2383,8 @@ public actor CoreEngineClient: EngineClient {
         if let i = unsureBots.firstIndex(where: { $0.name == name && $0.model == model }) {
             let u = unsureBots[i]
             let bots = try await c.bots()
-            unsureBots.remove(at: i)
+            // By what it is, not by its place: while the list was read, another call may have taken it, or another environment emptied them all.
+            unsureBots.removeAll { $0.name == u.name && $0.model == u.model && $0.before == u.before }
             if let made = Self.made(name: name, model: model, in: bots, before: u.before) {
                 botOfSession[made.mainSession] = made
                 // Its words were changed before this try: the bot that was made gets them.
@@ -2402,6 +2423,32 @@ public actor CoreEngineClient: EngineClient {
     }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
+    }
+    public func pointAt(tab: String, on: String?) async throws -> PageReading {
+        struct Part: Decodable { let x, y, width, height: Double; let kind, name: String }
+        struct Picture: Decodable { let data: Data }
+        struct Page: Decodable { let title, url: String; let width, height: Double; let parts: [Part]; let picture: Picture }
+        let page = try JSONDecoder().decode(Page.self, from: try await boxCall("browser.point", on.map { ["id": tab, "computer": $0] } ?? ["id": tab], link()))
+        guard page.width > 0, page.height > 0 else { throw SessionPanelUnavailable() }
+        return PageReading(title: page.title, url: page.url, size: CGSize(width: page.width, height: page.height),
+                           parts: page.parts.map { PagePart(at: CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height), kind: $0.kind, name: $0.name) }, picture: page.picture.data)
+    }
+    public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
+        struct Said: Decodable { let words, place: String }
+        var p: [String: Any] = ["id": tab]
+        if let on { p["computer"] = on }
+        switch choice {
+        case .part(let index): p["of"] = index
+        case .area(let at): p["of"] = ["x": at.minX, "y": at.minY, "width": at.width, "height": at.height]
+        }
+        let said = try JSONDecoder().decode(Said.self, from: try await boxCall("browser.point", p, link()))
+        return PartWords(words: said.words, place: said.place)
+    }
+    public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
+        var p: [String: Any] = ["id": tab, "stream": stream]
+        if let on { p["computer"] = on }
+        if let device { p["device"] = ["kind": device.kind.rawValue, "width": device.width, "height": device.height] as [String: Any] }
+        _ = try await boxCall("browser.device", p, link())
     }
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try await screenMapped { try await link().botScreen(bot: bot, after: after, on: on) }
