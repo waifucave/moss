@@ -256,9 +256,10 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
     // An internal one with no contract's code is what a handler threw. It stands as this environment's refusal (`one-door.ts`
-    // answers from what it knows on any other code), and `said: ""`: none of it is MOSS's to repeat.
-    const thrown = code === undefined && err.code === ERR.INTERNAL;
-    const detail = { ...(typeof about === "string" ? { about } : {}), ...(thrown ? { said: "" } : {}) };
+    // answers from what it knows on any other code), and `said: ""`: none of it is MOSS's to repeat. What the error already
+    // carries for whoever says it comes with it: MOSS's own words (`said`), and that the call had gone out (`lostInFlight`).
+    const said = code === undefined && err.code === ERR.INTERNAL ? "" : err.data?.["said"];
+    const detail = { ...(typeof about === "string" ? { about } : {}), ...(typeof said === "string" ? { said } : {}), ...(err.data?.["lostInFlight"] === true ? { lostInFlight: true } : {}) };
     throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, Object.keys(detail).length === 0 ? undefined : detail);
   }
 }

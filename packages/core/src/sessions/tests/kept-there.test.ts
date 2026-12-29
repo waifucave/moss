@@ -7,6 +7,7 @@ import { AnyPlace } from "../../agents/places";
 import { SystemClock } from "../../clock/system-clock";
 import { makeLinkCluster } from "../../links/testing";
 import { toMethodError } from "../../rpc/handler";
+import { failureOf, refusalOf } from "../../settings-list/bot-tools";
 import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
 const SESSIONS: Record<string, { kind: string; computer: string }> = {
@@ -65,6 +66,20 @@ test("what a handler there threw stands as that environment's refusal, with no w
     { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => [(e as ContractError).code, (e as ContractError).detail?.["said"]]);
   expect(await thrown(new Error("EACCES: permission denied, open '/x/y'"))).toEqual(["refused", ""]);
   expect(await thrown(new ContractError("refused", "The model isn't there."))).toEqual(["refused", undefined]);
+});
+
+/** What comes back of an error a handler there threw, as the one who says it reads it. */
+const carriedBack = async (err: Error): Promise<unknown> => actHere({ host: { get: () => ({ kind: "coding" }), keptHere: () => true } as never, method: () => async () => { throw toMethodError(err); }, self: () => ({ name: "Studio", level: "ask" }) },
+  { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => e);
+
+test("a coded error marked as none of MOSS's words there stays so here", async () => {
+  const written = "GET https://api.example.test/?key=sample-key-123 failed";
+  expect(refusalOf(await carriedBack(new ContractError("refused", written, { said: "" })))).toBeUndefined();
+  expect(refusalOf(await carriedBack(new ContractError("refused", "voice is only partly removed: the store is locked", { said: "voice is only partly removed." })))).toBe("voice is only partly removed.");
+});
+
+test("a call there that was lost in flight may have been done here too", async () => {
+  expect(failureOf(await carriedBack(new ContractError("computer_offline", "Laptop can't be reached now.", { lostInFlight: true })))).toBe("It may have been done: Laptop can't be reached now.");
 });
 
 test("a change carried there whose link drops mid-call may have been done, by the real way there", async () => {
