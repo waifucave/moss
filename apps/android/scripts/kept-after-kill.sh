@@ -7,6 +7,9 @@ p=com.waifucave.moss.code.android
 title="Fix the flaky pairing test"
 here=$(mktemp -d)
 
+# (An emulator's own root, to end a process as the system does; its test images give it.)
+adb root >/dev/null; adb wait-for-device; sleep 2
+
 screen() { adb shell uiautomator dump /sdcard/kept.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/kept.xml 2>/dev/null || true; }
 fail() {
   echo "kept after a kill: $1"
@@ -32,8 +35,8 @@ ended() {
   adb shell input keyevent HOME; sleep 3
   was=$(pid)
   [ -n "$was" ] || fail "the app was not running"
-  # (As memory runs short does it: a signal, here from the debug app's own user. `am kill` leaves one with a service alone.)
-  adb shell run-as "$p" kill -9 $was; sleep 2
+  # (As memory running short does it: a signal. `am kill` leaves a process with a running service alone.)
+  adb shell kill -9 $was; sleep 2
   now=$(pid)
   [ "$now" != "$was" ] || fail "the process was not ended"
   adb shell monkey -p "$p" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
@@ -68,7 +71,9 @@ ended
 waits "Session actions"
 echo "kept after a kill: the session is open again"
 
-adb shell am start -W -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM "content://media/external/images/media/$id" \
+# (The leave to read goes with the intent's data: the shell gives none with an extra alone.)
+picture="content://media/external/images/media/$id"
+adb shell am start -W -a android.intent.action.SEND -d "$picture" -t image/png --eu android.intent.extra.STREAM "$picture" \
   --grant-read-uri-permission -n "$p/com.waifucave.moss.phone.ui.DoorActivity" >/dev/null
 # (The fake app keeps no "session chosen last", so it asks where the picture goes.)
 if [ -z "$(sleep 3; place "Remove picture")" ]; then tap "$title"; fi

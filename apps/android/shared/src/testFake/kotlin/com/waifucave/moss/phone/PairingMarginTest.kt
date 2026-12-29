@@ -18,9 +18,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** At the largest text on a small phone, the words of the pairing pages keep off the sides of the screen. */
 @RunWith(RobolectricTestRunner::class)
+// (Native graphics: the stand-in measures a letter as a dot, and nothing would reach the sides.)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w320dp-h470dp-mdpi")
 class PairingMarginTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
