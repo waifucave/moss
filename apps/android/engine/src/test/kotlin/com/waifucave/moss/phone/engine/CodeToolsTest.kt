@@ -84,6 +84,9 @@ class CodeToolsTest {
         answer = """{"saved":false,"why":"gone"}"""
         assertEquals(FileSaved.Not(gone = true), calls.saveFile("c1", "notes.md", "Mine".toByteArray(), null))
         assertEquals(null, asked.last()["was"])
+        val refusing = EngineCalls({ _, _ -> throw EngineRpcError(-32001, "Laptop doesn't let another environment do this at its level") }) { it }
+        val why = try { refusing.saveFile("c1", "notes.md", "Mine".toByteArray(), null); null } catch (e: EnvironmentRefused) { e.words }
+        assertEquals("Laptop doesn't let another environment do this at its level", why)
     }
 
     @Test fun aPageIsPointedAtAndShownAsAPhonesOnTheEnvironmentItIsOn() = runBlocking {

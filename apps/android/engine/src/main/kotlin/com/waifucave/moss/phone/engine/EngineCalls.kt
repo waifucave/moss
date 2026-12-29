@@ -746,8 +746,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
 
     suspend fun saveFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
-        val o = call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
-            "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
+        val o = try {
+            call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
+                "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
         return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
             else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
     }

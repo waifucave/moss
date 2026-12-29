@@ -47,6 +47,7 @@ internal fun FileEditor(edit: FileEdit, done: () -> Unit) {
         }
         if (edit.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (edit.failed) CodeNote(phoneText("The environment didn’t confirm the save. Your changes are still here."))
+        edit.refused?.let { CodeNote(phoneText(it)) }
         if (edit.tooLarge) CodeNote(phoneText("This file is too large to save from here."))
         val language = edit.path.substringAfterLast('.', "")
         val colours = remember(language, c, look) {

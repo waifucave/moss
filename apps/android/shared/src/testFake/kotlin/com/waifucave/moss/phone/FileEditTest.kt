@@ -1,7 +1,9 @@
 package com.waifucave.moss.phone
 
 import androidx.compose.ui.text.input.TextFieldValue
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.model.EnvironmentRefused
 import com.waifucave.moss.phone.model.FileSaved
 import com.waifucave.moss.phone.model.SessionFile
 import com.waifucave.moss.phone.model.FileStamp
@@ -61,6 +63,22 @@ class FileEditTest {
         edit.value = TextFieldValue("Mine")
         assertFalse(edit.save()); assertEquals(FileSaved.Not(gone = true), edit.clash)
         assertTrue(edit.save(replace = true)); assertEquals("Mine", c.words())
+    }
+
+    @Test fun aRefusalIsSaidInTheEnvironmentsOwnWordsAndTheChangeStays() = runBlocking {
+        val why = "Laptop doesn't let another environment do this at its level"
+        val c = FakeEngineClient()
+        var refuses = true
+        val away = object : EngineClient by c {
+            override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved =
+                if (refuses) throw EnvironmentRefused(why) else c.saveSessionFile(id, path, bytes, was)
+        }
+        val edit = requireNotNull(FileEdit.of(away, "c1", "notes.md", c.readStampedFile("c1", "notes.md")))
+        edit.value = TextFieldValue("Mine")
+        assertFalse(edit.save())
+        assertEquals(why, edit.refused); assertFalse(edit.failed); assertTrue(edit.dirty); assertEquals("Ready for review", c.words())
+        refuses = false
+        assertTrue(edit.save()); assertNull(edit.refused); assertEquals("Mine", c.words())
     }
 
     @Test fun lineEndsAndTheMarkBeforeTheFirstWordStayAsTheyWere() = runBlocking {

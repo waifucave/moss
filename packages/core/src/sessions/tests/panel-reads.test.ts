@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
 import { gitReads, personGit } from "../work/git";
@@ -283,6 +284,36 @@ describe("the session panels' reads", () => {
     expect(seen).toEqual([root + "/pic.bin"]);
     const result = await m["session.diff"]!({ id: "s_code" }, phone) as { files: { path: string }[] };
     expect(result.files.map((file) => file.path).sort()).toEqual(["gone.txt", "pic.bin"]);
+  });
+
+  test("a save into a folder on another environment is judged there, as the session's, and a refusal comes back in that environment's own words", async () => {
+    const dir = repo(), root = "home/Laptop/work", phone = { caller: { kind: "user", client: "android", device: "phone00000000000000" } } as const;
+    const why = "Laptop doesn't let another environment do this at its level";
+    let text = "one", level: "read-only" | "automatic" = "read-only";
+    const asked: unknown[] = [];
+    const m = sessionPanelMethods({
+      home: dir, view: () => view({ root, level: "ask" }), history: () => [], length: () => 0, localFolder: () => ({ reason: "on Laptop" }),
+      access: {
+        self: "Studio", refused: async () => undefined,
+        tree: {
+          resolve: (path) => ({ computer: "Laptop", path, area: "home" }),
+          stat: async (path) => ({ path, type: "file", size: text.length, modifiedAt: 5, executable: false }),
+          list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
+          write: async (_path, data, opts) => {
+            asked.push(opts);
+            if (level === "read-only") throw new ContractError("refused", why);
+            text = data.encoding === "base64" ? Buffer.from(data.data, "base64").toString() : data.text;
+          },
+        },
+      },
+    });
+    const save = () => m["session.saveFile"]!({ id: "s_code", path: "a.txt", data: Buffer.from("mine").toString("base64"), was: { size: 3, modified: 5 } }, phone);
+    await expect(save()).rejects.toThrow(why);
+    expect(text).toBe("one");
+    level = "automatic";
+    expect(await save()).toMatchObject({ saved: true, size: 4 });
+    expect(text).toBe("mine");
+    expect(asked).toEqual(Array(2).fill({ as: { kind: "session", sessionId: "s_code", sessionKind: "coding" }, level: "ask" }));
   });
 
   test("a phone saves the file it opened, never one that changed since unless the person chose to, and never a private one, a link or a path outside", async () => {

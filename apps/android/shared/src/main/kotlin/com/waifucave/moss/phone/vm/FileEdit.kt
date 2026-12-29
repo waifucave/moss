@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.EnvironmentRefused
 import com.waifucave.moss.phone.model.FileSaved
 import com.waifucave.moss.phone.model.FileStamp
 import com.waifucave.moss.phone.model.SessionFile
@@ -30,6 +31,9 @@ class FileEdit private constructor(private val client: EngineClient, val session
     var clash by mutableStateOf<FileSaved.Not?>(null)
     var failed by mutableStateOf(false)
         private set
+    /** Why the environment didn't take the last save, in its own words. */
+    var refused by mutableStateOf<String?>(null)
+        private set
     val dirty: Boolean get() = value.text != saved
 
     /** Saves the words as they are now; what is typed meanwhile stays unsaved. [replace]: over whatever is there, by the person's own choice. True once it is saved. */
@@ -37,13 +41,13 @@ class FileEdit private constructor(private val client: EngineClient, val session
         if (saving) return false
         val words = value.text
         val bytes = bytes(words)
-        saving = true; failed = false; clash = null
+        saving = true; failed = false; refused = null; clash = null
         try {
             when (val said = client.saveSessionFile(session, path, bytes, if (replace) null else was)) {
                 is FileSaved.Yes -> { saved = words; was = said.stamp; return true }
                 is FileSaved.Not -> clash = said
             }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+        } catch (e: CancellationException) { throw e } catch (e: EnvironmentRefused) { refused = e.words } catch (_: Exception) { failed = true }
         finally { saving = false }
         return false
     }
@@ -51,7 +55,7 @@ class FileEdit private constructor(private val client: EngineClient, val session
     /** The environment's own version in place of the person's. */
     suspend fun reload() {
         if (saving) return
-        saving = true; failed = false
+        saving = true; failed = false; refused = null
         try {
             val file = client.readStampedFile(session, path)
             val words = read(file.bytes)
