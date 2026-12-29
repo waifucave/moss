@@ -114,6 +114,9 @@ final class SmallestPhoneUITests: XCTestCase {
             for _ in 0..<25 {
                 let now = try entries(with: known)
                 if let entry = now.first(where: { $0.label == name }), takesAPress(entry) {
+                    // Pressed once it stands still: a menu that still runs on takes a press as its stop.
+                    Thread.sleep(forTimeInterval: 0.4)
+                    guard try entries(with: known).contains(where: { $0.label == name && $0.frame == entry.frame }) else { continue }
                     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: entry.frame.midX, dy: entry.frame.midY)).tap()
                     Thread.sleep(forTimeInterval: 0.8)
                     return
