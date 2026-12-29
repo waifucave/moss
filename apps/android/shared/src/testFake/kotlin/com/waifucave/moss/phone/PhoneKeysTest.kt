@@ -3,12 +3,25 @@ package com.waifucave.moss.phone
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.BoxKey
+import com.waifucave.moss.phone.ui.EnvironmentScreenHost
+import com.waifucave.moss.phone.ui.LocalStill
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.PhoneKey
+import com.waifucave.moss.phone.ui.Shortcuts
+import com.waifucave.moss.phone.vm.EnvironmentScreenModel
+import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.ui.PhoneKeys
@@ -20,7 +33,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-private fun key(code: Int, with: Int = 0, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0) = KeyEvent(0, 0, action, code, repeat, with)
+private fun event(code: Int, with: Int = 0, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0) = KeyEvent(0, 0, action, code, repeat, with)
 private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
 private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
 private const val META = KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON
@@ -33,7 +46,7 @@ class PhoneKeysTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun returnSendsOnAnAttachedKeyboardAndIsALineOnTheScreensOwn() {
-        fun of(code: Int, with: Int = 0, attached: Boolean = true, composing: Boolean = false, working: Boolean = false) = BoxKey.of(key(code, with), attached, composing, working)
+        fun of(code: Int, with: Int = 0, attached: Boolean = true, composing: Boolean = false, working: Boolean = false) = BoxKey.of(event(code, with), attached, composing, working)
         assertEquals(BoxKey.send, of(KeyEvent.KEYCODE_ENTER))
         assertEquals(BoxKey.line, of(KeyEvent.KEYCODE_ENTER, SHIFT))
         assertEquals(BoxKey.send, of(KeyEvent.KEYCODE_NUMPAD_ENTER, META))
@@ -42,7 +55,7 @@ class PhoneKeysTest {
         assertEquals(BoxKey.stop, of(KeyEvent.KEYCODE_ESCAPE, working = true)); assertNull(of(KeyEvent.KEYCODE_ESCAPE)); assertNull(of(KeyEvent.KEYCODE_A))
     }
 
-    private fun press(code: Int, with: Int = CTRL): Boolean { var took = false; compose.runOnIdle { took = PhoneKeys.handle(key(code, with)) }; compose.waitForIdle(); return took }
+    private fun press(code: Int, with: Int = CTRL): Boolean { var took = false; compose.runOnIdle { took = PhoneKeys.handle(event(code, with)) }; compose.waitForIdle(); return took }
     private fun there(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun title(words: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("session-title") and hasText(words), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     private fun code() {
@@ -75,6 +88,37 @@ class PhoneKeysTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("panel-Files").fetchSemanticsNodes().isEmpty() }
         assertTrue(press(KeyEvent.KEYCODE_COMMA, META))
         assertFalse(press(KeyEvent.KEYCODE_F, CTRL or SHIFT)); assertFalse(press(KeyEvent.KEYCODE_N))
+    }
+
+    @Test fun underAnEnvironmentsScreenNoShortcutOfTheHiddenAppAnswers() {
+        val launch = FakeLaunch.of(scenario = Scenario.longNames).still()
+        val fake = launch.client()
+        compose.setContent { MossCodeApp(fake, launch.launch, false) }
+        there("tab-Environments"); compose.onNodeWithTag("tab-Environments").performClick()
+        there("environment-Studio"); compose.onNodeWithTag("environment-Studio").performClick()
+        there("environment-screen"); compose.onNodeWithTag("environment-screen").performClick()
+        compose.waitForIdle()
+        for (code in listOf(KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_1)) assertFalse(KeyEvent.keyCodeToString(code), press(code))
+        compose.onNodeWithTag("panel-search").assertDoesNotExist()
+    }
+
+    @Test fun theyAnswerAgainOnceTheScreenIsClosedWhateverCameUnderItMeanwhile() {
+        val shown = mutableStateOf<EnvironmentScreenModel?>(null)
+        var page by mutableIntStateOf(1); var bot = 0
+        val fake = com.waifucave.moss.phone.client.FakeEngineClient(Scenario.idle)
+        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalStill provides true) {
+            EnvironmentScreenHost(shown, fake, PhoneApp.moss, "MOSS", null, {}) {
+                // As the page's own shortcuts are, given anew when another page comes.
+                key(page) { Shortcuts("Bots $page", listOf(PhoneKey("Second bot", KeyEvent.KEYCODE_2) { bot++ })) }
+            }
+        } } }
+        assertTrue(press(KeyEvent.KEYCODE_2))
+        compose.runOnIdle { shown.value = EnvironmentScreenModel("Notebook", fake) {} }
+        assertFalse(press(KeyEvent.KEYCODE_2))
+        compose.runOnIdle { page = 2 }
+        assertFalse(press(KeyEvent.KEYCODE_2))
+        compose.runOnIdle { shown.value = null }
+        assertTrue(press(KeyEvent.KEYCODE_2)); assertEquals(2, bot)
     }
 
     @Test fun theSearchOpensWithTheCursorInIt() {

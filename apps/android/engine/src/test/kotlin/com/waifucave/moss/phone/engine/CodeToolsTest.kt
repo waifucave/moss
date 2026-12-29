@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phonecore.CoreException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import org.junit.Assert.*
@@ -87,6 +88,9 @@ class CodeToolsTest {
         val refusing = EngineCalls({ _, _ -> throw EngineRpcError(-32001, "Laptop doesn't let another environment do this at its level") }) { it }
         val why = try { refusing.saveFile("c1", "notes.md", "Mine".toByteArray(), null); null } catch (e: EnvironmentRefused) { e.words }
         assertEquals("Laptop doesn't let another environment do this at its level", why)
+        // The call's time ran out: a card may still wait for the person.
+        val slow = EngineCalls({ _, _ -> throw CoreException.Timeout("no answer in time") }) { it }
+        assertEquals(FileSaved.Unanswered, slow.saveFile("c1", "notes.md", "Mine".toByteArray(), null))
     }
 
     @Test fun aPageIsPointedAtAndShownAsAPhonesOnTheEnvironmentItIsOn() = runBlocking {

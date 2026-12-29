@@ -42,6 +42,17 @@ class PrivateChatTest {
         assertFalse(r.id in r.sessions.removedIDs)
     }
 
+    @Test fun wordsNotSentYetAreThereWhenItIsTakenUpAgainFromTheStartPage() = runTest {
+        val r = begun()
+        r.bar.show(r.id)
+        r.bar.conversation(r.sessions.known(r.id)!!).draft = "Half a thought"
+        r.bar.show(null); settle()
+        assertEquals("Half a thought", r.bar.conversation(r.sessions.known(r.id)!!).draft)
+        r.bar.show(r.id); r.bar.show(null)
+        r.fake.code.closePrivate(r.id); settle()
+        assertFalse("kept after it was closed", r.bar.hasConversation(r.id))
+    }
+
     @Test fun oneThatWasDeletedMeanwhileIsClosedAndSaid() = runTest {
         val r = begun()
         val conversation = r.bar.conversation(r.sessions.known(r.id)!!)
