@@ -1,6 +1,11 @@
 import XCTest
 
 /// What a person does in MOSS Code, with the ordinary mishaps: words typed and the page changed under them, a sheet swiped away, a step back.
+extension XCUIElement {
+    /// What a field holds, as words.
+    fileprivate var stringValue: String { value as? String ?? "" }
+}
+
 @MainActor
 final class CodeHuntUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
@@ -72,5 +77,31 @@ final class CodeHuntUITests: XCTestCase {
         other.tap()
         XCTAssertTrue(field().waitForExistence(timeout: 10))
         XCTAssertEqual(field().value as? String, "and the next one")
+    }
+
+    private func press(_ name: String) {
+        let entry = app.buttons[name].firstMatch
+        XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 20), name)
+        entry.tap()
+    }
+    private func more(_ entry: String) {
+        press("sessions-more")
+        press("More")
+        press(entry)
+    }
+
+    func testInstructionsNotSavedYetAreThereAfterAStepBack() {
+        launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace"])
+        more("Instructions and memory")
+        press("Personal instructions")
+        let words = app.textViews.firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 15))
+        words.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        words.typeText("Run the tests first.")
+        app.navigationBars["Personal instructions"].buttons.firstMatch.tap()
+        press("Personal instructions")
+        XCTAssertTrue(words.waitForExistence(timeout: 15))
+        XCTAssertTrue(words.wait(for: \.stringValue, toEqual: "Run the tests first.", timeout: 10))
     }
 }
