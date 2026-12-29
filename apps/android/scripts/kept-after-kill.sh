@@ -7,9 +7,6 @@ p=com.waifucave.moss.code.android
 title="Fix the flaky pairing test"
 here=$(mktemp -d)
 
-# (An emulator's own root, to end a process as the system does; its test images give it.)
-adb root >/dev/null; adb wait-for-device; sleep 2
-
 screen() { adb shell uiautomator dump /sdcard/kept.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/kept.xml 2>/dev/null || true; }
 fail() {
   echo "kept after a kill: $1"
@@ -35,8 +32,9 @@ ended() {
   adb shell input keyevent HOME; sleep 3
   was=$(pid)
   [ -n "$was" ] || fail "the app was not running"
-  # (As memory running short does it: a signal. `am kill` leaves a process with a running service alone.)
-  adb shell kill -9 $was; sleep 2
+  # (As memory running short does it: a signal, from the emulator image's root. `am kill` leaves a process with a running
+  # service alone. Only this command is root's: a shell that is all root can hand no other app the leave to read a picture.)
+  adb shell su 0 kill -9 $was; sleep 2
   now=$(pid)
   [ "$now" != "$was" ] || fail "the process was not ended"
   adb shell monkey -p "$p" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
