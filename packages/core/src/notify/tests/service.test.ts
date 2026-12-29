@@ -255,10 +255,14 @@ test("a failing desktop choice hands its notice to the bundled notifier, which a
   await Bun.sleep(0);
   expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER]);
   expect(calls[1]!.args).toEqual(calls[0]!.args);
+  service.core({ kind: "question", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, "banner", NOTIFIER]);
+  expect(calls[3]!.args).toEqual(calls[2]!.args);
   enabled = false;
   service.core({ kind: "question", bot: "fern" });
   await Bun.sleep(0);
-  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, NOTIFIER]);
-  expect(calls[2]!.args).toMatchObject({ kind: "question", seq: 2 });
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, "banner", NOTIFIER, NOTIFIER]);
+  expect(calls[4]!.args).toMatchObject({ kind: "question", seq: 3 });
   service.close();
 });

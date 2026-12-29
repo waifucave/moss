@@ -653,6 +653,30 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("Notifications waits for saved values and a late refresh keeps a newer press", async () => {
+    const { bridge } = await setup();
+    const saved = { needsYou: false, agentDone: false, sounds: true };
+    const first = Promise.withResolvers<typeof saved>(), refresh = Promise.withResolvers<typeof saved>();
+    let reads = 0;
+    bridge.notifications = () => (++reads === 1 ? first : refresh).promise;
+    const writes: unknown[] = [];
+    bridge.setNotification = async (key, value) => { writes.push([key, value]); return { ok: true }; };
+    const props = { bots: [], section: "notifications", settingsRev: 1 };
+    const r = render(h(SettingsPage, props));
+    const sw = () => r.container.querySelector('[role=switch][aria-label="When a bot needs you"]');
+    expect(sw()).toBeNull();
+    await act(async () => { first.resolve(saved); await first.promise; });
+    await until(() => !!sw());
+    expect(sw()!.getAttribute("aria-checked")).toBe("false");
+    r.rerender(h(SettingsPage, { ...props, settingsRev: 2 }));
+    await until(() => reads === 2);
+    await click(sw()!);
+    expect(writes).toEqual([["needsYou", true]]);
+    await act(async () => { refresh.resolve(saved); await refresh.promise; });
+    expect(sw()!.getAttribute("aria-checked")).toBe("true");
+    r.unmount();
+  });
+
   test("Notifications: the notifier's own three switches (moss/notifications), read from the engine; a flip keeps it in that field", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "notifications" }));
