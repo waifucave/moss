@@ -3498,7 +3498,7 @@ export function addLocalDir(projectDir: string, dir: string, mossHome: string = 
   mkdirSync(dotMoss, { recursive: true });
   const path = join(dotMoss, "settings.local.json");
   const notes = cutSaveNotes(mossHome);
-  finishCutSaves(notes); // before it is read
+  finishCutSaves(notes, path); // before it is read
   let obj: any = {};
   if (existsSync(path)) {
     try {
