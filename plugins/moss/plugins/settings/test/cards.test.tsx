@@ -1,4 +1,4 @@
-// The cards Settings' own changes raise are placed over the page's body, and only those: a `change` of origin `user` with its subject.
+// What the person started (a device, a plugin, a setting) is placed over the page's body, and only that: a change says its subject.
 // An agent's request, a bot's, a routine's and a change with no subject are the window's or the island's, never this page's.
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
@@ -21,6 +21,8 @@ describe("the cards Settings places", () => {
     expect(isOwnChange(card("b"))).toBe(false); // a change with no subject: nothing is read from it
     expect(isOwnChange(card("c", { subject: "device-add", origin: "bot" }))).toBe(false);
     expect(isOwnChange(card("d", { kind: "tool", subject: "device-add" }))).toBe(false);
+    expect(isOwnChange(card("e", { kind: "plugin-ok" }))).toBe(true); // a plugin added in a terminal while Settings is open
+    expect(isOwnChange(card("f", { kind: "plugin-ok", origin: "bot", bot: "luna" }))).toBe(false);
   });
 
   test("a device's add card is placed over the page with one frame for its title, one for its words and one button per answer; nothing for any other card", async () => {

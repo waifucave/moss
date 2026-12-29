@@ -46,6 +46,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** The person started what it asks about (a plugin, a setting, a device): Settings shows it while it is open, and the bell has it too. */
+  mine?: true;
   /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */

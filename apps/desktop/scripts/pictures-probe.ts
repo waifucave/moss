@@ -1454,7 +1454,6 @@ export async function run(ctx: Ctx): Promise<void> {
       // The window's own card is a page of its own over the window, so it is pictured as itself.
       await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
       if (session !== undefined) await openSession(session);
-      await islandWith("06", `island-${name}`, card.id);
       await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };
     await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000), id);
@@ -1483,7 +1482,18 @@ export async function run(ctx: Ctx): Promise<void> {
     say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
     await shoot(cdp, "05", "plugin-ok-card");
     await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
-    await islandWith("06", "island-plugin-ok-card", card.id);
+    // It is the person's own (they added it): over Settings while that is open, in the window with its row behind the bell, and never on the island.
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
+    await until("the plugin's card over Settings", 30_000, () => docWith(cdp, ".cl-settings__cards"));
+    await sleep(2_500);
+    await shoot(cdp, "05", "own-card-settings", undefined, ...LOOK);
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000);
+    await sleep(1_500);
+    if (FRONT !== undefined) writeFileSync(FRONT, "back");
+    await sleep(4_000);
+    if (await islandHolds(card.id)) throw new Error("a plugin the person added is on the island");
+    if (FRONT !== undefined) writeFileSync(FRONT, "front");
+    await sleep(1_000);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
   });
 

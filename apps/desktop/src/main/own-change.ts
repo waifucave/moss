@@ -1,8 +1,9 @@
-// An arriving card (a change the person made themselves, such as a device added from another computer) never shows,
+// An arriving card about what the person started themselves (a plugin added in a terminal, a device from another computer) never shows,
 // restores, un-hides, focuses or opens MOSS Code's window by itself. When the window is not in front (hidden, minimized,
 // behind, closed), MOSS Code leaves it as it is and shows ONE silent system notification instead, whose click brings the
 // window forward (`bringWindowForward`). Pure: no Electron import, so Bun tests it (test/notify.test.ts).
 
+import { personsCard } from "@waifucave/moss-protocol/card-starter";
 import type { StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { needsWords } from "./native-words";
 
@@ -14,9 +15,20 @@ export interface ClickableWindow {
   focus(): void;
 }
 
-/** Whether a card is a change the person made themselves (a device added from another computer). */
-export function isOwnChangeCard(card: { kind: string; origin?: string; change?: string } | undefined): boolean {
+/** Whether a card is about what the person started themselves (a plugin, a setting, a device: `personsCard`). It shows in a window of the app that is
+ *  open, or waits: never on the island, never in a window of its own over other apps. */
+export function isOwnChangeCard(card: { kind: string; origin?: string; change?: string; session?: string; bot?: string } | undefined): boolean {
+  return card !== undefined && personsCard(card);
+}
+
+/** Among those, a device's add card: its four words are compared in MOSS or on Settings' Devices page, nowhere else. */
+export function isPairingCard(card: { kind: string; origin?: string; change?: string } | undefined): boolean {
   return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
+}
+
+/** Whether MOSS Code may put its own card for it at the top of its window (docked in it, never by itself): the engine placed it in one of this app's windows. */
+export function ownChangeMayDock(card: { kind: string; origin?: string; change?: string } | undefined, placed: { kind: string; program?: string } | undefined): boolean {
+  return !isPairingCard(card) && (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }
 
 /** Whether the notifier's `needsYou` switch is on (`moss/notifications`). Off means no notification; with no answer
@@ -71,7 +83,7 @@ export interface OwnChangeDeps {
   notificationsSupported: () => boolean;
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
-  bringForward: () => void;
+  bringForward: (card: string) => void;
   showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
   appName?: string;
@@ -122,7 +134,7 @@ export class OwnChangeNotifier {
       : { ...needsWords(this.deps.strings?.(), card.botName ?? appName, appName), silent: true };
 
     try {
-      this.deps.showNotification(payload, () => this.deps.bringForward(), card.id);
+      this.deps.showNotification(payload, () => this.deps.bringForward(card.id), card.id);
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
       return true;
     } catch {

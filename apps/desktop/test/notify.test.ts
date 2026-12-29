@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -157,6 +157,14 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     expect(await needsYouSwitch(async () => { throw new Error("down"); })).toBe(true);
     expect(isOwnChangeCard({ kind: "change", origin: "user", change: "device-add" })).toBe(true);
     expect(isOwnChangeCard({ kind: "tool", origin: "agent" })).toBe(false);
+    expect(isOwnChangeCard({ kind: "plugin-ok", origin: "user" })).toBe(true);
+    expect(isOwnChangeCard({ kind: "plugin-ok", origin: "bot", bot: "luna" })).toBe(false);
+    expect(isOwnChangeCard(undefined)).toBe(false);
+    // Docked in this app's own window where the engine placed it there; on the island's account or with no window open, nowhere. A device's never.
+    const plugin = { kind: "plugin-ok", origin: "user" }, device = { kind: "change", origin: "user", change: "device-add" };
+    expect([isPairingCard(plugin), isPairingCard(device)]).toEqual([false, true]);
+    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, { kind: "island" }, undefined].map((p) => ownChangeMayDock(plugin, p))).toEqual([true, false, false, false, false]);
+    expect(ownChangeMayDock(device, { kind: "strip", program: "code" })).toBe(false);
   });
 
   test("(1) window hidden + card arrives: no show/restore/focus/open call, one silent notification", async () => {

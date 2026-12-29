@@ -1794,8 +1794,8 @@ function wireBridge(): void {
     log,
     appName: "MOSS",
   });
-  engine.onOwnChange((id, notice) => {
-    void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}) });
+  engine.onOwnChange((id, notice, botName) => {
+    void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }

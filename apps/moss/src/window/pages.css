@@ -206,6 +206,10 @@
 /* ---- Settings and a bot's panel (2026-12-16): MOSS Code's settings dialog, over the window on a scrim ---- */
 .settings-layer { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }
 .settings-layer[hidden] { display: none; }
+/* What the person started and has to confirm, over Settings or a bot's panel, which stays under it as it is (MOSS Code's Settings does the same). No filter,
+   opacity or transform here: a card's page counts as hidden under one. */
+.dialog-cards { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; padding: 24px; background: var(--scrim); }
+.dialog-cards > .strip { box-sizing: border-box; width: min(480px, 100%); padding: 12px 16px 14px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); box-shadow: none; }
 /* The line that a bot waits under it stands in the room above the window. */
 .settings-layer { --cl-over-waits-room: 48px; }
 .settings-layer:has(> [data-app-settings]) { --cl-over-waits-room: var(--bar-h); }

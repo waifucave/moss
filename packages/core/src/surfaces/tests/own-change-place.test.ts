@@ -1,5 +1,5 @@
-// A change the person made themselves (a device added, the main computer, a plugin's removal) is never placed on the island: with no
-// window focused it goes to an open window's strip, else it waits where no island draws it.
+// What the person started themselves (a plugin, a setting, a device) is never placed on the island: with no window focused it goes to a
+// window that is open, else it waits where no island draws it. What a session asks in its work still goes to the island.
 import { describe, expect, test } from "bun:test";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { EngineCardRouter } from "../card-router";
@@ -34,7 +34,7 @@ describe("where a change the person made is drawn", () => {
     router.report(code, open(false));
     const moves: string[] = [];
     router.watch(({ place }) => moves.push("program" in place ? place.program : place.kind));
-    router.pending({ id: "pair", own: true });
+    router.pending({ id: "pair", own: true, pairing: true });
     for (let tick = 0; tick < 40; tick++) {
       clock.advance(3000);
       router.report(moss, open(tick > 20));
@@ -49,15 +49,42 @@ describe("where a change the person made is drawn", () => {
     expect(moves).toEqual(["moss", "code", "elsewhere"]);
   });
 
-  test("the broker's cards are routed as own only for device pairing", () => {
+  test("with both apps open and neither in front it stays where it is; it follows the one that comes to the front, and waits in the last of them", () => {
+    const router = new EngineCardRouter({ clock: new FakeClock() });
+    const moss = { connId: 1, program: "moss" as const }, code = { connId: 2, program: "code" as const };
+    router.report(code, open(true));
+    router.report(code, open(false));
+    router.report(moss, open(false));
+    // MOSS Code was in front last.
+    expect(router.pending({ id: "card_own1", own: true })).toEqual({ kind: "strip", program: "code", window: "main" });
+    const moves: string[] = [];
+    router.watch(({ place }) => moves.push("program" in place ? place.program : place.kind));
+    for (let i = 0; i < 5; i++) { router.report(moss, open(false)); router.report(code, open(false)); }
+    expect(moves).toEqual([]);
+    router.report(moss, open(true));
+    router.report(moss, open(false));
+    expect(moves).toEqual(["moss"]);
+    router.dropped(1);
+    router.dropped(2);
+    expect(moves).toEqual(["moss", "code", "elsewhere"]);
+  });
+
+  test("in the conversation it belongs to when the window shows that, in front or not", () => {
+    const router = new EngineCardRouter({ clock: new FakeClock() });
+    router.report({ connId: 1, program: "moss" }, { windows: [{ window: "main", focused: false, visible: true, showing: { kind: "bot", id: "luna" } }] });
+    expect(router.pending({ id: "card_own1", bot: "luna", own: true })).toEqual({ kind: "conversation", program: "moss", window: "main" });
+    expect(router.pending({ id: "card_own2", own: true })).toEqual({ kind: "strip", program: "moss", window: "main" });
+  });
+
+  test("the broker's cards: what the person started is their own, a device's add card kept steady; a session's asking is not", () => {
     const placed: unknown[] = [];
     let watcher: ((e: { type: "requested"; card: unknown } | { type: "resolved"; cardId: string }) => void) | undefined;
     const broker = { watch: (fn: typeof watcher) => { watcher = fn; return () => undefined; }, cards: () => [] } as never;
     routeBrokerCards(broker, { pending: (c) => { placed.push(c); return { kind: "elsewhere" }; }, resolved: () => undefined });
-    watcher!({ type: "requested", card: { id: "card_a", kind: "change", change: "device-add", origin: "user" } });
-    watcher!({ type: "requested", card: { id: "card_b", kind: "change", origin: "routine" } });
-    watcher!({ type: "requested", card: { id: "card_c", kind: "tool", origin: "user", session: "s_1" } });
-    watcher!({ type: "requested", card: { id: "card_d", kind: "change", origin: "user", change: "plugin-load" } });
-    expect(placed).toEqual([{ id: "card_a", own: true }, { id: "card_b" }, { id: "card_c", session: "s_1" }, { id: "card_d" }]);
+    for (const card of [
+      { id: "card_a", kind: "change", change: "device-add", origin: "user" }, { id: "card_b", kind: "change", origin: "routine" }, { id: "card_c", kind: "tool", origin: "user", session: "s_1" },
+      { id: "card_d", kind: "change", origin: "user", change: "plugin-load" }, { id: "card_e", kind: "plugin-ok", origin: "user" }, { id: "card_f", kind: "something-new", origin: "bot", bot: "luna" },
+    ]) watcher!({ type: "requested", card });
+    expect(placed).toEqual([{ id: "card_a", own: true, pairing: true }, { id: "card_b" }, { id: "card_c", session: "s_1" }, { id: "card_d", own: true }, { id: "card_e", own: true }, { id: "card_f", bot: "luna", own: true }]);
   });
 });

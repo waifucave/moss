@@ -185,6 +185,14 @@ const PAIR_WAIT = (line: boolean): string => `(async () => {
   ${line ? `document.querySelector("[data-pairing]").scrollIntoView({ block: "center" });` : `document.querySelector("iframe[data-card-frame]").scrollIntoView({ block: "start" });`}
   await sleep(300);
 })()`;
+/** The person's own card stands in the open dialog, which is not hidden, or the render fails. */
+const OWN_CARD = (layer: string): string => `(async () => {
+  for (let i = 0; i < 100 && !document.querySelector("${layer} [data-dialog-cards] iframe[data-card-frame]"); i++) await new Promise((r) => setTimeout(r, 100));
+  const l = document.querySelector("${layer}");
+  if (!l || l.hidden) throw new Error("the dialog stepped aside for the person's own card");
+  if (!l.querySelector("[data-dialog-cards] iframe[data-card-frame]")) throw new Error("the card is not in the dialog");
+  await new Promise((r) => setTimeout(r, 1500));
+})()`;
 /** Types a code into the Join field (the page's own input event). */
 const PAIR_CODE = (code: string): string => `(async () => { await new Promise((r) => setTimeout(r, 600)); const i = document.querySelector("[data-pair-code]"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, ${JSON.stringify(code)}); i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 200)); })()`;
 /** Settings once a device is paired: the page says so and the list holds the device. */
@@ -936,6 +944,10 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-chat-start", go: { bot: "fern", panel: false } },
   { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
+  // A plugin added in a terminal (MOSS_RENDER_SCENES=own-card-): its card over Settings, which stays, over a bot's panel, and in the strip with the bell's list open.
+  { name: "own-card-settings", cards: "added-plugin", go: { page: "settings", section: "plugins" }, run: OWN_CARD("[data-settings-layer]") },
+  { name: "own-card-panel", cards: "added-plugin", go: { page: "settings", bot: "juniper" }, run: OWN_CARD("[data-bot-panel-layer]") },
+  { name: "own-card-chat", cards: "added-plugin", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; await until(".strip iframe[data-card-frame]"); (await until('.bell > button')).click(); await until(".notification__title"); await new Promise((r) => setTimeout(r, 1200)); })()` },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector('[data-item="links.relay"]'); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // Settings as MOSS Code's dialog, one scene per tab, and a bot's own panel and menu (MOSS_RENDER_SCENES=settings-tab-).

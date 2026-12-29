@@ -196,6 +196,12 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
 }
 
+/** A plugin the person added in a terminal, as the engine's own card asks it: no bot, no session. */
+export function addedPluginCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.kind === "plugin-ok" && c.pluginId === "deck")!;
+  return sealedCard({ ...card, id: "card_added_plugin", issuedAt: now - 5_000 } as Omit<Card, "hash">);
+}
+
 /** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
 export function editBotCard(now: number): Card {
   const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;

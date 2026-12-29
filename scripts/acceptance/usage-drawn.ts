@@ -336,7 +336,7 @@ export async function islandStripLineShown(cdp: Cdp): Promise<boolean> {
 export async function islandCardHolds(cdp: Cdp, holdMs = 5_000, beforeHover?: () => void): Promise<{ states: { at: number; sig: string }[]; review: boolean }> {
   const doc = await until("the island's card", 30_000, async () => {
     for (const d of await cdp.documents()) {
-      const v = await cdp.evaluate(d.session, "document.querySelector('.moss-card-review') !== null").catch(() => false);
+      const v = await cdp.evaluate(d.session, "document.querySelector('.clv-card-shell [data-moss-card]') !== null").catch(() => false);
       if (v === true) return d;
     }
     return undefined;
@@ -364,10 +364,10 @@ export async function islandCardHolds(cdp: Cdp, holdMs = 5_000, beforeHover?: ()
   return { states, review };
 }
 
-/** Whether any of the app's documents draws a plugin OK card's Review (the island's card, the only place it is drawn here). */
-export async function islandDrawsOkCard(cdp: Cdp): Promise<boolean> {
+/** Whether the island draws a card (its shell, which no conversation has). */
+export async function islandDrawsCard(cdp: Cdp, id: string): Promise<boolean> {
   for (const d of await cdp.documents()) {
-    if ((await cdp.evaluate(d.session, "document.querySelector('.moss-card-review') !== null").catch(() => false)) === true) return true;
+    if ((await cdp.evaluate(d.session, `document.querySelector('.clv-card-shell [data-moss-card="${id}"]') !== null`).catch(() => false)) === true) return true;
   }
   return false;
 }

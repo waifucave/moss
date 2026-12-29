@@ -590,6 +590,28 @@ describe("a change the person made themselves (a device added)", () => {
     expect(seen).toEqual([card.id]);
   });
 
+  test("a plugin added in a terminal, with no window open: told once by a notification, and not while the background host tells it; an agent's isn't", async () => {
+    const { engine } = await setup();
+    const own: string[] = [], elsewhere: string[] = [];
+    engine.onOwnChange((id) => own.push(id));
+    engine.onElsewhere((c) => elsewhere.push(c.id));
+    const raise = async (id: string, more: object) => {
+      engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id, change: undefined, ...more } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "elsewhere" } });
+    };
+    engine.notification("core.event", { type: "host_changed", state: "absent" });
+    await raise("card_plug1", { kind: "plugin-ok" });
+    await raise("card_tool9", { kind: "tool", origin: "bot", bot: "luna" });
+    expect([own, elsewhere]).toEqual([["card_plug1"], ["card_tool9"]]);
+    engine.notification("core.event", { type: "host_changed", state: "running" });
+    await raise("card_plug2", { kind: "plugin-ok" });
+    expect(own).toEqual(["card_plug1"]);
+    // In the window's strip it is the person's own, for Settings and the bell.
+    engine.notification("core.event", { type: "card_placed", card: "card_plug2", place: { kind: "strip", program: "moss", window: "main" } });
+    expect(engine.view().cards.find((c) => c.id === "card_plug2")).toMatchObject({ mine: true, place: "strip" });
+    expect(own).toEqual(["card_plug1", "card_plug2"]);
+  });
+
   test("a coding agent's card names the session it opens, a bot's own card none", async () => {
     const { engine } = await setup();
     for (const [id, kind] of [["card_agent1", "agent-permission"], ["card_tool1", "tool"]] as const) {
@@ -608,6 +630,8 @@ describe("a change the person made themselves (a device added)", () => {
     const elsewhere: string[] = [];
     engine.onOwnChange((id, notice) => told.push({ id, ...(notice !== undefined ? { notice } : {}) }));
     engine.onElsewhere((c) => elsewhere.push(c.id));
+    // (No background host here: while there is one it tells what waits for a window, once.)
+    engine.notification("core.event", { type: "host_changed", state: "absent" });
     engine.notification("core.event", { type: "card_requested", card: await addCard() });
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "moss", window: "main" } });
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "elsewhere" } });

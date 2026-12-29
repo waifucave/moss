@@ -1,3 +1,4 @@
+import { personsCard } from "@waifucave/moss-plugin-sdk/card-starter";
 import { MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The default shell: the `app.root` entry. It holds the route (what `main` shows) and the panels open on each tab, and
 // it places every spot it declares (spec §5.5): the sidebar, `main` keyed by route, the panel host keyed by panel, the
@@ -558,9 +559,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const taskShown = inTasks !== undefined && inTasks.of === tabSession && model.shown && T.frontTab(model)?.kind === "tasks" ? inTasks.session : undefined;
   const chatShown = model.shown ? T.frontTab(model)?.chat : undefined;
   const showing = new Set([tabSession, agent, taskShown, chatShown].filter((s): s is string => s !== undefined));
-  // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
+  // What the person started themselves (a device or a plugin added, a level changed: `personsCard`, as Settings reads it) is placed by Settings
   // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
-  const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
+  const ownChange = (c: (typeof cards)[number]) => personsCard(c) && (c.kind !== "change" || c.subject !== undefined);
   // On the page that starts a session: the sessions that wait, and the one whose request the person opened there (a card this window draws).
   const [below, setBelow] = useState<HTMLElement | null>(null);
   const [openedRequest, openRequest] = useState<string | undefined>();

@@ -161,10 +161,11 @@ export const RoutedCard = z.object({
   session: SessionId.optional(),
   bot: BotId.optional(),
   askedFrom: z.object({ program: WindowProgram, window: WindowId }).optional(),
-  /** A change the person made themselves (a device added, a computer made main: a `change` card of origin `user`). It is never
-   *  placed on the island, which is for what an agent or a bot asks: with no window focused it goes to a window that is open
-   *  (its strip), else it waits `elsewhere` until one is. */
+  /** What the person started themselves (`personsCard`, card-starter.ts). It is never placed on the island, which is for what
+   *  an agent or a bot asks: with no window focused it goes to a window that is open, else it waits `elsewhere` until one is. */
   own: z.literal(true).optional(),
+  /** Among those, a device's add card: its four words stay in one window while the person compares them, whichever is focused. */
+  pairing: z.literal(true).optional(),
 });
 export type RoutedCard = z.infer<typeof RoutedCard>;
 

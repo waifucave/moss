@@ -1,18 +1,19 @@
 // The cards Settings' own changes raise (a device added or removed, the main computer, a level, a plugin removed, a sign-out), placed
 // over the page's body: a person confirms what they started where they started it, and Settings stays open while the card waits.
 // What the card says is the core's: this page places its sealed frames (the title, the words, the buttons) and reads none of it.
-// It places only a card the person's own change raised (`origin: user`, a `change` with a subject); an agent's or a bot's request is
+// It places only what the person started (`personsCard`), also from a terminal or a phone while this page is open; an agent's or a bot's request is
 // the window's or the island's, never this page's.
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { Card as CardRoot, CardApprove, CardDeny, CardField, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
+import { personsCard } from "@waifucave/moss-plugin-sdk/card-starter";
 import { S } from "./strings";
 
 /** The sealed card and its frames (the SDK's). */
 const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, Deny: CardDeny });
 
-/** Whether this page places the card: the person's own change, with its subject. */
-export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject">): boolean {
-  return c.kind === "change" && c.origin === "user" && c.subject !== undefined;
+/** Whether this page places the card: what the person started; a change says its subject. */
+export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "session" | "bot">): boolean {
+  return personsCard(c) && (c.kind !== "change" || c.subject !== undefined);
 }
 
 export function SettingsCards() {
@@ -24,7 +25,7 @@ export function SettingsCards() {
       {mine.map((c) => (
         <Card key={c.id} id={c.id}>
           {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
-          <div className="cl-settings__card" data-subject={c.subject}>
+          <div className="cl-settings__card" data-subject={c.subject ?? c.kind}>
             {/* The question is never cut: it takes the lines it needs (no `lines`). */}
             <div className="cl-settings__card-head"><Card.Field name="title" /></div>
             <div className="cl-settings__card-body">

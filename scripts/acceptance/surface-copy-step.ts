@@ -3,7 +3,7 @@
 // capabilities as the bundled two and take their place; the same rows must hold:
 //   * each OK card says what the copy does, in the plain lines the catalog gives (shows all your cards, on top of everything,
 //     sends messages as you), and both copies run after the press on their cards;
-//   * with the bundled two switched off, the copy island draws a pending plugin OK card's sealed frames (its words and buttons)
+//   * with the bundled two switched off, the copy island draws a session's pending card's sealed frames (its words and buttons)
 //     in a document of its own plugin, lets go of them while MOSS's window is in front (one place at a time) and draws them again
 //     when it is not, and the card is answered by a real press on the copy's own sealed buttons;
 //   * the copy pill sends the user's words as the user on a real press of its Send circle (a click the page makes itself is no
@@ -18,7 +18,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { buildPluginModule } from "../../packages/core/src/registry/build";
 import { fail, layerDocs, sleep, until, type ExampleCtx } from "./example-steps";
-import { islandDrawsOkCard } from "./usage-drawn";
 import { foldNote } from "./fold-note";
 import { holdCard, type Hold } from "./hold-card";
 import { loadNote, recentIslandLines } from "./card-diagnosis";
@@ -27,8 +26,6 @@ import { cardShownJs } from "./island-shown";
 export const SURFACE_COPY_STEP = "a folder-installed copy of the island and of the pill, under other ids and behind their OK cards (shows all your cards, on top of everything, sends as you), takes the bundled ones' place: its island draws a plugin's OK card's sealed buttons and takes the press, lets go while the window is in front and draws it again after, and its pill sends the user's words as the user on a real press";
 
 const PLUGINS = resolve(import.meta.dir, "..", "..", "plugins", "moss", "plugins");
-const FIXTURE = resolve(import.meta.dir, "fixtures", "acceptance-island");
-const FIXTURE_ID = "acceptance-island";
 const HOLD = resolve(import.meta.dir, "fixtures", "acceptance-hold");
 /** R12's fixture: a third-party click-through part painted where the island draws (it holds no card). */
 const COVER = resolve(import.meta.dir, "fixtures", "acceptance-cover");
@@ -87,7 +84,7 @@ async function sealedFramesOf(ctx: ExampleCtx, plugin: string, cardId: string): 
   return most;
 }
 
-export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise<string> {
+export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The session whose tool call raises the card the copy island draws. */ asking: string = session): Promise<string> {
   // lane HS: the screen's surfaces (the copies, the hold fixture, the cover) are the background host's documents while one
   // runs; the window's own card is the window's.
   const { rpc } = ctx;
@@ -150,15 +147,17 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     await until("the copy pill's surface document", 40_000, async () => ((await layerDocs(cdp, MIRROR_ID.pill)).length > 0 ? true : undefined));
     if ((await layerDocs(cdp, "moss")).some((d) => /[?&]surface=(island|pill)/.test(d.url))) fail("a bundled surface's document is still there with the bundled two switched off");
 
-    // 3. A pending plugin OK card (no bot: only a plugin with approvals.all may place it) is drawn by the copy island.
-    const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: FIXTURE } }, 60_000);
-    if (r.id !== FIXTURE_ID) fail(`${FIXTURE_ID} installed as ${r.id}`);
-    installed.push(r.id);
-    const card = await until(`${FIXTURE_ID}'s OK card`, 30_000, okCardOf(ctx, FIXTURE_ID));
+    // 3. A session's pending card (only a plugin with approvals.all may place it) is drawn by the copy island.
+    if (ctx.inspectTurn === undefined) return fail("this run has no inspected turn");
+    let looked = false;
+    await ctx.inspectTurn(asking, "ACCEPTANCE-WRITE: write the file", 200_000, async () => {
+    const card = (await rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => c.kind === "tool" && c.session === asking);
+    if (card === undefined || looked) return;
+    looked = true;
     fixtureCard = card.id;
     // Held as a person holds a card they are reading (the pointer over it), so the island does not fold it into the strip after 12 s while this step's reads and the window's moves go on; let go after the press below.
     heldCard = holdCard(cdp, card.id);
-    const frames = await until("the copy island to place the OK card's sealed frames", 30_000, async () => {
+    const frames = await until("the copy island to place the card's sealed frames", 30_000, async () => {
       const n = await sealedFramesOf(ctx, MIRROR_ID.island, card.id);
       return n >= 3 ? n : undefined;
     }, async () => {
@@ -176,7 +175,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       const later = await Promise.all(docs.map(look));
       return `${foldNote(ctx.appLog(), card.id)}; the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; card shown now ${first}, 5 s later ${await shownNow()} (${later.join(" ; ").slice(0, 200)}); ${loadNote()}; the app's lines about cards and the island: ${recentIslandLines(ctx.appLog(), 40).join(" | ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
     });
-    said.push(`the copy island drew the plugin OK card's ${frames} sealed frames, a card of no bot`);
+    said.push(`the copy island drew the session's card, ${frames} sealed frames`);
     const surfaceLines = (ref: string) => ctx.appLog().split("\n").filter((l) => l.includes(`surface: ${ref} `));
     const coverRef = `${COVER_ID}#cover`;
     const islandRef = `${MIRROR_ID.island}#island`;
@@ -190,29 +189,25 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     // The window's own program must have heard of the card and placed it on the island before the window comes to the front: on a
     // runner it heard 1.2 s late (run 44819946153), so it first met the card with the window already in front and logged "shown in",
     // never "moved to", though the card had been on the island. The move this row proves needs the card to have been there.
-    await until("the window's program to place the OK card on the island", 30_000, async () => (seen(/router: \S+ placed island/) ? true : undefined), async () => `the window's log of the card: ${ctx.appLog().split("\n").filter((l) => l.includes(card.id)).slice(-3).join(" | ") || "nothing"}`);
+    await until("the window's program to place the card on the island", 30_000, async () => (seen(/router: \S+ placed island/) ? true : undefined), async () => `the window's log of the card: ${ctx.appLog().split("\n").filter((l) => l.includes(card.id)).slice(-3).join(" | ") || "nothing"}`);
     setFront(true);
-    await until("the OK card moved to the window's own card", 20_000, async () => (seen(/moved to the window's own card \(window foreground\)/) ? true : undefined));
+    await until("the card moved to the window", 20_000, async () => (seen(/moved to the (?:window's own card|conversation) \(window foreground\)/) ? true : undefined));
     await until("the copy island to let go of the frames", 20_000, async () => (((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) === 0 && !cdp.silent.some((f) => f.url.startsWith(`moss-plugin://${MIRROR_ID.island}/`))) ? true : undefined));
     // The card's first move back to the island came with the window's first move to the front (the log has that line already): the
     // move this wait is for is the NEXT one, after the window goes back.
     const toIsland = /moved to the island \(window not foreground\)/;
     const movesBefore = times(toIsland);
     setFront(false);
-    await until("the OK card moved back to the island", 20_000, async () => (times(toIsland) > movesBefore ? true : undefined));
+    await until("the card moved back to the island", 20_000, async () => (times(toIsland) > movesBefore ? true : undefined));
     await until("the copy island to draw the frames again", 30_000, async () => ((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) >= 3 ? true : undefined));
-    // Read as the browser row reads it: asked again until a document draws the Review (a one-shot read met the island laying the card out again).
-    await until("the island's Review", 20_000, async () => ((await islandDrawsOkCard(cdp)) ? true : undefined), async () => {
-      const docs = await cdp.documents();
-      const looks = await Promise.all(docs.map(async (d) => `${d.url.split("?")[0]!.slice(0, 60)} cards=${String(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${card.id}"]').length`).catch(() => "unreadable"))}`));
-      return `no document draws the OK card's Review after the copy island took it back: ${looks.join(" ; ")}; ${cdp.silent.length} frame(s) silent (${cdp.silent.map((f) => f.url.slice(0, 40)).join(", ")})`;
-    });
     said.push("one place at a time: the copy island let go of the frames with the window in front and drew them again with it back");
 
     // 5. The press on the copy's own sealed buttons answers the card.
     if (!/hidden while a card is pending/.test(surfaceLines(coverRef).at(-1) ?? "")) fail(`the cover was not hidden when the copy island's card was pressed: ${surfaceLines(coverRef).slice(-2).join(" | ")}`);
-    await ctx.pressCard("the plugin OK card, pressed on the copy island", (c) => c.id === card.id);
-    await until(`${FIXTURE_ID} running`, 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: FIXTURE_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
+    });
+    // The turn's end pressed it where it was drawn, on the copy (`inspectTurn` presses each card as a person does).
+    if (!looked || fixtureCard === undefined) fail("the session's turn raised no card for the copy island");
+    if (!ctx.appLog().includes(`sealed: answer accepted for ${fixtureCard}`)) fail("the card on the copy island was not answered by a press");
     fixtureCard = undefined;
     const holdState = heldCard?.state() ?? "not held";
     await heldCard?.stop();

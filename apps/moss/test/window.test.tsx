@@ -1035,6 +1035,28 @@ describe("MOSS's window", () => {
     }
   });
 
+  test("a plugin added in a terminal is in the strip and behind the bell; with Settings open it is asked there, and Settings stays", async () => {
+    const card = { id: "card_plug", kind: "plugin-ok", mine: true as const, place: "strip" as const, title: "Add this plugin?" };
+    const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    const bell = () => r.container.querySelector<HTMLButtonElement>(".bell > button")!;
+    expect(r.container.querySelector(".strip [data-card=card_plug]")).not.toBeNull();
+    expect(bell().querySelector("[data-new]")).not.toBeNull();
+    await act(async () => { bell().click(); });
+    expect(r.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
+    // Settings and a bot's panel stay as they are and ask it themselves, once; another bot's card in the strip is not theirs.
+    viewTo = [];
+    r.unmount();
+    const s = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const at = (cards: readonly object[]) => act(async () => { for (const f of viewTo) f(view({ cards: cards as never })); await new Promise((res) => setTimeout(res, 10)); });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    await at([card]);
+    const layer = s.container.querySelector<HTMLElement>("[data-settings-layer]")!;
+    expect([layer.hidden, layer.querySelectorAll("[data-dialog-cards] [data-card=card_plug]").length, s.container.querySelectorAll("[data-card=card_plug]").length]).toEqual([false, 1, 1]);
+    await at([]);
+    expect([layer.hidden, layer.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    s.unmount();
+  });
+
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {
     const r = await draw(view({ cards: [{ id: "card_own1", kind: "change", own: true, place: "strip" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
     const items = [...r.container.querySelectorAll(".strip__item")];

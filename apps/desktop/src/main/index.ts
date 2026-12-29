@@ -110,7 +110,7 @@ import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
 import { NDJSON_MAX_LINE_BYTES, PRIVATE_CHATS_FEATURE, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
-import { WaitingSessions } from "./waiting";
+import { WaitingSessions, type WaitingRow } from "./waiting";
 import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
 import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
 import { IconSessions } from "./icon-sessions";
@@ -139,7 +139,7 @@ import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
-import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
+import { bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -669,7 +669,7 @@ async function ready(): Promise<void> {
   runtime.cardSurfaceMayDraw = (cardId) => !isOwnChange(cardId) && (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
   // A part's Review on a plugin's card: the app's own page for that card, shown now (a fallback already up stays).
   runtime.onCardPage = async (cardId) => {
-    if (isOwnChange(cardId) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
+    if (isPairingCard(sealed.get(cardId)) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
     if (own?.win !== undefined && showable(own.win)) {
       own.win.showInactive();
@@ -1824,7 +1824,7 @@ const enginePlaces = new PlacementBook();
 let engineFront = false;
 const windowHoldsCard = (): boolean => [...enginePlaces.entries()].some(([id, p]) => (p.kind === "strip" || p.kind === "conversation") && sealed.isPending(id));
 /** Whether the router has placed any pending card on the island (it then never steps aside, §3.5). */
-const islandHoldsCard = (): boolean => [...enginePlaces.entries()].some(([id, p]) => (p.kind === "island" || p.kind === "elsewhere") && sealed.isPending(id));
+const islandHoldsCard = (): boolean => [...enginePlaces.entries()].some(([id, p]) => (p.kind === "island" || p.kind === "elsewhere") && sealed.isPending(id) && !isOwnChange(id));
 /** The engine's word on a card's place (a `card_placed` event, or a snapshot's entry the book took): kept, and the card placed
  *  again; the surfaces hear it (the island takes or lets go). */
 function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "snapshot" = "event"): void {
@@ -1888,11 +1888,11 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
-/** Whether a card is a change the person made themselves (a device added from another computer). */
+/** Whether a card is about what the person started themselves (`isOwnChangeCard`). */
 function isOwnChange(cardId: string): boolean {
   return isOwnChangeCard(sealed.get(cardId));
 }
-/** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
+/** What the person started themselves (a plugin added in a terminal, a device from another computer) never raises, restores, shows,
  *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
  *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
 const ownChangeNotices = new CardNotices<Notification>();
@@ -1905,9 +1905,11 @@ const ownChangeNotifier = new OwnChangeNotifier({
     return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
   }),
   isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
-  bringForward: () => {
+  bringForward: (id) => {
     if (program === "host") {
-      void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+      // A coding session's is MOSS Code's, any other MOSS's.
+      const card = sealed.get(id), action = card?.session !== undefined && card.bot === undefined ? "open-code" : "open-moss";
+      void pair?.client?.request("host.menu", { action }, 10_000).catch((err: unknown) => log(`host: ${action} failed: ${why(err)}`));
       return;
     }
     bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
@@ -1920,8 +1922,25 @@ const ownChangeNotifier = new OwnChangeNotifier({
     n.show();
   },
   log,
-  appName: "MOSS Code", strings: () => runtime.coreStrings(),
+  appName: program === "host" ? "MOSS" : "MOSS Code", strings: () => runtime.coreStrings(),
 });
+/** What the person started and hasn't answered, in the bell's list while it is placed in this app's window: its question, a press away. */
+const OWN_CARD_ROW = "card:";
+function ownCardRows(): WaitingRow[] {
+  const listed = waiting.rows();
+  return sealed.pendingIds().flatMap((id) => {
+    const card = sealed.get(id);
+    // (A session that waits has a row of its own.)
+    if (card === undefined || !isOwnChangeCard(card) || !ownChangeMayDraw(enginePlaces.get(id)) || listed.some((r) => r.open === card.session)) return [];
+    const title = card.fields.title as { type?: unknown; text?: unknown } | undefined;
+    return [{ id: OWN_CARD_ROW + id, open: OWN_CARD_ROW + id, title: card.say?.title ?? (title?.type === "text" && typeof title.text === "string" ? title.text : ""), since: card.issuedAt }];
+  });
+}
+/** A press on its row: the card is where it is drawn already (Settings, its conversation), or comes up in the window. */
+function openOwnCard(cardId: string): void {
+  if (!sealed.isPending(cardId) || !fallbackHere(cardId) || windowDraws.has(cardId)) return;
+  fallbacks.showNow(cardId, true);
+}
 function notifyOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
   if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
@@ -1939,7 +1958,8 @@ function placeCardNow(cardId: string): void {
   log(placeLine(cardId, now, before));
   if (isOwnChange(cardId)) {
     if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
-    return;
+    tellBell();
+    if (!ownChangeMayDock(sealed.get(cardId), enginePlaces.get(cardId))) { disarmFallback(cardId); return; }
   }
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
@@ -2063,9 +2083,11 @@ function scheduleSurfacesReport(): void {
 
 /** The app's own card page: the whole card, its fields and buttons, from the app's own scheme (its own single-use
  *  channel), shown without taking the focus (the user's own app in front stays). */
-async function showFallbackCard(cardId: string, strip = false): Promise<void> {
+async function showFallbackCard(cardId: string, asStrip = false): Promise<void> {
   const card = sealed.get(cardId);
   if (card === undefined) return;
+  // What the person started is only ever docked in the window, while that is in front: never a card by itself over other apps.
+  const own = isOwnChange(cardId), strip = asStrip || own;
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).
@@ -2089,6 +2111,7 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   if (held === undefined || (held.win !== undefined && !held.win.isDestroyed())) return;
   // A "not visible" report that armed the timer again while the names were asked for made a new entry: the strip's mark rides across.
   if (strip && held.strip !== true) held.strip = true;
+  if (own && !headless && !mainWindowFront(mainState())) { fallbacks.delete(cardId); log(`card: the window's strip for ${cardId} waits until the window is in front`); return; }
   const mint = sealed.mint(cardId, "own");
   if (mint === undefined) return;
   const url = `moss-sealed://card/${encodeURIComponent(cardId)}/own?token=${encodeURIComponent(mint.token)}`;
@@ -2540,6 +2563,7 @@ function makePair(): Pair {
         cardPlaces.delete(parsed.data.id);
         // What was written to go with an answer given in another place stays with the page that shows it, which says so.
         if (cardNotes.get(parsed.data.id) !== undefined) { log(`card: ${parsed.data.id} is over and its note didn't go`); cardNotes.drop(parsed.data.id); }
+        tellBell();
         ownChangeNotifier.forget(parsed.data.id);
         ownChangeNotices.settle((id) => sealed.isPending(id));
         replacer.forget(parsed.data.id);
@@ -2566,9 +2590,10 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // Both "strip" and timed fallback would create a separate BrowserWindow.
-  // Pairing uses only the embedded confirmation in MOSS or Code's Devices page.
-  if (isOwnChange(cardId)) return false;
+  // Pairing uses only the embedded confirmation in MOSS or Code's Devices page. Anything else the person started stands in this app's window when it is
+  // placed there.
+  if (isPairingCard(sealed.get(cardId))) return false;
+  if (isOwnChange(cardId)) return ownChangeMayDock(sealed.get(cardId), enginePlaces.get(cardId));
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
 }
 
@@ -3124,12 +3149,12 @@ const pageDeps = {
   },
   page: () => corePage,
   noticesMayFloat: () => !sealed.anyPending(),
-  waiting: () => waiting.rows(),
+  waiting: () => [...ownCardRows(), ...waiting.rows()],
   ownNotices: {
     rows: () => lostWork.rows((which) => nativeText(runtime.coreStrings())("notices.work-lost", { which })),
     take: (what: "seen" | "dismiss", id?: string) => lostWork.take(what, id),
   },
-  openSession: (id: string) => void mainWindowAt(id),
+  openSession: (id: string) => { if (id.startsWith(OWN_CARD_ROW)) openOwnCard(id.slice(OWN_CARD_ROW.length)); else void mainWindowAt(id); },
   noticesRead: (any: boolean, unseen: boolean) => {
     if (any === noticesAny && unseen === noticesUnseen) return;
     noticesAny = any;
