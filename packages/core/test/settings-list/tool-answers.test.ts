@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 function deps(over: Partial<SettingsTools> = {}) {
   return {
     bot: "alpha", session: "b_alpha", home: "/none", origin: () => "user", granted: () => true, step: async () => ({}), routines: () => undefined,
-    request: async () => true, list: { list: async () => [], choices: async () => [], set: async () => ({ entry: {} }) }, dispatch: async () => ({}), ...over,
+    request: async () => true, list: { list: async () => [], choiceList: async () => ({ choices: [] }), set: async () => ({ entry: {} }) }, dispatch: async () => ({}), ...over,
   } as unknown as SettingsTools & { bot: string };
 }
 const action = (d: SettingsTools) => (name: string, params: Record<string, unknown> = {}) => settingsTools(d).find((t) => t.name === "SettingsAction")!.run({ action: name, params });
@@ -70,7 +70,7 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
     host.define("moss/voice", { listeners: () => { throw new Error(written); } });
     const service = new SettingsList({ sources: { pluginChoices: async (pluginId: string) => host.invoke({ pluginId, handler: "listeners", ui: true, args: {}, caller: { kind: "core" } }) } } as never);
     const entry = { id: "plugin:moss/voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:moss/voice.listener" };
-    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: (p: { list: string }) => service.choicesHere(p.list) } as never });
+    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choiceList: (p: { list: string }) => service.listHere(p.list) } as never });
     const r = await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id });
     expect(r).toMatchObject({ isError: true, text: unsaid });
   });
@@ -79,7 +79,7 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
     host.define("moss/voice", { listeners: () => { throw new ContractError("refused", written); } });
     const service = new SettingsList({ sources: { pluginChoices: async (pluginId: string) => host.invoke({ pluginId, handler: "listeners", ui: true, args: {}, caller: { kind: "core" } }) } } as never);
     const entry = { id: "plugin:moss/voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:moss/voice.listener" };
-    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: (p: { list: string }) => service.choicesHere(p.list) } as never });
+    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choiceList: (p: { list: string }) => service.listHere(p.list) } as never });
     expect(await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id })).toMatchObject({ isError: true, text: unsaid });
   });
   test("nor another environment's thrown text, a connector's error, or an internal one behind `failed`", async () => {
@@ -120,7 +120,7 @@ describe("\"Not done\" only where nothing was done", () => {
     const list = await action(deps({ dispatch: throws(lost) }))("plugin.list");
     expect(list.text).toBe(`Not done: ${lost.message}`);
     const entry = { id: "plugin:moss/voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:moss/voice.listener" };
-    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: throws(unheard) } as never });
+    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choiceList: throws(unheard) } as never });
     expect((await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id })).text).toBe(`Not done: ${unheard.message}`);
     const signIn = new ContractError("timeout", "the sign-in wasn't finished in time");
     const w = await secrets({ dispatch: throws(signIn) });
@@ -229,7 +229,7 @@ describe("Secrets says what happened", () => {
       .toBe("Provider signed in: its models can be chosen now (model.default). Use plugin.auth.signOut to disconnect.");
   });
   test("a secret put into a plugin that is switched off says nothing uses it yet", async () => {
-    const list = { list: async () => [{ computer: "Studio", self: true, online: true, entries: [{ id: "plugin:moss/slack.botToken", kind: "secret" }] }], choices: async () => [], set: async () => ({ entry: {} }) };
+    const list = { list: async () => [{ computer: "Studio", self: true, online: true, entries: [{ id: "plugin:moss/slack.botToken", kind: "secret" }] }], choiceList: async () => ({ choices: [] }), set: async () => ({ entry: {} }) };
     const w = await secrets({ list: list as never, dispatch: async (method) => (method === "plugin.list" ? { plugins: [{ id: "moss/slack", name: "Slack", enabled: false }] } : {}) });
     expect((await w.call({ action: "setting", name: "openai", id: "plugin:moss/slack.botToken" })).text)
       .toBe("Secret field set. Slack is switched off, so nothing uses it yet: plugin.setEnabled turns it on. Set the field to null to remove it.");
