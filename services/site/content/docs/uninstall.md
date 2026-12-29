@@ -32,7 +32,7 @@ The next time MOSS starts on this environment, it says **MOSS is starting fresh 
 ## 3. Remove the apps
 
 - **macOS**: drag MOSS and MOSS Code from Applications to the Trash. With Homebrew, `brew uninstall --cask moss` and `brew uninstall --cask moss-code` do it instead, and `--zap` also removes each app's caches, preferences and logs.
-- **Windows**: remove each app from **Settings**, **Apps**.
+- **Windows**: remove each app from **Settings**, **Apps**. If you set up the protected area for bots' commands, removing the last of the two apps [takes that away too](#windows-the-protected-area-for-bots-commands), and Windows asks for your permission once.
 - **Linux**: remove the `moss` and `moss-code` packages with your package manager, or delete the `.AppImage`.
 
 Dragging an app to the Trash leaves its caches, preferences and logs. These are the ones Homebrew's `--zap` removes, which you can delete yourself:
@@ -42,6 +42,18 @@ Dragging an app to the Trash leaves its caches, preferences and logs. These are 
 | Caches | `~/Library/Caches/com.waifucave.moss`, `com.waifucave.moss.ShipIt` and `@waifucavemoss-moss-updater` | `~/Library/Caches/com.waifucave.moss.code`, `com.waifucave.moss.code.ShipIt` and `@waifucavemoss-desktop-updater` |
 | Preferences | `~/Library/Preferences/com.waifucave.moss.plist` | `~/Library/Preferences/com.waifucave.moss.code.plist` |
 | Logs | `~/Library/Logs/MOSS` | `~/Library/Logs/MOSS Code` |
+
+### Windows: the protected area for bots' commands
+
+Setting up **Bash for bots** makes a few things in Windows itself: five local accounts whose names begin with `moss-sb-` with their profiles and network filters, the scheduled tasks **MOSS Sandbox Reset** and **MOSS Sandbox Reap**, and a folder `MOSS Sandbox` in both `C:\Program Files` and `C:\ProgramData`. While one of the two apps is installed, all of it stays and keeps working. Removing the last one takes it away, after Windows asks for your permission. This can take a few minutes. Your bots, sessions and settings in `~/.moss` stay.
+
+If you answer No, or something can't be removed, the uninstaller says what is still there. To remove it later, press **Windows+R**, enter this and answer **Yes**:
+
+```sh
+"%USERPROFILE%\.moss\bin\daemon\moss-core.exe" sandbox uninstall
+```
+
+A silent uninstall shows no message; it writes the same to `%USERPROFILE%\.moss\logs\installer-hooks.log`. Another Windows user's setup isn't touched. **WinFsp**, if you had it installed for live folders, is a program of its own: remove it from **Settings**, **Apps**.
 
 ## Removing the apps without erasing
 

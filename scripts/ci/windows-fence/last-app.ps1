@@ -1,0 +1,133 @@
+# What the sandbox's setup leaves in Windows when both apps are removed, by the release's own installers on a disposable runner: both installed, the
+# sandbox set up as the app's button does it, one command of a bot run in it, one app removed (the sandbox still answers and runs a command), then the
+# other. The machine as it was before the installers is compared with the machine after the last uninstall, and every difference is printed: an
+# account, a group, a right, a task, a folder, a registry key, a profile, a filter, the COM restriction, or an access list that changed, is a failure.
+# The person's home (~\.moss) must hold every file it held. Run by installer-smoke.yml; never on a person's computer.
+param([Parameter(Mandatory)][string]$Dist)
+. "$PSScriptRoot/lib.ps1"
+if ($env:RUNNER_ENVIRONMENT -ne "github-hosted") { throw "a GitHub-hosted runner only: this installs, sets up and removes programs" }
+$ProgramDataDir = [Environment]::GetFolderPath("CommonApplicationData")
+$ProgramFilesDir = [Environment]::GetFolderPath("ProgramFiles")
+$Home1 = Join-Path $env:USERPROFILE ".moss"
+$Version = (Get-Content -Raw (Join-Path $Root "apps/desktop/package.json") | ConvertFrom-Json).version
+$Apps = [ordered]@{
+  moss = @{ product = "MOSS"; dir = Join-Path $env:LOCALAPPDATA "Programs\@waifucavemoss-moss"; setup = "MOSS-Setup-$Version.exe" }
+  code = @{ product = "MOSS Code"; dir = Join-Path $env:LOCALAPPDATA "Programs\@waifucavemoss-desktop"; setup = "MOSS-Code-Setup-$Version.exe" }
+}
+# The system folders the launcher shuts to its accounts (srt-win's ambient.rs), and the Startup folders setup denies them.
+$Watched = @($ProgramDataDir, $env:PUBLIC) + @("Temp", "Tasks", "tracing", "Registration\CRMLog", "System32\FxsTmp", "System32\com\dmp", "System32\spool\PRINTERS", "System32\spool\drivers\color",
+  "SysWOW64\FxsTmp", "SysWOW64\com\dmp", "SysWOW64\Tasks" | ForEach-Object { Join-Path $env:SystemRoot $_ }) +
+  @([Environment]::GetFolderPath("Startup"), [Environment]::GetFolderPath("CommonStartup")) | Where-Object { Test-Path -LiteralPath $_ }
+
+function Get-Machine {
+  $m = [ordered]@{}
+  $m["account"] = @(Get-LocalUser | ForEach-Object Name)
+  $m["group"] = @(Get-LocalGroup | ForEach-Object Name)
+  $cfg = Join-Path $env:RUNNER_TEMP "rights-$([guid]::NewGuid()).inf"
+  & secedit.exe /export /areas USER_RIGHTS /cfg $cfg /quiet | Out-Null
+  $m["right"] = @(Get-Content -LiteralPath $cfg | Where-Object { $_ -like "SeDeny*" })
+  $m["task"] = @(Get-ScheduledTask | Where-Object { "$($_.TaskPath)$($_.TaskName)" -match "moss|sandbox" } | ForEach-Object { "$($_.TaskPath)$($_.TaskName)" })
+  $m["folder"] = @(Get-ChildItem -LiteralPath $ProgramFilesDir, "C:\Users" -Force -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName) +
+    @(Get-ChildItem -LiteralPath $ProgramDataDir, $env:LOCALAPPDATA -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "moss|sandbox" } | ForEach-Object FullName)
+  $m["registry key"] = @(Get-ChildItem "HKLM:\SOFTWARE" | Where-Object { $_.PSChildName -match "moss|sandbox" } | ForEach-Object Name)
+  $m["profile"] = @(Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" | ForEach-Object PSChildName)
+  $hidden = Get-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -ErrorAction SilentlyContinue
+  $m["hidden account"] = @(if ($null -ne $hidden) { $hidden.GetValueNames() })
+  $com = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction
+  $m["COM launch restriction"] = @(if ($null -eq $com) { "none" } else { [Convert]::ToBase64String($com) })
+  $m["access list"] = @($Watched | ForEach-Object { "$_ $((Get-Acl -LiteralPath $_).Sddl)" })
+  return $m
+}
+function Compare-Machine($Before, $After) {
+  foreach ($k in $Before.Keys) {
+    foreach ($d in Compare-Object @($Before[$k] | Sort-Object -Unique) @($After[$k] | Sort-Object -Unique)) {
+      if ($d.SideIndicator -eq "=>") { "${k}, not there before: $($d.InputObject)" } else { "${k}, gone or changed: $($d.InputObject)" }
+    }
+  }
+}
+function Invoke-Uninstaller([string]$Key) {
+  $app = $Apps[$Key]
+  # As its own stub runs it: copied out of the install folder and waited for.
+  $copy = Join-Path $env:RUNNER_TEMP "un-$Key-$([guid]::NewGuid()).exe"
+  Copy-Item -LiteralPath (Join-Path $app.dir "Uninstall $($app.product).exe") $copy
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = Start-Process -FilePath $copy -ArgumentList "/S _?=$($app.dir)" -PassThru
+  if (-not $p.WaitForExit(1200 * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; throw "$($app.product)'s uninstaller didn't end in 20 minutes" }
+  Write-Host "== $($app.product) removed: exit $($p.ExitCode) in $([int]$sw.Elapsed.TotalSeconds) s; its folder $(if (Test-Path -LiteralPath $app.dir) { 'IS STILL THERE' } else { 'is gone' })"
+  if ($p.ExitCode -ne 0 -or (Test-Path -LiteralPath $app.dir)) { throw "$($app.product)'s uninstall failed" }
+  $log = Join-Path $Home1 "logs\installer-hooks.log"
+  if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Host "   hooks' log: $_" } }
+}
+function Invoke-BotCommand([string]$Word) {
+  $code = Invoke-Limited "a bot's command in the sandbox ($Word)" (Get-Command bun).Source @((Join-Path $Root "scripts/ci/windows-fence/one-command.ts"), $Home1, $Word) 600
+  if ($code -ne 0) { throw "the bot's command ($Word) didn't run in the sandbox" }
+}
+function Get-HomeFiles { @(Get-ChildItem -LiteralPath $Home1 -Recurse -File -Force | Where-Object { $_.FullName -notmatch "\\\.moss\\(run|logs)\\|\.db-(wal|shm)$|\.lock$|\.tmp$" } | ForEach-Object FullName) }
+
+$before = Get-Machine
+Write-Output "before: $(($before.Keys | ForEach-Object { "$_ $(@($before[$_]).Count)" }) -join ', ')"
+
+foreach ($k in $Apps.Keys) {
+  $p = Start-Process -FilePath (Join-Path $Dist $Apps[$k].setup) -ArgumentList "/S" -PassThru -Wait
+  for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath (Join-Path $Apps[$k].dir "$($Apps[$k].product).exe")); $i++) { Start-Sleep 1 }
+  Write-Output "$($Apps[$k].product) installed: exit $($p.ExitCode)"
+}
+# The app started once and quit: the engine is then the home's own copy, running, with its login start, as on a person's computer.
+$exe = Join-Path $Apps.moss.dir "MOSS.exe"
+$app = Start-Process -FilePath $exe -ArgumentList "--moss-headless" -PassThru
+$homeEngine = Join-Path $Home1 "bin\daemon\moss-core.exe"
+for ($i = 0; $i -lt 180; $i++) { Start-Sleep 1; if ((Test-Path -LiteralPath $homeEngine) -and (& $homeEngine autostart status --json 2>$null | Out-String) -match '"running":\s*true') { break } }
+Start-Process -FilePath $exe -ArgumentList "--moss-headless --quit" -Wait
+if (-not $app.WaitForExit(30000)) { & taskkill.exe /T /F /PID $app.Id | Out-Null }
+if (-not (Test-Path -LiteralPath $homeEngine)) { throw "the app put no engine in the home" }
+Write-Output "the home's engine is in place after $i s"
+New-Item -ItemType Directory -Force -Path (Join-Path $Home1 "bots\smoke\memory") | Out-Null
+Set-Content -LiteralPath (Join-Path $Home1 "bots\smoke\memory\note.md") -Value "a bot remembers this"
+
+# The setup as the app's button starts it (win-first-run.ts): elevated, from the installed engine.
+$setupLog = Join-Path $env:RUNNER_TEMP "first-run.log"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$p = Start-Process -FilePath (Join-Path $Apps.moss.dir "resources\daemon\moss-core.exe") -ArgumentList "sandbox first-run --owner $Sid --log `"$setupLog`"" -Verb RunAs -WindowStyle Hidden -PassThru -Wait
+Get-Content -LiteralPath $setupLog | ForEach-Object { Write-Output "   setup: $_" }
+Write-Output "the sandbox's setup: exit $($p.ExitCode) in $([int]$sw.Elapsed.TotalSeconds) s"
+if ($p.ExitCode -ne 0) { throw "the sandbox's setup failed" }
+$pool = Get-Pool
+$members = @((Get-Content -Raw -LiteralPath $Marker | ConvertFrom-Json).members)
+$groupSid = (Get-LocalGroup -Name "sandbox-runtime-users").SID.Value
+$srtKept = Join-Path $env:RUNNER_TEMP "srt-win-kept.exe"
+Copy-Item -LiteralPath $Srt $srtKept
+Write-Output "what the setup made:"; Compare-Machine $before (Get-Machine) | ForEach-Object { Write-Output "  $("$_".Substring(0, [Math]::Min(220, "$_".Length)))" }
+Invoke-BotCommand "before"
+
+Invoke-Uninstaller "moss"
+$code = Invoke-Limited "the sandbox's status with MOSS removed and MOSS Code still there" (Join-Path $Apps.code.dir "resources\daemon\moss-core.exe") @("sandbox", "status") 300
+if ($code -ne 0) { throw "with one app still installed the sandbox isn't ready any more" }
+Invoke-BotCommand "between"
+
+$homeBefore = Get-HomeFiles
+Invoke-Uninstaller "code"
+
+$left = @(Compare-Machine $before (Get-Machine))
+foreach ($m in $pool) {
+  $st = & $srtKept status --sublayer-guid $m.sublayer | ConvertFrom-Json
+  if ($st.wfp.filters -gt 0) { $left += "network filter, not there before: $($st.wfp.filters) under $($m.sublayer)" }
+}
+# Entries of the sandbox's accounts or their group on the person's own folders (three levels of the profile, and the whole of the bot's folder).
+$sids = @($members | ForEach-Object principalSid) + $groupSid
+$places = @(Get-Item -LiteralPath $env:USERPROFILE -Force) + @(Get-ChildItem -LiteralPath $env:USERPROFILE -Force -Depth 2 -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath (Join-Path $Home1 "scratch") -Force -Recurse -ErrorAction SilentlyContinue)
+foreach ($f in $places) {
+  $sddl = try { (Get-Acl -LiteralPath $f.FullName).Sddl } catch { "" }
+  foreach ($s in $sids) { if ($sddl.Contains($s)) { $left += "access entry of ${s}: $($f.FullName)"; break } }
+}
+$homeAfter = Get-HomeFiles
+$lost = @($homeBefore | Where-Object { $homeAfter -notcontains $_ })
+Write-Output "the person's home: $($homeBefore.Count) files before the last uninstall, $($lost.Count) of them gone"
+$lost | ForEach-Object { Write-Output "  gone: $_" }
+foreach ($d in @("$ProgramDataDir\MOSS Sandbox", "$ProgramFilesDir\MOSS Sandbox", "$ProgramDataDir\sandbox-runtime", "$env:LOCALAPPDATA\sandbox-runtime")) {
+  if (Test-Path -LiteralPath $d) { Write-Output "still there: $d"; Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Output "  $($_.FullName)$(if (-not $_.PSIsContainer) { " ($($_.Length) bytes)" })" } }
+}
+& reg.exe query "HKLM\SOFTWARE\sandbox-runtime" /s 2>$null | Where-Object { $_ -ne "" -and $_ -notmatch "Blob" } | ForEach-Object { Write-Output "  registry: $_" }
+Write-Output "left in Windows after the last app was removed: $($left.Count)"
+$left | ForEach-Object { Write-Output "  LEFT: $_" }
+if ($left.Count -gt 0 -or $lost.Count -gt 0) { throw "the last uninstall left $($left.Count) thing(s) of the sandbox's setup and lost $($lost.Count) file(s) of the person's" }
+Write-Output "nothing of the sandbox's setup is left, and the person's home is whole"
