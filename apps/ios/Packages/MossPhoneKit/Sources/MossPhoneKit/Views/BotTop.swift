@@ -246,6 +246,6 @@ struct ChatHeader: View {
         .padding(.top, topClearance)
         .onGeometryChange(for: CGFloat.self, of: { geo in
             safe.isEmpty ? 0 : max(0, safe.minY - geo.frame(in: .global).minY)
-        }) { topClearance = $0 }
+        }) { topClearance.moves(to: $0) }
     }
 }

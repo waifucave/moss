@@ -379,6 +379,13 @@ extension EnvironmentValues {
 /// The tab row and the most that stands under it.
 enum PhoneTabMetrics { static let row: CGFloat = 44, under: CGFloat = 24, room = row + under }
 
+extension CGFloat {
+    /// A place on the screen that a view's own room is set by, measured again: taken only when it moved. Set anew for a rounding's difference, the view is
+    /// laid out again, measured again and so on without an end: at some text sizes the message box's foot went between 874 and 873.9999999999999 some 400
+    /// times a second, and the app never came to rest.
+    mutating func moves(to place: CGFloat) { if abs(place - self) >= 0.1 { self = place } }
+}
+
 /// A full-bleed transcript can extend through the outer safe area. Reserve only
 /// the part of its composer that would otherwise overlap the tab row.
 struct PhoneBar<Accessory: View>: View {
@@ -397,7 +404,7 @@ struct PhoneBar<Accessory: View>: View {
                 if let fadesInto, tabTop != nil { FadeInto(page: fadesInto).frame(height: FadeInto.height).accessibilityHidden(true).allowsHitTesting(false) }
             }
             .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
-            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot = $0 }
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot.moves(to: $0) }
     }
 }
 
@@ -438,7 +445,7 @@ private struct EndsAtTabs: ViewModifier {
             // Its bar draws the fade (`fadesInto`). With the system's own over it a text half behind the bar was too pale to read.
             .scrollEdgeEffectHidden(tabTop != nil, for: .bottom)
             .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, end - $0)) } ?? 0)
-            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { end = $0 }
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { end.moves(to: $0) }
             .ignoresSafeArea(.container, edges: tabTop == nil ? [] : .bottom)
     }
 }

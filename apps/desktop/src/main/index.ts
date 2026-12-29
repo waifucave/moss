@@ -19,6 +19,7 @@ import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
+import { readThenShow, showable } from "./card-window";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
@@ -140,6 +141,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
+import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, MAIN_WINDOW_MIN, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
@@ -666,7 +668,7 @@ async function ready(): Promise<void> {
   runtime.onCardPage = async (cardId) => {
     if (isOwnChange(cardId) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
-    if (own?.win !== undefined && !own.win.isDestroyed()) {
+    if (own?.win !== undefined && showable(own.win)) {
       own.win.showInactive();
       return true;
     }
@@ -1055,6 +1057,10 @@ async function ready(): Promise<void> {
           if (sealedTermsLogged.size > 256) sealedTermsLogged.delete(sealedTermsLogged.keys().next().value!);
           log(`sealed: ${cardId} ${element} reads in ${surfaceName(sealed.windowOf(token))}: ${text}`);
         }
+      }
+      if (hasRoom(terms)) {
+        sealedHasRoom.add(token);
+        if (sealedHasRoom.size > 512) sealedHasRoom.delete(sealedHasRoom.values().next().value!);
       }
       if (visible === true) {
         sealedEverSeen.add(token);
@@ -1645,6 +1651,8 @@ let signedDevice: string | undefined;
 const sealedSeen = new Map<string, boolean>();
 /** The sealed frames whose page has said "visible" at least once (watchSealedDraw redraws only a page that never has). */
 const sealedEverSeen = new Set<string>();
+/** The ones whose page has read a part of its button inside its frame (sealed-redraw.ts asks those before it hides a frame). */
+const sealedHasRoom = new Set<string>();
 /** How many "reads in" lines (the page's visibility terms) each sealed button frame has logged. */
 const sealedTermsLogged = new Map<string, number>();
 /** 2 s; times the acceptance run's scale on a test or source build (`test-scale.ts`), never on a released app. */
@@ -2130,19 +2138,18 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // Bind the fallback's channel to its window's main frame once the page loads (B3): a plugin can't guess the
   // window's frame ids, and a frame from another window can't answer with this token.
   win.loadURL(url).then(async () => {
-    if (win.isDestroyed()) return;
+    const ours = () => fallbacks.get(cardId)?.win === win;
+    const putAway = () => log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} was put away before it was shown`);
+    if (!ours() || !showable(win)) { putAway(); return; }
     const main = win.webContents.mainFrame;
     sealed.bindChannel(mint.token, `m:${main.processId}:${main.routingId}`);
     // What the page said of its height while it loaded came before its channel was bound and wasn't taken: read once now, before it shows,
     // so a card taller than the window's first size isn't cut.
-    const tall: unknown = await win.webContents.executeJavaScript("document.documentElement.scrollHeight").catch(() => undefined);
-    if (win.isDestroyed()) return;
-    if (typeof tall === "number" && Number.isFinite(tall) && tall > 0) fitFallback(cardId, win, Math.ceil(tall));
-    if (!win.isDestroyed() && offscreenPress) {
-      log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
-      return;
-    }
-    if (!win.isDestroyed()) {
+    const shown = await readThenShow(win, { ours, fit: (height) => fitFallback(cardId, win, height), show: () => {
+      if (offscreenPress) {
+        log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
+        return;
+      }
       if (!headless && strip && !mainWindowFront(mainState())) {
         win.close();
         fallbacks.delete(cardId);
@@ -2154,8 +2161,9 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
         log(`window: shown invisible while headless (the sealed smoke's fallback card ${cardId}: opacity 0, ignores the mouse)`);
       } else win.showInactive();
       restack();
-    }
-  }).catch(() => win.close());
+    } });
+    if (!shown) putAway();
+  }).catch(() => { if (!win.isDestroyed()) win.close(); });
   held.win = win;
   held.token = mint.token;
 }
@@ -4543,7 +4551,6 @@ async function noticeMissedPress(win: BrowserWindow, windowId: number): Promise<
  *  measures it again), and a press still needs its own fresh reading. Twice at most per load,
  *  never on a timer of its own after that; a part that undoes it only leaves its card to the fallback. */
 const SEALED_REDRAW_AT_MS: readonly number[] = [700, 2000];
-const SEALED_REDRAW_HIDDEN_MS = 200;
 function watchSealedDraw(processId: number, routingId: number): void {
   const f = webFrameMain.fromId(processId, routingId);
   if (f === undefined || f === null || f.parent === null) return;
@@ -4558,17 +4565,24 @@ async function redrawSealed(processId: number, routingId: number, url: string, t
   const f = webFrameMain.fromId(processId, routingId);
   if (f === undefined || f === null || f.detached || f.url !== url || f.parent === null || f.parent.detached) return;
   // A page that said "visible" once reads itself: it is current, and what hides it now (a cover, a scroll) is its reading's to say.
-  if (sealedEverSeen.has(token) || sealed.isTokenVisible(token)) return;
   const cardId = sealed.cardOf(token);
-  if (cardId === undefined || !sealed.isPending(cardId)) return;
+  if (cardId === undefined) return;
+  const settled = () => sealedEverSeen.has(token) || sealed.isTokenVisible(token) || !sealed.isPending(cardId);
+  if (settled()) return;
   const contents = webContents.fromFrame(f);
   const win = contents === undefined ? null : BrowserWindow.fromWebContents(contents);
   // Not "is the window shown": a headless run's surfaces (the background host's island, the pill) draw and read themselves with
   // the window not shown, and a page in a window that draws nothing takes the change as nothing.
   if (win === null || win.isDestroyed()) return;
-  const js = `(() => { const f = [...document.querySelectorAll("iframe")].find((x) => x.src === ${JSON.stringify(url)}); if (!f) return false; const was = f.style.visibility; f.style.visibility = "hidden"; setTimeout(() => { f.style.visibility = was; }, ${SEALED_REDRAW_HIDDEN_MS}); return true; })()`;
-  const done = await Promise.race([f.parent.executeJavaScript(js, false).catch(() => false), new Promise<false>((r) => setTimeout(() => r(false), 500))]);
-  log(`sealed: ${cardId} ${sealed.elementOf(token) ?? "?"} in ${surfaceName(win.id)} said nothing visible ${at} ms after it loaded: its frame ${done === true ? "was hidden and shown again so its page reads itself again" : "wasn't found in its embedder"}`);
+  const within = (p: Promise<unknown>, ms: number): Promise<boolean> => Promise.race([p.then((v) => v === true, () => false), new Promise<false>((r) => setTimeout(() => r(false), ms))]);
+  const did = await redraw({
+    settled,
+    hasRoom: () => sealedHasRoom.has(token),
+    lookAgain: () => within(f.executeJavaScript(lookAgainScript(), false), LOOK_AGAIN_MS + 100),
+    hide: async () => !f.detached && f.parent !== null && !f.parent.detached && within(f.parent.executeJavaScript(hideScript(url), false), 500),
+  });
+  if (did === "settled") return;
+  log(`sealed: ${cardId} ${sealed.elementOf(token) ?? "?"} in ${surfaceName(win.id)} said nothing visible ${at} ms after it loaded: its frame ${did === "hidden" ? "was hidden and shown again so its page reads itself again" : did === "reads itself" ? "was left alone, its page reads itself" : "wasn't found in its embedder"}`);
 }
 
 /** The screen add-on (macOS), for the camera housing; undefined where there is none. */

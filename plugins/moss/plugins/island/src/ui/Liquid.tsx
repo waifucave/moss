@@ -83,7 +83,9 @@ export function LiquidCard({ geometry, seconds, hovered = false, reducedMotion =
   // A hovered card is never moved, scaled, faded or filtered: it holds sealed buttons, and a reading taken while it moves says "not visible"
   // (a click within a spring's time of the pointer arriving was refused). The hover cue is a brighter rim (island.css, `data-hovered`).
 
-  const blur = morphBlur(card, geometry.card) + LIQUID.maxMorphBlur * (1 - frame.content);
+  // Whole once it is in, as the open island's is (model/morph.ts): the shape still swings a little past its size and back, and a blur that came back for it
+  // took the sealed buttons away for a moment (a button under a filter reads "not visible", and a press on it is refused).
+  const blur = frame.content >= 1 ? 0 : morphBlur(card, geometry.card) + LIQUID.maxMorphBlur * (1 - frame.content);
   const content: CSSProperties = {
     width: geometry.card.width,
     height: geometry.card.height,

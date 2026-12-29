@@ -334,6 +334,7 @@ const REDUCED: [string, string][] = [
   [`sealed: press on ${CARD} own in the main window: ${SECRET}`, "sealed: a press: (the page's word not kept)"],
   [`sealed: a press over ${CARD} own in the main window reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
   [`sealed: ${CARD} own in window 3 said nothing visible 900 ms after it loaded: its frame wasn't found in its embedder`, "sealed: a card said nothing visible 900 ms after it loaded: its frame wasn't found in its embedder"],
+  [`sealed: ${CARD} own in window 3 said nothing visible 900 ms after it loaded: its frame was left alone, its page reads itself`, "sealed: a card said nothing visible 900 ms after it loaded: its frame was left alone, its page reads itself"],
   [`card: ${CARD} frames asked in the main window 120 ms after it arrived`, "card: frames asked in the main window 120 ms after it arrived"],
   [`card: ${CARD} first ask in moss/pill#main before it arrived (made)`, "card: first ask in moss/pill#main before it arrived (made)"],
   [`card: ${CARD} asks in window 3 before the first made: 2 not yet, 1 refused`, "card: asks in window 3 before the first made: 2 not yet, 1 refused"],
@@ -343,6 +344,7 @@ const REDUCED: [string, string][] = [
   [`card: ${CARD} both buttons visible in the main window 250 ms after it arrived`, "card: both buttons visible in the main window 250 ms after it arrived"],
   [`card: ${CARD} fallback timer armed (a button stopped showing in the main window)`, "card: fallback timer armed (a button stopped showing in the main window)"],
   [`card: a change card ${CARD} arrived (waiting when the app connected)`, "card: a change card arrived (waiting when the app connected)"],
+  [`card: the fallback card for ${CARD} was put away before it was shown`, "card: the fallback card was put away before it was shown"],
   [`card: the fallback card for ${CARD} was not drawn (its answer is on its way to the core)`, "card: the fallback card was not drawn (its answer is on its way to the core)"],
   [`card: the window's strip for ${CARD} is another program's to draw (island)`, "card: the window's strip is another program's to draw (island)"],
   [`card: the fallback card for ${CARD} was not shown (headless)`, "card: the fallback card was not shown (headless)"],
@@ -518,7 +520,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 225, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 226, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 17, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

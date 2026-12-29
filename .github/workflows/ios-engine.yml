@@ -36,6 +36,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: never
 
@@ -430,6 +434,9 @@ jobs:
         env:
           TEST_RUNNER_MOSS_IW_SCREEN: "1"
         run: |
+          python3 -I apps/ios/Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/ScreenOnEngineUITests -destination "id=$SIM" -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -resultBundlePath "$RUNNER_TEMP/screen.xcresult" > "$RUNNER_TEMP/screen.log" 2>&1
       - name: How far it came, and its pictures
         if: always()
@@ -441,6 +448,10 @@ jobs:
             [ -f "$png" ] || continue
             n="$(basename "$png")"; echo "@@BEGIN after $n $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END $n"
           done
+      # In 52377755721 the row passed after 211 s, and then the whole Mac stood still for 16 minutes, until the step's limit: who took it is said here.
+      - name: What kept the Mac busy
+        if: always()
+        run: python3 -I apps/ios/Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/screen.log" || true
       - name: The row ran and wasn't skipped
         if: always()
         run: |

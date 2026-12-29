@@ -162,6 +162,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
+      usage-largest|usage-*-largest) test=testUsageLargest ;;
+      usage-ja|usage-*-ja) test=testUsageJapanese ;;
       usage|usage-*) test=testUsage ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;

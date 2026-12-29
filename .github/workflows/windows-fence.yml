@@ -27,6 +27,12 @@ permissions:
   contents: read
   packages: read
 
+env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # Setup and removal for real on windows-latest: the launcher built from the pinned source (its digest must be the pin), the daemon built,
   # `sandbox setup` from the protected copy (twice: idempotent; the COM block taken off by hand; a policy value; the reset task), where a fenced
@@ -341,7 +347,8 @@ jobs:
         working-directory: packages/core
         # private-file-flush: the secret writes' flushes and renames off the JS thread, and the stop's drain of them, on Windows'
         # own rename and flush; pairing: a device removed while its pairing is being written down.
-        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts
+        # late-stage: the bundled plugins' private copy on a disk that is late (seen on Windows alone).
+        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts src/registry/tests/late-stage.test.ts
 
       - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.164)
         working-directory: packages/core

@@ -12,6 +12,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
+import { redrawRun } from "./sealed-redraw";
+import { settlingRun } from "./card-settling";
+import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
 const root = join(import.meta.dir, "..");
@@ -165,4 +168,41 @@ describe.if(enabled)("a waiting card's page has the card's ground while the look
       rmSync(dir, { recursive: true, force: true });
     }
   }, 180_000);
+});
+
+// A button that comes into its place as the app looks whether it shows (a card sliding in on a busy machine) is not taken away for a fifth of a second; one
+// that is covered, and one whose frame has no room, are hidden and shown again as they were.
+describe.if(ci)("a card's button that hasn't said it shows yet (real Electron, offscreen)", () => {
+  test("one that is about to is left alone and never goes again; a covered one and one with no room have their frame shown again", async () => {
+    const got = await redrawRun(electron(), 30);
+    const seen = `${got.printed}\n${JSON.stringify(got.rounds.slice(0, 6))}`;
+    expect([got.signal, got.status, got.rounds.length], seen).toEqual([null, 0, 30]);
+    const of = (kind: string) => got.rounds.filter((r) => r.kind === kind);
+    expect(of("slides").filter((r) => !["reads itself", "settled"].includes(r.did) || r.went || !r.said.at(-1)!.endsWith("shows")), seen).toEqual([]);
+    for (const kind of ["covered", "no room"]) expect(of(kind).filter((r) => r.did !== "hidden" || r.back !== "" || r.said.some((x) => x.endsWith("shows"))), seen).toEqual([]);
+  }, 200_000);
+});
+
+// The app's own card window is put away (its card's buttons are in sight again) while it is about to be shown: at once, a few milliseconds before, or as its
+// contents go. `isDestroyed()` is still false then. On CI alone: these windows are really shown.
+describe.if(ci)("a card window put away as it comes (real Electron)", () => {
+  test("the app lives, a window put away is never shown, and a card that isn't put away is, as tall as its page", async () => {
+    const got = await closingRun(electron(), 240);
+    const seen = `the last thing written: ${got.last}\n${got.printed}`;
+    expect([got.signal, got.status], seen).toEqual([null, 0]);
+    expect(got.rounds, seen).toHaveLength(240);
+    expect(got.rounds.filter((r) => r.ended !== true), seen).toEqual([]);
+    expect(got.rounds.filter((r) => r.when !== "stays" && (r.shown === true || r.known !== ""))).toEqual([]);
+    expect(got.rounds.filter((r) => r.when === "stays" && (r.shown !== true || r.visible !== true || r.height !== 330))).toEqual([]);
+  }, 260_000);
+});
+
+// The island's card comes in on a spring that swings past its size and back. Its content is whole well before the shape rests: from then on its buttons show.
+describe.if(ci)("a card's button while the island's card settles (real Electron, offscreen)", () => {
+  test("once it shows it never goes again, moment by moment and played forty times", async () => {
+    const got = await settlingRun(electron(), 40);
+    const seen = `${got.printed}\nwent: ${got.cards.filter((c) => c.went).length} of ${got.cards.length}, the steps ${JSON.stringify(got.cards[0])}`;
+    expect([got.signal, got.status, got.cards.length], seen).toEqual([null, 0, 41]);
+    expect(got.cards.filter((c) => !c.came || c.went || !c.ends), seen).toEqual([]);
+  }, 200_000);
 });

@@ -486,7 +486,7 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
 describe("ios.yml", () => {
   type InputDef = { type?: string; default?: unknown; description?: string };
   type StepDef = { id?: string; name?: string; if?: string; run?: string; env?: Record<string, string> };
-  type JobDef = { if?: string; needs?: string | string[]; strategy?: { matrix: Record<string, unknown[]> }; steps: StepDef[] };
+  type JobDef = { name?: string; if?: string; needs?: string | string[]; strategy?: { matrix: Record<string, unknown[]> }; steps: StepDef[] };
   type IosWorkflow = { on: { workflow_dispatch: { inputs: Record<string, InputDef> } }; jobs: Record<string, JobDef> };
   const readIos = (): IosWorkflow =>
     Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ios.yml"), "utf8")) as IosWorkflow;
@@ -524,11 +524,18 @@ describe("ios.yml", () => {
     const ui = jobs.ui!;
     expect(ui.needs).toBe("build");
     expect(ui.if).toBe("${{ !inputs.quick && !inputs.tall_card_repeat }}");
-    expect(ui.strategy!.matrix).toEqual({ app: ["MOSS", "MOSSCode"], part: [1, 2, 3, 4, 5, 6] });
+    // The parts of each app are 1 to the number its tests are dealt into: one short, and the tests dealt to it would run nowhere.
+    const { app, part, exclude } = ui.strategy!.matrix as { app: string[]; part: number[]; exclude: { app: string; part: number }[] };
+    const parts = Object.fromEntries(app.map((a) => [a, part.filter((p) => !exclude.some((e) => e.app === a && e.part === p))]));
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+    expect(parts).toEqual({ MOSS: upTo(12), MOSSCode: upTo(10) });
+    const of = "${{ matrix.app == 'MOSS' && 12 || 10 }}";
+    expect(ui.name).toBe("UI tests · ${{ matrix.app }} · ${{ matrix.part }} of " + of);
+    expect(ui.steps.find((s) => s.run?.includes("ui-parts.py deal"))!.env!.OF).toBe(of);
     const run = ui.steps.map((s) => s.run ?? "").join("\n");
     // The tests are what the built bundle lists, dealt into as many parts as the matrix has; nothing is skipped by name.
     expect(run).toContain("-enumerate-tests");
-    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6');
+    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" "$OF"');
     expect(run).toContain('Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"');
     expect(run).not.toContain("-skip-testing");
     const gate = jobs.ios!;
@@ -553,5 +560,14 @@ describe("ios.yml", () => {
     expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     // The all-day run still dispatches ios.yml and android.yml without quick (full run).
     for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
+  });
+});
+
+describe("the workflows a version waits for", () => {
+  test("end a fetch that brings nothing for a minute, so the checkout tries it again", () => {
+    for (const name of ["ci", "round", "ios", "ios-engine", "android", "android-engine", "windows-fence", "deb-mount", "fedora-mount", "local-ports-apparmor", "services-dry-run", "nightly-lane-int", "release"]) {
+      const { env } = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", `${name}.yml`), "utf8")) as { env?: Record<string, string> };
+      expect([name, env?.GIT_HTTP_LOW_SPEED_LIMIT, env?.GIT_HTTP_LOW_SPEED_TIME]).toEqual([name, "1000", "60"]);
+    }
   });
 });

@@ -15,6 +15,7 @@ import { copyFile, lstat, readdir, rm } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import { DOWNLOAD_READ_MAX_BYTES, type Download } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../contracts/common";
+import { during } from "../loop-watch";
 import type { FetchLimits } from "../registry/indexes/client";
 import type { PlatformFetch } from "../plugin-host/pinned-fetch";
 import { streamDownload } from "./fetch";
@@ -165,7 +166,7 @@ export class PluginDownloads {
     this.#failed.delete(key);
     const abort = new AbortController();
     const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }), seq: ++this.#seq };
-    flight.promise = this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }, archive).then(
+    flight.promise = during("plugin download: fetch and place", () => this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }, archive)).then(
       () => {
         this.#flights.delete(key);
         return { base: downloadBase(pluginId, name) };

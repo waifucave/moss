@@ -5,7 +5,7 @@
 // it took 200 ms or more, and the late tick lists the steps that overlap the gap, with the process's CPU time in it (a gap
 // with little CPU waited on a child process or on the machine; one with a lot was work in this process).
 // A step with an `await` in it is a `during` span: other work ran in its awaits, so a gap lists it apart ("under way in
-// it"), with the wall time and the CPU it used. Every start also prints one summary line of the start's named steps.
+// it"), with the wall time and the CPU it used. One that goes on is said while it does (`STILL_AFTER_MS`). Every start also prints one summary line of the start's named steps.
 // Every step also adds to a tally by name, whatever its length (how many times, the wall time, the CPU, the longest), and `count`
 // adds plain events; one line of the totals is said when the engine's watch stops, and again every 30 s from the watch's own
 // 250 ms tick while something was tallied (a Windows engine is ended without its stop running, so its log had no totals line).
@@ -32,6 +32,9 @@ import { startLoopWitness, type LoopWitness, type Seen } from "./loop-witness";
 const TICK_MS = 250;
 const SAY_MS = 1_000;
 const NOTE_MS = 200;
+/** A `during` step still under way is said after these times, and not again: its own line comes only when it ends, so one that waits on a
+ *  slow disk (or never ends) would leave nothing in the log. */
+const STILL_AFTER_MS = [10_000, 60_000, 600_000];
 const KEEP = 64;
 const SUMMARY_AFTER_MS = 60_000;
 /** The names the tallies keep and the entries the totals line says: the names are fixed strings, never paths. */
@@ -63,7 +66,7 @@ interface Span { name: string; from: number; to: number; cpu: number; async: boo
  *  processor while it still had work. */
 export interface Waits { diskPages: number; takenOff: number }
 interface Tally { n: number; wall: number; cpu: number; max: number }
-interface OpenSpan { name: string; from: number; cpu0: number }
+interface OpenSpan { name: string; from: number; cpu0: number; /** How many of `STILL_AFTER_MS` were said. */ said: number }
 
 /** The process CPU a step used, as the line shows it. */
 const used = (ms: number): string => `${seconds(Math.max(0, ms))} CPU`;
@@ -408,7 +411,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
       o.started?.(name);
       const from = now();
       const cpu0 = cpu();
-      const mine: OpenSpan = { name, from, cpu0 };
+      const mine: OpenSpan = { name, from, cpu0, said: 0 };
       open.add(mine);
       try {
         return await fn();
@@ -506,6 +509,11 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         }
       }
       if (recordGrew || stepGrew) { recordsChanged = false; stepGrew = false; say(recordsLine("so far")); }
+      for (const s of open) {
+        if (at - s.from < (STILL_AFTER_MS[s.said] ?? Infinity)) continue;
+        while (at - s.from >= (STILL_AFTER_MS[s.said] ?? Infinity)) s.said++;
+        say(`[loop] ${s.name} is still under way after ${seconds(at - s.from)}`);
+      }
       short.clear();
       lastAt = at;
       lastCpu = total;

@@ -14,7 +14,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { startPluginHost } from "../../plugin-host/daemon-host";
 import { uiPluginViews } from "../../plugin-host/ui";
-import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir } from "../bundled-stage";
+import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stageBundledPluginsAsync, stagedBundledDir, stageWriteWidth } from "../bundled-stage";
 import { openPluginRegistry } from "../open";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "..", "..", "..", "plugins");
@@ -147,13 +147,15 @@ describe("stageBundledPluginsAsync", () => {
     const manifest = measureBundledTree(root);
     const out = join(home, "run", "bundled-plugins");
     // Stopped at its sixth look (the old copy's removal, its tmp folder, the first file's folder and write, the second
-    // file's folder: the copy is under way, on any machine however fast), the second file not written.
+    // file's folder: the copy is under way, on any machine however fast), the second file not written. Where eight files are written
+    // at once (Windows), the same place is after the first eight's looks.
+    const at = 4 + 2 * stageWriteWidth();
     let looks = 0;
     let wroteBefore = false;
     const tmp = `${out}.tmp-${process.pid}`;
     const staging = stageBundledPluginsAsync({ root, manifest, out, stopping: () => {
-      if (++looks === 6) wroteBefore = existsSync(tmp) && readdirSync(tmp, { recursive: true }).length > 0;
-      return looks >= 6;
+      if (++looks === at) wroteBefore = existsSync(tmp) && readdirSync(tmp, { recursive: true }).length > 0;
+      return looks >= at;
     } });
     await expect(staging).rejects.toBeInstanceOf(BundledStageStopped);
     expect(wroteBefore).toBe(true);
