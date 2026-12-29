@@ -1288,6 +1288,22 @@ jobs:
           echo "appimage-host: the real AppImage mounted:"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts "$appimage" || status=1
           exit $status
 
+      # A bot's OfficeOpen with no panel, by the program that came in the installer (scripts/release/installed-office-check.ts): the deb as
+      # installed, under Ubuntu's own settings; then the AppImage, which can't add the sandbox's profile, with that restriction lifted.
+      - name: The installed programs open a document for a bot (deb, AppImage)
+        if: ${{ !cancelled() }}
+        run: |
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          sudo apt-get install -y -qq "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          status=0
+          bun scripts/release/installed-office-check.ts deb /opt/moss/resources/daemon/moss-core || status=1
+          sudo apt-get remove -y -qq moss
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          appimage="$(ls "$PWD"/apps/desktop/out/dist/MOSS-[0-9]*.AppImage | head -1)"
+          ai="$(mktemp -d)"; (cd "$ai" && "$appimage" --appimage-extract > /dev/null)
+          bun scripts/release/installed-office-check.ts AppImage "$ai/squashfs-root/resources/daemon/moss-core" || status=1
+          exit $status
+
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
       # mount launcher a container shows only what is on disk (owner, mode, every folder up its path, its bubblewrap
       # list): it has no AppArmor or SELinux of its own and makes no mount. Whether Fedora's own policy (SELinux) lets it

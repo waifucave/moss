@@ -33,6 +33,13 @@ function fuses(label: string, targets: string[]): void {
   must(`${label}: the fuses are off in every packaged binary`, r.status === 0, r.out);
 }
 
+/** A bot's OfficeOpen on the installed engine, with no panel (installed-office-check.ts, a process of its own: the stand-in model answers there). */
+function officeOpens(label: string, core: string): void {
+  const r = run([process.execPath, join(import.meta.dir, "installed-office-check.ts"), label, core]);
+  console.log(r.out);
+  must(`${label}: the installed program opens a document for a bot`, r.status === 0);
+}
+
 /** `run` as a disk-image runner: whether the command worked and, if not, its exit code and first line (as name-scan.ts's `shWhy` says it). */
 const diskImageRunner: Runner = (cmd) => {
   const r = run(cmd);
@@ -102,6 +109,7 @@ export function checkMac(dist: string, version: string): void {
         must(`${app.product}.app carries this Mac's voice, and it starts`, voice.status === 0 && /"languages":\["/.test(voice.out), voice.out.slice(0, 200));
         // The fuses in the packaged binary (the Electron Framework inside the app, and in the host helper the app carries): not started from here.
         fuses(`mac-fuses`, [copy, join(copy, "Contents", "Frameworks", HOST_HELPER)]);
+        if (key === "moss") officeOpens("dmg", join(copy, "Contents", "Resources", "daemon", engineFile("mac")));
         rmSync(installed, { recursive: true, force: true });
         must(`${app.product}.app is removed`, !existsSync(copy));
       } finally {
@@ -153,6 +161,7 @@ export function checkWin(dist: string, version: string): void {
     const launcher = join(dirs[key], "resources", "daemon", "srt-win.exe");
     must(`${app.product} carries the sandbox's launcher (resources/daemon/srt-win.exe) with the pinned digest`, launcherProblem(launcher, "x64") === null, launcherProblem(launcher, "x64") ?? "");
   }
+  officeOpens("NSIS", join(dirs.moss, "resources", "daemon", engineFile("win")));
   // The fuses of the installed binaries (RunAsNode, NodeOptions and the inspector off), and by behaviour: `ELECTRON_RUN_AS_NODE=1 <exe> -e …`,
   // `NODE_OPTIONS=--require …` and `--inspect=0` do nothing, for both apps and the host MOSS carries (scripts/release/fuse-check.ts).
   fuses("win-fuses", [join(dirs.code, `${APPS.code.product}.exe`), join(dirs.moss, `${APPS.moss.product}.exe`), join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"))]);
