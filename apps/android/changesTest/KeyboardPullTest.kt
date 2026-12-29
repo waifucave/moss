@@ -61,7 +61,7 @@ class KeyboardPullTest {
 
     @Test fun pullingTheKeyboardAboutDoesNotEndTheApp() {
         assumeTrue("the keyboard follows a finger from Android 11", Build.VERSION.SDK_INT >= 30)
-        // Only where it is asked for (.github/workflows/android-keyboard.yml): it moves the keyboard about for minutes, and an emulator
+        // Only where it is asked for (scripts/keyboard-pulls.sh, which android-engine.yml runs): it moves the keyboard about for minutes, and an emulator
         // drawing in software can give up under that, which would take the other rows with it. The crash it found is held on
         // every build by `KeyboardWaitedForTest`.
         val asked = InstrumentationRegistry.getArguments().getString("keyboardPulls")

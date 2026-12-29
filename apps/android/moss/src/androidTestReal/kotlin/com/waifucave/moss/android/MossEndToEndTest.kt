@@ -489,6 +489,10 @@ class MossEndToEndTest {
 
             chatGoesFurther(client)
 
+            // An unpairing asked on another environment than the one in use takes nothing.
+            client.unpair("not-the-one-in-use")
+            assertNotNull(client.pairedComputer())
+
             // Unpairing leaves nothing of the pairing or of this phone's identity in the store.
             val settings = SettingsModel(client, "test")
             settings.unpair()
