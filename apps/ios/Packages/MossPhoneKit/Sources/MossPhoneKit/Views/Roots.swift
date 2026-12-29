@@ -328,7 +328,7 @@ public struct MossRoot: View {
         _showSearch = State(initialValue: launch.searchOpen)
         #if DEBUG
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
-            if launch.settingsTab == "bot" || launch.settingsTab == "bot-glow" { _settingsBot = State(initialValue: bot) }
+            if ["bot", "bot-glow", "bot-conversation"].contains(launch.settingsTab) { _settingsBot = State(initialValue: bot) }
             if launch.settingsTab == "more" { _botTab = State(initialValue: .more) }
             if let place = launch.settingsTab.flatMap(BotPlace.init), place != .routines { _botTab = State(initialValue: .place(place)) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }

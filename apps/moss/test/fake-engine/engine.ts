@@ -29,6 +29,7 @@ import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
 import type { LocalFiles } from "../../src/main/render-marker";
+import { PROXY_SIGN_IN } from "../../../../packages/core/src/settings-list/entries";
 import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
 const kept = new Map<string, string>();
@@ -1003,6 +1004,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           attachMode = params.value;
           return said({ id: "computers.mode", value: attachMode, change: "yes" });
         }
+        if (params.id === "browser.proxyAddress" && String(params.value).includes("@")) throw new RpcError(-32600, PROXY_SIGN_IN);
         const kept = settings.set(String(params.computer), String(params.id), params.value as never);
         if (kept === undefined) throw new RpcError(-32600, `There is no setting ${String(params.id)}`);
         return said(kept);

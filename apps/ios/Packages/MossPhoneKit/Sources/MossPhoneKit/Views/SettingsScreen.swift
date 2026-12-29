@@ -92,6 +92,7 @@ public struct SettingsScreen: View {
             // For pictures and tests (Debug): open at one tab.
             if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = Self.place(opensAt) }
+            if bot != nil, opensAt == "bot-conversation", path.isEmpty { path = Self.place("conversation") }
         }
         .task(id: model.hostRevision) {
             guard bot == nil, model.hostRevision > 0, !model.olderMoss else { return }

@@ -590,6 +590,11 @@ for AP in light dark; do
     shoot $AP code $CODE settings-telemetry -screen settings -settingsTab telemetry
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP code $CODE settings-opensky -screen settings -settingsTab opensky
+    shoot $AP moss $MOSS settings-opensky-ja -screen settings -settingsTab opensky -moss.phone.language ja
+    shoot $AP moss $MOSS settings-opensky-largest -screen settings -settingsTab opensky -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    for look in "" "-ja -moss.phone.language ja" "-largest -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"; do
+      shoot $AP moss $MOSS settings-bot-conversation$look -screen conversation -open alpha -settingsTab bot-conversation
+    done
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
