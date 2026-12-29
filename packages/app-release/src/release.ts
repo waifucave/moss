@@ -3,7 +3,7 @@
 //
 //   * `writeOwnRecord`: `<home>/apps/<program>.json`, whole through a rename, for the user alone, at every start and before
 //     any engine runs (the engine reads it when this app, ahead of it, asks `release.bring`). Never throws.
-//   * `ReleaseCatchUp`: the app is BEHIND (the hello was refused, or `release_changed` said a newer one is coming): it shows
+//   * `ReleaseCatchUp`: the app is BEHIND (the new engine refused the hello): it shows
 //     that it is updating, checks for its update, installs it as soon as it is downloaded (the engine already refuses this app,
 //     so there is no work of this app's to wait for) and relaunches. Offline, it does not connect until it can: it says so
 //     plainly and checks again. The dial itself stops meanwhile (`Pair.holdForUpdate`).
@@ -12,7 +12,7 @@
 // The notice is data (`ReleaseNotice`); the root draws it (core/root.ts) from `registry.state`.
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { AppInstallRecord, MOSS_ERR, SemverVersion, type Program } from "@waifucave/moss-protocol";
+import { AppInstallRecord, compareReleases, MOSS_ERR, SemverVersion, type Program } from "@waifucave/moss-protocol";
 
 export type ReleaseNotice =
   | { kind: "updating"; phase: "checking" | "downloading" | "installing"; needs: string }
@@ -136,7 +136,7 @@ export class ReleaseCatchUp {
       this.d.notice({ kind: "updating", phase: "checking", needs });
       let r: UpdateOutcome;
       try { r = await this.d.check(); } catch (err) { r = { kind: "failed", why: err instanceof Error ? err.message : String(err) }; }
-      if (r.kind === "ready") {
+      if (r.kind === "ready" && SemverVersion.safeParse(r.version).success && compareReleases(r.version, this.#needs!) >= 0) {
         const go = this.d.mayInstall === undefined ? true : await this.d.mayInstall().catch(() => false);
         if (!go) {
           // The person kept the app open: the update waits, with the notice still saying it is behind, and asks again later.
@@ -218,7 +218,12 @@ export class BringWatch {
     if (this.#incoming === undefined) return;
     if (e.state === "waiting") this.d.notice({ kind: "waiting", incoming: this.#incoming.release, turns: e.waitingFor?.turns ?? 0, agents: e.waitingFor?.agents ?? 0 });
     else if (e.state === "switching") this.#switch();
-    else if (e.state === "current") this.d.notice({ kind: "cannot", needs: this.#incoming.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
+    else if (e.state === "current") {
+      this.#clear();
+      this.#switching = false;
+      this.d.failed?.();
+      this.d.notice({ kind: "cannot", needs: this.#incoming.release, ...(this.d.resetCommand?.() !== undefined ? { command: this.d.resetCommand() } : {}) });
+    }
   }
 
   #switch(): void {
@@ -298,7 +303,7 @@ export interface ReleaseDeps {
 }
 
 /** What the app holds of its release: the notice, the catch-up of an app that is behind, the watch of one that is ahead. */
-export function createRelease(d: ReleaseDeps): { catchUp: ReleaseCatchUp; bringWatch: BringWatch; notice(): ReleaseNotice | undefined } {
+export function createRelease(d: ReleaseDeps) {
   let current: ReleaseNotice | undefined;
   const notice = (n: ReleaseNotice | undefined): void => {
     current = n;
@@ -321,5 +326,15 @@ export function createRelease(d: ReleaseDeps): { catchUp: ReleaseCatchUp; bringW
     log: d.log,
   });
   const bringWatch = new BringWatch({ bring: d.bring, ...(d.installFailed ? { failed: d.installFailed } : {}), notice, ...(d.startEngine ? { startEngine: d.startEngine } : {}), ...(d.after ? { after: d.after } : {}), ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}), log: d.log });
-  return { catchUp, bringWatch, notice: () => current };
+  // An incoming release can still fail, or wait hours for a turn. Only a
+  // refused hello after the switch means this window is actually behind.
+  const event = (own: string, e: Parameters<BringWatch["event"]>[0]): void => {
+    if (bringWatch.active) return bringWatch.event(e);
+    if (catchUp.active) return;
+    if (e.state === "current") notice(undefined);
+    else if (e.incoming !== undefined && compareReleases(e.incoming, own) > 0) {
+      notice({ kind: "updating", phase: "checking", needs: e.incoming });
+    }
+  };
+  return { catchUp, bringWatch, event, notice: () => current };
 }

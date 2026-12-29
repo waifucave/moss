@@ -54,6 +54,9 @@ export function updateHandlers(d: UpdateServiceDeps): Record<string, MossHandler
         self.apply();
         return { at: d.gate.verdict().idle ? "now" : "when-idle" };
       }
+      // Both apps can finish downloading together. Leave the first one's restart (and
+      // its reopen timer) alone, including while its beforeRestart hooks are running.
+      if (d.gate.closed) return { at: "when-idle" };
       return { at: (await d.gate.closeForRestart({ timeoutMs: 5_000, ...(d.log ? { log: d.log } : {}) })) ? "now" : "when-idle" };
     },
   };
@@ -65,7 +68,7 @@ export function updateHandlers(d: UpdateServiceDeps): Record<string, MossHandler
  * the user's sends aren't refused for nothing.
  */
 export function acceptUpdateExit(gate: UpdateGate): boolean {
-  if (!gate.closed) return false;
+  if (!gate.closed || gate.committed) return false;
   if (!gate.verdict().idle) {
     gate.reopen();
     return false;

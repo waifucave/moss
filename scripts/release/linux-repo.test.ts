@@ -159,7 +159,7 @@ describe("the Linux repositories", () => {
     mkdirSync(join(dir, "apt", "dists", "stable"), { recursive: true });
     writeFileSync(join(dir, "apt", "dists", "stable", "InRelease"), "x");
     writeFileSync(join(dir, "moss-archive-keyring.asc"), "k");
-    expect(uploadPlan(dir).map((p) => p.key)).toEqual(["apt/dists/stable/InRelease", "moss-archive-keyring.asc"]);
+    expect(uploadPlan(dir).map((p) => p.key)).toEqual(["moss-archive-keyring.asc", "apt/dists/stable/InRelease"]);
     // The pinned wrangler (the root devDependency), never bunx's.
     expect(uploadArgs("/f", "apt/x", "/r")).toEqual(["/r/node_modules/.bin/wrangler", "r2", "object", "put", "moss-packages/apt/x", "--file", "/f", "--remote"]);
     expect((JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies.wrangler).toBe("4.153.0");

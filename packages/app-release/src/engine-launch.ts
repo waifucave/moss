@@ -140,13 +140,15 @@ export const DAEMON_BINARY_NAME = process.platform === "win32" ? "moss-core.exe"
 /** Where the daemon binary is, in this order: `MOSS_DAEMON_BIN` (the dev scripts and the tests), the packaged
  *  app's resources (`<resources>/daemon/moss-core`, lane M packages it there), or none (the unpackaged dev app,
  *  whose daemon `bun run dev:daemon` runs). On Linux an AppImage's copy is first copied out (below). */
-export function locateDaemonBinary(input: { env: NodeJS.ProcessEnv; packaged: boolean; resourcesPath?: string; platform?: NodeJS.Platform; userHome?: string }): string | undefined {
+export function locateDaemonBinary(input: { env: NodeJS.ProcessEnv; packaged: boolean; resourcesPath?: string; platform?: NodeJS.Platform; userHome?: string; placement?: boolean }): string | undefined {
   const fromEnv = input.env.MOSS_DAEMON_BIN;
   if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
   if (!input.packaged || input.resourcesPath === undefined) return undefined;
   const bundled = join(input.resourcesPath, "daemon", DAEMON_BINARY_NAME);
   if (!existsSync(bundled)) return undefined;
-  if ((input.platform ?? process.platform) === "linux" && input.env.APPIMAGE !== undefined) {
+  // prepare/install finds plugins and the local model relative to its own executable.
+  // Only the fallback launcher needs the persistent copy outside the mount.
+  if (!input.placement && (input.platform ?? process.platform) === "linux" && input.env.APPIMAGE !== undefined) {
     return copyOutOfAppImage(bundled, input.env, input.userHome ?? homedir());
   }
   return bundled;

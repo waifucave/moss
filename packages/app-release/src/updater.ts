@@ -25,6 +25,8 @@
 // the person decides: `press` (its window's "Relaunch to update") installs at the first idle moment and says meanwhile what it
 // waits for (`stand`, told through `changed`), and a Quit installs as ever.
 import type { RequestOptions } from "node:http";
+import { execFileSync } from "node:child_process";
+import { replaceImage } from "./appimage-update";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider";
@@ -248,7 +250,7 @@ export interface InstallGateDeps {
   /** Stops the app's side (the pair's connection, the browser, the tray) before the install. */
   stopApp(): void;
   /** Resolves once the daemon's process has ended (`engineGone`; bounded), so the installer never meets its files in use. */
-  daemonGone(): Promise<void>;
+  daemonGone(): Promise<boolean>;
   /** electron-updater's quitAndInstall; `relaunch`: start the new app after (an idle install) or not (a Quit). False
    *  (or a throw) when it couldn't start the install. */
   install(relaunch: boolean): boolean;
@@ -276,6 +278,8 @@ export class InstallGate {
   #stopPolling: (() => void) | undefined;
   #checking = false;
   #installing = false;
+  #stopped = false;
+  #generation = 0;
   /** The person pressed: it installs as soon as nothing runs, whoever is there. */
   #pressed = false;
   #stopQuick: (() => void) | undefined;
@@ -306,15 +310,17 @@ export class InstallGate {
 
   /** An update finished downloading: ask now, then every `pollMs`, until an idle moment installs it. */
   downloaded(version: string): Promise<void> {
+    if (this.#stopped || this.#installing) return Promise.resolve();
+    if (this.#ready !== version) this.#generation++;
     this.#ready = version;
-    if (!this.#pressed && !this.#installing) this.#stands({ kind: "ready" });
+    if (!this.#pressed) this.#stands({ kind: "ready" });
     this.#stopPolling ??= this.d.every(this.pollMs, () => void this.check());
     return this.check();
   }
 
   /** The person's press: installs and starts the app again, now or as soon as nothing runs. */
   press(): Promise<void> {
-    if (this.#ready === undefined || this.#installing || this.#pressed) return Promise.resolve();
+    if (this.#stopped || this.#ready === undefined || this.#installing || this.#pressed) return Promise.resolve();
     this.#pressed = true;
     this.d.log(`updater: the person pressed to install ${this.#ready}`);
     this.#stopQuick ??= this.d.every(PRESSED_POLL_MS, () => void this.check());
@@ -325,8 +331,9 @@ export class InstallGate {
   gone(): void {
     if (this.#ready === undefined || this.#installing) return;
     this.#ready = undefined;
+    this.#generation++;
     this.#unpress();
-    this.stop();
+    this.#stopTimers();
     this.#stands({ kind: "none" });
   }
 
@@ -338,30 +345,37 @@ export class InstallGate {
 
   /** One poll: installs if the daemon is idle and agrees. */
   async check(): Promise<void> {
-    if (this.#ready === undefined || this.#installing || this.#checking) return;
+    if (this.#stopped || this.#ready === undefined || this.#installing || this.#checking) return;
     if (!this.#pressed && this.d.away?.() === false) {
       if (!this.#saidUsed) this.d.log(`updater: ${this.#ready} waits for the person: this computer is in use`);
       this.#saidUsed = true;
       return;
     }
     this.#checking = true;
+    // A check can outlive its download, the person's Quit, or the window itself.
+    const generation = this.#generation;
+    const stale = () => this.#stopped || this.#installing || generation !== this.#generation;
     let asked = false;
     try {
       const ask = () => this.d.status().catch(() => undefined);
       let status = await ask();
+      if (stale()) return;
       if (this.#pressed && status?.idle === false && unsavedOnly(status.busy) && this.d.unsavedMayGo !== undefined) {
         asked = await this.d.unsavedMayGo();
+        if (stale()) return;
         if (!asked) {
           this.#unpress();
           this.#stands({ kind: "ready" });
           return this.d.log("updater: the person kept the app open; the update waits");
         }
         status = await ask();
+        if (stale()) return;
       }
       if (this.#pressed && status?.idle !== true) this.#stands({ kind: "waiting", busy: status?.busy ?? [] });
       if (status === undefined) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
       if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
       const at = await this.d.apply().catch(() => undefined);
+      if (stale()) return;
       if (at !== "now") return this.d.log(`updater: the daemon isn't ready for the restart yet (${at ?? "no answer"})`);
       await this.#install(true);
     } finally {
@@ -373,7 +387,7 @@ export class InstallGate {
   /** The user's Quit, after `pair.quit` stopped the pair: installs (without starting the app again) and owns the exit.
    *  False when there is nothing to install, and the caller exits as usual. */
   async quitting(): Promise<boolean> {
-    if (this.#ready === undefined || this.#installing) return false;
+    if (this.#stopped || this.#ready === undefined || this.#installing) return false;
     this.d.log(`updater: installing ${this.#ready} at the user's Quit`);
     await this.#install(false, false);
     return true;
@@ -391,7 +405,7 @@ export class InstallGate {
     this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);
     this.d.stopApp();
-    await this.d.daemonGone();
+    if (!(await this.d.daemonGone().catch(() => false))) return this.d.recover(relaunch, "the engine didn't finish stopping");
     let started = false;
     try {
       started = this.d.install(relaunch);
@@ -405,6 +419,11 @@ export class InstallGate {
 
   /** Stops the polling (the app is leaving for another reason). */
   stop(): void {
+    this.#stopped = true;
+    this.#stopTimers();
+  }
+
+  #stopTimers(): void {
     this.#stopPolling?.();
     this.#stopPolling = undefined;
     this.#stopQuick?.();
@@ -487,7 +506,22 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     deps.log("updater: no GitHub publish settings in app-update.yml; this build doesn't update itself");
     return NO_UPDATER;
   }
-  const { autoUpdater } = (await import("electron-updater")).default;
+  const electronUpdater = (await import("electron-updater")).default;
+  // Keep the provider, verified download, quit and relaunch behaviour. Only
+  // replace AppImageUpdater's unlink-then-move install step.
+  const autoUpdater = process.platform === "linux" && nothing === undefined
+    ? new class extends electronUpdater.AppImageUpdater {
+        protected override doInstall(options: { isForceRunAfter: boolean }): boolean {
+          const image = process.env.APPIMAGE;
+          if (!image || !this.installerPath) return false;
+          replaceImage(image, this.installerPath);
+          const env = { ...process.env, APPIMAGE_SILENT_INSTALL: "true" };
+          if (options.isForceRunAfter) void this.spawnLog(image, [], env).catch(err => this.dispatchError(err));
+          else execFileSync(image, [], { env: { ...env, APPIMAGE_EXIT_AFTER_INSTALL: "true" } });
+          return true;
+        }
+      }()
+    : electronUpdater.autoUpdater;
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && deps.testFeed !== undefined) {
     deps.log(deps.testFeed.line);
@@ -513,7 +547,7 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
   const check = (): void => {
     applyChannel();
-    autoUpdater.checkForUpdates().catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
+    autoUpdater.checkForUpdates().then(result => result?.downloadPromise).catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
   };
   check();
   const timer = setInterval(check, UPDATE_CHECK_MS);

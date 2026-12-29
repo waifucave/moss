@@ -16,7 +16,7 @@
 //       the 30-day keep-alive with no CI run: rewrites only Date and Valid-Until in each suite's Release (nothing else
 //       changes, so every hash it lists still holds) and signs the tree again, as `sign` does
 //   bun scripts/release/linux-repo.ts upload --dir <dir> [--yes]                                  (the owner's Mac)
-//       prints the upload of the signed tree (wrangler r2 object put, one file each); runs it only with --yes, and
+//       prints the upload of the signed tree (R2 multipart for large trees); runs it only with --yes, and
 //       only when every signature verifies and each Release is current (dated by now, at least MIN_DAYS_LEFT days
 //       left, no more than RELEASE_VALID_DAYS ahead)
 //   bun scripts/release/linux-repo.ts key --generate | --check                                    (the owner's Mac)
@@ -474,7 +474,37 @@ export function uploadPlan(dir: string): Array<{ file: string; key: string }> {
     out.push({ file: p, key: relative(dir, p).split("\\").join("/") });
   };
   walk(dir);
-  return out;
+  // An interrupted transfer of a large package must leave the previous
+  // indexes usable. Publish the entry points only after their dependencies.
+  const phase = (key: string) => {
+    if (/\.(deb|rpm)$/.test(key)) return 0;
+    if (/\/(InRelease|repomd\.xml\.asc)$/.test(key)) return 3;
+    if (/\/(Release(\.gpg)?|repomd\.xml)$/.test(key)) return 2;
+    return 1;
+  };
+  return out.sort((a, b) => phase(a.key) - phase(b.key));
+}
+
+export function uploadTransport(sizes: readonly number[]): "multipart" | "wrangler" {
+  return sizes.some(size => size > 300 * 1024 ** 2) ? "multipart" : "wrangler";
+}
+
+// Use one account for the entire tree. No credentials are needed to print the plan.
+async function uploadMultipart(plan: ReturnType<typeof uploadPlan>): Promise<void> {
+  const { MOSS_R2_ACCOUNT_ID: account, MOSS_R2_ACCESS_KEY_ID: accessKeyId, MOSS_R2_SECRET_ACCESS_KEY: secretAccessKey } = process.env;
+  if (!account || !/^[a-f0-9]{32}$/i.test(account) || !accessKeyId || !secretAccessKey) {
+    throw new Error("large packages require MOSS_R2_ACCOUNT_ID, MOSS_R2_ACCESS_KEY_ID and MOSS_R2_SECRET_ACCESS_KEY on the release Mac");
+  }
+  const bucket = new Bun.S3Client({ bucket: REPO_BUCKET, region: "auto", endpoint: `https://${account}.r2.cloudflarestorage.com`, accessKeyId, secretAccessKey });
+  for (const { file, key } of plan) {
+    try {
+      const source = Bun.file(file);
+      await bucket.write(key, new Response(source), { partSize: 16 * 1024 ** 2, queueSize: 3 });
+      if ((await bucket.stat(key)).size !== source.size) throw new Error("wrong size");
+    } catch {
+      throw new Error(`R2 upload or size check failed for ${key}. Check the bucket and access before continuing.`);
+    }
+  }
 }
 
 /** The upload of one file, with the wrangler the repo pins (the root devDependency, as the services pin it): never
@@ -535,9 +565,11 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (bad.length > 0) throw new Error(`not uploading: ${bad.join("; ")}`);
       if (readFileSync(join(dir, "moss-archive-keyring.asc"), "utf8") !== committed) throw new Error("the tree's keyring is not the committed one");
       const plan = uploadPlan(dir);
-      for (const p of plan) console.log(`  ${uploadArgs(p.file, p.key, root).join(" ")}`);
+      const multipart = uploadTransport(plan.map(p => statSync(p.file).size)) === "multipart";
+      for (const p of plan) console.log(multipart ? `  R2 multipart: ${p.file} -> ${REPO_BUCKET}/${p.key}` : `  ${uploadArgs(p.file, p.key, root).join(" ")}`);
       if (!rest.includes("--yes")) { console.log(`linux-repo: ${plan.length} files to ${REPO_BUCKET}, nothing uploaded (add --yes)`); return 0; }
-      for (const p of plan) run(uploadArgs(p.file, p.key, root), root);
+      if (multipart) await uploadMultipart(plan);
+      else for (const p of plan) run(uploadArgs(p.file, p.key, root), root);
       console.log(`linux-repo: uploaded ${plan.length} files to ${REPO_BUCKET}`);
       return 0;
     }

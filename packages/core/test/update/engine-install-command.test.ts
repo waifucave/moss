@@ -33,6 +33,15 @@ async function run(home: string, a: { exec: string; bundle: string }, release: s
 }
 
 describe("engine install", () => {
+  test("a same-build start repairs the missing bundled tree after an interrupted move", async () => {
+    const home = join(root, "missing-tree");
+    const a = app("1.0.0");
+    await run(home, a, "1.0.0");
+    rmSync(join(home, "bin", "plugins"), { recursive: true });
+    expect((await run(home, a, "1.0.0")).out[0]).toMatchObject({ installed: true });
+    expect(readFileSync(join(home, "bin", "plugins", "p", "f"), "utf8")).toBe("1.0.0");
+  });
+
   test("places the running engine and its tree, and names the binary to start", async () => {
     const home = join(root, "h1");
     const a = app("1.0.0");

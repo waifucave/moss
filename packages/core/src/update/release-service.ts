@@ -156,6 +156,9 @@ export class ReleaseService {
     const incoming = this.#incoming!;
     // Waiting: nothing mid-work, or the person's "switch now".
     for (;;) {
+      // An app's update.apply may already have reserved this restart. Even
+      // "Switch now" must not place an engine under an installer that's leaving.
+      if (this.d.gate.closed) { await sleep(this.d.pollMs ?? 1000); continue; }
       if (this.#now) { this.d.gate.close(SWAP_MS); break; }
       const v = this.d.gate.verdict();
       if (v.idle) {
