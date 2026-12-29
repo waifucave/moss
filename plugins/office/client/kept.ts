@@ -43,6 +43,8 @@ const sum = async (bytes: Uint8Array): Promise<string | undefined> => {
 };
 
 export class KeptWork {
+  /** What a bot is told while the person is asked. */
+  static readonly ASKING = "the person is being asked whether to keep changes that weren't saved; try again once they have answered";
   /** What waits for the person's word. */
   offer: KeptOffer | undefined;
   /** A copy of the changes is on this computer: they are there again when this page stops. */
@@ -184,7 +186,8 @@ export class KeptWork {
     const own = await this.#find(this.#tab !== undefined ? { tab: this.#tab } : { fresh: true }).catch(() => void (this.#came = false));
     if (own === undefined || this.#ended || !this.o.empty()) return undefined;
     if (this.#tab === undefined) return void this.#show(own);
-    return (await this.#open(own)) === undefined ? own.at : void this.#show(own);
+    if ((await this.#open(own)) === undefined) return own.at;
+    return void (this.o.empty() && this.#show(own));
   }
 
   /** `file` was opened here: a copy of it that no panel is working on is offered. */
