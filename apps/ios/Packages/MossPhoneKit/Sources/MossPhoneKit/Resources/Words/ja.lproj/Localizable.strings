@@ -528,11 +528,13 @@
 "Clone %@" = "%1$@をクローン";
 "Clone %lld" = "%1$lldをクローン";
 "Close" = "閉じる";
+"Close a tab to open another. Your sessions stay in the list." = "別のタブを開くには、開いているタブを閉じてください。セッションは一覧に残ります。";
 "Close and delete" = "閉じて削除";
 "Close and delete this private chat?" = "このプライベートチャットを閉じて削除しますか？";
 "Close chat" = "チャットを閉じる";
 "Close private chat" = "プライベートチャットを閉じる";
 "Close search" = "検索を閉じる";
+"Close tab" = "タブを閉じる";
 "Close terminal" = "ターミナルを閉じる";
 "Close the search" = "検索を閉じる";
 "Close the side panel" = "サイドパネルを閉じる";
@@ -919,6 +921,7 @@
 "Ended: your environment stopped" = "環境の停止により終了";
 "English" = "English";
 "Enter" = "入力";
+"Enter a JSON object." = "JSONオブジェクトを入力してください。";
 "Enter a code" = "コードを入力";
 "Enter a code instead" = "代わりにコードを入力";
 "Enter a password up to 1,024 characters." = "パスワードは1,024文字以内で入力してください。";
@@ -1625,6 +1628,7 @@
 "Next entries" = "次の項目";
 "Next question" = "次の質問";
 "Next run · " = "次回の実行・";
+"Next tab" = "次のタブ";
 "Next turn" = "次のターン";
 "Next version" = "次のバージョン";
 "No" = "いいえ";
@@ -1870,6 +1874,7 @@
 "Open in" = "開く場所";
 "Open in Files" = "ファイルで開く";
 "Open in Maps" = "マップで開く";
+"Open in a new tab" = "新しいタブで開く";
 "Open in browser" = "ブラウザで開く";
 "Open in current tab" = "現在のタブで開く";
 "Open in new tab" = "新しいタブで開く";
@@ -2083,6 +2088,7 @@
 "Previous" = "前へ";
 "Previous Bot" = "前のボット";
 "Previous question" = "前の質問";
+"Previous tab" = "前のタブ";
 "Previous version" = "前のバージョン";
 "Price" = "価格";
 "Priority" = "優先度";
@@ -2312,6 +2318,7 @@
 "Run on" = "実行環境";
 "Run on the local model" = "ローカルモデルで実行";
 "Running" = "実行中";
+"Running command" = "コマンドを実行中";
 "Running in background" = "バックグラウンドで実行中";
 "Running without a console" = "コンソールなしで実行中";
 "Running · {0}" = "実行中・{0}";
@@ -2435,6 +2442,7 @@
 "Session list actions" = "セッション一覧の操作";
 "Session status labels" = "セッションの状態ラベル";
 "Session switches" = "セッションのスイッチ";
+"Session tabs" = "セッションのタブ";
 "Session tools" = "セッションのツール";
 "Sessions" = "セッション";
 "Set" = "設定済み";
@@ -2892,6 +2900,7 @@
 "This chat is still too long. Send just the details you need in a new chat." = "このチャットはまだ長すぎます。新しいチャットで必要な情報だけを送信してください。";
 "This chat is too long for the model. Shorten it to make room." = "このチャットはモデルが扱える長さを超えています。チャットを要約して空きを作ってください。";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "このチャットではコネクタ、プラグイン、他のアプリを確認なしで使います。シークレットと非公開ファイルにはアクセスできません。";
+"This command needs its keyboard shortcut on the environment." = "このコマンドは環境側のキーボードショートカットで実行してください。";
 "This conversation" = "この会話";
 "This conversation couldn't be opened again; your next message tries once more." = "この会話を開き直せませんでした。次のメッセージでもう一度試みます。";
 "This conversation is open in another MOSS on this environment. Close it there, then try again." = "この会話は同じ環境の別のMOSSで開かれています。そちらで閉じてからもう一度お試しください。";

@@ -528,11 +528,13 @@
 "Clone %@" = "Clone %1$@";
 "Clone %lld" = "Clone %1$lld";
 "Close" = "Close";
+"Close a tab to open another. Your sessions stay in the list." = "Close a tab to open another. Your sessions stay in the list.";
 "Close and delete" = "Close and delete";
 "Close and delete this private chat?" = "Close and delete this private chat?";
 "Close chat" = "Close chat";
 "Close private chat" = "Close private chat";
 "Close search" = "Close search";
+"Close tab" = "Close tab";
 "Close terminal" = "Close terminal";
 "Close the search" = "Close the search";
 "Close the side panel" = "Close the side panel";
@@ -919,6 +921,7 @@
 "Ended: your environment stopped" = "Ended: your environment stopped";
 "English" = "English";
 "Enter" = "Enter";
+"Enter a JSON object." = "Enter a JSON object.";
 "Enter a code" = "Enter a code";
 "Enter a code instead" = "Enter a code instead";
 "Enter a password up to 1,024 characters." = "Enter a password up to 1,024 characters.";
@@ -1625,6 +1628,7 @@
 "Next entries" = "Next entries";
 "Next question" = "Next question";
 "Next run · " = "Next run · ";
+"Next tab" = "Next tab";
 "Next turn" = "Next turn";
 "Next version" = "Next version";
 "No" = "No";
@@ -1870,6 +1874,7 @@
 "Open in" = "Open in";
 "Open in Files" = "Open in Files";
 "Open in Maps" = "Open in Maps";
+"Open in a new tab" = "Open in a new tab";
 "Open in browser" = "Open in browser";
 "Open in current tab" = "Open in current tab";
 "Open in new tab" = "Open in new tab";
@@ -2083,6 +2088,7 @@
 "Previous" = "Previous";
 "Previous Bot" = "Previous Bot";
 "Previous question" = "Previous question";
+"Previous tab" = "Previous tab";
 "Previous version" = "Previous version";
 "Price" = "Price";
 "Priority" = "Priority";
@@ -2312,6 +2318,7 @@
 "Run on" = "Run on";
 "Run on the local model" = "Run on the local model";
 "Running" = "Running";
+"Running command" = "Running command";
 "Running in background" = "Running in background";
 "Running without a console" = "Running without a console";
 "Running · {0}" = "Running · {0}";
@@ -2435,6 +2442,7 @@
 "Session list actions" = "Session list actions";
 "Session status labels" = "Session status labels";
 "Session switches" = "Session switches";
+"Session tabs" = "Session tabs";
 "Session tools" = "Session tools";
 "Sessions" = "Sessions";
 "Set" = "Set";
@@ -2892,6 +2900,7 @@
 "This chat is still too long. Send just the details you need in a new chat." = "This chat is still too long. Send just the details you need in a new chat.";
 "This chat is too long for the model. Shorten it to make room." = "This chat is too long for the model. Shorten it to make room.";
 "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it." = "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it.";
+"This command needs its keyboard shortcut on the environment." = "This command needs its keyboard shortcut on the environment.";
 "This conversation" = "This conversation";
 "This conversation couldn't be opened again; your next message tries once more." = "This conversation couldn't be opened again; your next message tries once more.";
 "This conversation is open in another MOSS on this environment. Close it there, then try again." = "This conversation is open in another MOSS on this environment. Close it there, then try again.";

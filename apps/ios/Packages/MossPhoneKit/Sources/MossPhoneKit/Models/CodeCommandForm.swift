@@ -16,7 +16,7 @@ struct CodeCommandForm: Identifiable, Sendable {
             let list = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             guard let commands = list?["commands"] as? [[String: Any]],
                   let item = commands.first(where: { $0["name"] as? String == name }) else { throw SessionPanelUnavailable() }
-            if item["hold"] as? Bool == true { throw Invalid(hint: "This command needs its keyboard shortcut on the environment.") }
+            if item["hold"] as? Bool == true { throw Invalid(hint: phoneText("This command needs its keyboard shortcut on the environment.")) }
             guard let schema = item["args"] as? [String: Any] else {
                 return Self(id: name, type: nil, field: nil, required: [])
             }
@@ -62,7 +62,7 @@ struct CodeCommandForm: Identifiable, Sendable {
             if text.isEmpty && required.isEmpty { params["args"] = [String: Any]() }
             else if text.hasPrefix("{") {
                 guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-                    throw Invalid(hint: "Enter a JSON object.")
+                    throw Invalid(hint: phoneText("Enter a JSON object."))
                 }
                 params["args"] = object
             } else if let field, !text.isEmpty { params["args"] = [field: text] }
