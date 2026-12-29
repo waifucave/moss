@@ -219,7 +219,7 @@ class FakeEngineClient(
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
             SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: starts things by itself", "Its own first words, and a look a few times a day for something useful to do.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
-            SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer. Never this environment itself.",
+            SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(false), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             field("weather.units", "Units", "choice", SettingValue.Text("metric"), choices = listOf(SettingChoice(SettingValue.Text("metric"), "Metric"), SettingChoice(SettingValue.Text("imperial"), "Imperial"))),
             field("weather.homeTown", "homeTown", "text", SettingValue.Text("Lisbon")),

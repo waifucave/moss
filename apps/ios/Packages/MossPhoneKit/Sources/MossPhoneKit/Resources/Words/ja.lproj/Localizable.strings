@@ -1297,7 +1297,7 @@
 "Its agent is asked first what it still needs on %@. Nothing is copied before you say so." = "まずエージェントに%1$@でも必要なものを確認します。許可するまでコピーは始まりません。";
 "Its agent is asked first what it still needs on %lld. Nothing is copied before you say so." = "まずエージェントに%1$lldでも必要なものを確認します。許可するまでコピーは始まりません。";
 "Its agent is asked now what it needs." = "エージェントに必要なものを確認しています。";
-"Its pages may open what is on your network, like a router or a printer. Never this environment itself." = "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境自体は開けません。";
+"Its pages may open what is on your network, like a router or a printer, and this environment at its network address." = "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境も、ネットワーク上のアドレスからは開けます。";
 "Its reaction: " = "相手のリアクション：";
 "Its reaction: {0}" = "相手のリアクション：{0}";
 "Its reaction: %@" = "相手のリアクション：%1$@";

@@ -767,7 +767,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: starts things by itself`, help: "Its own first words, and a look a few times a day for something useful to do. It writes only when it has something, and asks before anything that can't be undone.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
     });
-    if (bot.lan !== undefined) put({ id: `bot:${bot.id}.lan`, section, title: `${name}: local network`, help: "Its pages may open what is on your network, like a router or a printer. Never this environment itself.", apps: MOSS, kind: "toggle", value: bot.lan, belongs, rule: "open" }, async (value) => {
+    if (bot.lan !== undefined) put({ id: `bot:${bot.id}.lan`, section, title: `${name}: local network`, help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.", apps: MOSS, kind: "toggle", value: bot.lan, belongs, rule: "open" }, async (value) => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
       await s.call("bot.setUserLayer", { id: bot.id, patch: { lan: value ? true : null } });
     });

@@ -72,7 +72,7 @@
     "moss.bots.toolTypeSavedForTheNextTurn": "Tool type saved for the next turn.",
     "moss.bots.theToolTypeWasnTSaved": "The tool type wasn't saved.",
     "moss.bots.localNetwork": "Local network",
-    "moss.bots.localNetworkHelp": "Its pages may open what is on your network, like a router or a printer. Never this environment itself.",
+    "moss.bots.localNetworkHelp": "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
     "moss.bots.localNetworkOn": "{name}'s pages may open your local network.",
     "moss.bots.localNetworkOff": "{name}'s pages stay off your local network.",
     "moss.bots.localNetworkNotSaved": "The local network setting wasn't saved.",

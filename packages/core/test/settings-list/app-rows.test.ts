@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { addressAllowed, policyFor } from "../../src/browser/network";
 import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer, type BotRecordView } from "@waifucave/moss-protocol";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { isOpenskyRow } from "../../src/approvals/opensky-rows";
@@ -281,6 +282,18 @@ describe("the built-in browser's proxy", () => {
     await w.set("browser.proxy", "off");
     expect(await from({})).toBe("system");
   });
+});
+
+test("what a bot's local network switch says is what it does: the network, this environment at its own address there too, and never localhost; in both languages, on the desktop and the phones", async () => {
+  // This environment's own address on the network is one of its private addresses, as a router's is.
+  expect(["192.168.1.20", "127.0.0.1"].map((ip) => addressAllowed(ip, policyFor({ kind: "bot", bot: "pip" }, ["pip"])))).toEqual([true, false]);
+  const w = world([], { more: { botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView], botLan: () => false } });
+  const help = (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "bot:pip.lan")!.help!;
+  expect(help).toBe("Its pages may open what is on your network, like a router or a printer, and this environment at its network address.");
+  const words = (path: string) => JSON.parse(readFileSync(join(import.meta.dir, "../../../..", path), "utf8")) as Record<string, string> & { strings: Record<string, string> };
+  const [en, ja] = ["en", "ja"].map((l) => words(`apps/moss/src/window/locales/${l}.json`).strings["moss.bots.localNetworkHelp"]);
+  expect([en, words("apps/android/shared/src/main/assets/locales/ja.json")[help]]).toEqual([help, ja]);
+  expect(ja).toContain("この環境も");
 });
 
 test("a bot's local network is a switch of its own; an agent that turns it on asks the person on a card, and turning it off doesn't", async () => {

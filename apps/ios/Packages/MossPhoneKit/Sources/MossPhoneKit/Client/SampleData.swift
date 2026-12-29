@@ -979,7 +979,7 @@ public enum SampleData {
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     SettingsEntry(
                         id: "bot:alpha.lan", section: "bot:alpha", title: "Alpha: local network",
-                        help: "Its pages may open what is on your network, like a router or a printer. Never this environment itself.",
+                        help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
                         apps: ["moss"], kind: "toggle", value: .bool(false),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                 ]

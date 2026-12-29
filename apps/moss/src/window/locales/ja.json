@@ -72,7 +72,7 @@
     "moss.bots.toolTypeSavedForTheNextTurn": "次のターンのツールの種類を保存しました。",
     "moss.bots.theToolTypeWasnTSaved": "ツールの種類を保存できませんでした。",
     "moss.bots.localNetwork": "ローカルネットワーク",
-    "moss.bots.localNetworkHelp": "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境自体は開けません。",
+    "moss.bots.localNetworkHelp": "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境も、ネットワーク上のアドレスからは開けます。",
     "moss.bots.localNetworkOn": "{name}のページからローカルネットワークを開けます。",
     "moss.bots.localNetworkOff": "{name}のページからはローカルネットワークを開けません。",
     "moss.bots.localNetworkNotSaved": "ローカルネットワークの設定を保存できませんでした。",

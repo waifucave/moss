@@ -1085,7 +1085,7 @@
   "Its agent didn't answer, so this list is from the record.": "エージェントから応答がないため、記録を基に表示しています。",
   "Its agent is asked first what it still needs on {0}. Nothing is copied before you say so.": "まずエージェントに{0}でも必要なものを確認します。許可するまでコピーは始まりません。",
   "Its agent is asked now what it needs.": "エージェントに必要なものを確認しています。",
-  "Its pages may open what is on your network, like a router or a printer. Never this environment itself.": "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境自体は開けません。",
+  "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.": "ルーターやプリンターなど、ネットワーク上の機器のページを開けます。この環境も、ネットワーク上のアドレスからは開けます。",
   "Its reaction: ": "相手のリアクション：",
   "Its reaction: {0}": "相手のリアクション：{0}",
   "Its rules and what it should know of you. A project's own file counts more. It counts from your next message.": "守るルールや知っておいてほしいことです。プロジェクト内の指示が優先されます。次のメッセージから反映されます。",

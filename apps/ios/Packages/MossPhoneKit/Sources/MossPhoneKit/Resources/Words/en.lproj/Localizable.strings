@@ -1297,7 +1297,7 @@
 "Its agent is asked first what it still needs on %@. Nothing is copied before you say so." = "Its agent is asked first what it still needs on %1$@. Nothing is copied before you say so.";
 "Its agent is asked first what it still needs on %lld. Nothing is copied before you say so." = "Its agent is asked first what it still needs on %1$lld. Nothing is copied before you say so.";
 "Its agent is asked now what it needs." = "Its agent is asked now what it needs.";
-"Its pages may open what is on your network, like a router or a printer. Never this environment itself." = "Its pages may open what is on your network, like a router or a printer. Never this environment itself.";
+"Its pages may open what is on your network, like a router or a printer, and this environment at its network address." = "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.";
 "Its reaction: " = "Its reaction: ";
 "Its reaction: {0}" = "Its reaction: {0}";
 "Its reaction: %@" = "Its reaction: %1$@";
