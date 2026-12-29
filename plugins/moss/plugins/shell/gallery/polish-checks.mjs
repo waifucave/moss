@@ -389,6 +389,26 @@ export const checkNoteStays = (page, id, target) =>
     return out;
   }, [id, target]);
 
+/** Takes the keyboard's focus from whatever the page had it on, so that a check starts with nothing focused. A window whose focus comes back from a page
+ *  inside it gives it to the element that last had it (the UI kit's `restoreFocus`), which is told a moment later: so that is waited for, and it is let go
+ *  of too. Answers what still has it, where something takes it again and again. */
+export const letGoOfFocus = (page) =>
+  page.evaluate(async () => {
+    const frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const nothing = () => document.activeElement === null || document.activeElement === document.body;
+    for (let i = 0; i < 5; i++) {
+      const at = document.activeElement;
+      if (at instanceof HTMLIFrameElement) {
+        const back = new Promise((ok) => { addEventListener("focus", ok, { once: true }); setTimeout(ok, 500); });
+        at.blur();
+        await back;
+      } else if (!nothing()) at.blur();
+      await frames();
+      if (nothing()) return [];
+    }
+    return [`the keyboard's focus stays on ${document.activeElement.tagName.toLowerCase()}.${document.activeElement.className}`];
+  });
+
 /** A tab's cross, before the pointer comes: at rest the tab in front alone shows one in its row, and the keyboard's focus on another tab brings
  *  that tab's. Leaves the keyboard's focus nowhere. */
 export async function checkCrossAtRest(page, id, target) {
@@ -453,10 +473,12 @@ function watchCross([id, target]) {
 /** The keyboard and pointer are separate gestures. In the just-opened case move straight from the panel button to the cross. */
 export async function checkCross(page, id, act, keys = true) {
   const before = await pillBoxes(page, id);
+  // A page of many stories: what the one before left focused is no part of this one.
+  const held = keys ? await letGoOfFocus(page) : [];
   const trace = await page.evaluateHandle(watchCross, [id, act.target]);
   let done;
   try {
-    const problems = keys ? await checkCrossAtRest(page, id, act.target) : [];
+    const problems = keys ? [...held, ...await checkCrossAtRest(page, id, act.target)] : [];
     done = await perform(page, id, act);
     const after = await pillBoxes(page, id);
     if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`a hover moved the tabs (${before.join(" ")} -> ${after.join(" ")})`);
