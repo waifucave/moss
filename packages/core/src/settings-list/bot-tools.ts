@@ -54,6 +54,10 @@ export interface SettingsTools {
   changed?(what: "reads" | "secrets" | "neighbours"): void;
   /** "Use moss in the terminal": the switch of the person's window, which takes no call but a window's. */
   terminal?: { get(): Promise<unknown>; set(on: boolean): Promise<unknown> };
+  /** What a plugin that is on still waits for before its tools can be had, in words (`registry/waits.ts`). */
+  waiting?(pluginId: string): string | undefined;
+  /** A plugin was added from this conversation: should it then ask for a sign-in, it is asked for here. */
+  added?(pluginId: string): void;
   /** What MOSS's coding agent is told, and what it noted. */
   texts?: ProjectTexts;
   /** What MOSS's window keeps itself (`app.windowSettings`), one of them set first; none while MOSS is closed. */
@@ -380,12 +384,19 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
   }
   const r = await d.dispatch(a, CARDED.has(a) ? { ...p, card: true } : p) as Params;
   if (NEIGHBOURS.has(a)) d.changed?.("neighbours");
+  if (a === "plugin.install" && typeof r.id === "string") {
+    d.added?.(r.id);
+    if (r.card) return ok(`Waiting for the person's card, so ${r.id} isn't added yet. Should it then need a sign-in, they are asked for it here; plugin.list shows what still waits.`);
+  }
   if (r.card || r.applied === false) return ok("Waiting for the person's card. Check the result after they answer.");
   if (a === "routine.runNow") return ok(`A run of it has started (session ${String(r.session)}). It isn't finished: how it goes isn't known yet.`);
   if (a === "account.signOut") return ok("Signed out on this environment. Sign in again to reconnect.");
   if (a === "bot.remove") return ok("Archived " + p.id + ". Use bot.restore with the same id to bring it back.");
   if (a === "bot.restore") return ok("Restored " + p.id + ". Use bot.remove with the same id to archive it again.");
-  if (a === "plugin.list") return show((r.plugins as Params[]).map(({ id, name, enabled, state, labels }) => ({ id, name, enabled, state, labels })));
+  if (a === "plugin.list") return show((r.plugins as Params[]).map(({ id, name, enabled, state, labels }) => {
+    const waits = enabled === true ? d.waiting?.(String(id)) : undefined;
+    return { id, name, enabled, state, labels, ...(waits === undefined ? {} : { waits }) };
+  }));
   if (a.endsWith(".list") || a === "bot.records" || a === "plugin.index.search" || a === "tool.permissions" || a === "notify.mutes" || a === "device.relay.get") return show(r);
   return show({ applied: a, result: r, undo: undoOf(a) });
 }

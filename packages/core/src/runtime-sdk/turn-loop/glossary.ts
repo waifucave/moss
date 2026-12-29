@@ -78,6 +78,8 @@ export interface GlossaryDeps {
   starting?(): Promise<readonly { id: string; name: string }[]>;
   /** What to say of a name that was a tool once (`gone-tools.ts`). */
   gone?: Readonly<Record<string, string>>;
+  /** What a plugin that is on still waits for, in words (`registry/waits.ts`). `ask`: it is being loaded, so the person is shown the sign-in here. */
+  waiting?(pluginId: string, ask: boolean): string | undefined;
 }
 
 /** The most tools loading a plugin makes callable at once; past it, the bot loads the ones it needs by name. */
@@ -310,12 +312,13 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
       declared.length > 0 ? `${declared.length} point${declared.length === 1 ? "" : "s"}` : undefined,
       children.length > 0 ? `${children.length} child plugin${children.length === 1 ? "" : "s"}` : undefined,
     ].filter((x): x is string => x !== undefined);
-    const headline = `${name}${description ? `: ${description}` : ""}`;
+    const waits = running ? deps.waiting?.(p.id, false) : undefined;
+    const headline = `${waits === undefined ? "" : "Can't be used yet. "}${name}${description ? `: ${description}` : ""}`;
     if (gives.length === 0) {
       // Nothing for bots (a theme, a layout): what it is, as before.
       items.push({
         kind: "plugin", name: p.id, description: headline.slice(0, 300),
-        body: [`Plugin ${p.id} (${name}), ${p.state}.`, description, addons ? `It takes add-ons: ${addons}` : undefined].filter(Boolean).join("\n"),
+        body: [`Plugin ${p.id} (${name}), ${p.state}.`, waits, description, addons ? `It takes add-ons: ${addons}` : undefined].filter(Boolean).join("\n"),
         ...(addons ? { searchText: addons } : {}),
       });
       continue;
@@ -323,6 +326,7 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
     const loads = tools.length <= PLUGIN_LOAD_MAX_TOOLS ? tools.map((t) => t.name) : [];
     const body = [
       `Plugin ${p.id} (${name}), ${p.state}.${description ? ` ${sentence(description)}` : ""}`,
+      ...(waits === undefined ? [] : [waits]),
       ...(instructions.length > 0 ? [`Its instructions:\n${instructions.join("\n\n")}`] : []),
       ...(tools.length > 0 ? [[
         tools.length <= PLUGIN_LOAD_MAX_TOOLS
@@ -536,7 +540,11 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
         if (l.item === undefined && still.some((p) => p.id === l.name)) continue;
         if (l.item === undefined) { out.push(`${l.name}: ${deps.gone !== undefined && Object.hasOwn(deps.gone, l.name) ? deps.gone[l.name] : "nothing by that name. Search for it first."}`); continue; }
         if (l.item.kind === "tool") continue;
-        const body = l.item.body ?? l.item.description;
+        // Loaded while it waits for a sign-in: the person is shown it here, and the words say so.
+        const before = l.item.kind === "plugin" ? deps.waiting?.(l.item.name, false) : undefined;
+        const told = before === undefined ? undefined : deps.waiting?.(l.item.name, true);
+        const own = l.item.body ?? l.item.description;
+        const body = before === undefined || told === undefined ? own : own.replace(before, told);
         const capped = body.length > SKILL_BODY_MAX_CHARS ? `${body.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} of ${body.length} characters]` : body;
         out.push(l.item.kind === "skill" ? `<skill name="${l.item.name}">\n${capped.trim()}\n</skill>` : `${l.item.name} (${l.item.kind}):\n${capped.trim()}`);
       }

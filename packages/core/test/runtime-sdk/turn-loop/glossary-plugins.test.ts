@@ -267,3 +267,25 @@ describe("Glossary: a search loads what plainly fits", () => {
     expect((await make([]).run({ query: "notion" })).text).toBe('No matches for "notion".');
   });
 });
+
+describe("Glossary: a plugin that waits for the person", () => {
+  const record = { id: "notes", name: "Notes", description: "Your notes", state: "running", children: [], provenance: { by: "user-app" }, manifest: {} };
+  const registry = { entries: () => [], get: () => ({ ...record, folder: tmpdir() }), list: () => [record], points: () => [] } as never;
+  const glossary = (asked: boolean[]) => glossaryTool({
+    tools: () => [], registry, waiting: (id, ask) => { asked.push(ask); return id === "notes" ? `Notes waits for the person to sign in, so its tools aren't here yet. ${ask ? 'MOSS shows them "Sign in" here.' : "They sign in under Settings, Keys and sign-ins."}` : undefined; },
+  });
+
+  test("a search says it can't be used yet, and shows no one a card", async () => {
+    const asked: boolean[] = [];
+    const r = await glossary(asked).run({ query: "notes" });
+    expect(r.text).toContain("notes (plugin): Can't be used yet. Notes: Your notes");
+    expect(asked).not.toContain(true);
+  });
+
+  test("loading it shows the person the sign-in and says so", async () => {
+    const asked: boolean[] = [];
+    const r = await glossary(asked).run({ load: "notes" });
+    expect(r.text).toContain('Notes waits for the person to sign in, so its tools aren\'t here yet. MOSS shows them "Sign in" here.');
+    expect(asked.filter(Boolean)).toHaveLength(1);
+  });
+});

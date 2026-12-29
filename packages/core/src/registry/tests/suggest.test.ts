@@ -373,3 +373,15 @@ describe("the person's own apps on a Mac", () => {
     expect(w.told.map(([s]) => s)).toEqual(["s1"]);
   });
 });
+
+describe("proposing what is added already", () => {
+  test("one that still waits for the person is not said to be ready to use", async () => {
+    const waits = "Linear waits for the person to sign in, so its tools aren't here yet.";
+    const w = world({ more: { waiting: () => waits } });
+    await w.s.run("s1", { id: "linear", why: "read the issue" });
+    w.answer("mcp-1", "running");
+    w.records.get("mcp-1")!.manifest = { contributes: { mcpServers: { a: { type: "http", url: "https://mcp.linear.app/mcp" } } } };
+    const r = await w.s.run("s2", { id: "linear", why: "read the issue" });
+    expect(r).toEqual({ isError: false, text: `mcp-1 is added already, but not usable yet: ${waits}` });
+  });
+});

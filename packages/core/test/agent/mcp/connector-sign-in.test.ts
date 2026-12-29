@@ -174,6 +174,7 @@ describe("a connector that asks for a sign-in", () => {
     expect(w.events.at(-1)?.state).toBe("signed-out");
     expect(w.mcp.signInsNeeded("bot")).toEqual([{ plugin: ID, server: "notes" }]);
     expect(w.mcp.signInsNeeded("coding", "moss-code")).toEqual([{ plugin: ID, server: "notes" }]);
+    expect(w.mcp.waitsFor(ID)).toEqual({ why: "sign-in", server: "notes" });
 
     const started = await w.auth.signIn(ID, 0);
     expect(started.state).toBe("refreshing");
@@ -182,6 +183,7 @@ describe("a connector that asks for a sign-in", () => {
     expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
     expect(await w.auth.list(ID)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-in" }]);
     expect(w.mcp.signInsNeeded("bot")).toEqual([]);
+    expect(w.mcp.waitsFor(ID)).toBeUndefined();
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
     expect(await w.quiet()).toBe(true);
   }, 60_000);

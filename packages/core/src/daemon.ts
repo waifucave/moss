@@ -288,6 +288,7 @@ import { projectMethods } from "./projects/rpc";
 import { codeRoutineMethods } from "./code-routines/rpc";
 import { projectsPath, ProjectStore } from "./projects/store";
 import { projectSuggester } from "./projects/suggest";
+import { waitingLine } from "./registry/waits";
 import { startProjectSync, type ProjectSync } from "./projects/sync";
 import { personGh } from "./sessions/work/github";
 import { startBotSync, type BotSync } from "./sync/bots";
@@ -2934,6 +2935,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     signIn: async (session, id, name) => openPage(programOf(session), (await connectorSignIns.signIn(id, name)).authorizeUrl),
     log: (line) => console.error(`[plugins] ${line}`),
   });
+  /** What a plugin that is on still waits for, as an agent is told it; `ask`: the person is shown its sign-in in that session. */
+  const pluginWaits = (session: string | undefined, pluginId: string, ask = false): string | undefined => {
+    const wait = pluginMcp?.waitsFor(pluginId);
+    if (wait === undefined) return undefined;
+    const card = ask && wait.why === "sign-in" && session !== undefined && connectorCards.offer(session, pluginId, wait.server);
+    return waitingLine(pluginNameOf(pluginId), wait, card);
+  };
   /** A page in the person's browser, by the program they are in: a bot's conversation is MOSS's, a session MOSS Code's; else whichever of the two is open. */
   const programOf = (session: string): "code" | "moss" => (offlineParts?.side()?.host.get(session)?.bot === undefined ? "code" : "moss");
   const openPage = async (own: "code" | "moss", url: string): Promise<void> => {
@@ -6056,6 +6064,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       remove: async (id) => { await mossServer!.dispatch("plugin.remove", { id }, { caller: { kind: "user", client: "app" }, role: "app" }); },
       watch: (fn) => opened.registry.watch(fn),
       addedFrom: (session, id) => connectorCards.addedFrom(session, id),
+      waiting: (session, id) => pluginWaits(session, id, true),
       log: (line) => console.error(line),
     });
     // A-M2 on B-M2's host: the model plugins load through it once the store answers, links or not, every session
@@ -6821,6 +6830,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             },
             granted: () => granted(ctx),
             list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch, texts: projectTexts,
+            waiting: (id) => pluginWaits(ctx.sessionId, id), added: (id) => connectorCards.addedFrom(ctx.sessionId, id),
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
@@ -7019,6 +7029,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           servers: (kind, backend, bot, opts) => mcp.servers(kind, backend, bot, opts),
           settled: async (ms) => { await mcp.settled(ms); },
           stillStarting: () => mcp.stillStarting(),
+          waiting: pluginWaits,
           loads: loadsForgotten,
           resources: mcp,
           runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }),
@@ -7255,7 +7266,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: judgedLevel, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: judgedLevel, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), waiting: (ctx, id, ask) => pluginWaits(ctx.sessionId, id, ask), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps, pagesAgain: botPagesAgain,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.

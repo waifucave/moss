@@ -44,6 +44,21 @@ describe("SettingsAction says why nothing was done", () => {
   });
 });
 
+describe("SettingsAction and a connector that still waits", () => {
+  const rows = { plugins: [{ id: "moss/notes", name: "Notes", enabled: true, state: "running", labels: [] }, { id: "moss/off", name: "Off", enabled: false, state: "off", labels: [] }] };
+  const waits = "Notes waits for the person to sign in, so its tools aren't here yet.";
+  test("plugin.list says what still waits, for those that are on", async () => {
+    const r = await action(deps({ dispatch: async () => rows, waiting: () => waits }))("plugin.list");
+    expect(JSON.parse(r.text)).toEqual([{ ...rows.plugins[0], waits }, rows.plugins[1]]);
+  });
+  test("a connector added from the chat will ask for its sign-in there, and isn't called added before the card", async () => {
+    const added: string[] = [];
+    const r = await action(deps({ dispatch: async () => ({ id: "mcp-notes", state: "found", treeHash: "t", card: "c" }), added: (id) => added.push(id) }))("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: "https://example.org/mcp" } });
+    expect(r).toEqual({ isError: false, text: "Waiting for the person's card, so mcp-notes isn't added yet. Should it then need a sign-in, they are asked for it here; plugin.list shows what still waits." });
+    expect(added).toEqual(["mcp-notes"]);
+  });
+});
+
 async function secrets(over: Partial<SettingsTools> = {}, use: Partial<SecretUse> = {}) {
   const store = new MemorySecretStore(), prompts = new SecretPrompts(store, () => {});
   const value = "sk-sample-0123456789";

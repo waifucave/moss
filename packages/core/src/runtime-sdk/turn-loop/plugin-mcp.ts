@@ -60,6 +60,7 @@ import { actsOnScreen } from "./held-acts";
 import { DESCRIPTION_SHOWN_META, LEVEL_META, SESSION_META, descriptionAt, descriptionDigest, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
+import type { PluginWait } from "../../registry/waits";
 import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, SERVER_INFO_META, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
@@ -676,6 +677,8 @@ export class PluginMcp {
   /** Servers whose last listing failed: `settled` doesn't wait for them (a server that never answers would hold every
    *  turn). */
   readonly #failed = new Set<string>();
+  /** Servers that wait for a key or a setting the person hasn't set, by the name the server asked for. */
+  readonly #unset = new Map<string, string>();
   /** Servers whose failed listing is tried again by itself: the tries made so far and the timer for the next one. */
   readonly #retries = new Map<string, { n: number; timer?: ReturnType<typeof setTimeout> }>();
   /** Servers whose retry timer is calling `#listOne` now, so that listing doesn't reset the count the way another trigger's does. */
@@ -1364,6 +1367,7 @@ export class PluginMcp {
               }
               this.#listed.set(key, published);
               this.#failed.delete(key);
+              this.#unset.delete(key);
               if (forThis && letGo()) { published.kept = true; this.#clients.get(key)?.client.close(); this.#clients.delete(key); }
               void this.#keep(key, c, by, published);
               this.#emitListing();
@@ -1382,7 +1386,9 @@ export class PluginMcp {
           const said = err instanceof Error ? err.message : String(err);
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).
-          const waits = /^(?:secret|setting) \S+ is not set$/.exec(said);
+          const waits = /^(?:secret|setting) (\S+) is not set$/.exec(said);
+          if (waits === null) this.#unset.delete(key);
+          else this.#unset.set(key, waits[1]!);
           const signIn = (c.value as HostServerEntry).type === "http" ? this.#o.signInNeeded?.(c.pluginId, this.#nameOf(c)) : undefined;
           // Listed again by itself unless it waits for the user, its plugin was stopped on purpose, or it was stopped.
           const retryable = waits === null && signIn === undefined && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
@@ -1838,6 +1844,15 @@ export class PluginMcp {
     if (opts?.oneHome === true || opts?.pagesOnly) return out;
     out.push(...this.#remoteFill(kind, bot, out, opts?.keepOff === true, false));
     return out;
+  }
+
+  /** What a plugin that is on still waits for before all its tools can be had; undefined: nothing. */
+  waitsFor(pluginId: string): PluginWait | undefined {
+    const mine = [...this.#want].filter(([, c]) => c.pluginId === pluginId);
+    const signIn = mine.find(([, c]) => (c.value as HostServerEntry).type === "http" && this.#o.signInNeeded?.(pluginId, this.#nameOf(c)) !== undefined);
+    if (signIn !== undefined) return { why: "sign-in", server: this.#nameOf(signIn[1]) };
+    for (const [key] of mine) { const name = this.#unset.get(key); if (name !== undefined) return { why: "value", name }; }
+    return mine.some(([key]) => this.#failed.has(key) && !this.#listed.has(key)) ? { why: "unlisted" } : undefined;
   }
 
   /** The remote servers a session of this kind would get that wait for the person's sign-in, listed before or never. */
