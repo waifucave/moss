@@ -10,6 +10,8 @@ struct SessionBrowser: View {
     let board: WorkBoard
     let row: SessionRow
     @State private var address = ""
+    /// The keyboard goes once the page is asked for.
+    @FocusState private var writing: Bool
     @State private var page: TabWatchModel?
     @State private var servers: ServedPages?
     @State private var tabs: [ViewableTab] = []
@@ -29,7 +31,7 @@ struct SessionBrowser: View {
         List {
             Section(phoneText("On {0}", row.computer)) {
                 TextField("https://", text: $address).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .submitLabel(.go).onSubmit { go(address) }.accessibilityIdentifier("browser-address")
+                    .submitLabel(.go).onSubmit { go(address) }.accessibilityIdentifier("browser-address").focused($writing)
                 Button("Open in session") { go(address) }.disabled(Self.webAddress(address) == nil || busy)
                 if busy { ProgressView() }
             }
@@ -79,7 +81,7 @@ struct SessionBrowser: View {
     private func watch(_ tab: ViewableTab) { page = board.conversation?.watchModel(of: tab, on: there) ?? TabWatchModel(tab: tab, client: board.client, on: there) }
     private func go(_ address: String) {
         guard !busy, let url = Self.webAddress(address) else { return }
-        busy = true
+        busy = true; writing = false
         Task {
             defer { busy = false }
             do {

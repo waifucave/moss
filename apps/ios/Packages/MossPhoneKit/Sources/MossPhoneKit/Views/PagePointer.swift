@@ -58,7 +58,7 @@ struct PagePointer: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(phoneText("Choose a part of the page, or drag over an area. It goes into your message.")).accessibilityIdentifier("page-pointer")
+        .accessibilityLabel(phoneText("Choose a part of the page, or drag over an area. It goes into your message."))
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress(keys: [.downArrow, .rightArrow, .upArrow, .leftArrow], phases: [.down, .repeat]) { press in
             over = nil
@@ -96,7 +96,7 @@ struct PointControls: View {
     @ViewBuilder private var buttons: some View {
         Button("Cancel") { model.stopPointing() }.buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
             .keyboardShortcut(.cancelAction).frame(minHeight: 44).accessibilityIdentifier("point-stop")
-        Button { Task { if await model.addPointed() { added() } } } label: { Text("Add to message").foregroundStyle(Color(uiColor: .systemBackground)) }
+        Button { Task { if await model.addPointed() { added() } } } label: { Text("Add to message").fixedSize().foregroundStyle(Color(uiColor: .systemBackground)) }
             .buttonStyle(.borderedProminent).tint(Theme.accent).disabled(model.chosen == nil || model.pointBusy)
             .keyboardShortcut(.defaultAction).frame(minHeight: 44).accessibilityIdentifier("point-add")
     }
