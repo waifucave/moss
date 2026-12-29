@@ -11,7 +11,6 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { randomBytes } from "node:crypto";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 import { KeychainSecretStore } from "../../packages/core/src/auth/secret-store";
 import { TOKEN_NAMES } from "../../packages/core/src/auth/tokens";
@@ -37,7 +36,8 @@ const bad = (what: string) => { fails++; console.log(`first-day: FAILED: ${what}
 const check = (what: string, cond: boolean, said = "") => (cond ? ok(what) : bad(`${what}${said === "" ? "" : `: ${said}`}`));
 const clip = (s: string, n = 600) => (s.length > n ? `${s.slice(0, n)} [${s.length} characters]` : s).replace(/\r/g, "\\r");
 
-const key = `sk-ant-first-day-${randomBytes(8).toString("hex")}`;
+// One made-up key for every stage: the stored one must still be the one the pretend model takes after a new install.
+const key = "sk-ant-first-day-walk-not-a-real-key";
 mkdirSync(join(home, "logs"), { recursive: true });
 const fake = startFakeAnthropic({ key, writePath: join(homedir(), "unused.txt"), writeContent: "x" });
 const settingsFile = join(home, "settings.json");
@@ -76,12 +76,13 @@ async function stop(): Promise<void> {
   for (let i = 0; i < 100 && daemon!.exitCode === null && daemon!.signalCode === null; i++) await Bun.sleep(100);
 }
 
-type Ev = { seq: number; type: string; callId?: string; name?: string; output?: string; isError?: boolean; text?: string };
+type Ev = { seq: number; type: string; callId?: string; name?: string; argsJson?: string; output?: string; isError?: boolean; text?: string };
 const history = async (id: string) => (await client.request<{ events: Ev[] }>("session.history", { id, limit: 200 }, 60_000)).events;
 
 /** One tool call of the bot's (or a session's), as the model would make it; its result as the model reads it. */
-async function call(session: string, tool: string, input: Record<string, unknown>, waitMs = 90_000): Promise<{ output: string; isError: boolean }> {
+async function call(session: string, tool: string, input: Record<string, unknown>, waitMs = 60_000): Promise<{ output: string; isError: boolean }> {
   const before = Math.max(0, ...(await history(session)).map((e) => e.seq));
+  const asked = fake.requests.length;
   await client.request("session.send", { id: session, message: { text: `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: crypto.randomUUID() } }, 60_000);
   const end = Date.now() + waitMs;
   let seen: Ev[] = [];
@@ -91,15 +92,19 @@ async function call(session: string, tool: string, input: Record<string, unknown
     const got = made && seen.find((e) => e.type === "tool_result" && e.callId === made.callId);
     if (got) {
       // The turn ends on its own words; the next message must not fold into it.
-      for (let i = 0; i < 60; i++) {
-        if ((await history(session)).some((e) => e.seq > got.seq && /turn_(completed|finished|failed)|turn_end/.test(e.type))) break;
+      for (let i = 0; i < 40; i++) {
+        if ((await history(session)).some((e) => e.seq > got.seq && e.type === "turn_completed")) break;
         await Bun.sleep(250);
       }
       return { output: got.output ?? "", isError: got.isError === true };
     }
+    // A model that was never offered the tool answers in words: no use waiting.
+    const request = fake.requests.slice(asked).find((r) => r.tools.length > 0 && r.lastUserText.includes("ACCEPTANCE-CALL"));
+    if (request !== undefined && !request.tools.some((t) => t === tool || t.endsWith(`__${tool}`))) return { output: `the model is offered no ${tool} here; it has: ${request.tools.join(" ")}`, isError: true };
     await Bun.sleep(300);
   }
-  return { output: `no result in ${waitMs / 1000} s; events: ${seen.map((e) => e.type).join(", ")}; fake: ${fake.requests.slice(-3).map((r) => `${r.answered} [${r.tools.slice(0, 40).join(" ")}]`).join(" | ")}`, isError: true };
+  const said = seen.map((e) => (e.type === "tool_call" ? `tool_call ${e.name} ${clip(e.argsJson ?? "", 200)}` : e.type === "tool_result" ? `tool_result ${e.isError ? "error " : ""}${clip(e.output ?? "", 200)}` : e.type));
+  return { output: `no result of ${tool} in ${waitMs / 1000} s; events: ${said.join("; ")}`, isError: true };
 }
 
 async function says(session: string, what: string, tool: string, input: Record<string, unknown>, wants: readonly string[]): Promise<string> {
@@ -150,7 +155,7 @@ async function startsWithTheSystem(bot: string): Promise<void> {
     const token = (await new KeychainSecretStore().get(TOKEN_NAMES.harness))!;
     client = (await hello(join(home, "run", "core.sock"), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
     await client.request("session.attach", { id: bot });
-    await says(bot, "and the bot works on it", "exec_command", { cmd: "echo from-the-login-item; echo \"path=$PATH lang=$LANG\"", workdir: work }, ["from-the-login-item"]);
+    await says(bot, "and the bot works on it", "Bash", { command: inFolder(work, 'echo from-the-login-item; echo "path=$PATH lang=$LANG"') }, ["from-the-login-item"]);
     client.close();
     spawnSync("systemctl", ["--user", "stop", "moss-core.service"], { timeout: 60_000 });
     await start();
@@ -161,7 +166,19 @@ async function startsWithTheSystem(bot: string): Promise<void> {
 }
 
 const WORDS = "こんにちは Zoë Юлия Ünal";
+/** The shell tool a person's bot uses first here: PowerShell on Windows (Bash there is Git Bash), Bash elsewhere. */
+const SHELL = process.platform === "win32" ? "PowerShell" : "Bash";
+/** `command` run in `folder`, in either shell. */
+const inFolder = (folder: string, command: string, shell = SHELL) => (shell === "PowerShell" ? `Set-Location -LiteralPath '${folder}'; ${command}` : `cd '${folder}' && { ${command}; }`);
 const work = join(homedir(), "Документы", "проект 日本");
+
+/** A MOSS Code session on a folder of the person's home. */
+async function codingSession(folder: string): Promise<string> {
+  const computer = (await client.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+  const { session } = await client.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}` }, 90_000);
+  await client.request("session.attach", { id: session });
+  return session;
+}
 
 async function main(): Promise<void> {
   await start();
@@ -174,7 +191,7 @@ async function main(): Promise<void> {
     if (mine) {
       await client.request("session.attach", { id: mine.mainSession });
       check("its conversation is still there", (await history(mine.mainSession)).some((e) => JSON.stringify(e).includes("こんにちは")));
-      await says(mine.mainSession, "and it still runs a command", "exec_command", { cmd: "echo again" }, ["again"]);
+      await says(mine.mainSession, "and it still runs a command", SHELL, { command: "echo again" }, ["again"]);
     }
     await stop();
     return;
@@ -185,17 +202,16 @@ async function main(): Promise<void> {
     const bots = await client.request<{ bots: { name: string; mainSession: string }[] }>("bot.list", {});
     const mine = bots.bots.find((b) => b.name === "Юна")!.mainSession;
     await client.request("session.attach", { id: mine });
-    await says(mine, "without git: a command runs", "exec_command", { cmd: `echo '${WORDS}'`, workdir: work }, [WORDS]);
+    await says(mine, "without git: a command runs", SHELL, { command: inFolder(work, `echo '${WORDS}'`) }, [WORDS]);
     if (win) {
-      const r = await call(mine, "exec_command", { cmd: "ls", shell: "bash", workdir: work });
-      check("without git: asking for Git Bash by name says in words that it isn't installed", r.isError && /isn't installed/.test(r.output), JSON.stringify(clip(r.output)));
+      const r = await call(mine, "Bash", { command: "ls" });
+      check("without git: the Bash tool says in words that Git Bash isn't installed", r.isError && /isn't installed/.test(r.output), JSON.stringify(clip(r.output)));
     }
     const plain = join(homedir(), "Документы", "без git");
     mkdirSync(plain, { recursive: true });
-    const made = await client.request<{ id: string }>("session.create", { scope: "no-git", cwd: plain, mode: "code", approvalPolicy: "bypass" }, 60_000);
-    await client.request("session.attach", { id: made.id });
-    await says(made.id, "without git: a coding session in a folder writes a file", "Write", { file_path: join(plain, "note.txt"), content: `${WORDS}\n` }, []);
-    await says(made.id, "and runs a command there", "exec_command", { cmd: win ? "Get-Content -Encoding UTF8 note.txt" : "cat note.txt", workdir: plain }, [WORDS]);
+    const coding = await codingSession("Документы/без git");
+    await says(coding, "without git: a coding session in a folder writes a file", "Write", { file_path: join(plain, "note.txt"), content: `${WORDS}\n` }, []);
+    await says(coding, "and runs a command there", SHELL, { command: inFolder(plain, win ? "Get-Content -Encoding UTF8 note.txt" : "cat note.txt") }, [WORDS]);
     await stop();
     return;
   }
@@ -213,20 +229,19 @@ async function main(): Promise<void> {
   writeFileSync(join(work, "отчёт 報告.txt"), `${WORDS}\n`);
   writeFileSync(join(work, "windows.txt"), "first\r\nsecond\r\nthird\r\n");
 
-  const run = (what: string, cmd: string, wants: readonly string[], more: Record<string, unknown> = {}) =>
-    says(bot, what, "exec_command", { cmd, workdir: work, ...more }, wants);
+  const run = (what: string, cmd: string, wants: readonly string[], shell = SHELL, folder = work) => says(bot, what, shell, { command: inFolder(folder, cmd, shell) }, wants);
 
   if (win) {
-    await run("PowerShell (the default shell): words in other alphabets come back as written", `Write-Output '${WORDS}'`, [WORDS]);
+    await run("PowerShell: words in other alphabets come back as written", `Write-Output '${WORDS}'`, [WORDS]);
     await run("PowerShell: a file named in other alphabets is listed by its name", "Get-ChildItem -Name", ["отчёт 報告.txt"]);
     await run("PowerShell: a UTF-8 file's words are read", "Get-Content -Encoding UTF8 'отчёт 報告.txt'", [WORDS]);
     await run("PowerShell: an error names the file as written", "Get-Item 'нет 無い.txt' 2>&1 | Out-String", ["нет 無い.txt"]);
     await run("cmd: its own words come back", `cmd /c echo ${WORDS}`, [WORDS]);
     await run("cmd: dir names the file", "cmd /c dir /b", ["отчёт 報告.txt"]);
-    await run("Git Bash, asked for by name", `echo '${WORDS}'; ls`, [WORDS, "отчёт 報告.txt"], { shell: "bash" });
+    await run("Git Bash, the Bash tool: words and names come back as written", `echo '${WORDS}'; ls`, [WORDS, "отчёт 報告.txt"], "Bash");
   } else {
     await run("the shell: words in other alphabets come back as written", `echo '${WORDS}'; ls; cat 'отчёт 報告.txt'`, [WORDS, "отчёт 報告.txt"]);
-    await run("the shell the bot's commands run in", "echo \"shell=$0 login=$SHELL lang=$LANG\"", ["shell="]);
+    await run("the shell the bot's commands run in", 'echo "shell=$0 login=$SHELL lang=$LANG path=$PATH"', ["shell="]);
     for (const sh of ["bash", "zsh", "fish"]) await run(`${sh}, run by the bot`, `${sh} -c 'echo ${sh}-says ${WORDS}'`, [`${sh}-says`, "こんにちは"]);
   }
 
@@ -238,23 +253,25 @@ async function main(): Promise<void> {
   }
 
   // Files the bot changes.
-  const patch = (file: string, from: string, to: string) => `*** Begin Patch\n*** Update File: ${file}\n@@\n-${from}\n+${to}\n*** End Patch`;
-  await says(bot, "apply_patch changes a line of a file with Windows line endings", "apply_patch", { input: patch(join(work, "windows.txt"), "second", "changed") }, ["Success"]);
-  check("and its line endings are kept", readFileSync(join(work, "windows.txt"), "utf8") === "first\r\nchanged\r\nthird\r\n", JSON.stringify(readFileSync(join(work, "windows.txt"), "utf8")));
+  const windowsLines = join(work, "windows.txt");
+  await says(bot, "a file with Windows line endings is read", "Read", { file_path: windowsLines }, ["second"]);
+  await says(bot, "and a line of it is changed", "Edit", { file_path: windowsLines, old_string: "second", new_string: "changed" }, []);
+  check("and its line endings are kept", readFileSync(windowsLines, "utf8") === "first\r\nchanged\r\nthird\r\n", JSON.stringify(readFileSync(windowsLines, "utf8")));
   const deep = join(work, ...Array.from({ length: 6 }, (_, i) => `a-folder-with-a-rather-long-name-number-${i}`), "note.txt");
   console.log(`first-day: the long path is ${deep.length} characters`);
   await says(bot, "a file at a path over 260 characters is written", "Write", { file_path: deep, content: `${WORDS}\n` }, []);
   await says(bot, "and read back", "Read", { file_path: deep }, [WORDS]);
   await run("and a command reads it", win ? `Get-Content -Encoding UTF8 -LiteralPath '${deep}'` : `cat '${deep}'`, [WORDS]);
-  await run("a command runs in that long folder", win ? "Get-Content -Encoding UTF8 note.txt" : "cat note.txt", [WORDS], { workdir: join(deep, "..") });
+  await run("a command runs in that long folder", win ? "Get-Content -Encoding UTF8 note.txt" : "cat note.txt", [WORDS], SHELL, join(deep, ".."));
 
   if (win) {
     // Another program holds a file open and shares it with nobody, as a spreadsheet program does.
     const held = join(work, "held.txt");
     writeFileSync(held, "one\r\ntwo\r\n");
-    const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$f=[IO.File]::Open($env:HELD,'Open','ReadWrite','None'); Write-Output held; Start-Sleep 90`], { env: { ...process.env, HELD: held }, stdio: ["ignore", "pipe", "inherit"] });
+    await says(bot, "a file another program will hold is read first", "Read", { file_path: held }, ["two"]);
+    const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$f=[IO.File]::Open($env:HELD,'Open','ReadWrite','None'); Write-Output held; Start-Sleep 120`], { env: { ...process.env, HELD: held }, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise((r) => holder.stdout!.once("data", r));
-    const r = await call(bot, "apply_patch", { input: patch(held, "two", "2") });
+    const r = await call(bot, "Edit", { file_path: held, old_string: "two", new_string: "2" });
     check("a file another program holds: the change is refused and says why", r.isError && /held|used by another|busy|in use|EBUSY|EPERM|denied|locked/i.test(r.output), JSON.stringify(clip(r.output)));
     const w = await call(bot, "Write", { file_path: held, content: "over\n" });
     console.log(`first-day: note: Write on the held file: isError ${w.isError}, ${JSON.stringify(clip(w.output, 300))}`);
@@ -270,14 +287,13 @@ async function main(): Promise<void> {
   if (apps.length > 0) await bothApps();
 
   // A coding session in a folder, then the engine started again.
-  const made = await client.request<{ id: string }>("session.create", { scope: "first-day", cwd: work, mode: "code", approvalPolicy: "bypass" }, 60_000);
-  await client.request("session.attach", { id: made.id });
-  await says(made.id, "a coding session in the folder runs a command there", "exec_command", { cmd: win ? `Write-Output '${WORDS}'; Get-ChildItem -Name` : `echo '${WORDS}'; ls`, workdir: work }, [WORDS, "отчёт 報告.txt"]);
+  const coding = await codingSession("Документы/проект 日本");
+  await says(coding, "a coding session in the folder runs a command there", SHELL, { command: inFolder(work, win ? `Write-Output '${WORDS}'; Get-ChildItem -Name` : `echo '${WORDS}'; ls`) }, [WORDS, "отчёт 報告.txt"]);
   await stop();
   await start();
   await client.request("session.attach", { id: bot });
   check("after the engine starts again the conversation is there", (await history(bot)).some((e) => JSON.stringify(e).includes("こんにちは")));
-  await says(bot, "and the bot still runs a command", "exec_command", { cmd: "echo after-restart" }, ["after-restart"]);
+  await says(bot, "and the bot still runs a command", SHELL, { command: "echo after-restart" }, ["after-restart"]);
   await stop();
 }
 
