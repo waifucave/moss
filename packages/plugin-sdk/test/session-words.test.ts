@@ -52,7 +52,7 @@ describe("the words for how a session ended", () => {
     expect([END_LABEL.finished, END_LABEL.crashed, END_LABEL["sign-in"], END_LABEL.failed]).toEqual(["Finished", "Crashed", "Needs sign-in", "Failed"]);
   });
 
-  test("the end words are written in one source file, this one", () => {
+  test("the end words are written once, in the kit's word tables, and in no source file", () => {
     const here = join(import.meta.dir, "../../..");
     const roots = ["packages/plugin-sdk/src", ...["panel", "shell", "sidebar", "canvas", "conversation"].map((p) => `plugins/moss/plugins/${p}/client`)];
     const files: string[] = [];
@@ -66,7 +66,9 @@ describe("the words for how a session ended", () => {
     for (const r of roots) walk(join(here, r));
     // Compared with "/" between folders on every system (Windows' relative() gives "\").
     const holding = files.filter((f) => /["'`](Needs sign-in|Crashed)["'`]/.test(readFileSync(f, "utf8"))).map((f) => relative(here, f).split(sep).join("/"));
-    expect(holding).toEqual(["packages/plugin-sdk/src/session-words.ts"]);
+    expect(holding).toEqual([]);
+    const kit = readFileSync(join(here, "packages/plugin-sdk/src/ui/locales/en.json"), "utf8");
+    for (const word of ["Needs sign-in", "Crashed"]) expect(kit.split(`"${word}"`)).toHaveLength(2);
   });
 });
 

@@ -1,4 +1,5 @@
 import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import { knownWords } from "./known-words";
 import en from "../locales/en.json" with { type: "json" };
 
 const t = windowWords(en.strings);
@@ -43,7 +44,7 @@ export const S = {
   listensNot: ({ name, why }: { name: string; why?: string }) => {
     const reason = why ?? t("moss.voice.unset");
     if (reason.startsWith(`${name} `)) return t("moss.voice.reason", { reason });
-    return t(reason.startsWith("set to ") ? "moss.voice.is" : "moss.voice.why", { name, reason });
+    return t(reason.startsWith("set to ") ? "moss.voice.is" : "moss.voice.why", { name: knownWords(name), reason: knownWords(reason) });
   },
   get listensKey() { return t("moss.voice.listensKey"); },
   get talks() { return t("moss.voice.talks"); },

@@ -1,8 +1,8 @@
 // A layer document's boot (spec §5.5): it learns which mount it is, loads the plugin's client module from the layer's
 // own origin (the `moss` layer: the bundle of everything under `moss`, built with the app), and renders the
-// entry's component. React and the UI API come from the layer's one copy, through the document's import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
-import map.
+// entry's component. React and the UI API come from the layer's one copy, through the document's import map.
 import { createRoot } from "react-dom/client";
+import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
 import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { configureLayer, EMPTY_STRINGS, LayerRoot, setWindowStrings, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
 import type { LayerMessage, MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";

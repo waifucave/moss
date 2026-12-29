@@ -32,7 +32,7 @@ function own(name: string, level: string): FakeEntry[] {
     { id: "links.relay", section: "devices", title: "Relay", help: "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted.", apps: BOTH, kind: "choice", choices: [{ value: "n0", title: "n0's public relays" }, { value: "off", title: "No relay" }], value: "n0", belongs: "computer", change: "yes" },
     { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: "system", belongs: "computer", change: "yes" },
     toggle("push.enabled", "notifications", "Phone notifications", true),
-    toggle("push.message", "notifications", "Bot replies on your phone", true),
+    toggle("push.message", "notifications", "Messages from bots and agents on your phone", true),
     toggle("push.agent-finished", "notifications", "Agent finishes on your phone", false),
     toggle("push.attention", "notifications", "Questions and approvals on your phone", true),
     { id: "computer.level", section: "levels", title: `${name}'s level`, apps: BOTH, kind: "choice", choices: LEVELS.map(([value, title]) => ({ value, title, ...(value === "automatic" ? { confirm: true as const } : {}) })), value: level, belongs: "computer", change: "confirm" },

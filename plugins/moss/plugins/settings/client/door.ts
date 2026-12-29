@@ -122,7 +122,7 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
   return {
     environments: o.environments,
     set: (computer, id, value) => change("settings.set", { computer, id, value }),
-    choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[] }).choices.map((c) => ({ ...c, value: String(c.value) })),
+    choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[] }).choices.map((c) => ({ ...c, value: String(c.value), title: c.value === "" ? label(c.title) : c.title })),
     icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
     ...(o.openKey ? { openKey: o.openKey } : {}),

@@ -590,7 +590,7 @@ describe("Settings", () => {
     const { e, engine } = await setup();
     const draw = () => h(SettingsPage, { bots: [], section: "notifications", settingsRev: engine.view().settingsRev ?? 0, devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
-    const sw = () => r.container.querySelector("[role=switch][aria-label='Bot replies on your phone']");
+    const sw = () => r.container.querySelector("[role=switch][aria-label='Messages from bots and agents on your phone']");
     await until(() => sw()?.getAttribute("aria-checked") === "true");
     // As MOSS's own tool changes it: the engine's call, with no press in this window.
     await engine.settingsCall("settings.set", { computer: "Studio", id: "push.message", value: false });

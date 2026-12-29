@@ -6,6 +6,7 @@
 // (`talk.allow`, off until the person turns it on), and once it is on, who they talk through.
 import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { knownWords } from "./known-words";
 import { LanguageRow, type Language } from "./language";
 import { S } from "./strings";
 import { useTalkSwitch } from "./talk-switch";
@@ -22,7 +23,7 @@ function One({ label, help, choices, now, onPick }: { label: string; help: strin
       <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{label}<HelpMark text={help} /></span></div>
       <div className="cl-settings__control">
         <div className="cl-settings__three" role="radiogroup" aria-label={label}>
-          {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === now} className="cl-settings__three-option" onClick={() => onPick(c.id)}>{c.name}</button>)}
+          {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === now} className="cl-settings__three-option" onClick={() => onPick(c.id)}>{knownWords(c.name)}</button>)}
         </div>
       </div>
     </div>
@@ -54,15 +55,15 @@ function Listeners({ about, note, choices, now, onPick, onKey, entering }: { abo
           const key = off && c.needs !== undefined && onKey !== undefined;
           const said = off && !key && asked === c.id;
           // One that can't, and not for want of a key, says why behind its question mark too: there is no sign beside it that would.
-          const more = [...(off && !key ? [whyNot(c)] : []), ...(c.about !== undefined ? [c.about] : [])].join(" ");
+          const more = [...(off && !key ? [whyNot(c)] : []), ...(c.about !== undefined ? [knownWords(c.about)] : [])].join(" ");
           return (
             <Fragment key={c.id}>
               <div className="cl-voice-choice">
                 {off
-                  ? <button type="button" data-off className="cl-voice-choice__pick" aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} aria-expanded={key ? undefined : said} onClick={() => { if (key) onKey(c); else setAsked(said ? undefined : c.id); }}>{c.name}{key && <span className="cl-voice-choice__does">{S.listensKey}</span>}</button>
-                  : <button type="button" role="radio" aria-checked={c.id === now} aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice__pick" onClick={() => onPick(c.id)}>{c.name}</button>}
-                {more !== "" && <span className="cl-voice-choice__help"><HelpMark text={more} label={S.listensAbout(c.name)} /></span>}
-                <span className="cl-voice-choice__price cl-settings__detail" id={`${id}-${c.id}`}>{c.price}</span>
+                  ? <button type="button" data-off className="cl-voice-choice__pick" aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} aria-expanded={key ? undefined : said} onClick={() => { if (key) onKey(c); else setAsked(said ? undefined : c.id); }}>{knownWords(c.name)}{key && <span className="cl-voice-choice__does">{S.listensKey}</span>}</button>
+                  : <button type="button" role="radio" aria-checked={c.id === now} aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice__pick" onClick={() => onPick(c.id)}>{knownWords(c.name)}</button>}
+                {more !== "" && <span className="cl-voice-choice__help"><HelpMark text={more} label={S.listensAbout(knownWords(c.name))} /></span>}
+                <span className="cl-voice-choice__price cl-settings__detail" id={`${id}-${c.id}`}>{c.price !== undefined && knownWords(c.price)}</span>
                 <span className="cl-voice-choice__check">{c.id === now ? <MossIcon name="check" size={16} /> : key ? <MossIcon name="key" size={16} /> : null}</span>
               </div>
               {said && <p className="cl-voice-choice__why cl-settings__detail" role="note">{whyNot(c)}</p>}
@@ -92,14 +93,14 @@ export function WhoListens({ listeners, onPick, onKey, entering }: { listeners: 
   const note = lost !== undefined ? whyNot(lost) : used !== undefined ? undefined : listeners.length === 0 ? S.listensNobody : S.listensPick;
   if (listeners.length >= 2 || (offered.length === 1 && used === undefined)) return <Listeners about={LISTENS} note={note} choices={listeners} now={used?.id} onPick={onPick} onKey={onKey} entering={entering} />;
   // One alone that can't: there is nothing to press, so it says why at once.
-  const line = used?.about ?? (listeners[0] !== undefined && !pickable(listeners[0]) ? whyNot(listeners[0]) : note);
+  const line = used?.about !== undefined ? knownWords(used.about) : (listeners[0] !== undefined && !pickable(listeners[0]) ? whyNot(listeners[0]) : note);
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
         {line !== undefined && <span className="cl-settings__detail">{line}</span>}
       </div>
-      {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{used.name}</span></div>}
+      {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{knownWords(used.name)}</span></div>}
     </div>
   );
 }

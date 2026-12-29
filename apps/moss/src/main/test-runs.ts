@@ -1401,7 +1401,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     const page = (section: string, word: string) => ({ name: `words-ja-${section}`, go: { page: "settings" as const, section, strip: false }, run: has(word) });
     return [
       page("opensky", "操作中のアプリにポインタを表示"), page("telemetry", "エラー報告"), page("models", "ダウンロード中"), page("notifications", "スマートフォン"), page("levels", "承認レベル"), page("voice", "音声"),
-      { name: "words-ja-card", go: { bot: "juniper", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
+      { name: "words-ja-card", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
       { name: "words-ja-bell", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 1200)); document.querySelector(".bell > button").click(); await new Promise((r) => setTimeout(r, 400)); })()` },
     ];
   }

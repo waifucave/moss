@@ -310,7 +310,7 @@ if (visual || neutral) {
   ].join("\n") });
 }
 if (wordsJa) engine.raise(sealedCard({
-  computer: "Studio", session: "bot:juniper", bot: "juniper", origin: "bot", issuedAt: Date.now() - 20_000, expiresAt: null, id: "card_juniper_level", kind: "change", change: "core-setting",
+  computer: "Studio", session: "bot:fern", bot: "fern", origin: "bot", issuedAt: Date.now() - 20_000, expiresAt: null, id: "card_fern_level", kind: "change", change: "core-setting",
   fields: { title: { type: "text", text: "Raise the approval level?" }, detail: { type: "rows", rows: [{ label: "Setting", value: "Studio's level", name: true }, { label: "To", value: "Fully automatic", name: true }, { label: "Wanted by", value: "The routine Morning", name: true }] } },
   options: [{ id: "approve", kind: "approve", label: "Raise" }, { id: "deny", kind: "deny", label: "Don't" }],
   say: { ask: "Raise the approval level?", labels: { title: "Request", detail: "Details" }, said: ["title"], title: "Raise the approval level?", line: "The routine Morning wants to raise the approval level.", acts: ["detail"] },

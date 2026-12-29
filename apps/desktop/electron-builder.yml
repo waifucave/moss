@@ -210,9 +210,11 @@ deb:
     desktopActions:
       New:
         Name: New session
+        Name[ja]: 新しいセッション
         Exec: /opt/moss-code/moss-code --new-session
       Quit:
         Name: Quit MOSS Code
+        Name[ja]: MOSS Codeを終了
         Exec: /opt/moss-code/moss-code --quit
   afterInstall: ../../packaging/linux/after-install.sh
   afterRemove: ../../packaging/linux/after-remove.sh
@@ -258,9 +260,11 @@ rpm:
     desktopActions:
       New:
         Name: New session
+        Name[ja]: 新しいセッション
         Exec: /opt/moss-code/moss-code --new-session
       Quit:
         Name: Quit MOSS Code
+        Name[ja]: MOSS Codeを終了
         Exec: /opt/moss-code/moss-code --quit
   afterInstall: ../../packaging/linux/after-install.sh
   afterRemove: ../../packaging/linux/after-remove.sh
