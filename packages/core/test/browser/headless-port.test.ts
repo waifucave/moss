@@ -123,7 +123,7 @@ function fakeNetwork(): NetworkFilter {
   return { proxyFor: async (p: AddressPolicy) => `socks5://127.0.0.1:${1000 + (p.loopback ? 1 : 0) + (p.privateNetworks ? 2 : 0) + (p.linkLocal ? 4 : 0)}` } as unknown as NetworkFilter;
 }
 
-function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: number; noSandbox?: boolean } = {}) {
+function setup(opts: { network?: NetworkFilter; policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: number; noSandbox?: boolean } = {}) {
   const browsers: FakeBrowser[] = [];
   const logs: string[] = [];
   const events: AppTabEvent[] = [];
@@ -134,7 +134,7 @@ function setup(opts: { policyFor?: (o: TabOwner) => AddressPolicy; idleMs?: numb
   const headless = new HeadlessBrowser({
     dir,
     computer: "Server",
-    network: fakeNetwork(),
+    network: opts.network ?? fakeNetwork(),
     report: (e) => events.push(...e),
     streamData: (stream, chunk) => chunks.push({ stream, chunk }),
     install: async () => {
@@ -628,6 +628,16 @@ describe("HeadlessBrowser as the core's AppTabPort", () => {
     expect(events.some((e) => e.kind === "closed")).toBe(false);
     expect((await headless.list()).map((t) => t.id).sort()).toEqual(["t1", "t2"]);
     await headless.command("t1", { kind: "screenshot", format: "png" });
+  });
+
+  test("a proxy that changed ends the open pages' old connections, so none stays on the old way; the same one again ends none", async () => {
+    const calls: string[] = [];
+    const network = Object.assign(fakeNetwork(), { setUpstream: () => calls.push("the new way"), endOld: () => calls.push("the old ones end") }) as unknown as NetworkFilter;
+    const { headless } = setup({ network });
+    await headless.configure({ proxy: { mode: "explicit", url: "http://proxy.test:1" }, lanBots: [] });
+    expect(calls).toEqual(["the new way", "the old ones end"]);
+    await headless.configure({ proxy: { mode: "explicit", url: "http://proxy.test:1" }, lanBots: ["alpha"] });
+    expect(calls.length).toBe(2);
   });
 
   test("a profile with no tabs stops after it idles; shutdown stops them all", async () => {

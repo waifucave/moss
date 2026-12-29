@@ -223,16 +223,19 @@ export class HeadlessBrowser implements AppTabPort {
   /** The owners' address policies may have changed (a per-bot setting, R13): a running profile whose proxy would now
    *  differ is started again with the new one, and its tabs reopen at their addresses (reported as `changed`; a tab
    *  that can't reopen as `closed` by `crash`). Returns the ids reopened. */
-  /** `app.browser.configure`'s counterpart (R13's per-bot LAN, R14's proxy): the proxy takes effect for each new
-   *  connection at once (an open one keeps its way: nothing here says whether a form is being sent over it); a bot whose LAN setting changed has its browser started again on its new policy. A server
+  /** `app.browser.configure`'s counterpart (R13's per-bot LAN, R14's proxy): the proxy takes effect for every
+   *  connection at once, an open page's too (nothing here says whether a form is on its way over it: Chromium sends that one again); a bot whose LAN setting changed has its browser started again on its new policy. A server
    *  has no PAC evaluator, so a system setting that names a PAC file refuses connections rather than go round it. */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     const proxy = checkProxySetting(config.proxy);
     const run = this.opts.run ?? bunRun;
-    if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) this.opts.network.setUpstream(proxyRoutes(proxy, {
-      readSystem: () => readSystemProxy({ platform: process.platform, run, env: process.env }),
-      log: (line) => this.log(line),
-    }));
+    if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) {
+      this.opts.network.setUpstream(proxyRoutes(proxy, {
+        readSystem: () => readSystemProxy({ platform: process.platform, run, env: process.env }),
+        log: (line) => this.log(line),
+      }));
+      this.opts.network.endOld();
+    }
     this.proxy = proxy;
     this.lanBots = new Set(config.lanBots);
     await this.refreshPolicies();
