@@ -138,8 +138,8 @@ index fe25657..30f43bd 100644
 +                        services.write = Some(Box::new(move |path: &str, bytes: &[u8]| keeper.save(path, bytes)));
 +                        let asked = page.clone();
 +                        services.automation_write = Some(Box::new(move |path: &str, bytes: &[u8]| asked.answer(path, bytes)));
-+                        // The page has the file once it is posted.
-+                        services.write_unconfirmed = false;
++                        // MOSS holds interactive saves in memory. Only the panel writes a file.
++                        services.write_unconfirmed = true;
 +                    }
                      let mut initial = Some(load_initial_preferences(&presets, database.is_some() && !session.actions().list.actions().is_empty()));
                      services.load_prefs = Some(Box::new(move || initial.take().unwrap_or_else(stored_preferences)));

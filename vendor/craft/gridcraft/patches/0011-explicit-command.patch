@@ -1,0 +1,12 @@
+diff --git a/apps/gridcraft-cli/src/main.rs b/apps/gridcraft-cli/src/main.rs
+--- a/apps/gridcraft-cli/src/main.rs
++++ b/apps/gridcraft-cli/src/main.rs
+@@ -442,4 +442,7 @@
+         let cmds: Vec<(String, Value, String)> = match name.as_str() {
+-            "cmd" => parse_command(value)?.map(|(id, p)| vec![(id, p, "--cmd".to_string())]).unwrap_or_default(),
++            "cmd" => {
++                let (id, p) = parse_command(value)?.ok_or("--cmd needs a command (see commands)")?;
++                vec![(id, p, "--cmd".to_string())]
++            }
+             "script" => {
+                 let text = std::fs::read_to_string(value).map_err(|e| format!("{value}: {e}"))?;

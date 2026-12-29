@@ -69,7 +69,10 @@
         "0005-moss-icons.patch": "180c3f35f4a0b106bdb9c192e5d93cb1ae3decf5868ece97798348690813d451",
         "0006-moss-symbols.patch": "1763b6b4e50c29440de53a57ed19f357ed4ea0fe3a951fc2743ffb00463656b6",
         "0007-quiet.patch": "1acf4595885c162cb9aed29c7c91583b4c795a4812bfe42713da55586210673f",
-        "0008-pdf-cell-faces.patch": "cd73587572e66ee21cebe749d90c31184a3a0aae0ba35b23bccba14fb9f0fb57"
+        "0008-pdf-cell-faces.patch": "cd73587572e66ee21cebe749d90c31184a3a0aae0ba35b23bccba14fb9f0fb57",
+        "0009-page-save-receipts.patch": "3ab819296400638e09239189b37aa1a6e773b2b3d901f8a310842cbcc5378909",
+        "0010-preserve-pending-write.patch": "3903f7f076368fb11156f900987a73ade859bfbd10e68b986c54e8cb6e973263",
+        "0011-explicit-command.patch": "f452ee360235a4541eccf810b7ee36e7f97f748b33db63b13c96845612814075"
       },
       "assets": {
         "repo": "google/fonts",
@@ -347,7 +350,7 @@
         "0020-photo-pdf-name.patch"
       ],
       "patches": {
-        "0001-the-page-keeps-the-documents.patch": "f886fd605b16acc521d0caf0e8be0bc8697ea98be2d2f6d56357dbae3f2d5f01",
+        "0001-the-page-keeps-the-documents.patch": "9c392f801b9aa3dd2ca39eddcd46f534df45ff791b641037d8f917858398f922",
         "0002-commands-for-the-page.patch": "d64270b9f52be9d416e1a5f41fb0912dc39d373be0566e02cd2ca965a9e41c1b",
         "0003-the-pages-theme.patch": "0d2223f1307536bae566ae19de0b1b7d69d07b8f2bf655335ea2444e8718ccc8",
         "0004-names-out.patch": "c8b9c4a86f12e3ecf188110a45db445daee3ddc4cad0db91929883ea7306c74f",

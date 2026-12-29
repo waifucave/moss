@@ -32,8 +32,8 @@
         "into": "editors/lightcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.8.0/photocraft-0.24.6-web.zip",
-        "sha256": "cfcac1b5229ea7721dd0807e1c5a10cfad009fdfa0edcd013bb88467589d6cd2",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.8.1/photocraft-0.24.6-web.zip",
+        "sha256": "3db49a3c6004ea50112c1e785b577d673ba09c9937175aa8a8852500962d7de6",
         "format": "zip",
         "strip": 0,
         "into": "editors/photocraft-web"
