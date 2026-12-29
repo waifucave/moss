@@ -1,10 +1,12 @@
 // The figure on the screen (the `host` unit): the background host's own floating window, opened by its switch whichever of the engine's parts
 // woke first, moved by a real press, asked for its menu, and still while nobody can see it. run.ts drives the processes; what the host saw and
 // did is read from its log and its page. The window is drawn for real but invisible (macOS, Windows) or offscreen (Linux), as every host of a run.
+import { randomUUID } from "node:crypto";
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
+import type { FakeRequest } from "./fake-anthropic";
 
-export const CHARACTER_SCREEN_STEP = "the figure on the screen: none while it is off; switched on, the background host opens its floating window, which never takes the keyboard; a press on the figure drags it along the screen's lower edge, a right press opens its menu, where a size is picked; it stands still while the computer sleeps; after a restart of the engine and the host it stands there again with nothing else asked for; MOSS Code quit from its own menu, with no other window of MOSS, takes it along, and switched off its window is gone";
+export const CHARACTER_SCREEN_STEP = "the figure on the screen: none while it is off; switched on, the background host opens its floating window, which never takes the keyboard; a press on the figure drags it along the screen's lower edge, a right press opens its menu, where a size is picked; it stands still while the computer sleeps; after a restart of the engine and the host it stands there again with nothing else asked for; MOSS Code quit from its own menu, with no other window of MOSS, takes it along, and switched off its window is gone; a bot with a character of its own is told of it, and the expression it chooses is seen on it, with no card";
 
 const REF = "moss/character#on-screen";
 const page = (cdp: Cdp) => [...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=on-screen"));
@@ -20,6 +22,10 @@ export async function characterScreenStep(o: {
   /** The run's own connection closed and MOSS Code started; what it gives back quits it by its own menu's path, and the run is connected again
    *  once `gone` came. */
   code(): Promise<(gone: () => Promise<unknown>) => Promise<void>>;
+  /** The default bot, with a model that answers: its id and its own conversation. */
+  bot(): Promise<{ id: string; mainSession: string }>;
+  /** The requests the model had so far. */
+  asked(): readonly FakeRequest[];
   until<T>(what: string, ms: number, fn: () => Promise<T | undefined> | T | undefined, every?: number): Promise<T>;
   fail(why: string): never;
 }): Promise<string> {
@@ -102,6 +108,34 @@ export async function characterScreenStep(o: {
   await until("the figure back with MOSS", 60_000, async () => (/held back no/.test(await reads()) ? true : undefined), 500);
   await set(false);
   await until("its window gone once it is off", 20_000, () => (said(opened) > said(closed) ? undefined : true), 200);
+  // A bot's own character: the bot is told of its body and has its movements at hand, and what it chose to show is seen on the screen, though the
+  // person lets the avatar follow no bots.
+  const c = await o.c(), bot = await o.bot(), figure = "pack:moss/alpha-figure#alpha-vrm";
+  const own = (key: string, value: unknown) => c.request("plugin.settings.set", { id: "moss/character", key, value, bot: bot.id, byHand: true });
+  await c.request("plugin.settings.set", { id: "moss/character", key: "followBots", value: false });
+  await own("botFigure", figure);
+  await own("botOnScreen", true);
+  const seen = async (js: string): Promise<string | undefined> => {
+    for (const d of await cdp.documents()) { const v = await cdp.evaluate(d.session, js).catch(() => undefined); if (typeof v === "string" && v !== "") return v; }
+    return undefined;
+  };
+  await until("the bot's own character drawn on the screen", 120_000, () => seen(`document.querySelector(".cl-figure-screen .clvr-avatar[data-state=ready]") === null ? "" : "drawn"`), 500);
+  await until("what it can do, kept for the bot", 30_000, async () => {
+    const { settings } = await c.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/character", bot: bot.id });
+    return String(settings.find((v) => v.key === "botFigureHas")?.value ?? "").includes('surprised') ? true : undefined;
+  }, 500);
+  const before = o.asked().length;
+  await c.request("session.send", { id: bot.mainSession, message: { text: 'ACCEPTANCE-CALL set_expression {"name":"surprised"}', clientMessageId: randomUUID() } }, 30_000);
+  const wears = await until("the expression the bot chose, on its character", 60_000, async () => {
+    const card = (await c.request<{ cards: { kind: string; tool?: string }[] }>("card.list", {})).cards[0];
+    if (card !== undefined) fail(`a card asks before the bot may use its own face (${card.kind} ${card.tool ?? ""})`);
+    const v = await seen(`document.querySelector(".cl-figure-screen .clvr-avatar")?.getAttribute("data-expression") ?? ""`);
+    return v === "surprised" ? v : undefined;
+  }, 200);
+  const turn = o.asked().slice(before).filter((r) => r.tools.some((t) => t.endsWith("set_expression")));
+  const first = turn[0] ?? fail("the bot was not offered the movements of its own character");
+  if (((first.body as { tools?: { name?: string; defer_loading?: boolean }[] }).tools ?? []).some((t) => t.name?.endsWith("set_expression") === true && t.defer_loading === true)) fail("its character's movements were not loaded for the bot");
+  if (!/Expressions: [^\n]*surprised/.test(first.news ?? "")) fail(`the bot was not told what its character can do: ${(first.news ?? "").slice(0, 300)}`);
   cdp.close();
-  return `its window opened by its switch (${drawn.w}x${drawn.h}, the keyboard after the press: ${keys}; its page says focused: ${pageSays}), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off`;
+  return `its window opened by its switch (${drawn.w}x${drawn.h}, the keyboard after the press: ${keys}; its page says focused: ${pageSays}), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off; a bot told of its own character showed "${wears}" on it by its own call, with no card`;
 }

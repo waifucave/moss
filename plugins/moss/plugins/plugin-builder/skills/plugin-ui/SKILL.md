@@ -403,7 +403,7 @@ for `got` of `size` to draw progress, and ask the person before you fetch from a
 MOSS has no avatar of its own; the bundled avatar plugin (`moss/character`) shows one figure at a time and declares its
 own points. A renderer fills its UI spot `moss.character.renderer` keyed by a format of its own, and declares the format
 in `moss.character.formats` (`{ id, format, name, capabilities: ["lipsync", "expressions", …] }`); a pack fills
-`moss.character.packs` (`{ id, name, file, format, portrait?, license? }`, the model's files beside `file` coming along by
+`moss.character.packs` (`{ id, name, file, format, portrait?, license?, states? }`, `states` saying by the model's own names what it wears and does in each state, `{ "done": { "expression": "smile", "motions": ["nod"] } }`, of `idle`, `listening`, `thinking`, `working`, `asking`, `stuck`, `done`, `asleep`; at `idle` one of the motions plays now and then; the model's files beside `file` coming along by
 the kinds the point declares). The avatar plugin sends `{ mount, cue }` on the renderer spot for the drawing whose `mount`
 prop it is, and the renderer sends back `{ mount, names }` (what its model answers to) and `{ mount, box }` (where the
 figure stands) with `api.points.send`. The helpers MOSS's own renderers use are in `@waifucave/moss-plugin-sdk/ui`, the one

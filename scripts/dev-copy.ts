@@ -30,7 +30,7 @@
  *      pill while the installed MOSS runs, no login item, no global shortcut, no update check, no browser native host.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEV_KEYCHAIN_SERVICE, oldCreatorStillOwnsItems } from "../packages/core/src/auth/dev-keychain-transition";
 import { keychainUnlocked } from "../packages/core/src/auth/keychain-ffi";
@@ -40,7 +40,7 @@ import { resolveEndpoint } from "../packages/core/src/platform/transport";
 import { SCREEN_APP_FILE } from "../packages/core/src/bundled-identities";
 import { localModelWithin } from "../packages/core/src/local-model/where";
 import { bunPinProblem } from "./bun-pin";
-import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyHostExe, devCopyHostToStop, devCopyLayout, devCopyMark, devCopyRefusal, humanSize, identityLine, LEFT_OUT, OLDER_COMMIT_LINE, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
+import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyHostExe, devCopyHostToStop, devCopyLayout, devCopyMark, devCopyRefusal, devNativeSignSteps, humanSize, identityLine, LEFT_OUT, OLDER_COMMIT_LINE, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
 import { devDaemonPlan, devLinkSidecarPlan } from "./dev-daemon-lib";
 import { buildDevEngine, buildDevPlugins, DevBuildError, devEngineEnv, devSigningIdentity, run, stageDevLocalEngine, stageDevPluginBun, stageHolder, stageLinkSidecar, stageScreenApp, type DevBuildContext } from "./dev-engine";
 import { DEV_APP_BUNDLE, electronFor, ensureDevSignedApp, type DevAppProgram } from "./dev-app";
@@ -133,6 +133,11 @@ async function answers(socket: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** The add-ons each app's build made (`out/main/native`). */
+function nativeAddOns(apps: readonly string[]): string[] {
+  return apps.flatMap((dir) => { const at = join(dir, "out", "main", "native"); return existsSync(at) ? readdirSync(at).filter((n) => n.endsWith(".node")).map((n) => join(at, n)) : []; });
 }
 
 /** `du -sk` of the folders, in KiB. */
@@ -304,6 +309,11 @@ async function main(): Promise<void> {
     }
     const apps: { program: DevAppProgram; dir: string; exe: string }[] = [];
     await timed("sign apps", () => {
+      // The apps' own add-ons (the trackpad's touches, the screen's windows): the hardened apps load only what the same team signed.
+      for (const args of devNativeSignSteps(nativeAddOns([desktopDir, mossDir]), identity.hash)) {
+        const r = run(args[0]!, args.slice(1));
+        if (r.status !== 0) throw new DevBuildError(`${args.at(-1)} wasn't signed: ${r.stderr.trim().split("\n")[0]}`);
+      }
       for (const [program, dir] of [["moss", mossDir], ["code", desktopDir]] as const) {
         const electron = electronFor(dir, (l) => say(`  ${l}`));
         apps.push({ program, dir, exe: ensureDevSignedApp({ root: tree, electron, program, host: program === "code", identity, log: (l) => say(`  ${l}`) }) });

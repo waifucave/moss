@@ -16,8 +16,8 @@ import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
 import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
-import { cuesFor, followed, merge, type ActivityView } from "./mood";
-import { failureOf } from "../shared/none";
+import { cuesFor, followed, merge, type ActivityView, expressionOf, HOLD_MS, RESTING_MORE_MS, RESTING_MS, restingMotion } from "./mood";
+import { abilities, failureOf } from "../shared/none";
 import { BotPortrait } from "./portrait";
 import { S } from "./strings";
 
@@ -187,6 +187,10 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     if (marked()) setLastCue(JSON.stringify(c));
   };
 
+  /** The wait while an expression that was chosen stands; whether any expression is on; and the state's own put on again. */
+  const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), worn = useRef(false), wear = useRef<() => void>(() => {});
+  useEffect(() => () => clearTimeout(held.current), []);
+
   /** A cue, judged against the renderer's word and played: the plain answer (a controller's and this plugin's own tools'). */
   const play = (raw: unknown): FigureCueResult => {
     const cue = cleanFigureCue(raw);
@@ -194,6 +198,12 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     const no = judgeCue(reportRef.current, cue);
     if (no !== undefined) return no;
     send(cue);
+    // One that was chosen stands for a while, whatever the state does meanwhile (or until the next); then the state's own is back.
+    if (cue.type === "expression") {
+      worn.current = true;
+      clearTimeout(held.current);
+      held.current = setTimeout(() => { held.current = undefined; wear.current(); }, HOLD_MS);
+    }
     return { ok: true };
   };
   const playRef = useRef(play);
@@ -238,11 +248,36 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   // changing to another renderer's format never took).
   const formatName = format?.format;
   const hasFormat = format !== undefined;
+  const states = shown?.states, packSays = JSON.stringify(states);
+  wear.current = () => {
+    const own = state === undefined ? undefined : expressionOf(state, names, states);
+    if (own !== undefined) send({ type: "expression", name: own });
+    else if (worn.current) send({ type: "rest" });
+    worn.current = own !== undefined;
+  };
   useEffect(() => {
     if (state === undefined || !hasFormat) return;
-    for (const c of cuesFor(state, names, canPace)) send(c);
+    for (const c of cuesFor(state, names, canPace, states)) if (c.type !== "expression") send(c);
+    if (held.current === undefined) wear.current();
     // A new state (or a model that loaded) plays its cues once.
-  }, [state, end, names, canPace, formatName, hasFormat]);
+  }, [state, end, names, canPace, formatName, hasFormat, packSays]);
+  // At rest it does one of its small movements now and then, where its pack names some for that.
+  useEffect(() => {
+    if (state !== "idle" || restingMotion(names, states) === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = (): void => { timer = setTimeout(() => { const name = document.hidden ? undefined : restingMotion(names, states); if (name !== undefined) send({ type: "motion", name }); next(); }, RESTING_MS + Math.random() * RESTING_MORE_MS); };
+    next();
+    return () => clearTimeout(timer);
+  }, [state, names, packSays]);
+  // What a bot's own character can do is kept for the bot, who is told of it (the host half's `body`): said once by each figure, so two environments with
+  // another version of a model don't answer each other.
+  const saidCan = useRef<string | undefined>(undefined);
+  const canDo = names === undefined || shown === undefined ? undefined : abilities(shown.id, names), keptCan = useSetting<string>("botFigureHas", bot);
+  useEffect(() => {
+    if (bot === undefined || keptCan === undefined || canDo === undefined || canDo === saidCan.current || shown?.id !== screen?.figure) return;
+    saidCan.current = canDo;
+    if (canDo !== keptCan) void api.settings.set("botFigureHas", canDo, { bot }).catch(() => undefined);
+  }, [api, bot, canDo, keptCan, shown?.id, screen?.figure]);
 
   // Its window on the screen fits itself around it and offers its parts.
   const heard = useRef(screen?.heard);

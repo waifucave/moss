@@ -741,6 +741,8 @@ deletion/session-files.ts | existsSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | lstatSync | 1 | kept sync: one look at a path in MOSS's own folders just removed, when the person deletes a session
 deletion/session-files.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 deletion/tombstones.ts | statSync | 1 | NOT YET JUDGED (LS)
+dev-copy.ts | execFileSync | 1 | kept sync: one `ps` of the installed host's process; the dev copy alone, at start and every 5 s, never a build people run
+dev-copy.ts | readFileSync | 1 | kept sync: the installed host's lock file (a process number); the dev copy alone, at start and every 5 s
 dev-copy.ts | statSync | 1 | kept sync: once at start, on the engine's own program file
 devices/json-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | existsSync | 1 | NOT YET JUDGED (LS)

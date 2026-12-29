@@ -6,6 +6,7 @@
 export type FigureCue =
   | { readonly type: "expression"; readonly name: string }
   | { readonly type: "motion"; readonly name: string }
+  | { readonly type: "rest" }
   | { readonly type: "outfit"; readonly part: string; readonly on: boolean }
   | { readonly type: "pace"; readonly calm: boolean }
   | { readonly type: "lookAt"; readonly point: { readonly x: number; readonly y: number } | null };
@@ -104,7 +105,12 @@ export class FigureCues {
           this.#driver.only(ids, s.how.id);
           // A look held for a while, then back to her own face, so one reaction never sticks for the rest of the day.
           this.#driver.turn(s.how.id, true, 12);
-        } else if (s.how.type === "expression") void this.#model.setExpression?.(s.how.name, { fadeIn: 0.25 });
+        } else if (s.how.type === "expression") void this.#model.setExpression?.(s.how.name, { fadeIn: 0.4 });
+        return;
+      }
+      case "rest": {
+        this.#driver.only(ids, undefined);
+        void this.#model.clearExpression?.({ fadeOut: 0.6 });
         return;
       }
       case "motion": {

@@ -187,6 +187,9 @@ export const McpServerSchema = z.strictObject({
     /** That way back named `localhost` (with `callbackPort`), for a maker that takes no other; else it is `127.0.0.1`. */ callbackHost: z.literal("localhost").optional() }).optional(),
   /** Per tool, `preload` or `on-demand`; `"*"` sets the default for the rest (§6.7). */
   tools: z.record(utf16(64, 1), z.enum(["preload", "on-demand"])).optional(),
+  /** One of the plugin's own settings of scope `bot` or `bot-device`: a bot for which it differs from its default has this server's tools from the start,
+   *  whatever `tools` says for the rest (a character's own movements, for the bot that has one). MOSS's own plugins alone, as `preload` is. */
+  preloadWith: utf16(128, 1).optional(),
   /** The tools of this server that only read (lane C's ask): named on the OK card, and only as that card shows them, a
    *  call to one runs without an approval card at the default level. Never a hint a server gives at run time; a change
    *  to the list asks for the OK again. */

@@ -6,6 +6,7 @@
 export type FigureCue =
   | { readonly type: "expression"; readonly name: string }
   | { readonly type: "motion"; readonly name: string }
+  | { readonly type: "rest" }
   | { readonly type: "outfit"; readonly part: string; readonly on: boolean }
   | { readonly type: "pace"; readonly calm: boolean }
   | { readonly type: "lookAt"; readonly point: { readonly x: number; readonly y: number } | null };

@@ -182,7 +182,7 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   "anthropic-messages", baseUrl }` (no code) or `adapter` (a host export).
 - **`mcpServers`** (by name: letters, digits, `_`, `-`): `type` `host` (the host half's `mcp.<name>` export) or
   `stdio` (`command`, `args`, `env`) or `http` (a remote server: `url`, `headers`; `oauth` names an app for the sign-in and is for MOSS's own plugins only). `tools`: per tool `preload` or `on-demand`, `"*"` the
-  default (on-demand when unsaid). `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
+  default (on-demand when unsaid). `preloadWith` (MOSS's own plugins only): one of the plugin's `bot` settings; a bot for which it differs from its default has these tools from the start. `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
   their list says (plugin-cards); `browserTools`: tools that take a browser's verbs (`input.verb`) and drive the
   calling bot's own tab through `api.browser` (the plugin holds `browser`), judged by the verb (plugin-cards); `needs`: `{ "<tool>": "<capability>" }`, a tool offered only while the plugin holds
   that capability. `picture: true` (a `host` server only): its tools publish a live picture of their work for the

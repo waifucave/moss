@@ -98,6 +98,11 @@ describe("the envelope", () => {
     expect(has(s({ type: "boolean", default: "yes" }), "setting_default", "plugin")).toBe(true);
   });
 
+  test("a server's `preloadWith` names one of the plugin's bot settings", () => {
+    const codes = (preloadWith: string) => validateManifest({ ...min(), host: { entry: "host.js" }, settings: { figure: { type: "string", title: "Figure", scope: "bot", default: "" }, all: { type: "string", title: "All" } }, contributes: { mcpServers: { figure: { type: "host", preloadWith } } } }).issues.map((f) => f.code).filter((c) => c === "mcp_preload_with");
+    expect([codes("figure"), codes("all"), codes("nothing")]).toEqual([[], ["mcp_preload_with"], ["mcp_preload_with"]]);
+  });
+
   test("a bot's settings: what depends on another names one of the bot's, a switch only the person turns on is a switch, a portrait names what it is of", () => {
     const codes = (settings: Record<string, unknown>, ui: unknown[] = []) => { const r = validateManifest({ ...min(), settings, contributes: { ui } }); return r.issues.map((f) => f.code).filter((c) => /^(setting_|ui_any)/.test(c)); };
     const figure = { type: "string", title: "Figure", scope: "bot", default: "" };

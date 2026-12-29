@@ -188,6 +188,11 @@ export function devCopyHostToStop(lock: string | undefined, exe: string, ps: (pi
   return { name: "MOSS Host Dev", pid, exe, started: now.started };
 }
 
+/** The commands that sign the apps' own add-ons with the dev identity. */
+export function devNativeSignSteps(files: readonly string[], identityHash: string): string[][] {
+  return files.map((f) => ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", f]);
+}
+
 /** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy, with the mark it says in
  *  Settings and (`hostApp`) the app whose helper it starts as its background host. */
 export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string, mark: string, hostApp?: string): Record<string, string | undefined> {
@@ -217,7 +222,7 @@ export const LEFT_OUT: readonly string[] = [
   "no login item: the command never runs autostart, and neither the apps nor the background host get an engine binary to register one with",
   "no update check (an unpackaged app never checks) and no engine self-update (no install record)",
   "no browser native host is registered",
-  "no global shortcut, four-finger tap or URL handler is registered",
+  "no global shortcut or URL handler is registered; the four-finger tap is its own only while the installed MOSS doesn't run",
   "the link is on with the dev home's own key, unpaired until you pair it",
 ];
 

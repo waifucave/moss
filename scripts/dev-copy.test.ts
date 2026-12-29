@@ -15,7 +15,7 @@ import { helperSocketPath } from "../packages/core/src/computer-use/protocol";
 import { loginLabel } from "../packages/core/src/platform/login/render";
 import { resolveEndpoint } from "../packages/core/src/platform/transport";
 import { keychainService } from "../packages/core/src/profile";
-import { DEV_COPY_GATE_ENV, devCopyAppEnv, devCopyEngineEnv, devCopyHostExe, devCopyHostToStop, devCopyLayout, devCopyMark, devCopyRefusal, LEFT_OUT, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, STEP_INPUTS, stepKey, stepRuns, STRIPPED_ENV, TRANSITION_LINE, transitionNeeded, type PidRecord } from "./dev-copy-lib";
+import { DEV_COPY_GATE_ENV, devCopyAppEnv, devCopyEngineEnv, devCopyHostExe, devCopyHostToStop, devCopyLayout, devCopyMark, devCopyRefusal, devNativeSignSteps, LEFT_OUT, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, STEP_INPUTS, stepKey, stepRuns, STRIPPED_ENV, TRANSITION_LINE, transitionNeeded, type PidRecord } from "./dev-copy-lib";
 
 const scratch = mkdtempSync(join(tmpdir(), "moss-dev-copy-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -186,6 +186,11 @@ describe("the dev copy's background host", () => {
       expect(readFileSync(lock, "utf8")).toBe("4242\n");
     }
   });
+});
+
+test("the apps' own add-ons are signed with the dev identity, which the hardened apps need to load them (the four-finger tap's touches)", () => {
+  expect(devNativeSignSteps(["/t/apps/desktop/out/main/native/touches.node"], "A".repeat(40))).toEqual([["codesign", "--force", "--sign", "A".repeat(40), "--options", "runtime", "--timestamp=none", "/t/apps/desktop/out/main/native/touches.node"]]);
+  expect(readFileSync(SCRIPT, "utf8")).toContain("devNativeSignSteps(nativeAddOns([desktopDir, mossDir]), identity.hash)");
 });
 
 describe("stopping the previous dev copy", () => {

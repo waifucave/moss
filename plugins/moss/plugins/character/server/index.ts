@@ -6,15 +6,16 @@
 //
 // Exports (the SDK's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle
+//   body                        a bot that has a character is told of it (its `hooks` entry)
 //   mcp.figure                  serves the `figure` server on one in-process transport
 //   ui.answered                 a figure's answer to one call
 //   ui.figureChoices            the figures a bot may have on the screen, for its setting
 //   ui.importModel, removeModel the person's own models, from a pick in its Settings section (import.ts)
-import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
+import type { HandlerContext, HookInput, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
-import { FIGURE_TOOLS, runFigureTool } from "./tools";
-import { failedNow, NO_FIGURE } from "../shared/none";
+import { bodyNote, FIGURE_TOOLS, runFigureTool } from "./tools";
+import { abilitiesOf, failedNow, given, NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -66,6 +67,23 @@ const ownList = (raw: unknown): OwnModel[] => {
 };
 
 const PACKS_POINT = "moss.character.packs";
+
+/** What each conversation was told of its bot's character. */
+const told = new Map<string, string>();
+/** A bot that has a character knows it for its own body (`hooks` entry `body`): once in a conversation, and again when the character changes or the
+ *  conversation is shortened. */
+export async function body(input: HookInput, ctx: HandlerContext): Promise<{ note: { label: string; text: string } } | undefined> {
+  const { session, bot } = input;
+  if (input.event === "compact.after") { told.delete(session.id); return undefined; }
+  if (bot === undefined || (session.kind !== "bot" && session.kind !== "side-thread")) return undefined;
+  const figure = given(await ctx.api.settings.get<string>("botFigure", { bot }));
+  if (figure === "") { told.delete(session.id); return undefined; }
+  const text = bodyNote(abilitiesOf(await ctx.api.settings.get<string>("botFigureHas", { bot }), figure));
+  if (told.get(session.id) === text) return undefined;
+  if (told.size > 500) told.clear();
+  told.set(session.id, text);
+  return { note: { label: "Your character", text } };
+}
 
 export const ui = {
   /** The choices of a bot's `botFigure`: none, each pack's figure, each model of the person's own, each with the licence it names. */

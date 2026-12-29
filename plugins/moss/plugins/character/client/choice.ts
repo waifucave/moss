@@ -8,6 +8,7 @@
 import type { PointEntry } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { cleanPackStates, type PackStates } from "./mood";
 import { cleanFigureCapabilities, type FigureCapability } from "./figure-cues";
 
 export const RENDERER_SPOT = "moss.character.renderer";
@@ -37,6 +38,8 @@ export interface FigureChoice {
   whole?: true;
   /** Where its pack says its face is, for a circle: its middle and its width, as shares of the drawing. */
   face?: { x: number; y: number; width: number };
+  /** What its pack says it wears and does in each state. */
+  states?: PackStates;
 }
 
 /** One of the person's own models, as the `ownModels` setting lists them. */
@@ -77,10 +80,11 @@ export function choicesOf(packs: readonly PointEntry[], own: readonly OwnModel[]
   for (const e of packs) {
     const v = e.value as Record<string, unknown>;
     if (typeof v.file !== "string" || v.file === "" || typeof v.format !== "string") continue;
+    const states = cleanPackStates(v.states);
     out.push({
       id: `pack:${e.pluginId}#${e.entryId}`, name: text(v.name) ?? e.entryId, src: v.file, format: v.format, from: e.pluginId, ...(e.version !== undefined ? { version: e.version } : {}),
       ...(typeof v.portrait === "string" && v.portrait !== "" ? { portrait: v.portrait } : {}),
-      ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}), ...(v.stands === "anywhere" ? { whole: true as const } : {}), ...(typeof v.face === "object" && v.face !== null ? { face: v.face as NonNullable<FigureChoice["face"]> } : {}),
+      ...(typeof v.license === "string" && v.license !== "" ? { license: v.license } : {}), ...(v.stands === "anywhere" ? { whole: true as const } : {}), ...(states !== undefined ? { states } : {}), ...(typeof v.face === "object" && v.face !== null ? { face: v.face as NonNullable<FigureChoice["face"]> } : {}),
     });
   }
   for (const m of own) out.push({ id: `own:${m.format}:${m.file}`, name: m.name, src: ownUrl(m.file), format: m.format, from: "own", ...(m.credit !== undefined ? { license: m.credit } : {}) });

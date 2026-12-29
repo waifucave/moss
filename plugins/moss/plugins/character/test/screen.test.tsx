@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { BotFigure, FigureOnScreen } from "../client";
 import { LOAD_MS } from "../client/figure";
+import { HOLD_MS } from "../client/mood";
 import { PORTRAIT_AGAIN_MS, PORTRAIT_ASK_MS } from "../client/portrait";
 import { partsOf, SCREEN_SIZE, SCREEN_WIDEST, whoStands, windowSize } from "../client/screen";
 import { shapeOfBox, cleanFigureShape } from "../client/figure-cues";
@@ -26,8 +27,9 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const general = new Map(Object.entries(o.settings ?? {}));
   const packs: PointEntry[] = (o.settings?.packs !== undefined ? [] : ["fox", "owl"]).map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm", ...(id === "owl" ? { stands: "anywhere" } : {}) } }));
   const formats: PointEntry[] = o.settings?.formats !== undefined ? [] : [{ pluginId: "moss/vrm", entryId: "vrm", value: { id: "vrm", format: "vrm", name: "vrm", capabilities: ["expressions", "outfits"] } }];
-  const api = fakeApi({ pluginId: "moss/character", points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
-  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: false, botStays: false, botPortrait: "", botPortraitSeen: "", botFigureFailed: "", botScreenFailed: "", overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
+  const hostListeners: ((data: unknown, call?: unknown) => void)[] = [];
+  const api = fakeApi({ pluginId: "moss/character", host: { call: async () => true, on: (_e: string, l: (data: unknown, call?: unknown) => void) => { hostListeners.push(l); return () => undefined; } }, points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
+  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: false, botStays: false, botPortrait: "", botPortraitSeen: "", botFigureHas: "", botFigureFailed: "", botScreenFailed: "", overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
   (api as unknown as { settings: unknown }).settings = {
     get: async (key: string | null, at?: { bot?: string }) => {
       if (o.busy?.() === true) throw new Error("moss/character's UI made more than 20 calls this second");
@@ -50,7 +52,7 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const last = (key: string) => asked().filter((r) => key in r).at(-1)?.[key];
   const say = (value: Record<string, unknown>) => act(async () => { api.deliver(RENDERER, "moss/vrm", { mount: drawn()!.mount, ...value }); await settle(6); });
   const hear = (a: ActivityView) => act(async () => { for (const l of watchers) l(a); await settle(6); });
-  return { api, own, general, hear, drawn, asked, last, say, set: (key: string, value: unknown, bot_?: string) => act(async () => { await (api.settings as unknown as { set(k: string, v: unknown, at?: object): Promise<void> }).set(key, value, bot_ === undefined ? undefined : { bot: bot_ }); await settle(8); }), activity: (a: ActivityView) => act(async () => { for (const w of watchers) w(a); await settle(6); }) };
+  return { api, own, general, hear, drawn, asked, last, say, tool: (data: unknown, call?: unknown) => { for (const l of hostListeners) l(data, call); }, set: (key: string, value: unknown, bot_?: string) => act(async () => { await (api.settings as unknown as { set(k: string, v: unknown, at?: object): Promise<void> }).set(key, value, bot_ === undefined ? undefined : { bot: bot_ }); await settle(8); }), activity: (a: ActivityView) => act(async () => { for (const w of watchers) w(a); await settle(6); }) };
 }
 
 describe("whose character stands on the screen", () => {
@@ -210,6 +212,8 @@ describe("at the top of its bot's chat", () => {
     await m.activity(bot("juniper", "thinking", 10));
     expect(m.api.sent.filter((s) => s.point === RENDERER).map((s) => (s.value as { cue?: { name?: string } }).cue?.name).filter((n) => n !== undefined)).toEqual(["thinking"]);
     await m.set("botFigure", "none", "juniper");
+    // (Read with the changes that came just before it: what the character can do was kept.)
+    await act(() => Bun.sleep(350));
     expect([said, m.drawn()]).toEqual([[true, false], undefined]);
   });
   test("its portrait: drawn once out of sight, kept as the bot's picture, and drawn again only for another character", async () => {
@@ -262,6 +266,26 @@ describe("at the top of its bot's chat", () => {
       await act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: mountNow(), picture: "data:image/webp;base64,UklGRg==" }); await settle(8); });
       expect(m.own.get("juniper")!.botPortrait).toBe(portraitOf(FOX, "data:image/webp;base64,UklGRg=="));
     } finally { globalThis.setTimeout = real.t; globalThis.setInterval = real.i; console.error = real.e; }
+  });
+  test("an expression its bot chose stands for a while whatever the bot does next, then the state's own is back, or its own face; what it can do is kept for the bot", async () => {
+    const real = globalThis.setTimeout, holds: (() => void)[] = [];
+    globalThis.setTimeout = ((fn: () => void, ms?: number, ...a: unknown[]) => { if (ms === HOLD_MS) { holds.push(fn); return 1e9 + holds.length; } return real(fn, ms, ...(a as [])); }) as never;
+    try {
+      const m = await mount({ bots: { juniper: { botFigure: FOX } }, settings: { followBots: false }, activity: [bot("juniper", "thinking", 1)], part: <BotFigure bot="juniper" stands={() => {}} /> });
+      const id = m.drawn()!.mount as string;
+      const cues = () => m.api.sent.filter((s) => s.point === RENDERER && (s.value as { mount?: string }).mount === id).flatMap((s) => { const c = (s.value as { cue?: { type: string; name?: string } }).cue; return c === undefined || c.type === "pace" ? [] : [c.name ?? c.type]; });
+      await act(async () => { m.api.deliver(RENDERER, "moss/vrm", { mount: id, names: { expressions: ["curious", "shy", "warm-smile"], motions: [], outfits: [] } }); await settle(6); });
+      expect(cues()).toEqual(["curious"]);
+      expect(JSON.parse(m.own.get("juniper")!.botFigureHas as string)).toEqual({ of: FOX, expressions: ["curious", "shy", "warm-smile"], motions: [], parts: [] });
+      // The bot's call reaches its own character though the person lets the avatar follow no bots.
+      await act(async () => { m.tool({ id: "1", cue: { type: "expression", name: "shy" } }, { session: "b1", kind: "bot", bot: "juniper" }); await settle(4); });
+      await act(async () => { m.activity(bot("juniper", "done", 2)); await settle(4); });
+      expect(cues()).toEqual(["curious", "shy"]);
+      await act(async () => { holds.at(-1)!(); await settle(4); });
+      expect(cues()).toEqual(["curious", "shy", "warm-smile"]);
+      await act(async () => { m.activity(bot("juniper", "idle", 3)); await settle(4); });
+      expect(cues()).toEqual(["curious", "shy", "warm-smile", "rest"]);
+    } finally { globalThis.setTimeout = real; }
   });
   test("a bot that is removed takes its character along; one only switched off here stands nowhere here", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });

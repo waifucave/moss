@@ -101,6 +101,7 @@ describe("the figure's cues", () => {
     const sets: [string, number][] = [];
     const started: string[] = [];
     const expressions: string[] = [];
+    const cleared: unknown[] = [];
     const listeners = new Set<(c: FigureCue) => void>();
     const published: (FigureNames | undefined)[] = [];
     const boxes: (FigureBox | undefined)[] = [];
@@ -109,12 +110,18 @@ describe("the figure's cues", () => {
       setCatalogue: (n: FigureNames | undefined) => void published.push(n),
       setBox: (b: FigureBox | undefined) => void boxes.push(b),
     };
-    const model = { setParameter: (id: string, v: number) => (sets.push([id, v]), true), startMotion: (g: string) => { started.push(g); return true; }, setExpression: (n: string) => { expressions.push(n); return true; } };
+    const model = { setParameter: (id: string, v: number) => (sets.push([id, v]), true), startMotion: (g: string) => { started.push(g); return true; }, clearExpression: (f?: unknown) => { cleared.push(f); return true; }, setExpression: (n: string) => { expressions.push(n); return true; } };
     const sw = switchesOf({ expressions: ["smile2"], motionGroups: ["wave"], params });
     const b = new FigureCues({ control, switches: sw, model });
     b.start();
-    return { b, sets, started, expressions, listeners, published };
+    return { b, sets, started, expressions, cleared, listeners, published };
   }
+
+  test("back to its own face: the expression goes softly", () => {
+    const { listeners, expressions, cleared } = fake();
+    for (const l of listeners) { l({ type: "expression", name: "smile2" }); l({ type: "rest" }); }
+    expect([expressions, cleared]).toEqual([["smile2"], [{ fadeOut: 0.6 }]]);
+  });
 
   test("it publishes the names this model has, and takes them back when it stops", () => {
     const { b, published, listeners } = fake();

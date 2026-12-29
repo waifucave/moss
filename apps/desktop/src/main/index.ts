@@ -2977,6 +2977,7 @@ function followInstalled(): void {
     was = now;
     if (program === "host") log(now ? "host: the installed MOSS runs: this one keeps its island and pill away" : "host: the installed MOSS is gone: this one shows its island and pill");
     applyMount();
+    if (tray !== undefined) syncFourFingerTap();
     for (const id of [...heldOffFallbacks]) if (sealed.isPending(id) && fallbackHere(id) && heldOffFallbacks.delete(id)) void armFallback(id);
   }, INSTALLED_HOST_LOOK_MS).unref();
 }
@@ -4266,7 +4267,9 @@ function syncFourFingerTap(): void {
   }
 }
 function syncFourFingerTapUnguarded(): void {
-  if (headless || preview || devCopy !== undefined || typeof __MOSS_TEST_BUILD__ === "string" || process.platform !== "darwin") return;
+  if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || process.platform !== "darwin") return;
+  // (The dev copy's tap is for its own pill: beside the installed MOSS's, the tap is that one's.)
+  if (devCopy !== undefined && installedHostUp()) return void fourFingerTap?.stop();
   if (touches === null) touches = loadTouches(join(here, "native", "touches.node"), log);
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {

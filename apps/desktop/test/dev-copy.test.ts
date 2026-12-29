@@ -27,12 +27,13 @@ test("with a host of its own the dev copy's window leaves the island and its car
   expect([plan.surfaces, fallbackMayDraw({ kind: "island" }, fallbackHere(plan, false))]).toEqual([false, false]);
 });
 
-test("the dev copy takes no key of the whole system, no four-finger tap, no install marker, and keeps the island and the pill away beside the installed MOSS", () => {
+test("the dev copy takes no key of the whole system and no install marker, the four-finger tap only while the installed MOSS doesn't run, and keeps the island and the pill away beside the installed MOSS", () => {
   const source = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
   expect(source).toContain("if (tray !== undefined && !quiet && devCopy === undefined) newSessionKey.set(wantedKey);");
   expect(source).toContain("if (devCopy === undefined) newSessionKey.set(wantedKey);");
   expect(source.match(/newSessionKey\.set\(/g)?.length).toBe(2);
-  expect(source).toContain("if (headless || preview || devCopy !== undefined ||");
+  expect(source).toContain("if (devCopy !== undefined && installedHostUp()) return void fourFingerTap?.stop();");
+  expect(source).toContain("if (tray !== undefined) syncFourFingerTap();");
   expect(source).toContain("if (packaged) writeInstallMarker(");
   // What the person places (a character) stays: it stands where nothing of the other's does.
   expect(source).toContain("if (!w.moves && besideInstalled()) return false;");

@@ -42,7 +42,7 @@ export function copyOkLines(): string[] {
 export function copyManifest(): Record<string, unknown> {
   const src = JSON.parse(renamed(readFileSync(join(PLUGINS, "character", "moss.json"), "utf8"))) as Record<string, unknown> & { contributes: Record<string, unknown>; client: Record<string, unknown>; settings: Record<string, { choices?: string }> };
   // Its client only: the bundled plugin's host half (its tools, its own models' import) is not what this clause copies.
-  const { locales: _locales, mcpServers: _servers, ...contributes } = src.contributes;
+  const { locales: _locales, mcpServers: _servers, hooks: _hooks, ...contributes } = src.contributes;
   const { host: _host, ...rest } = src;
   // (With the host half goes what it answers: a setting's list of choices.)
   const settings = Object.fromEntries(Object.entries(src.settings).map(([k, { choices: _choices, ...s }]) => [k, s]));

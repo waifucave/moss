@@ -6275,6 +6275,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     pluginMcp = new PluginMcp({
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
+      picked: (id, key, bot) => {
+        try { const v = hostSettings.get(id, key, bot); return v !== undefined && v !== hostSettings.field(id, key).default; } catch { return false; }
+      },
       // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new and starts by
       // the rule; and what a connector lists the first time is kept, so what it adds later is new.
       onListed: pruneListed,

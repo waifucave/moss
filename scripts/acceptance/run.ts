@@ -8262,13 +8262,17 @@ async function characterScreenRun(app: { exe: string; args: string[] }): Promise
       k = 0;
       writeFileSync(screenFile, "");
       const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`]);
-      const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, ...(onLinux() ? {} : { MOSS_TEST_INVISIBLE: "1" }), MOSS_TEST_SCREEN_FILE: screenFile, MOSS_TEST_MENU_PICK: "size:1.5", MOSS_DEV_DEBUG: "1" });
+      const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, ...(onLinux() ? {} : { MOSS_TEST_INVISIBLE: "1" }), MOSS_TEST_SCREEN_FILE: screenFile, MOSS_TEST_MENU_PICK: "size:1.5", MOSS_DEV_DEBUG: "1" });
       await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
       c = (await appDriver()).client;
     };
     await start();
     record(n, "PASS", await characterScreenStep({
-      c: async () => c!, hostLog: () => readLog(log).slice(from), again: start, until, fail,
+      c: async () => c!, hostLog: () => readLog(log).slice(from), again: start, until, fail, asked: () => fake!.requests,
+      bot: async () => {
+        await signInKey(c!);
+        return (await c!.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha") ?? fail("no bot to give a character");
+      },
       code: async () => {
         c?.close();
         c = undefined;
