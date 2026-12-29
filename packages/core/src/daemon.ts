@@ -4977,12 +4977,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const loadsForgotten = new LoadsForgotten();
   toolSettings.watch((row) => loadsForgotten.set(row));
   // The retired Browser tool's permission carries onto OpenSky's js tool, shown there from now on.
-  const migratedBrowserPermission = migrateBrowserPermission(loadSettings(dirs.settingsPath));
-  if (migratedBrowserPermission !== undefined) {
-    saveSettings(dirs.settingsPath, migratedBrowserPermission);
-    connectorPermissions.noteWritten(migratedBrowserPermission);
-    toolSettings.noteWritten(migratedBrowserPermission);
-  }
+  // (A settings file that can't be read or written now never keeps the engine from starting: tried again at the next start.)
+  try {
+    const migratedBrowserPermission = migrateBrowserPermission(loadSettings(dirs.settingsPath));
+    if (migratedBrowserPermission !== undefined) {
+      saveSettings(dirs.settingsPath, migratedBrowserPermission);
+      connectorPermissions.noteWritten(migratedBrowserPermission);
+      toolSettings.noteWritten(migratedBrowserPermission);
+    }
+  } catch (err) { console.error(`tool permissions: couldn't carry the Browser tool's over: ${(err as Error).message}`); }
   Object.assign(mossLaneHandlers, laneMethodHandlers(toolPermissionMethods({
     listing: () => pluginMcp?.toolListing() ?? [],
     unconnected: () => connectorsWithoutTools(partsRegistry?.registry.list() ?? [], pluginMcp?.toolListing() ?? []),
