@@ -14,7 +14,7 @@ public enum CardNote: Equatable, Sendable {
         case .expired: return "This card expired before it was answered."
         case .answeredElsewhere: return "Already answered on another device."
         case .failed: return "That didn't work. The card is still waiting."
-        case .refused(let why): return "Your environment didn't take that answer: \(why)"
+        case .refused(let why): return phoneText("Your environment didn't take that answer: {0}", why)
         }
     }
 }
@@ -213,7 +213,7 @@ public final class CardsModel {
         if settling.contains(card.id) { return "Wait a moment: this card just arrived or changed." }
         if !sighted.contains(Self.key(card)) { return "Scroll up to the top of this card first: answer only what you have seen." }
         let n = card.cutFields.subtracting(opened[card.id] ?? []).count
-        if n > 0 { return n == 1 ? "Open the part cut short above first." : "Open the \(n) parts cut short above first." }
+        if n > 0 { return n == 1 ? "Open the part cut short above first." : phoneText("Open the {0} parts cut short above first.", n) }
         if !seenWhole(card) { return "Scroll through what you opened, to its end, first." }
         return nil
     }
