@@ -1103,7 +1103,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.pageContext ? { pageContext: a.pageContext } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
-            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
+            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}), sessionCopy: (id) => there?.copy(id),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
             workspace: () => workspace,

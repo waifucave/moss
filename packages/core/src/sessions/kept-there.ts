@@ -130,8 +130,18 @@ export class KeptThere {
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
 
-  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read. */
-  async whole(id: string): Promise<void> {
+  /** Conversations on their way because somebody opened them. One counts as here a moment before it can be read, so another reader waits for it too. */
+  readonly #coming = new Map<string, Promise<void>>();
+  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read (`copy`
+   *  says so). */
+  whole(id: string): Promise<void> {
+    const going = this.#coming.get(id);
+    if (going !== undefined) return going;
+    const coming = this.#bring(id).finally(() => { this.#coming.delete(id); });
+    this.#coming.set(id, coming);
+    return coming;
+  }
+  async #bring(id: string): Promise<void> {
     const computer = this.o.fetch !== undefined && this.o.host.get(id)?.listed === true ? this.keeper(id) : undefined;
     if (computer === undefined) return;
     try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch (err) {
