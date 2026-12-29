@@ -1736,6 +1736,14 @@ public actor FakeEngineClient: EngineClient {
         guard path == "Sources/Retry.swift" else { throw SessionPanelUnavailable() }
         if savesUnanswered { return .unanswered }
         if let saveRefusal { throw EnvironmentRefused(words: saveRefusal) }
+        if ProcessInfo.processInfo.arguments.contains("-saveWaits") {
+            // The folder's environment asks first, in the session.
+            let card = Card(id: "card_save0001", kind: "tool", computer: "Laptop", session: session, issuedAt: clock(), expiresAt: Int64.max, hash: String(repeating: "5", count: 64),
+                            fields: ["title": .text("Change a file on Laptop?"), "paths": .list(["home/Laptop/shop/" + path])],
+                            options: [CardOption(id: "once", kind: .approve, label: "Allow once"), CardOption(id: "refuse", kind: .deny, label: "Refuse")])
+            raise(card)
+            while cardList.contains(where: { $0.id == card.id }) { try await Task.sleep(for: .milliseconds(100)) }
+        }
         if was != nil, sample.modified == 1, ProcessInfo.processInfo.arguments.contains("-fileChanges") { changeSample("let delay = 9") }
         if let was {
             guard let now = sample.data else { return .gone }

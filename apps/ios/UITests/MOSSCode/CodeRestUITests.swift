@@ -150,6 +150,29 @@ final class CodeRestUITests: XCTestCase {
         XCTAssertTrue(shown.waitForExistence(timeout: 10), "the page shows what was saved")
     }
 
+    /// A save into another environment's folder that asks first says so, and leads to the card in the session.
+    func testASaveThatWaitsLeadsToItsCard() throws {
+        open("Files", ["-saveWaits"])
+        app.buttons["Sources"].firstMatch.tap()
+        let file = app.buttons["Retry.swift"].firstMatch, edit = app.buttons["edit-file"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10)); file.tap()
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 10)); edit.tap()
+        let words = app.textViews["file-editor"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        words.tap(); words.typeText("// ")
+        app.buttons["edit-save"].firstMatch.tap()
+        let show = app.buttons["edit-answer"].firstMatch
+        XCTAssertTrue(show.wait(for: \.isHittable, toEqual: true, timeout: 10), "it says that it waits")
+        try shot("file-waits")
+        show.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 10), "the panels over the session leave")
+        let allow = app.buttons["Allow once"].firstMatch
+        XCTAssertTrue(allow.wait(for: \.isHittable, toEqual: true, timeout: 10), "the card is there")
+        try shot("file-card")
+        allow.tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
+    }
+
     /// A sample page the session opened, watched.
     private func watchPage(_ more: [String]) {
         open("Browser", more)
