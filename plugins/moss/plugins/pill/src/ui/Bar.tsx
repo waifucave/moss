@@ -113,10 +113,12 @@ export function Bar(props: BarProps): ReactElement {
   }, [draft, presentation, ref, onContentHeight]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // What an input method does with a key is its own: Return takes a word, Escape cancels it.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (draft.trim().length > 0) props.onSend?.();
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       props.onEscape?.();
     }

@@ -589,7 +589,7 @@ private struct KeyField: View {
             }
         }
         .onChange(of: phase) { _, now in if now != .active { input.clear() } }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 
     private func save() {

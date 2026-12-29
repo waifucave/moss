@@ -37,6 +37,8 @@ export function browserRpcHandlers(
   bundled: HoldsBrowser,
   /** `browser.giveBack` from any role but a layer: another device that took the tab (`methods.ts`, `browserTakeHandlers`). */
   deviceGiveBack?: MossHandler,
+  /** `browser.point` from a phone (`methods.ts`). */
+  devicePoint?: MossHandler,
 ): Record<string, MossHandler> {
   const svc = (): BrowserService => {
     const s = getService();
@@ -101,6 +103,7 @@ export function browserRpcHandlers(
     },
     // The person points at a part of the page their panel shows: read with the engine's own script, one call for each press of theirs.
     [M.browserPoint.name]: (conn, raw) => {
+      if (conn.role === "remote" && devicePoint !== undefined) return devicePoint(conn, raw);
       const caller = panelCaller(conn, bundled);
       const p = parse(M.browserPoint.params, raw) as { id: string; of?: number | { x: number; y: number; width: number; height: number } };
       return guard(() => points.point((tab, method, params) => svc().cdp(caller, tab, method, params), p.id, p.of));

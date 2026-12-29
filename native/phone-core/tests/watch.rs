@@ -543,6 +543,7 @@ async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_end
     assert!(w.is_held());
     let taken = &c.calls_of("browser.take")[0];
     assert_eq!((taken["id"].clone(), taken["stream"].clone()), (json!("tab1"), json!("bs_1")));
+    assert_eq!(w.stream(), "bs_1");
     w.send_input(click(MouseAction::Down)).unwrap();
     w.send_input(click(MouseAction::Up)).unwrap();
     w.send_input(TabInput::Key { action: KeyAction::Down, key: "Enter".into(), code: Some("Enter".into()), modifiers: vec![] }).unwrap();

@@ -164,7 +164,8 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
   useEffect(() => () => { newest.current++; }, []);
   const load = (): void => {
     const mine = ++newest.current;
-    void bridge().setupProviders().then((r) => { if (mine === newest.current) setRows("waiting" in r ? "waiting" : r); });
+    // Providers that can't be read again stay as they are shown, with what is being typed into one.
+    void bridge().setupProviders().then((r) => { if (mine === newest.current) setRows((now) => !("waiting" in r) ? r : Array.isArray(now) ? now : "waiting"); });
     void bridge().setup().then((s) => { if (mine === newest.current && !("waiting" in s)) setSetup(s); });
   };
   useEffect(load, []);

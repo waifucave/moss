@@ -40,7 +40,7 @@ struct CodePlot: View {
                     PointMark(x: .value("x", p.x), y: .value("y", p.y)).symbolSize(index == p.id ? 85 : 25)
                 }.foregroundStyle(Color.primary).frame(height: 185)
                 if last > 0 {
-                    Slider(value: Binding(get: { Double(index) }, set: { selection = $0 }), in: 0...Double(last), step: 1)
+                    StepSlider(value: Binding(get: { Double(index) }, set: { selection = $0 }), range: 0...Double(last), step: 1) { EmptyView() }
                         .accessibilityLabel("Inspect point")
                 }
                 let p = points[index]

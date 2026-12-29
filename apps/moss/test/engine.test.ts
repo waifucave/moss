@@ -106,6 +106,17 @@ describe("the bots, from the engine", () => {
   });
 });
 
+describe("a connector's page in a message", () => {
+  // The frame waits for an answer to what it asked: where the engine refuses (the connector was removed, the engine started again), it gets one.
+  test("a request the engine refuses is answered as failed, so the page doesn't wait for ever; what asks for no answer gets none", async () => {
+    const { engine } = await setup();
+    const ask = (m: Record<string, unknown>) => engine.requestPage("juniper", "call_gone", { jsonrpc: "2.0", ...m }, false);
+    expect(await ask({ id: 7, method: "tools/call", params: { name: "week", arguments: {} } }))
+      .toEqual({ messages: [{ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "The request wasn't completed." } }] });
+    expect(await ask({ method: "ui/notifications/initialized" })).toBeUndefined();
+  });
+});
+
 describe("the conversation", () => {
   test("a damaged history offers shortening on this bot without resending the message", async () => {
     const { engine, e } = await setup();

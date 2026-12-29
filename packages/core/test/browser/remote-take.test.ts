@@ -3,15 +3,18 @@
 // give-back by call and by the end of the watch, and the engine's refusals. The wire is in memory: no network, no browser;
 // the app's tabs are the fake app, whose port receives the DevTools input a headless shell would.
 import { afterEach, describe, expect, test } from "bun:test";
-import { BROWSER_INPUT_LABEL, MOSS_ERR, MOSS_PROTOCOL_VERSION, type Caller, type LinkView, type TabInputEvent } from "@waifucave/moss-protocol";
+import { BROWSER_DEVICE_SIZES, BROWSER_INPUT_LABEL, MOSS_ERR, MOSS_PROTOCOL_VERSION, type Caller, type LinkView, type TabInputEvent } from "@waifucave/moss-protocol";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { SessionProcesses } from "../../src/auth/moss-caller";
 import type { Link, LinkPriority, LinkStream } from "../../src/contracts/link-transport";
 import { createMossServer, laneMethodHandlers, type MossConn } from "../../src/ipc/moss";
 import { peerCall, type PeerCallDeps } from "../../src/links/peer-call";
-import { BrowserService, browserTakeHandlers, browserViewerHandlers, RemoteTake, tabInputToCdp, tabInputsToCdp } from "../../src/browser";
+import { BrowserService, browserTakeHandlers, browserViewerHandlers, DeviceViews, RemoteTake, tabInputToCdp, tabInputsToCdp } from "../../src/browser";
 import { tabHandback } from "../../src/browser/handback";
 import { browserRpcHandlers } from "../../src/browser/rpc-handlers";
+import { deviceCalls } from "../../src/browser/device-calls";
+import { presentCalls } from "../../../../plugins/moss/plugins/browser-view/client/presenting";
+import { PRESETS } from "../../../../plugins/moss/plugins/browser-view/client/device";
 import { FakeApp } from "./fakes";
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -86,14 +89,16 @@ function setup(opts: { hostInput?: (tab: string, events: TabInputEvent[]) => Pro
   const told: { owner: unknown; from: string; text: string }[] = [];
   const handback = tabHandback({ computer: "Studio", deliver: async (owner, input) => { told.push({ owner, from: input.from, text: (input as { text: string }).text }); return undefined; } });
   disposers.push(service.onEvent((e) => handback.tabEvent(e)));
-  const take = new RemoteTake({ service, transport: wire as never, ...(opts.hostInput !== undefined ? { hostInput: opts.hostInput } : {}) });
+  const views: DeviceViews = new DeviceViews(service, (tab) => take.holder(tab));
+  disposers.push(() => views.dispose());
+  const take: RemoteTake = new RemoteTake({ service, transport: wire as never, asDevice: (tab) => views.shows(tab), ...(opts.hostInput !== undefined ? { hostInput: opts.hostInput } : {}) });
   disposers.push(() => take.dispose());
-  const lane = laneMethodHandlers(browserTakeHandlers({ take }));
-  const rpc = browserRpcHandlers(() => service, () => true, lane["browser.giveBack"]);
+  const lane = laneMethodHandlers(browserTakeHandlers({ take, views, service }));
+  const rpc = browserRpcHandlers(() => service, () => true, lane["browser.giveBack"], lane["browser.point"]);
   const tokens = new MossTokens({ appToken: "a".repeat(43), verifyCli: async () => false });
   const server = createMossServer({
     tokens, processes: new SessionProcesses(), serverVersion: "test", deviceId: "d".repeat(32),
-    handlers: { ...laneMethodHandlers(browserViewerHandlers({ service })), "browser.take": lane["browser.take"]!, "browser.giveBack": rpc["browser.giveBack"]! },
+    handlers: { ...laneMethodHandlers(browserViewerHandlers({ service })), "browser.take": lane["browser.take"]!, "browser.device": lane["browser.device"]!, "browser.point": rpc["browser.point"]!, "browser.giveBack": rpc["browser.giveBack"]! },
   });
   disposers.push(() => server.dispose());
   let connId = 0;
@@ -365,5 +370,86 @@ describe("DevTools input for a tab no program draws input into", () => {
       ["Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13, modifiers: 0 }],
       ["Input.insertText", { text: "日本" }],
     ]);
+  });
+});
+
+describe("the page a phone watches, shown as a device", () => {
+  const PHONE_SIZE = { kind: "phone", width: 390, height: 844 };
+  const places = (s: Setup) => s.app.commands.filter((c) => c.command.kind === "place").map((c) => c.command as { place: string; viewport: unknown });
+  const view = (s: Setup, tab: string) => s.service.tabs({ kind: "user" }).find((t) => t.id === tab)!;
+
+  test("it lays out at the chosen size with touch and a mobile user agent, and is a desktop's page again when the phone says so", async () => {
+    const s = setup(), conn = await s.phone(), { tab, stream } = await watching(s, conn);
+    s.app.cdpAnswer = (method) => (method === "Runtime.evaluate" ? { result: { value: "Mozilla/5.0 Chrome/152.0.0.0 Safari/537.36" } } : null);
+    expect(await s.server.handle(conn, "browser.device", { id: tab, stream, device: PHONE_SIZE })).toEqual({ ok: true });
+    expect(places(s)).toEqual([{ kind: "place", place: "headless", viewport: { width: 390, height: 844 } }] as never);
+    expect(cdps(s).map((c) => c.method)).toEqual(["Runtime.evaluate", "Emulation.setTouchEmulationEnabled", "Emulation.setEmitTouchEventsForMouse", "Emulation.setUserAgentOverride"]);
+    expect(cdps(s)[3]!.params["userAgent"]).toContain("Chrome/152.0.0.0 Mobile");
+    expect(view(s, tab).viewport).toEqual({ width: 390, height: 844 });
+    await s.server.handle(conn, "browser.device", { id: tab, stream });
+    expect(places(s).at(-1)).toMatchObject({ viewport: { width: 1280, height: 800 } });
+    expect(cdps(s).at(-1)).toMatchObject({ method: "Emulation.setUserAgentOverride", params: { userAgent: "" } });
+  });
+
+  test("the end of the watch takes the device off", async () => {
+    const s = setup(), conn = await s.phone(), { tab, stream } = await watching(s, conn);
+    await s.server.handle(conn, "browser.device", { id: tab, stream, device: PHONE_SIZE });
+    await s.server.handle(conn, "browser.stream", { id: tab, on: false });
+    await flush(); await flush();
+    expect(view(s, tab).viewport).toEqual({ width: 1280, height: 800 });
+  });
+
+  test("a window here that shows the tab has its own size: the end of the watch leaves it alone", async () => {
+    const s = setup(), conn = await s.phone(), { tab, stream } = await watching(s, conn);
+    await s.server.handle(conn, "browser.device", { id: tab, stream, device: PHONE_SIZE });
+    await s.service.show({ kind: "user" }, tab, "panel", { width: 700, height: 900 });
+    const before = s.app.commands.length;
+    await s.server.handle(conn, "browser.stream", { id: tab, on: false });
+    await flush(); await flush();
+    expect(s.app.commands.slice(before).filter((c) => c.command.kind === "place" || c.command.kind === "cdp")).toEqual([]);
+    expect(view(s, tab).viewport).toEqual({ width: 700, height: 900 });
+  });
+
+  test("another device's stream, a tab somebody uses there and a session's call are refused", async () => {
+    const s = setup(), conn = await s.phone(), other = await s.phone(OTHER), { tab, stream } = await watching(s, conn);
+    await expect(s.server.handle(other, "browser.device", { id: tab, stream, device: PHONE_SIZE })).rejects.toBeDefined();
+    s.service.hold(tab, true);
+    await expect(s.server.handle(conn, "browser.device", { id: tab, stream, device: PHONE_SIZE })).rejects.toThrow("using this tab");
+    expect(places(s)).toEqual([]);
+  });
+
+  test("while the phone holds the tab its size can change, and a finger on it is a touch", async () => {
+    const s = setup(), conn = await s.phone(), { tab, stream } = await watching(s, conn);
+    await s.server.handle(conn, "browser.take", { id: tab, stream });
+    await s.server.handle(conn, "browser.device", { id: tab, stream, device: PHONE_SIZE });
+    expect(view(s, tab).heldByUser).toBe(true);
+    const before = cdps(s).length, input = s.wire.openInput(PHONE, { stream });
+    input.send(click, { ...click, type: "move", y: 40 }, { ...click, type: "up", y: 40 }, { kind: "ime", text: "hi" });
+    await flush(); await flush();
+    expect(cdps(s).slice(before)).toEqual([
+      { kind: "cdp", method: "Input.dispatchTouchEvent", params: { type: "touchStart", touchPoints: [{ x: 120.5, y: 80 }] } },
+      { kind: "cdp", method: "Input.dispatchTouchEvent", params: { type: "touchMove", touchPoints: [{ x: 120.5, y: 40 }] } },
+      { kind: "cdp", method: "Input.dispatchTouchEvent", params: { type: "touchEnd", touchPoints: [] } },
+      { kind: "cdp", method: "Input.insertText", params: { text: "hi" } },
+    ] as never);
+  });
+
+  test("what it puts on a page is what the desktop's own preview does", () => {
+    for (const kind of ["phone", "tablet"] as const) expect(deviceCalls(kind, "152")).toEqual(presentCalls(kind, { userAgent: "Chrome/152.0.0.0" }));
+    expect(BROWSER_DEVICE_SIZES).toEqual(PRESETS);
+  });
+});
+
+describe("the person points at a part of a page from their phone", () => {
+  test("the parts come with the picture they stand in, then the words of the one chosen; the tab isn't taken", async () => {
+    const s = setup(), conn = await s.phone(), { tab } = await watching(s, conn);
+    const reading = { title: "Cart", url: "https://shop.example/cart", width: 1280, height: 800, parts: [{ x: 1, y: 2, width: 30, height: 40, kind: "button", name: "Pay" }] };
+    s.app.cdpAnswer = (method, params) => method === "Page.getFrameTree" ? { frameTree: { frame: { id: "F", loaderId: "L" } } }
+      : method === "Page.createIsolatedWorld" ? { executionContextId: 1 }
+        : { result: { value: String(params?.["expression"]).includes("})(null, ") ? reading : { words: "Pay", place: "form > button" } } };
+    s.app.answers.screenshot = { format: "jpeg", data: "/9j/2Q==", width: 1280, height: 800, takenAt: 1 };
+    expect(await s.server.handle(conn, "browser.point", { id: tab })).toEqual({ ...reading, picture: { format: "jpeg", data: "/9j/2Q==" } });
+    expect(await s.server.handle(conn, "browser.point", { id: tab, of: 0 })).toEqual({ words: "Pay", place: "form > button" });
+    expect(s.service.tabs({ kind: "user" }).find((t) => t.id === tab)!.heldByUser).toBe(false);
   });
 });

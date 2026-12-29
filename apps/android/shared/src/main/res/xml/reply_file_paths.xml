@@ -2,4 +2,6 @@
 <!-- Where a fetched reply file may be shared from: the cache folder the conversation writes it to. -->
 <paths>
     <cache-path name="reply-files" path="reply-files/" />
+    <!-- Where the camera app writes a photo taken for the message box. -->
+    <cache-path name="taken" path="taken/" />
 </paths>
