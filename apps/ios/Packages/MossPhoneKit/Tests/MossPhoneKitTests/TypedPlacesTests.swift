@@ -47,6 +47,15 @@ final class TypedPlacesTests: XCTestCase {
         XCTAssertEqual(model.host.notes["reads.add"], "Type a folder or file, like ~/Private", "the environment's own words for a place it can't take")
     }
 
+    /// A lost link, or a time out, has no words of its own: the row says it plainly.
+    func testASettingThatCouldNotBeSentSaysSoInPlainWords() async throws {
+        let (client, model) = await settings()
+        let units = try XCTUnwrap(model.entry(id: "plugin:weather.units"))
+        await client.setFail(FakeEngineClient.Failure("The operation couldn’t be completed. (error 5.)"))
+        await model.choose(units, value: .text("imperial"))
+        XCTAssertEqual(model.error(for: units), "It wasn't saved. Try again.")
+    }
+
     // MARK: Japanese
 
     func testTheLinesUnderSettingsRowsAreSaidInJapanese() async throws {
@@ -77,6 +86,19 @@ final class TypedPlacesTests: XCTestCase {
         await e.load()
         e.name = "Morning\nmail\n"
         XCTAssertEqual(e.patch.name, "Morning mail")
+    }
+
+    func testARoutineAnOlderMossWontTakeSaysToUpdateIt() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = RoutinesModel(bot: bot, client: fake)
+        await m.load()
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        e.name = "Tide"
+        await fake.setHostPagesOffered(false)
+        let kept = await e.save()
+        XCTAssertFalse(kept)
+        XCTAssertEqual(e.why, "Update MOSS on this environment to change this here.")
     }
 
     /// Save, then Cancel while the slow link still carries it: what came of it is not dropped.

@@ -120,6 +120,18 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(words.waitForNonExistence(timeout: 15))
     }
 
+    /// Once a bot is asked for it is being made: Cancel and a swipe would only hide that.
+    func testABotBeingMadeIsNotCancelledAway() {
+        let app = launch(["-screen", "home", "-scenario", "quiet", "-newBot", "-slowCreate"])
+        let name = app.textFields["Name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        name.tap(); name.typeText("Cook")
+        app.buttons["Create"].tap()
+        XCTAssertFalse(app.buttons["Cancel"].firstMatch.isEnabled)
+        app.navigationBars["New bot"].swipeDown(velocity: .fast)
+        XCTAssertFalse(name.waitForNonExistence(timeout: 5))
+    }
+
     /// A long name in two scripts, and the form swiped away while the keyboard is up.
     func testTheNewBotFormIsSwipedAwayWithTheKeyboardUp() {
         let app = launch(["-screen", "home", "-scenario", "quiet", "-newBot"])

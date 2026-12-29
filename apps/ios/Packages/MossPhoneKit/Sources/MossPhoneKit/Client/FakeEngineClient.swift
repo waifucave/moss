@@ -2122,6 +2122,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var botsMadeToday = 0
     public static let botsPerDay = 5
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
+        // A slow link (`-slowCreate`): the bot is still being made.
+        while ProcessInfo.processInfo.arguments.contains("-slowCreate") { try await Task.sleep(for: .milliseconds(200)) }
         try await maybeFail()
         if botsMadeToday >= Self.botsPerDay {
             throw BotCreateRefused(message: "This phone has made \(Self.botsPerDay) bots today, the most a phone may make in a day. Try again tomorrow, or make it on \(SampleData.computerName).")
