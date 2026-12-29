@@ -97,12 +97,14 @@ final class CodeRestUITests: XCTestCase {
         shows("$", "the shell is there")
         Thread.sleep(forTimeInterval: 1)
         for letter in "pick" { app.typeKey(String(letter), modifierFlags: []) }
-        app.typeKey(.return, modifierFlags: [])
+        // The test tool's own names for Return and Escape send no key at all on iOS (run 52593943765): a line feed is the Return key, and
+        // Control with [ is what a terminal knows as Escape. The Escape key itself has its row in TerminalTests.
+        app.typeKey("\n", modifierFlags: [])
         shows(" > Apples", "letters and Return")
         app.typeKey(.downArrow, modifierFlags: [])
         shows(" > Bread", "an arrow, once")
-        app.typeKey(.escape, modifierFlags: [])
-        shows("Nothing picked", "Escape goes to the program")
+        app.typeKey("[", modifierFlags: .control)
+        shows("Nothing picked", "Control with [ is Escape to the program")
         XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.exists, "and the sheet stays")
         app.typeKey("y", modifierFlags: [])
         app.typeKey("c", modifierFlags: .control)

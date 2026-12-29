@@ -99,6 +99,19 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(told.last, "one 44×30", "one that didn't arrive is told again")
     }
 
+    /// Keys the page would take for itself (Escape closes a sheet) are the terminal's first.
+    func testTheKeysThePageWouldTakeGoToTheProgram() throws {
+        let keys = TerminalKeyboard.Keys(frame: .zero)
+        var pressed: [TerminalKey] = []
+        keys.press = { key, _ in pressed.append(key) }
+        for input in [UIKeyCommand.inputEscape, UIKeyCommand.inputUpArrow, "\t", "\r"] {
+            let command = try XCTUnwrap(keys.keyCommands?.first { $0.input == input && $0.modifierFlags == [] })
+            XCTAssertTrue(command.wantsPriorityOverSystemBehavior)
+            keys.perform(try XCTUnwrap(command.action), with: command)
+        }
+        XCTAssertEqual(pressed, [.escape, .up, .tab, .enter])
+    }
+
     /// The keyboard is there before the terminal answers, and while the phone looks away for a moment: nothing typed is lost.
     func testWhatIsTypedBeforeTheTerminalAnswersWaitsForIt() async {
         var sent: [String] = []
