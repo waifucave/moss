@@ -9,9 +9,9 @@
 the others, and since every part deals the same tests with the same times, each test is in exactly one part. The times (seconds) only balance the
 parts: a test they don't know counts as 30 s, and one that is gone counts for nothing.
 
-The accessibility audits (`…Audits` classes) have the first part to themselves. Mixed in with the other tests, the system's contrast check of the
-first screen at the largest text sometimes never came to an end (2 of 8 runs on 24 December, on lanes that shared no code), and every audit after it
-in that simulator failed too, until the part's time was up. In a simulator that ran nothing else it has not been seen.
+The accessibility audits (`…Audits` classes) have the first parts to themselves, as many as their share of the time is. Mixed in with the other tests,
+the system's contrast check of the first screen at the largest text sometimes never came to an end (2 of 8 runs on 24 December, on lanes that shared
+no code), and every audit after it in that simulator failed too, until the part's time was up. In a simulator that ran nothing else it has not been seen.
 """
 import json
 import re
@@ -37,12 +37,15 @@ def enumerated(data):
 
 
 def deal(tests, times, parts):
-    """The audits in the first part, the other tests in the rest of them."""
+    """The audits in the first parts, by their share of the time, the other tests in the rest of them."""
     audits = [t for t in tests if t.split("/")[1].endswith("Audits")]
     if not audits or len(audits) == len(tests) or parts == 1:
         return spread(tests, times, parts)
-    first, load = spread(audits, times, 1)
-    others, loads = spread([t for t in tests if t not in set(audits)], times, parts - 1)
+    rest = [t for t in tests if t not in set(audits)]
+    share = spread(audits, times, 1)[1][0] / spread(tests, times, 1)[1][0]
+    own = min(max(1, round(parts * share)), parts - 1)
+    first, load = spread(audits, times, own)
+    others, loads = spread(rest, times, parts - own)
     return first + others, load + loads
 
 
@@ -96,8 +99,10 @@ def main(argv):
         if not 1 <= part <= of:
             sys.exit("ui-parts: part %d of %d" % (part, of))
         tests = enumerated(json.loads(read(argv[1])))
-        parts, load = deal(tests, json.loads(read(argv[2])), of)
-        print("ui-parts: %d tests in %d parts of about %s s; this is part %d, %d tests" % (len(tests), of, ", ".join("%.0f" % x for x in load), part, len(parts[part - 1])), file=sys.stderr)
+        times = json.loads(read(argv[2]))
+        parts, load = deal(tests, times, of)
+        new = sum(t not in times for t in tests)
+        print("ui-parts: %d tests in %d parts of about %s s; this is part %d, %d tests%s" % (len(tests), of, ", ".join("%.0f" % x for x in load), part, len(parts[part - 1]), "; %d of all have no time yet" % new if new else ""), file=sys.stderr)
         print("\n".join(parts[part - 1]))
     elif len(argv) == 3 and argv[0] == "ran":
         tests = read(argv[1]).split()

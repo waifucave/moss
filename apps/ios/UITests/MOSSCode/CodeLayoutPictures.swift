@@ -341,8 +341,15 @@ final class CodeLayoutPictures: XCTestCase {
     }
 
     /// The Usage page: the plans running now, the last known one, the one never read; then all time by bot, with what a bot did by itself.
+    /// (A row for each language and one for the largest letters: together they took four and a half minutes at best, and on a slow Mac more than the
+    /// eight a test may go on for.)
     func testUsage() throws {
         try usagePictures { name, element in try self.capture(name, when: element) }
+    }
+    func testUsageJapanese() throws {
+        try usagePictures(japanese: true) { name, element in try self.capture(name, when: element) }
+    }
+    func testUsageLargest() throws {
         try launch("sessions", scenario: "work")
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
@@ -498,37 +505,35 @@ extension XCTestCase {
         XCTAssertTrue(app.navigationBars[japanese ? "使用状況" : "Usage"].firstMatch.waitForExistence(timeout: 10))
     }
 
-    /// In English and Japanese: as it opens, then all time by bot.
-    @MainActor func usagePictures(dark: Bool = false, shot: (String, XCUIElement) throws -> Void) throws {
+    /// As it opens, then all time by bot.
+    @MainActor func usagePictures(japanese: Bool = false, dark: Bool = false, shot: (String, XCUIElement) throws -> Void) throws {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        for japanese in dark ? [false] : [false, true] {
-            app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion", "-moss.phone.language", japanese ? "ja" : "en"] + (dark ? ["-dark"] : [])
-            app.launch()
-            try openUsage(app, japanese: japanese)
-            let after = japanese ? "-ja" : ""
-            try shot("usage" + after, app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch)
-            func choose(_ row: String, _ name: String) {
-                let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-                // Up the list only as far as it takes: a pull at its top would close the sheet.
-                for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeDown(velocity: .slow) }
-                field.tap()
-                let choice = app.buttons[name].firstMatch
-                XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), name)
-                choice.tap()
-            }
-            // An earlier day tapped.
-            let chart = app.descendants(matching: .any).matching(identifier: "usage-chart").firstMatch, sum = app.descendants(matching: .any).matching(identifier: "usage-sum").firstMatch
-            for _ in 0..<4 where !(sum.exists && sum.isHittable) { app.swipeUp(velocity: .slow) }
-            let day = app.descendants(matching: .any).matching(identifier: "usage-day-chosen").firstMatch, latest = day.label
-            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)).tap()
-            XCTAssertNotEqual(day.label, latest)
-            try shot("usage-chart" + after, sum)
-            choose(japanese ? "表示" : "Show", japanese ? "トークン" : "Tokens")
-            choose(japanese ? "グループ化" : "Group by", japanese ? "ボット" : "Bot")
-            choose(japanese ? "期間" : "Period", japanese ? "全期間" : "All time")
-            let own = app.descendants(matching: .any).matching(identifier: "usage-own").firstMatch
-            for _ in 0..<4 where !(own.exists && own.isHittable) { app.swipeUp() }
-            try shot("usage-bots" + after, own)
+        app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion", "-moss.phone.language", japanese ? "ja" : "en"] + (dark ? ["-dark"] : [])
+        app.launch()
+        try openUsage(app, japanese: japanese)
+        let after = japanese ? "-ja" : ""
+        try shot("usage" + after, app.descendants(matching: .any).matching(identifier: "usage-plan-unread-antigravity").firstMatch)
+        func choose(_ row: String, _ name: String) {
+            let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            // Up the list only as far as it takes: a pull at its top would close the sheet.
+            for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeDown(velocity: .slow) }
+            field.tap()
+            let choice = app.buttons[name].firstMatch
+            XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), name)
+            choice.tap()
         }
+        // An earlier day tapped.
+        let chart = app.descendants(matching: .any).matching(identifier: "usage-chart").firstMatch, sum = app.descendants(matching: .any).matching(identifier: "usage-sum").firstMatch
+        for _ in 0..<4 where !(sum.exists && sum.isHittable) { app.swipeUp(velocity: .slow) }
+        let day = app.descendants(matching: .any).matching(identifier: "usage-day-chosen").firstMatch, latest = day.label
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.5)).tap()
+        XCTAssertNotEqual(day.label, latest)
+        try shot("usage-chart" + after, sum)
+        choose(japanese ? "表示" : "Show", japanese ? "トークン" : "Tokens")
+        choose(japanese ? "グループ化" : "Group by", japanese ? "ボット" : "Bot")
+        choose(japanese ? "期間" : "Period", japanese ? "全期間" : "All time")
+        let own = app.descendants(matching: .any).matching(identifier: "usage-own").firstMatch
+        for _ in 0..<4 where !(own.exists && own.isHittable) { app.swipeUp() }
+        try shot("usage-bots" + after, own)
     }
 }

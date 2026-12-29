@@ -262,4 +262,14 @@ final class MessageBoxTests: XCTestCase {
         m.draft = "/"
         XCTAssertNil(m.box); XCTAssertTrue(m.commandRows.isEmpty); XCTAssertNil(m.hint)
     }
+
+    /// The message box makes its room by the place its foot is measured at: a rounding's difference isn't another place, or the page is laid out for ever.
+    func testAPlaceMeasuredAgainIsTakenOnlyWhenItMoved() {
+        var foot: CGFloat = 0
+        foot.moves(to: 874)
+        for place in [873.9999999999999, 874, 874.0000000000001] as [CGFloat] { foot.moves(to: place); XCTAssertEqual(foot.bitPattern, CGFloat(874).bitPattern) }
+        // A third of a point is one pixel: that is a move, there and back.
+        foot.moves(to: 874 - 1 / 3); XCTAssertEqual(foot, 874 - 1 / 3)
+        foot.moves(to: 874); XCTAssertEqual(foot, 874)
+    }
 }
