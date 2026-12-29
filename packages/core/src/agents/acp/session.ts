@@ -112,6 +112,8 @@ export class SilentConfig extends ContractError {
 
 export interface OpenOptions {
   opening?: SavedOpening;
+  /** Nobody waits for it any more: its program is ended. */
+  over?: AbortSignal;
   /** Discovery has no prompt or bridge. A load check names just the imported session. */
   listing?: OutsideSession[] | { load: string };
   importHistory?: OutsideHistory;
@@ -372,8 +374,9 @@ export class AcpAgentSession implements AgentSession {
       stopped?.resolve();
     };
     opening?.signal.addEventListener("abort", cancel, { once: true });
+    opts.over?.addEventListener("abort", cancel, { once: true });
     try {
-      if (opening?.signal.aborted) cancel();
+      if (opening?.signal.aborted || opts.over?.aborted) cancel();
       await s.#start(opts);
       return s;
     } catch (err) {
@@ -388,6 +391,7 @@ export class AcpAgentSession implements AgentSession {
       throw err;
     } finally {
       opening?.signal.removeEventListener("abort", cancel);
+      opts.over?.removeEventListener("abort", cancel);
       s.#opening = undefined;
     }
   }

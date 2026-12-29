@@ -63,8 +63,9 @@ export interface AgentDriverOptions {
   /** How long `warm`'s agent may wait for the first message. Default `WARM_IDLE_MS`. */
   warmIdleMs?: number;
   /** Starts the agent (or reattaches to it); called by the first turn, or before it by `warm` (`warm: true`: the session
-   *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). */
-  start(o?: { warm?: boolean }): Promise<AgentSession>;
+   *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). `over`: nobody
+   *  waits for it any more (the person's Stop, the session's end), so one that hangs is given up. */
+  start(o?: { warm?: boolean; over?: AbortSignal }): Promise<AgentSession>;
   /** Its waiting notes go to the agent with its next turn (`SessionDriver.keepsNotes`): a project's main agent. */
   keepsNotes?(): boolean;
   /** The prompt a turn's input becomes. */
@@ -192,6 +193,8 @@ export class AgentDriver implements SessionDriver {
   readonly #opts: AgentDriverOptions;
   #session: AgentSession | undefined;
   #starting: Promise<AgentSession> | undefined;
+  /** Gives up the start that runs. */
+  #startOver: AbortController | undefined;
   #origin: TurnOrigin | undefined;
   #signal: AbortSignal | undefined;
   #retriedStart = false;
@@ -312,7 +315,8 @@ export class AgentDriver implements SessionDriver {
     }
     // A start already running (a turn, or `warm`) is joined, never made twice.
     if (this.#starting) return this.#starting;
-    const starting: Promise<AgentSession> = this.#opts.start(warm ? { warm: true } : undefined).then(async (s) => {
+    const over = (this.#startOver = new AbortController());
+    const starting: Promise<AgentSession> = this.#opts.start({ ...(warm ? { warm: true } : {}), over: over.signal }).then(async (s) => {
       this.#session = s;
       this.#watchLate(s);
       try { this.#opts.started?.(s); } catch { /* a memory that can't be written never stops a session */ }
@@ -452,6 +456,8 @@ export class AgentDriver implements SessionDriver {
     this.#retriedStart = false;
     try { this.#opts.turnStarted?.(input, ctl.origin); } catch { /* an observer never stops a turn */ }
     let session: AgentSession;
+    const giveUp = () => this.#startOver?.abort();
+    ctl.signal.addEventListener("abort", giveUp, { once: true });
     try {
       // The agent that cannot be started is tried once more before the turn says so.
       // (Not one that was waited for to its limit: the person's next message tries that again.)
@@ -471,6 +477,8 @@ export class AgentDriver implements SessionDriver {
       const end = await this.#fail(err);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
+    } finally {
+      ctl.signal.removeEventListener("abort", giveUp);
     }
     if (this.#opts.beforeTurn) {
       try {
@@ -615,6 +623,7 @@ export class AgentDriver implements SessionDriver {
     this.#opts.stopChildren?.();
     this.#cancelIdle();
     this.#stopping = true;
+    this.#startOver?.abort();
     await this.#shutdown();
   }
 
@@ -624,6 +633,7 @@ export class AgentDriver implements SessionDriver {
     this.#cancelIdle();
     this.#stopping = true;
     this.#ended = true;
+    this.#startOver?.abort();
     this.#offLate?.();
     this.#offLate = undefined;
     if (this.#lettingGo) await this.#lettingGo;

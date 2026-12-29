@@ -442,6 +442,8 @@ export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
 interface Entry extends ReadState, Waits {
   pictureTask?: "user" | "bot" | "session" | "routine";
+  /** Aborted once nobody waits for the start that runs (`AgentDriverOptions.start`). */
+  startOver?: AbortSignal;
   /** What started its turn. */
   began?: TurnInput;
   /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
@@ -2039,6 +2041,7 @@ export class AgentManager {
         return () => this.#o.clock.clearTimeout(h);
       },
       start: async (o) => {
+        entry.startOver = o?.over;
         if (started) {
           // Started again after a turn failed: the old process's token went with it, so a fresh one; and the agent takes up its
           // session by its history if it has said anything, afresh if not (`#reattachOf`).
@@ -2653,7 +2656,8 @@ export class AgentManager {
         return await open();
       }
     } catch (err) {
-      if (opening?.signal.aborted) throw err;
+      // (Given up, not failed: its saved session is as good as it was.)
+      if (opening?.signal.aborted || e.startOver?.aborted === true) throw err;
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
       e.allRead = false;
@@ -2764,6 +2768,7 @@ export class AgentManager {
       fence: this.#fenceOf(e, opensAt(this.#levelOf(e), this.#o.opensOn?.())),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
       ...(e.daemon.cacheOf === undefined ? {} : { cacheOf: e.daemon.cacheOf }),
+      ...(e.backend instanceof AcpAgentBackend ? { over: AbortSignal.any([e.startOver, e.driver.currentSignal()].filter((x): x is AbortSignal => x !== undefined)) } : {}),
       begunAnew: () => {
         if (e.daemon.agentSessionId !== undefined && this.#reattachOf(e, e.daemon.agentSessionId) !== undefined) this.#owe(e);
       },
