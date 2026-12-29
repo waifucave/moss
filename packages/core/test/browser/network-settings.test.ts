@@ -198,6 +198,15 @@ describe("the browser's network settings", () => {
       await until("the proxy", () => app.told().some((c) => c.proxy.mode === "explicit"));
       write({ mode: "explicit", url: "http://someone:hunter2@proxy.test:3128" });
       await until("no proxy", () => app.told().at(-1)?.proxy.mode === "off");
+      // What can't be read, after one that can.
+      for (const unreadable of [{ mode: "explicit", url: 3128 }, { mode: "sideways" }, "http://proxy.test:3128"]) {
+        const before = app.told().length;
+        write(PROXY);
+        await until("the proxy again", () => app.told().length === before + 1);
+        write(unreadable);
+        await until("no proxy again", () => app.told().length === before + 2);
+        expect(app.told().slice(-2).map((c) => c.proxy.mode)).toEqual(["explicit", "off"]);
+      }
       await openTab(app, { kind: "session", session: "s_one" });
       expect(JSON.stringify(app.asked)).not.toContain("hunter2");
       let log = "";
