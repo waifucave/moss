@@ -164,7 +164,7 @@ export class BrowserHost {
     if (args.url !== undefined && !isBrowserUrlAllowed(args.url)) throw new Error(`the browser doesn't open ${args.url}`);
     // Locked down, its traffic through the network filter for its owner (R13), before the tab exists: `isBrowserTab`
     // holds from `web-contents-created` on, and no page loads before its proxy is set.
-    const proxy = temporary ? await this.network.publicPageProxy(temporary) : await this.network.proxyFor(this.policyOf(args.owner));
+    const proxy = temporary ? await this.network.publicPageProxy(temporary) : await this.network.proxyFor(this.policyOf(args.owner), botOf(args.owner));
     const session = await prepareTabSession(partition, proxy, temporary);
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     // The switch decides where a NEW tab starts, and never moves one (decision 93).
@@ -265,12 +265,14 @@ export class BrowserHost {
     this.proxy = proxy;
     const before = this.lanBots;
     this.lanBots = new Set(config.lanBots);
+    // Off is off at once, also for what a page holds open: a WebSocket or an event stream, which closing the session's connections leaves.
+    for (const bot of before) if (!this.lanBots.has(bot)) this.network.endLan(bot);
     const changed = new Map<string, TabOwner>();
     for (const tab of this.tabs.values()) {
       if (tab.closed || tab.owner.kind !== "bot") continue;
       if (before.has(tab.owner.bot) !== this.lanBots.has(tab.owner.bot)) changed.set(tab.partition, tab.owner);
     }
-    await Promise.all([...changed].map(async ([partition, owner]) => prepareTabSession(partition, await this.network.proxyFor(this.policyOf(owner)))));
+    await Promise.all([...changed].map(async ([partition, owner]) => prepareTabSession(partition, await this.network.proxyFor(this.policyOf(owner), botOf(owner)))));
   }
 
   /** The network filter's listener ports on 127.0.0.1, for lane C's fence (denied to fenced commands). */
@@ -523,6 +525,8 @@ export class BrowserHost {
 
 /** The processes that make this app's network connections: Chromium's network service, and the main process for an
  *  Electron whose network runs in it. */
+const botOf = (owner: TabOwner): string | undefined => (owner.kind === "bot" ? owner.bot : undefined);
+
 function networkProcesses(): number[] {
   const pids = app.getAppMetrics().filter((m) => m.type === "Utility" && /network/i.test(`${m.serviceName ?? ""} ${m.name ?? ""}`)).map((m) => m.pid);
   return pids.length > 0 ? pids : [process.pid];

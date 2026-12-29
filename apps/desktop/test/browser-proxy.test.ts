@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { join } from "node:path";
-import { BOT_POLICY, NetworkFilter, PERSON_POLICY, SESSION_POLICY } from "../src/main/browser/network";
+import { BOT_LAN_POLICY, BOT_POLICY, NetworkFilter, PERSON_POLICY, SESSION_POLICY } from "../src/main/browser/network";
 import {
   bypassMatches, checkProxySetting, parsePacResult, parseProxyEnv, parseProxyUrl, parseScutil, parseWindowsInternetSettings,
   proxyRoutes, readSystemProxy, type SystemProxy,
@@ -376,6 +376,29 @@ describe("the filter, chained to a proxy", () => {
     expect(await near.ask()).toBe(true);
     expect(await get(await filter.listenerFor(SESSION_POLICY, "http"), "example.test", 80, "/again")).toEqual({ status: 200, body: "echo /again" });
     expect([proxy.asked.length, other.asked]).toEqual([1, [`${PUBLIC}:80`]]);
+  });
+
+  test("a bot whose local network is switched off holds nothing open there any more and reaches nothing new; its public connections and another bot's stay", async () => {
+    const echo = await echoServer();
+    open.push({ close: () => new Promise((r) => echo.server.close(r)) });
+    let slow = Promise.withResolvers<void>();
+    slow.resolve();
+    const filter = new NetworkFilter({ lookup: async (h) => { await slow.promise; return [h === "nas.test" ? "192.168.1.9" : PUBLIC]; }, dial: () => connect(echo.port, "127.0.0.1") });
+    open.push(filter);
+    const [luna, fern] = [await filter.listenerFor(BOT_LAN_POLICY, "http", "luna"), await filter.listenerFor(BOT_LAN_POLICY, "http", "fern")];
+    const [lunas, ferns, far] = [await kept(luna, "nas.test", 80), await kept(fern, "nas.test", 80), await kept(luna, "example.test", 80)];
+    expect([await lunas.ask(), await ferns.ask(), await far.ask()]).toEqual([true, true, true]);
+    // One still asking for its name as the switch goes off.
+    slow = Promise.withResolvers<void>();
+    const late = get(luna, "nas.test", 80);
+    await new Promise((r) => setTimeout(r, 30));
+    filter.endLan("luna");
+    slow.resolve();
+    expect([await lunas.gone(), "refused" in (await late)]).toEqual([true, true]);
+    expect([await ferns.ask(), await far.ask()]).toEqual([true, true]);
+    expect([await get(luna, "nas.test", 80), await get(fern, "nas.test", 80, "/f"), await get(luna, "example.test", 80, "/l")]).toEqual([{ refused: 2 }, { status: 200, body: "echo /f" }, { status: 200, body: "echo /l" }]);
+    // On again.
+    expect(await get(await filter.listenerFor(BOT_LAN_POLICY, "http", "luna"), "nas.test", 80, "/on")).toEqual({ status: 200, body: "echo /on" });
   });
 
   test("a connection still being made when the setting changes is made the new way", async () => {

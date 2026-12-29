@@ -3,9 +3,10 @@
 // builds and runs it (CI only: it shows a window) and asserts on the result. Each step records ok/detail and never
 // throws past itself, so one failure doesn't hide the rest.
 import { app, BrowserWindow, clipboard, screen, session, webContents, type BaseWindow } from "electron";
-import { createServer } from "node:http";
-import { connect as netConnect, createServer as createNetServer } from "node:net";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect as netConnect, createServer as createNetServer, type Socket } from "node:net";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createSecureServer, type Http2ServerRequest, type Http2ServerResponse } from "node:http2";
 import { tmpdir } from "node:os";
@@ -118,11 +119,34 @@ async function main(): Promise<void> {
     setTimeout(() => res.end("paid"), 2_000);
     return true;
   };
+  // What a page holds open with a device: a WebSocket (`/socket?<name>`) and an event stream (`/events?<name>`). Each says something ten times a second.
+  const held = new Map<string, { said: number; heard: number; open: boolean }>();
+  const hold = (url: string | undefined): { said: number; heard: number; open: boolean } => {
+    const h = { said: 0, heard: 0, open: true };
+    held.set((url ?? "").split("?")[1] ?? "", h);
+    return h;
+  };
+  const events = (req: IncomingMessage, res: ServerResponse): boolean => {
+    if (!req.url?.startsWith("/events")) return false;
+    const h = hold(req.url);
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    const every = setInterval(() => { h.said++; res.write(`data: ${h.said}\n\n`); }, 100);
+    res.on("close", () => { h.open = false; clearInterval(every); });
+    return true;
+  };
   const server = createServer((req, res) => {
-    if (paid(req, res)) return;
+    if (paid(req, res) || events(req, res)) return;
     const body = req.url?.startsWith("/popup") ? POPUP : req.url?.startsWith("/still") ? STILL : PAGE;
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(body);
+  });
+  server.on("upgrade", (req: IncomingMessage, socket: Socket) => {
+    const h = hold(req.url);
+    socket.on("error", () => undefined);
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64")}\r\n\r\n`);
+    const every = setInterval(() => { h.said++; socket.write(Buffer.from([0x81, 2, 0x68, 0x69])); }, 100);
+    socket.on("data", () => { h.heard++; });
+    socket.on("close", () => { h.open = false; clearInterval(every); });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
@@ -621,6 +645,37 @@ async function main(): Promise<void> {
     direct.length = 0;
     return { ok, detail: { there, over, after, wentDirect, askedMore: asked.length - askedBefore, kept } };
   });
+
+  /** Has the page hold one of the two open under `name`, counting what it hears, and saying something itself ten times a second where it can. */
+  const HOLDS = {
+    "a WebSocket": (at: string, name: string) => `(() => { const h = window.${name} = { got: 0, over: false }, s = new WebSocket("ws://${at}/socket?${name}"); s.onmessage = () => { h.got++; }; s.onclose = () => { h.over = true; }; setInterval(() => { if (s.readyState === 1) s.send("hi"); }, 100); return 0; })()`,
+    "an event stream": (at: string, name: string) => `(() => { const h = window.${name} = { got: 0, over: false }, s = new EventSource("http://${at}/events?${name}"); s.onmessage = () => { h.got++; }; s.onerror = () => { h.over = true; }; return 0; })()`,
+  };
+  const got = async (id: string, name: string) => JSON.parse(String(await evalIn(proxied, id, `JSON.stringify(window.${name})`))) as { got: number; over: boolean };
+  for (const [kind, holds] of Object.entries(HOLDS)) {
+    await step(`${kind} a bot's page holds with a device on the local network ends as the bot's local network is switched off; another bot's, still on, goes on`, async () => {
+      if (gamma === undefined) return { ok: false, detail: "no tab" };
+      const explicit = { mode: "explicit" as const, url: `http://127.0.0.1:${proxyPort}` };
+      await proxied.configure({ proxy: explicit, lanBots: ["gamma", "delta"] });
+      const delta = await proxied.open({ id: `tab_p_delta_${kind === "a WebSocket" ? "w" : "e"}`, owner: { kind: "bot", bot: "delta" }, place: "headless" });
+      const there = [await go(gamma.id, `http://nas.test:${port}/page?hold`, 20_000), await go(delta.id, `http://nas.test:${port}/page?hold`, 20_000)];
+      const [mine, other] = kind === "a WebSocket" ? ["ws_gamma", "ws_delta"] : ["es_gamma", "es_delta"];
+      await evalIn(proxied, gamma.id, holds(`nas.test:${port}`, mine!));
+      await evalIn(proxied, delta.id, holds(`nas.test:${port}`, other!));
+      const heard = await until(async () => ((await got(gamma!.id, mine!)).got > 2 && (await got(delta.id, other!)).got > 2) || undefined);
+      const connected = held.get(mine!)!;
+      await proxied.configure({ proxy: explicit, lanBots: ["delta"] });
+      await sleep(200);
+      const at = { ...connected }, page = await got(gamma.id, mine!), others = await got(delta.id, other!);
+      await sleep(1_000);
+      const later = { ...connected }, pageLater = await got(gamma.id, mine!), othersLater = await got(delta.id, other!);
+      const again = held.get(mine!) !== connected;
+      await proxied.command(delta.id, { kind: "close" });
+      await proxied.configure({ proxy: explicit, lanBots: ["gamma"] });
+      const ended = !at.open && later.said === at.said && later.heard === at.heard && page.over && pageLater.got === page.got && !again;
+      return { ok: there.every(Boolean) && heard === true && ended && othersLater.got > others.got && !othersLater.over, detail: { there, heard, at, later, page, pageLater, again, others, othersLater } };
+    });
+  }
 
   // A person's order, sent once: the connection it goes over is one the page used before, as a page's is. Over plain http and over HTTP/2.
   const secure = secureServer((req, res) => { if (!paid(req, res)) { res.setHeader("content-type", "text/html"); res.end(PAGE); } });

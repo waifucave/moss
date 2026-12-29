@@ -273,6 +273,9 @@ function failureWord(code: string | undefined): string {
   }
 }
 
+/** Whose connections a listener serves: what they may reach, asked at each, and those open now to an address that isn't public. */
+interface Reach { policy(): AddressPolicy; local: Set<Socket> }
+
 /** The filtering proxies: SOCKS5 listeners on loopback, three per policy (one per kind of URL), each its own port. */
 export class NetworkFilter {
   private pageBlocks: readonly string[] = [];
@@ -295,6 +298,8 @@ export class NetworkFilter {
   /** The open connections whose way the proxy setting decides (those to public addresses), and those of them made on the routes of before. */
   private readonly routed = new Set<Socket>();
   private readonly old = new Set<Socket>();
+  /** The bots let on the local network, each with listeners of its own: one switched off ends what it holds there, and no other's. */
+  private readonly lan = new Map<string, Reach & { on: boolean }>();
   private closed = false;
   /** Why the last connections didn't come about, by "host:port": Chromium hears only that its proxy couldn't connect. */
   private readonly failures = new Map<string, string>();
@@ -345,19 +350,38 @@ export class NetworkFilter {
   /** The proxy rules for a policy, as Chromium spells them (a session's `proxyRules`, the headless shell's
    *  `--proxy-server`): `http=socks5://127.0.0.1:<a>;https=socks5://127.0.0.1:<b>;socks=socks5://127.0.0.1:<c>`. The
    *  `socks=` entry is the fallback for every other scheme (WebSockets included), so nothing goes direct. Stable for
-   *  the filter's life: the setting changes the routes behind them, not the rules. */
-  async proxyFor(policy: AddressPolicy): Promise<string> {
-    const [http, https, other] = await Promise.all(URL_KINDS.map((k) => this.listenerFor(policy, k)));
+   *  the filter's life: the setting changes the routes behind them, not the rules. `bot`: a bot let on the local network, until `endLan`. */
+  async proxyFor(policy: AddressPolicy, bot?: string): Promise<string> {
+    const [http, https, other] = await Promise.all(URL_KINDS.map((k) => this.listenerFor(policy, k, bot)));
     return `http=${http};https=${https};socks=${other}`;
   }
 
-  /** One listener, `socks5://127.0.0.1:<port>`: for a policy and a kind of URL. */
-  async listenerFor(policy: AddressPolicy, scheme: UrlKind): Promise<string> {
+  /** A bot is let on the local network no more: what its pages hold open there ends now, and its listeners reach only what any bot's do. */
+  endLan(bot: string): void {
+    const reach = this.lan.get(bot);
+    if (reach === undefined) return;
+    reach.on = false;
+    for (const client of [...reach.local]) client.destroy();
+  }
+
+  /** One listener, `socks5://127.0.0.1:<port>`: for a policy and a kind of URL, and a bot let on the local network its own. */
+  async listenerFor(policy: AddressPolicy, scheme: UrlKind, bot?: string): Promise<string> {
     if (this.closed) throw new Error("the browser's network filter is closed");
-    const key = policy.publicPage ? `page:${scheme}` : `${+policy.loopback}${+policy.privateNetworks}${+policy.linkLocal}:${scheme}`;
+    let reach: Reach = { policy: () => policy, local: new Set() };
+    let key = policy.publicPage ? `page:${scheme}` : `${+policy.loopback}${+policy.privateNetworks}${+policy.linkLocal}:${scheme}`;
+    if (bot !== undefined && policy.privateNetworks) {
+      let own = this.lan.get(bot);
+      if (own === undefined) {
+        const made: Reach & { on: boolean } = { on: true, local: new Set(), policy: () => (made.on ? policy : BOT_POLICY) };
+        this.lan.set(bot, own = made);
+      }
+      own.on = true;
+      reach = own;
+      key += `:${bot}`;
+    }
     let listener = this.listeners.get(key);
     if (listener === undefined) {
-      listener = this.listen(policy, scheme);
+      listener = this.listen(reach, scheme);
       this.listeners.set(key, listener);
       listener.catch(() => this.listeners.delete(key));
     }
@@ -419,8 +443,8 @@ export class NetworkFilter {
     return { found, ips: allowed.filter((ip) => !(classifyAddress(ip) === "loopback" && this.ports.has(port))) };
   }
 
-  private listen(policy: AddressPolicy, scheme: UrlKind): Promise<{ server: Server; port: number }> {
-    const server = createServer((socket) => this.serve(socket, policy, scheme));
+  private listen(reach: Reach, scheme: UrlKind): Promise<{ server: Server; port: number }> {
+    const server = createServer((socket) => this.serve(socket, reach, scheme));
     return new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
@@ -432,7 +456,7 @@ export class NetworkFilter {
     });
   }
 
-  private serve(client: Socket, policy: AddressPolicy, scheme: UrlKind): void {
+  private serve(client: Socket, reach: Reach, scheme: UrlKind): void {
     this.sockets.add(client);
     client.on("error", () => undefined);
     client.on("close", () => this.sockets.delete(client));
@@ -467,7 +491,7 @@ export class NetworkFilter {
         client.removeListener("data", onData);
         client.pause();
         const rest = buf.subarray(parsed.used);
-        void this.join(client, parsed.host, parsed.port, rest, policy, scheme);
+        void this.join(client, parsed.host, parsed.port, rest, reach, scheme);
       }
     };
     const accept = this.opts.acceptPeer;
@@ -492,8 +516,8 @@ export class NetworkFilter {
     );
   }
 
-  private async join(client: Socket, host: string, port: number, rest: Buffer, policy: AddressPolicy, scheme: UrlKind): Promise<void> {
-    const { found, ips } = await this.targets(host, port, policy);
+  private async join(client: Socket, host: string, port: number, rest: Buffer, reach: Reach, scheme: UrlKind): Promise<void> {
+    const { found, ips } = await this.targets(host, port, reach.policy());
     if (ips.length === 0) {
       // A name that doesn't resolve is unreachable; one whose every address is refused is not allowed.
       this.noteFailure(host, port, found ? "ERR_BLOCKED_BY_CLIENT" : "ERR_NAME_NOT_RESOLVED");
@@ -515,7 +539,7 @@ export class NetworkFilter {
         this.opts.log?.(`browser proxy: no route (${e instanceof Error ? e.message : String(e)})`);
         return [] as Upstream[];
       });
-      if (round !== this.round) return this.join(client, host, port, rest, policy, scheme);
+      if (round !== this.round) return this.join(client, host, port, rest, reach, scheme);
     }
     const localAttempt = local.length > 0 ? [{ route: { kind: "direct" } as Upstream, ips: local }] : [];
     const outerAttempts = outer.length > 0 ? routes.map((route) => ({ route, ips: outer })) : [];
@@ -528,21 +552,31 @@ export class NetworkFilter {
       // next. Through a proxy, one address at a time.
       for (const ip of route.kind === "direct" ? [group] : group.map((one) => [one])) {
         if (client.destroyed) return;
+        const isLocal = classifyAddress(ip[0]!) !== "public";
+        if (isLocal) {
+          // The bot's local network may have been switched off since its addresses were checked, and may be until it ends.
+          if (!ip.every((one) => addressAllowed(one, reach.policy()))) continue;
+          reach.local.add(client);
+          client.once("close", () => reach.local.delete(client));
+        }
         const attempt = route.kind === "direct" ? this.race(ip, port) : this.viaProxy(route, ip[0]!, port);
-        const upstream = await (classifyAddress(ip[0]!) === "public" ? this.unlessMoved(attempt) : attempt).catch((e: NodeJS.ErrnoException) => {
+        const upstream = await (isLocal ? attempt : this.unlessMoved(attempt)).catch((e: NodeJS.ErrnoException) => {
           lastError = e;
           return undefined;
         });
-        if (upstream === "moved") return this.join(client, host, port, rest, policy, scheme);
-        if (upstream === undefined) continue;
+        if (upstream === "moved") return this.join(client, host, port, rest, reach, scheme);
+        if (upstream === undefined) {
+          reach.local.delete(client);
+          continue;
+        }
         if (client.destroyed) {
           upstream.destroy();
           return;
         }
-        if (classifyAddress(ip[0]!) === "public") {
+        if (!isLocal) {
           if (round !== this.round) {
             upstream.destroy();
-            return this.join(client, host, port, rest, policy, scheme);
+            return this.join(client, host, port, rest, reach, scheme);
           }
           this.routed.add(client);
           client.on("close", () => { this.routed.delete(client); this.old.delete(client); });
