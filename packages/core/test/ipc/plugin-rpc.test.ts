@@ -79,7 +79,7 @@ describe("plugin.* RPCs (WS-21, Contract B)", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
 
-  async function boot(opts: { withSupervisor?: boolean; withHookRegistry?: boolean; approve?: boolean; onTitle?: (title: string) => void } = {}) {
+  async function boot(opts: { withSupervisor?: boolean; withHookRegistry?: boolean; approve?: boolean; onTitle?: (title: string) => void; onSource?: (source: string) => void } = {}) {
     const home = mkdtempSync(join(tmpdir(), "moss-plugin-rpc-"));
     writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.4" } }));
     const store = new SessionStore(home);
@@ -101,6 +101,7 @@ describe("plugin.* RPCs (WS-21, Contract B)", () => {
     const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossHome: home, registry, supervisor, hooks,
       pluginApprovals: { request: async (req) => {
         expect(req.kind).toBe("plugin-ok");
+        if (req.fields.source?.type === "text") opts.onSource?.(req.fields.source.text);
         if (req.fields.title?.type === "text") opts.onTitle?.(req.fields.title.text);
         return { by: "card", allowed: opts.approve ?? true };
       } },
@@ -112,14 +113,15 @@ describe("plugin.* RPCs (WS-21, Contract B)", () => {
   }
 
   test("declining the Claude plugin card leaves the installed list empty", async () => {
-    const titles: string[] = [];
-    const { c, home } = await boot({ approve: false, onTitle: title => titles.push(title) });
+    const titles: string[] = [], sources: string[] = [];
+    const { c, home } = await boot({ approve: false, onSource: s => sources.push(s), onTitle: title => titles.push(title) });
     mkdirSync(join(home, "settings"), { recursive: true });
     writeFileSync(join(home, "settings", "ui.json"), JSON.stringify({ language: "ja", picks: [], lists: [] }));
     const source = mkdtempSync(join(tmpdir(), "moss-plugin-mkt-"));
     writeMarketplace(source);
     await c.request(METHODS.pluginMarketplaceAdd, { source });
     expect((await c.request(METHODS.pluginInstall, { spec: "p@m", scope: "user" })).error?.code).toBe(ERR.UNAUTHORIZED);
+    expect(sources).toEqual([source]);
     expect(titles).toEqual(["プラグインをインストールして有効にしますか？"]);
     expect((await c.request(METHODS.pluginList, {})).result.plugins).toEqual([]);
     c.close();

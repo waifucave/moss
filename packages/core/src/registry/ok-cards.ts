@@ -18,9 +18,16 @@ export const CARD_LINES_MAX = 200;
 
 /** A Claude marketplace entry has no MOSS registry id or children. Show the exact
  *  spec and scope, and keep the separate consent for background programs. */
-export function claudeInstallCard(spec: string, scope: "local" | "project" | "user", cwd?: string,
+export function claudeInstallCard(spec: string, source: string, scope: "local" | "project" | "user", cwd?: string,
   language = Intl.DateTimeFormat().resolvedOptions().locale): MossApprovalRequest {
   const ja = language.startsWith("ja");
+  // A repository address can include credentials or signed query parameters.
+  let origin = source;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source)) {
+    const url = new URL(source);
+    url.username = url.password = url.search = url.hash = "";
+    origin = url.href;
+  }
   const title = ja ? "プラグインをインストールして有効にしますか？" : "Install and turn on a plugin?";
   const where = scope === "user" ? (ja ? "すべてのフォルダ" : "All folders")
     : scope === "local" ? (ja ? "このフォルダ（自分のみ）" : "This folder, just for you")
@@ -30,8 +37,9 @@ export function claudeInstallCard(spec: string, scope: "local" | "project" | "us
   return {
     kind: "plugin-ok", origin: "user", effect: "other", computers: [],
     options: ja ? verbs("インストール", "キャンセル") : verbs("Install", "Cancel"),
-    words: { title, does: ja ? "Claude 形式のプラグインを有効にする" : "turn on a Claude-format plugin", acts: ["what"] },
+    words: { title, does: ja ? "Claude 形式のプラグインを有効にする" : "turn on a Claude-format plugin", acts: ["source", "what"], labels: { source: ja ? "提供元" : "Marketplace source" } },
     fields: {
+      source: { type: "text", text: origin },
       title: { type: "text", text: title },
       what: { type: "list", items: cardLines([spec, where, ...(scope !== "user" && cwd ? [cwd] : []), reach]) },
     },

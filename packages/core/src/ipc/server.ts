@@ -3571,13 +3571,18 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         const p = parseParams(PluginInstallParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "plugin.install is not available on this server (no mossHome configured)");
         const language = await uiLanguage(opts.mossHome);
-        const decision = await opts.pluginApprovals?.request(claudeInstallCard(p.spec, p.scope, p.cwd, language));
+        const options = pluginManagerOptionsFor(opts.mossHome, p.cwd);
+        const marketplace = p.spec.slice(p.spec.lastIndexOf("@") + 1);
+        const source = (await listMarketplaces(options)).find(m => m.name === marketplace)?.source;
+        if (!source) throw new RpcFailure(ERR.INVALID_PARAMS, language.startsWith("ja")
+          ? "マーケットプレイスが見つかりません。" : "Marketplace not found.");
+        const decision = await opts.pluginApprovals?.request(claudeInstallCard(p.spec, source, p.scope, p.cwd, language));
         if (decision?.by !== "card" || !decision.allowed) {
           throw new RpcFailure(ERR.UNAUTHORIZED, language.startsWith("ja")
             ? "インストールは承認されませんでした。" : "Installation was not approved.");
         }
         try {
-          const plugin = await installPlugin(pluginManagerOptionsFor(opts.mossHome, p.cwd), p.spec, p.scope);
+          const plugin = await installPlugin(options, p.spec, p.scope);
           invalidateLivePluginsCache();
           return { ok: true, plugin };
         } catch (err) {
