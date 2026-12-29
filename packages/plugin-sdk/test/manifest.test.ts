@@ -97,6 +97,20 @@ describe("the envelope", () => {
     expect(has(s({ type: "secret", hidden: true }), "setting_hidden_secret", "plugin")).toBe(true);
     expect(has(s({ type: "boolean", default: "yes" }), "setting_default", "plugin")).toBe(true);
   });
+
+  test("a bot's settings: what depends on another names one of the bot's, a switch only the person turns on is a switch, a portrait names what it is of", () => {
+    const codes = (settings: Record<string, unknown>, ui: unknown[] = []) => { const r = validateManifest({ ...min(), settings, contributes: { ui } }); return r.issues.map((f) => f.code).filter((c) => /^(setting_|ui_any)/.test(c)); };
+    const figure = { type: "string", title: "Figure", scope: "bot", default: "" };
+    const picture = { type: "string", title: "Picture", scope: "bot", hidden: true, about: "portrait", dependsOn: "figure" };
+    expect(codes({ figure, picture, shows: { type: "boolean", title: "On", scope: "bot-device", userOnly: true, dependsOn: "figure" } })).toEqual([]);
+    expect(codes({ figure, a: { type: "boolean", title: "A", dependsOn: "figure" } })).toEqual(["setting_depends_on"]);
+    expect(codes({ figure, a: { type: "boolean", title: "A", scope: "bot", dependsOn: "nothing" } })).toEqual(["setting_depends_on"]);
+    expect(codes({ a: { type: "string", title: "A", userOnly: true } })).toEqual(["setting_user_only"]);
+    expect(codes({ figure, picture: { ...picture, hidden: false } })).toEqual(["setting_portrait"]);
+    expect(codes({ a: { type: "string", title: "A", about: "look" } })).toEqual(["setting_about"]);
+    const on = { type: "boolean", title: "On", scope: "device" };
+    expect(codes({ on }, [{ spot: "panel", key: "p", title: "P", web: { url: "https://luna.example.com/", partition: "main" }, when: { anySetting: ["on"] } }])).toEqual(["ui_any_setting"]);
+  });
 });
 
 describe("code, engines and platforms", () => {

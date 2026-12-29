@@ -589,8 +589,8 @@ public struct RoutineListing: Decodable, Sendable {
     /// The line under the list, when an environment is away.
     static func words(_ away: [String]) -> String? {
         guard !away.isEmpty else { return nil }
-        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(Locale(identifier: "en")))
-        return away.count == 1 ? "\(names) is off. Its routines aren't shown here." : "\(names) are off. Their routines aren't shown here."
+        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(PhoneWords.current.language == "ja" ? PhoneWords.current.locale : Locale(identifier: "en")))
+        return away.count == 1 ? phoneText("{0} is off. Its routines aren't shown here.", names) : phoneText("{0} are off. Their routines aren't shown here.", names)
     }
 }
 

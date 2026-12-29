@@ -133,9 +133,10 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `choices`, for a `string` whose choices aren't fixed: a handler in the host half's `ui` table, asked each time somebody chooses. It
   answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: `off` says why one can't be chosen now, `needsKey` names the
   plugin whose key it waits for, and `now` marks what holds while nothing is chosen.
-- `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
-- `about: "look"` (scope `bot`): a value about how the bot looks; MOSS shows it on the bot's look page, beside its face. `about: "portrait"` (a `hidden` string): the bot's picture, a square WebP or PNG as a `data:` URL of at most 16,384 characters, shown in a circle wherever the bot is small.
-- For a `bot` setting: `here: true` keeps it on this environment alone; `needs: "<key>"` shows and counts it only while that one holds something else than its default (a `hidden` one is forgotten when that one changes); `byHand: true` (a `boolean`) lets only the person switch it on; `turnsOn: "<key>"` switches that one on with the person's first pick of this one.
+- `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot, synced), `bot-device` (one value per bot on each environment, never synced).
+- `about: "look"` (scope `bot`): a value about how the bot looks; MOSS shows it on the bot's look page, beside its face. `about: "portrait"` (a `hidden` string of scope `bot`): the bot's picture, shown in a circle wherever the bot is small. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break, and a square WebP or PNG as a `data:` URL of at most 16,384 characters.
+- `dependsOn: "<key>"` (a bot's value): shown, and counted, only while that other setting of the bot differs from its default.
+- `userOnly: true` (a `boolean`): only the person can switch it on, in MOSS on that environment. With `dependsOn`, their first pick of that setting there switches it on.
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.

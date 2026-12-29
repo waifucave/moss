@@ -747,6 +747,9 @@ const SETTING_KEY_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 /** A field's kind from the plugin's manifest as the registry holds it (`plugin.get` on the app's connection), never
  *  from the page. */
 /** A setting's field as the plugin's manifest has it (main reads it from the core's record, never from the page). */
+/** Whether a field has one value per bot. */
+const botsOwn = (f: { scope?: unknown } | undefined): boolean => f?.scope === "bot" || f?.scope === "bot-device";
+
 interface PageSettingField {
   type?: unknown;
   options?: unknown;
@@ -766,7 +769,7 @@ async function settingField(r: TreeRoute, id: string, key: string): Promise<Page
  *  bounds, true or false for a switch, one of an enum's choices, `#rrggbb` for a color; null puts the default back.
  *  The core checks again (`checkSettingValue`); main refuses first so a wrong value never reaches a card. */
 export function pageSettingWhy(key: string, field: PageSettingField, value: unknown, forBot = false): string | undefined {
-  if (field.scope === "bot" && !forBot) return `${key} has one value per bot: it is set in that bot's settings`;
+  if (botsOwn(field) && !forBot) return `${key} has one value per bot: it is set in that bot's settings`;
   if (value === null) return undefined;
   switch (field.type) {
     case "string":
@@ -1105,7 +1108,7 @@ async function editorSetting(r: TreeRoute, part: string): Promise<unknown> {
   }
   // The bot is named to the core only for a setting kept per bot.
   const { bot: _named, ...rest } = shaped.params as { bot?: unknown };
-  return r.request("plugin.settings.set", field?.scope === "bot" ? { ...rest, bot } : rest);
+  return r.request("plugin.settings.set", botsOwn(field) ? { ...rest, bot } : rest);
 }
 
 /** `ui.secret`: the app's own key dialog for one plugin's secret setting (`{id, key}`) or `api-key` sign-in

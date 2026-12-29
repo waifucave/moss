@@ -30,7 +30,7 @@ async function start() {
   await Promise.all([...new Map(all.map((p) => [p.plugin, p])).values()].map(async (p) => {
     try { loaded.set(p.plugin, await import(p.module) as Record<string, ComponentType>); } catch (e) { if (p.plugin === head.plugin) throw e; }
   }));
-  const Head = loaded.get(head.plugin)![head.component] as ComponentType<{ bot: string; stands: (on: boolean) => void }> | undefined;
+  const Head = loaded.get(head.plugin)![head.component] as ComponentType<{ bot: string; stands: (on: boolean) => void; still?: boolean }> | undefined;
   if (Head === undefined) throw new Error("no such part");
   const parts: FigurePart[] = info.parts.filter((p) => loaded.get(p.plugin)?.[p.component] !== undefined);
   const mount = info.id;
@@ -63,7 +63,7 @@ async function start() {
   };
   configureLayer({
     bridge,
-    modules: Object.fromEntries([...loaded].map(([id, m]) => [id, id === head.plugin ? { ...m, [head.component]: () => <Head bot={info.bot} stands={says} /> } : m])),
+    modules: Object.fromEntries([...loaded].map(([id, m]) => [id, id === head.plugin ? { ...m, [head.component]: () => <Head bot={info.bot} stands={says} {...(info.still === true ? { still: true } : {})} /> } : m])),
   });
   port.event((pluginId, method, params) => receive({ type: "api-event", pluginId, method, params }));
   scheme.addEventListener("change", () => receive({ type: "tokens", tokens: Object.fromEntries([...owners.keys()].map((m) => [m, tokens()])) }));

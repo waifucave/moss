@@ -44,8 +44,7 @@
       "choices": "figureChoices",
       "default": "none",
       "scope": "bot",
-      "about": "look",
-      "turnsOn": "botOnScreen"
+      "about": "look"
     },
     "botTopSize": {
       "type": "enum",
@@ -58,28 +57,26 @@
       "default": "small",
       "scope": "bot",
       "about": "look",
-      "needs": "botFigure"
+      "dependsOn": "botFigure"
     },
     "botOnScreen": {
       "type": "boolean",
       "title": { "en": "On the screen", "ja": "画面上に表示" },
       "description": { "en": "On this environment's screen, where you drag it, also with MOSS's windows closed. Right-click it for its size and its chat, or to hide it. Not on Linux with Wayland.", "ja": "この環境の画面の、ドラッグした場所に表示します。MOSSのウィンドウを閉じても残ります。右クリックでサイズ変更、チャットの表示、非表示ができます。WaylandのLinuxでは使えません。" },
       "default": false,
-      "scope": "bot",
+      "scope": "bot-device",
       "about": "look",
-      "here": true,
-      "needs": "botFigure",
-      "byHand": true
+      "dependsOn": "botFigure",
+      "userOnly": true
     },
     "botStays": {
       "type": "boolean",
       "title": { "en": "Always this bot's", "ja": "常にこのボットを表示" },
       "description": { "en": "One character stands on the screen at a time: that of the bot last at work or in talk. On, this one stays.", "ja": "画面上のキャラクターは1体で、最後に作業や会話をしたボットのものです。オンにすると、このボットのものを表示し続けます。" },
       "default": false,
-      "scope": "bot",
+      "scope": "bot-device",
       "about": "look",
-      "here": true,
-      "needs": "botOnScreen"
+      "dependsOn": "botOnScreen"
     },
     "botPortrait": {
       "type": "string",
@@ -88,26 +85,21 @@
       "scope": "bot",
       "hidden": true,
       "about": "portrait",
-      "here": true,
-      "needs": "botFigure"
+      "dependsOn": "botFigure"
     },
     "botFigureFailed": {
       "type": "string",
       "title": "Why it can't be shown",
       "default": "",
-      "scope": "bot",
-      "hidden": true,
-      "here": true,
-      "needs": "botFigure"
+      "scope": "bot-device",
+      "hidden": true
     },
-    "botPortraitOf": {
+    "botPortraitSeen": {
       "type": "string",
-      "title": "Portrait of",
+      "title": "The files its portrait stands for here",
       "default": "",
-      "scope": "bot",
-      "hidden": true,
-      "here": true,
-      "needs": "botFigure"
+      "scope": "bot-device",
+      "hidden": true
     },
     "overFullScreen": {
       "type": "boolean",

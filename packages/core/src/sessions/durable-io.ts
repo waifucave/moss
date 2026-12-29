@@ -49,3 +49,13 @@ export function syncDir(path: string): void {
     closeSync(fd);
   }
 }
+
+/** Writes all of `length` bytes through `write`, which takes them from `at` on and says how many it took: one call may take a part
+ *  (a disk nearly full), and one that takes nothing ends the save with an error rather than being asked for ever. */
+export function writeAll(length: number, write: (at: number) => number): void {
+  for (let at = 0; at < length;) {
+    const taken = write(at);
+    if (!(taken > 0)) throw Object.assign(new Error("a write to the disk took nothing"), { code: "ENOSPC" });
+    at += taken;
+  }
+}

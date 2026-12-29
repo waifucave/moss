@@ -269,6 +269,9 @@ private struct BotInstructionsForm: View {
                         .disabled(model.saving)
                 } else if model.note == nil {
                     DaybreakConnecting(loading: phoneText("Reading the instructions"), compact: true, retry: { await model.load() })
+                } else {
+                    // What the line under it asks for.
+                    Button("Try again") { Task { await model.load() } }.accessibilityIdentifier("bot-instructions-again")
                 }
                 if model.saved != nil {
                     Button("Save instructions") { Task { await model.save() } }.disabled(!model.changed || model.saving)

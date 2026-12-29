@@ -39,6 +39,23 @@ export class Editors {
     return partsOf(object, id).some((p) => this.byMesh.get(p.mesh)?.dirty === true);
   }
 
+  /** Whether any mesh of the scene has edits not yet saved: they live in this panel alone. */
+  get unsaved(): boolean {
+    return [...this.byMesh.values()].some((e) => e.dirty);
+  }
+
+  /** Lets go of the editors whose mesh is no longer under `root` (its node was removed, or shows another file). */
+  keepUnder(root: Object3D): void {
+    for (const [mesh, e] of [...this.byMesh]) {
+      let at: Object3D | null = mesh;
+      while (at !== null && at !== root) at = at.parent;
+      if (at === root) continue;
+      if (this.activeEditor === e) this.activeEditor = undefined;
+      e.dispose();
+      this.byMesh.delete(mesh);
+    }
+  }
+
   markSaved(object: Object3D, id: string): void {
     for (const p of partsOf(object, id)) this.byMesh.get(p.mesh)?.markSaved();
   }
@@ -94,6 +111,7 @@ export class Editors {
       e.dispose();
       this.byMesh.delete(p.mesh);
     }
+    this.hooks.state?.();
   }
 
   deactivateAll(): void {

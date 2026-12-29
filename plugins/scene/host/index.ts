@@ -123,7 +123,8 @@ export async function exportScene(args: unknown): Promise<Uint8Array> {
   let held: Uint8Array | undefined;
   const r = await running().export(scope, a.format, `scene.${a.format}`, undefined, { write: async (_path, data) => { held = data; } });
   if (r === undefined) throw new Error(NO_PANEL_EXPORT);
-  if (!r.ok) throw new Error(`The panel couldn't write it: ${r.error}.`);
+  // A sentence of the panel's own is said as it is.
+  if (!r.ok) throw new Error(/[.。!?]$/.test(r.error) ? r.error : `The panel couldn't write it: ${r.error}.`);
   if (held === undefined) throw new Error("the panel sent no file");
   return held;
 }

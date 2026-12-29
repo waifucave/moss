@@ -37,10 +37,10 @@ describe("moss.json (spec §5.9, format 1)", () => {
     expect(Object.keys(ui[4]!.declares ?? {}).sort()).toEqual(["moss.character.figure", "moss.character.formats", "moss.character.packs"]);
     // What plugs in is named on its card, in this plugin's words: a renderer, a pack, a controller.
     expect(ui[0]!.declares!["moss.character.renderer"]!.fills?.ok).toMatch(/model files/);
-    expect(ui[3]!.declares!["moss.character.packs"]!.fills?.ok).toMatch(/picker/);
-    expect(ui[3]!.declares!["moss.character.figure"]!.fills?.ok).toMatch(/moves the figure/);
+    expect(ui[4]!.declares!["moss.character.packs"]!.fills?.ok).toMatch(/picker/);
+    expect(ui[4]!.declares!["moss.character.figure"]!.fills?.ok).toMatch(/moves the figure/);
     // A pack's model files come along with its entry, by the declared kinds.
-    expect(ui[3]!.declares!["moss.character.packs"]!.files).toMatchObject({ file: { kinds: expect.any(Array) } });
+    expect(ui[4]!.declares!["moss.character.packs"]!.files).toMatchObject({ file: { kinds: expect.any(Array) } });
   });
 
   test("it holds no retired capability; it reads the activity feed of sessions and of bots, floats over the screen (`overlay`) with a line in the tray that calls it back (`tray`), opens a bot's chat from its menu (`shell.control`), and reads the files the person picks for their own models (`files`)", () => {
@@ -49,10 +49,11 @@ describe("moss.json (spec §5.9, format 1)", () => {
   });
 
   test("a bot is given a character on its look page; its window on the screen never takes the keyboard, is the person's to move, and is there only while something may stand on it", () => {
-    for (const key of ["botFigure", "botOnScreen", "botStays"]) expect(manifest.settings[key]).toMatchObject({ scope: "bot", about: "look", title: { en: expect.any(String), ja: expect.any(String) }, description: { en: expect.any(String), ja: expect.any(String) } });
+    for (const key of ["botFigure", "botOnScreen", "botStays"]) expect(manifest.settings[key]).toMatchObject({ about: "look", title: { en: expect.any(String), ja: expect.any(String) }, description: { en: expect.any(String), ja: expect.any(String) } });
     expect(manifest.settings.botFigure).toMatchObject({ default: "none", choices: "figureChoices" });
     // On the screen is this environment's own word, and the person's: a pick by hand switches it on, nothing else does.
-    expect([manifest.settings.botFigure.turnsOn, manifest.settings.botOnScreen, manifest.settings.botStays].map((x) => (typeof x === "string" ? x : [x.default, x.here, x.byHand === true]))).toEqual(["botOnScreen", [false, true, true], [false, true, false]]);
+    expect(manifest.settings.botOnScreen).toMatchObject({ default: false, scope: "bot-device", userOnly: true, dependsOn: "botFigure" });
+    expect(manifest.settings.botStays).toMatchObject({ default: false, scope: "bot-device", dependsOn: "botOnScreen" });
     const surface = manifest.contributes.ui.find((e: { spot: string }) => e.spot === "app.surface");
     expect(surface.when).toEqual({ anySetting: ["onScreen", "botOnScreen"] });
     expect(surface.window).toMatchObject({ type: "overlay", transparent: true, focus: "never", moves: true, with: "apps" });

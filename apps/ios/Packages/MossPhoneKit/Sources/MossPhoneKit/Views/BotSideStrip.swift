@@ -261,7 +261,7 @@ private struct SideFile: View {
     }
     private var why: String? {
         if case .sent(let f, _) = file, let word = kept?.word(f) { return word }
-        return kept?.refused[file.key]
+        return kept?.refused[file.key].map { phoneText($0) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

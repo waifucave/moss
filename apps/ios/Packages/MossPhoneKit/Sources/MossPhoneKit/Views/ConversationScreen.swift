@@ -1354,7 +1354,7 @@ struct ReplyFilesRow: View {
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                             if let title = f.title { Text(verbatim: title).font(.body) }
                             if let caption = f.caption { Text(verbatim: caption).font(.footnote).foregroundStyle(Theme.subtle) }
-                            if let word = kept.word(f) ?? kept.refused[key] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
+                            if let word = kept.word(f) ?? kept.refused[key].map({ phoneText($0) }) { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
                         }
                     }
                     .disabled(shut)

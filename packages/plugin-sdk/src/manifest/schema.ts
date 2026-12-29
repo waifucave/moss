@@ -105,25 +105,23 @@ export const SettingSchema = z.strictObject({
   choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),
-  /** Default `account`; `device` values don't sync; `bot` is one value per bot. */
-  scope: z.enum(["account", "device", "bot"]).optional(),
+  /** Default `account`; `device` values don't sync; `bot` is one value per bot; `bot-device` is one value per bot on each environment, and
+   *  doesn't sync. */
+  scope: z.enum(["account", "device", "bot", "bot-device"]).optional(),
   /** The plugin waits until the value is set. */
   required: z.boolean().optional(),
   /** The plugin's own state: readable and writable through `settings.get/set` as any setting, never listed in Settings. Not for a `secret`. */
   hidden: z.boolean().optional(),
-  /** `look`: a `bot` value about how the bot looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings.
-   *  `portrait`: a hidden `bot` string that is the bot's picture (a square `data:` URL, WebP or PNG, its face in the middle: it is shown in a
-   *  circle), which every list and small place then shows for the bot in place of its drawn face, on the phones too; "" for none. */
+  /** `look`: a value of a bot's about how it looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings.
+   *  `portrait`: a hidden `bot` string that holds the bot's picture, which every list and small place then shows for the bot, in a circle, in
+   *  place of its drawn face, on the phones too. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break,
+   *  and a square WebP or PNG as a `data:` URL: once that setting has another value, the picture isn't the bot's any more. "" for none. */
   about: z.enum(["look", "portrait"]).optional(),
-  /** A `bot` value kept on this environment alone: it doesn't sync, so each of the person's environments has its own. */
-  here: z.boolean().optional(),
-  /** Another `bot` setting of this plugin without which this one means nothing: it is shown, and counts, only while that one holds something
-   *  else than its default. A `hidden` one is forgotten when that one changes. */
-  needs: SettingKey.optional(),
-  /** Only the person switches this `boolean` on, by hand in MOSS on that environment: no bot, no tool and no other device does. */
-  byHand: z.boolean().optional(),
-  /** A `boolean` `bot` setting of this plugin that is switched on with this one when the person picks a value by hand, where it was never set. */
-  turnsOn: SettingKey.optional(),
+  /** For a bot's value: another of this plugin's bot settings. This one is shown, and counts, only while that one differs from its default. */
+  dependsOn: SettingKey.optional(),
+  /** Only the person can switch this `boolean` on, in MOSS on that environment: no bot, no tool and no other device can. One that `dependsOn` another setting goes
+   *  on by itself when the person picks that one there for the first time. */
+  userOnly: z.boolean().optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -408,7 +406,7 @@ export const UiSchema = z.object({
     surface: z.union([utf16(128, 1), z.array(utf16(128, 1)).min(1).max(64)]).optional(),
     os: z.array(Os).min(1).max(3).optional(),
     setting: z.record(SettingKey, z.unknown()).optional(),
-    /** On `app.surface`: it is opened only while one of these `boolean` settings is on; a `bot` one counts for any bot that is there. */
+    /** On `app.surface`: it is opened only while at least one of these `boolean` settings is on; a bot's counts when it is on for any bot. */
     anySetting: z.array(SettingKey).min(1).max(8).optional(),
     /** The kinds of session the entry shows for, where its spot offers `session` (a code-only panel: `"coding"`). */
     session: z.union([SessionKind, z.array(SessionKind).min(1).max(4)]).optional(),

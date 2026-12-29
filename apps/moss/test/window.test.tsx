@@ -137,6 +137,25 @@ test("a bot with a portrait is shown by it wherever it is small, and one without
   r.unmount();
 });
 
+test("a bot whose character has no portrait yet gets one drawn out of sight, one bot at a time, and never the one whose chat makes its own", async () => {
+  const { PortraitMaker } = await import("../src/window/faces/PortraitMaker");
+  const { render } = await import("@testing-library/react");
+  const asked: unknown[][] = [], closed: string[] = [], had = (window as unknown as { moss: unknown }).moss;
+  (window as unknown as { moss: unknown }).moss = { figureOpen: async (...a: unknown[]) => { asked.push(a); return a[0] === "kite" ? undefined : { src: `about:blank#${String(a[0])}`, size: "small" }; }, figureClose: (s: string) => { closed.push(s); } };
+  const bot = (id: string, portrait?: string) => ({ id, name: id, mood: "idle" as const, ...(portrait !== undefined ? { portrait } : {}) });
+  const rows = [bot("juniper"), bot("kite"), bot("luna"), bot("nova")] as never[];
+  const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2)); });
+  const r = render(<PortraitMaker bots={rows} open="juniper" rev={1} after={0} />);
+  await settle();
+  const frames = () => [...document.querySelectorAll("iframe.portrait-maker")].map((f) => f.getAttribute("src"));
+  expect([asked, frames()]).toEqual([[["kite", undefined, true], ["luna", undefined, true]], ["about:blank#luna"]]);
+  r.rerender(<PortraitMaker bots={[rows[0]!, rows[1]!, bot("luna", "data:image/webp;base64,UklGRg==") as never, rows[3]!]} open="juniper" rev={1} after={0} />);
+  await settle();
+  expect([closed, frames(), asked.length]).toEqual([["about:blank#luna"], ["about:blank#nova"], 3]);
+  r.unmount();
+  (window as unknown as { moss: unknown }).moss = had;
+});
+
 test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
   const asked: string[] = [], closed: string[] = [];
   const src = "moss-figure://one/";
@@ -1202,13 +1221,13 @@ describe("the composer and dropped things", () => {
     expect(released[2]!.sort()).toEqual(["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9"]);
   });
 
-  test("a picture over 10 MB that went as a file is said in one plain line", async () => {
+  test("a picture too large to go as one that went as a file is said in one plain line", async () => {
     const { fireEvent } = await import("@testing-library/react");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const composer = r.container.querySelector("[data-composer]")!;
-    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is over 10 MB, so it goes as a file, not as a picture." }];
+    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is too large to go as a picture, so it goes as a file." }];
     await act(async () => { fireEvent.drop(composer, { dataTransfer: { files: [new File(["x"], "big.png", { type: "image/png" })] } }); });
-    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is over 10 MB, so it goes as a file, not as a picture.");
+    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is too large to go as a picture, so it goes as a file.");
     r.unmount();
   });
 });

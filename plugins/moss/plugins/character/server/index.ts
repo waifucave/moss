@@ -15,7 +15,7 @@ import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { FIGURE_TOOLS, runFigureTool } from "./tools";
-import { NO_FIGURE } from "../shared/none";
+import { failedNow, NO_FIGURE } from "../shared/none";
 
 /** The event the figures listen for (client/figure.tsx `TOOL_EVENT`). */
 export const TOOL_EVENT = "figure-tool";
@@ -93,8 +93,9 @@ export const ui = {
     const own = ownList(await ctx.api.settings.get("ownModels"));
     // Where the bot's own can't be shown, its line says why.
     const bot = (args as { bot?: unknown } | null)?.bot, of = typeof bot === "string" ? { bot } : undefined;
-    const why = of === undefined ? "" : (await ctx.api.settings.get<string>("botFigureFailed", of)) ?? "", picked = why === "" ? undefined : await ctx.api.settings.get<string>("botFigure", of);
-    const said = <T extends { value: string; help?: string }>(c: T): T => (c.value === picked ? { ...c, help: [why, c.help].filter(Boolean).join(" ").slice(0, 500) } : c);
+    const picked = of === undefined ? undefined : await ctx.api.settings.get<string>("botFigure", of);
+    const why = of === undefined || picked === undefined ? "" : failedNow(await ctx.api.settings.get<string>("botFigureFailed", of), picked);
+    const said = <T extends { value: string; help?: string }>(c: T): T => (why !== "" && c.value === picked ? { ...c, help: [why, c.help].filter(Boolean).join(" ").slice(0, 500) } : c);
     return [
       { value: NO_FIGURE, title: "None" },
       ...packs.flatMap((e) => (typeof e.value?.file === "string" ? [{ value: `pack:${e.pluginId}#${e.entryId}`, title: nameOf(e.value.name) ?? e.entryId, ...licence(e.value.license) }] : [])),

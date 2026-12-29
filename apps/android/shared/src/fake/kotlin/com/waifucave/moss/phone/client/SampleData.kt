@@ -649,6 +649,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             "delete" to card(4, "change", "Delete a bot?", "Alpha wants to delete Fern for good. It can't be undone.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Fern")))), two("Delete", "Keep"), emptyList()),
             "plugin" to card(5, "plugin-ok", "Turn on a plugin?", "Alpha wants to turn on Office, which works with documents.", mapOf("source" to SealedValue.Text("From the plugins of MOSS")), two("Turn on", "Don't"), emptyList(),
                 children = listOf(CardChild("office", "Office", true), CardChild("office-sheets", "Office: spreadsheets", true), CardChild("office-mail", "Office: sends mail", false))),
+            "proxy" to card(7, "change", "Change the browser's proxy?", "Alpha wants to change the proxy of the built-in browser.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Environment", computerName),
+                SealedValue.Row("Setting", "Your proxy's address"), SealedValue.Row("Now", "None"), SealedValue.Row("To", "http://192.168.1.5:3128")))), two("Change", "Don't"), listOf("detail")),
             "app" to accessCards[0].copy(id = "card_kind0006", say = accessCards[0].say!!.copy(title = "Use Notebook?", line = "Alpha wants to use this app on Studio.", acts = emptyList())),
         )
     }

@@ -216,11 +216,12 @@ describe("what it asks is answered by the level, whatever its mode", () => {
 describe("a question of the agent's", () => {
   const CHOICE = { which: { type: "string", title: "Name", oneOf: [{ const: "tidy", title: "moss tidy" }, { const: "clean", title: "moss clean" }] } };
   /** The person's question card, as the daemon's bridge answers it. */
-  const person = (reply: (q: { question: string }[]) => Record<string, string>) => {
+  const person = (reply: (q: { question: string }[]) => Record<string, string>, notes?: Record<string, string>) => {
     const asked: { question: string; options: { label: string }[] }[][] = [];
     const plans = () => ({
       askPlan: async () => undefined, endPlans: () => {},
-      canUseTool: () => async (_tool: string, input: Record<string, unknown>) => { asked.push(input["questions"] as never); return { behavior: "allow" as const, updatedInput: { ...input, answers: reply(input["questions"] as never) } }; },
+      canUseTool: () => async (_tool: string, input: Record<string, unknown>) => { asked.push(input["questions"] as never); return { behavior: "allow" as const, updatedInput: { ...input, answers: reply(input["questions"] as never),
+        ...(notes === undefined ? {} : { annotations: Object.fromEntries(Object.entries(notes).map(([q, text]) => [q, { notes: text }])) }) } }; },
     }) as never;
     return { asked, plans };
   };
@@ -241,7 +242,7 @@ describe("a question of the agent's", () => {
   });
 
   test("once the person has written there: it is told so once, and its question is their card", async () => {
-    const p = person((q) => ({ [q[0]!.question]: "moss clean" }));
+    const p = person((q) => ({ [q[0]!.question]: "moss clean" }), { "Which of the two?": "Keep the folder 予定." });
     const w = make({ level: "automatic", plans: p.plans, script: [[{ say: "one" }], [form(CHOICE, ["which"], "Which of the two?"), { say: "two" }], [{ say: "three" }]] });
     const r = await w.delegate();
     await ended(w);
@@ -253,6 +254,8 @@ describe("a question of the agent's", () => {
     expect(w.report("prompt").map((x) => String(x["text"]).includes("The person has written in this session themselves"))).toEqual([false, true, false]);
     expect(p.asked[0]![0]).toMatchObject({ question: "Which of the two?", options: [{ label: "moss tidy" }, { label: "moss clean" }] });
     expect(calls(w, "elicitation/create")[0]!["result"]).toEqual({ action: "accept", content: { which: "clean" } });
+    const heard = [...w.report("steer"), ...w.report("prompt")].map((r) => String(r["text"])).join("\n");
+    expect(heard.split("Keep the folder 予定.")).toHaveLength(2);
   });
 
   // Kimi and Qwen send a question as a permission request where they can't show a form: one "allow" for each answer.

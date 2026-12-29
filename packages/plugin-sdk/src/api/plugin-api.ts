@@ -340,6 +340,8 @@ export interface PointEntry<T = Record<string, unknown>> {
   /** Its `id`, or its index in the contributing list. */
   readonly entryId: string;
   readonly key?: string;
+  /** What its plugin's files are now: another one once any of them changed. */
+  readonly version?: string;
   readonly value: T;
 }
 

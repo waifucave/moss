@@ -440,7 +440,7 @@ struct RoutineEditor: View {
     }
 
     private func note(_ words: String) -> some View {
-        Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why").cardNote()
+        Text(phoneText(words)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why").cardNote()
     }
 
     private var when: some View {

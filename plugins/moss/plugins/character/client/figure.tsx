@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
 import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
 import { cuesFor, followed, merge, type ActivityView } from "./mood";
+import { failureOf } from "../shared/none";
 import { BotPortrait } from "./portrait";
 import { S } from "./strings";
 
@@ -245,7 +246,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   useEffect(() => {
     if (bot === undefined || kept === undefined || shown === undefined || shown.id !== screen?.figure) return;
     const now = link.failed ?? (names !== undefined ? "" : undefined);
-    if (now !== undefined && now !== kept) void api.settings.set("botFigureFailed", now, { bot }).catch(() => undefined);
+    if (now !== undefined && failureOf(shown.id, now) !== kept) void api.settings.set("botFigureFailed", failureOf(shown.id, now), { bot }).catch(() => undefined);
   }, [api, bot, kept, shown?.id, screen?.figure, link.failed, names === undefined]);
 
   if (!ready) return null;

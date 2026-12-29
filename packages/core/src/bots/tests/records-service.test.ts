@@ -294,6 +294,56 @@ describe("a bot as engine data", () => {
     await b.shutdown();
   });
 
+  test("a bot keeps its own memory, routine and question through compaction and a round trip to the archive", async () => {
+    const home = tempDir(), clock = new FakeClock(), main = "b_nova";
+    const start = () => boot({ home, clock, plugins: [], botSource: "records", routines: { watchFiles: false }, modelOffer: () => "offered" });
+    let b = await start();
+    const context = (id: string) => b.drivers.made.findLast((m) => m.ctx.sessionId === `b_${id}`)!.ctx;
+    for (const [name, note] of [["Nova", "抹茶 🍵"], ["Orbit", "Coffee"]] as const) {
+      const bot = await b.bots.createBot({ name, instructions: `Help with ${name}.` }, { kind: "user" });
+      writeFileSync(join(home, "bots", bot.id, "memory", "MEMORY.md"), note);
+    }
+    const made = await b.side.routines!.create("nova", { name: "Tea", schedule: "every 1h", instructions: "Check supplies." });
+    const driver = b.drivers.for(main);
+    await b.host.sendUser(main, user("what should we order?"));
+    await flush();
+    driver.emit({ type: "question_asked", callId: "tea", questions: [{ question: "Which tea?", header: "Tea", options: [{ label: "Green" }, { label: "Black" }], multiSelect: false }] });
+    driver.end();
+    await flush();
+    const child = new FakeSessionDriver();
+    b.host.open({ id: "a_supplies", kind: "agent", parent: main, bot: "nova", computer: "Studio" }, child);
+    await b.host.deliver("a_supplies", { from: "bot", bot: "nova", session: main, text: "Check stock." });
+    await flush();
+    for (const compacted of [false, true]) {
+      Object.assign(driver, { compact: async () => ({ compacted }) });
+      expect(await b.host.compact(main, "user")).toBe(compacted ? "compacted" : "failed");
+      expect(b.host.openQuestions(main).map((q) => q.callId)).toEqual(["tea"]);
+      expect(child.running).toBe(true);
+      expect(b.side.routines!.get(made.id)?.name).toBe("Tea");
+      expect(context("nova").memoryBlock()).toContain("抹茶 🍵");
+      expect(context("nova").memoryBlock()).not.toContain("Coffee");
+      expect(context("orbit").memoryBlock()).not.toContain("抹茶");
+      expect(context("nova").current().instructions).toContain("Help with Nova.");
+    }
+    await b.bots.editBot("nova", { name: "Nova Two" });
+    await b.host.sendUser(main, user("look again"));
+    await flush();
+    expect(driver.running).toBe(true);
+    await b.bots.archiveBot("nova");
+    await b.side.routines!.rescan();
+    expect([child.stopped, b.host.get(main), b.side.routines!.get(made.id)]).toEqual([true, undefined, undefined]);
+    await b.shutdown();
+    b = await start();
+    await b.bots.restoreBot("nova");
+    await b.side.routines!.rescan();
+    expect(b.host.get(main)?.title).toBe("Nova Two");
+    expect(context("nova").memoryBlock()).toContain("抹茶 🍵");
+    expect(b.side.routines!.get(made.id)?.name).toBe("Tea");
+    expect(b.host.openQuestions(main).map((q) => q.callId)).toEqual(["tea"]);
+    expect(b.host.get("a_supplies")?.status).toBe("stopped");
+    await b.shutdown();
+  });
+
   test("bot.remove archives the bot whole and bot.restore brings it back to the same conversation, in one process and across a restart", async () => {
     const home = tempDir();
     const clock = new FakeClock();

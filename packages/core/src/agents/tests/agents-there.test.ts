@@ -17,6 +17,7 @@ import type { MethodHandler } from "../../rpc/handler";
 import { toMethodError } from "../../rpc/handler";
 import { S5_CURSOR_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { hostOs } from "../../tree/names";
+import { CoreNotices } from "../../notify/core-updates";
 import { CardsEverywhere } from "../../approvals/cards-there";
 import { HandOver } from "../hand-over";
 import { BOT_TOLD_AFTER_MS } from "../manager";
@@ -195,6 +196,9 @@ for (const older of [false, true]) test(`its card is not answered for a minute: 
   const { a, b } = w.p;
   // Studio shows Laptop's cards as it does everywhere (approvals/cards-there.ts).
   const shown = new CardsEverywhere({ broker: a.approvals });
+  const pushes: string[] = [];
+  const notices = new CoreNotices({ host: w.a.host, sink: { core() {}, answered() {} }, phone: (u) => pushes.push(u.kind) });
+  closers.push(() => notices.close());
   shown.join({
     host: w.a.host, device: STUDIO, up: () => ["Laptop"], bot: (id) => id === "alpha", paired: () => true, tell: async () => ({}),
     call: async (_computer, method) => (method === "card.list" ? { cards: b.approvals.cards() } : {}),
@@ -206,6 +210,9 @@ for (const older of [false, true]) test(`its card is not answered for a minute: 
   await waitFor(() => shown.cards().find((c) => c.id === card.id), "the card here");
   // Its session is Studio's to open; where the agent only runs for Studio, there is no such session.
   expect(shown.meta(card).session).toBe(sessionId);
+  expect(w.a.host.get(sessionId)?.needsYou?.cards).toBe(1);
+  // Only the environment that raised it sends a push for it.
+  expect(pushes.filter((kind) => kind === "card")).toEqual([]);
   expect(b.host.get(sessionId) === undefined).toBe(older);
   const told = () => a.parentInputs("notice").map((r) => (r.input as { text: string }).text).filter((t) => t.includes("waits for the person's answer"));
   for (const c of [a.clock, b.clock]) c.advance(BOT_TOLD_AFTER_MS + 1);
@@ -214,6 +221,9 @@ for (const older of [false, true]) test(`its card is not answered for a minute: 
   expect(told()).toHaveLength(1);
   const proof = { via: "sealed-frame", frame: b.approvals.frameChannel(card.id)!, input: "click", at: b.clock.now() } as const;
   expect(await b.approvals.answer(card.id, { optionId: "deny", hash: card.hash, proof }, { role: "app" })).toBe("accepted");
+  shown.heard("Laptop");
+  await waitFor(() => shown.cards().length === 0, "the card to leave Studio");
+  expect(w.a.host.get(sessionId)?.needsYou?.cards).toBe(0);
 });
 
 test("a project's member on another environment is that one's session, and its report reaches the main agent", async () => {

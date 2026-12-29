@@ -478,6 +478,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .bot-head { position: relative; display: grid; place-items: center; width: var(--head); height: var(--head); }
 .bot-head__character { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 50%; background: var(--mark-fill); color-scheme: light dark; pointer-events: none; opacity: 0; }
 .bot-head[data-character] .bot-head__character { opacity: 1; }
+/* Where a bot's portrait is drawn, out of sight. */
+.portrait-maker { position: fixed; top: 0; left: 0; width: 256px; height: 256px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
 /* The same character, as a still picture, wherever a bot is small. */
 .bot-portrait { display: block; flex: none; border-radius: 50%; background: var(--mark-fill); object-fit: cover; }
 .conversation__capsule {

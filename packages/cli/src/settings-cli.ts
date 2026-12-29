@@ -1,4 +1,4 @@
-import { NO_ANSWER, NOT_RUNNING, TOKEN_UNREADABLE } from "./command-failure";
+import { answered, NO_ANSWER, NOT_RUNNING, OtherVersion, TOKEN_UNREADABLE } from "./command-failure";
 import { AnyPluginId, PLUGINS_METHODS, SESSIONS_METHODS, HostStatusResult, PairStatus, SetupState } from "@waifucave/moss-protocol";
 
 type Call = (method: string, params: unknown) => Promise<unknown>;
@@ -18,9 +18,9 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
     if (!AnyPluginId.safeParse(id).success) throw new Error(usage);
     // The name came from the person's typing, which can be a key put in the wrong place: no engine error is passed on, so
     // nothing typed there is printed back.
-    try { return PLUGINS_METHODS.pluginAuthList.result.parse(await call("plugin.auth.list", { id })).auth; }
+    try { return answered(PLUGINS_METHODS.pluginAuthList.result, await call("plugin.auth.list", { id })).auth; }
     catch (error) {
-      if (error instanceof Error && [NOT_RUNNING, TOKEN_UNREADABLE, NO_ANSWER].includes(error.message)) throw error;
+      if (error instanceof OtherVersion || (error instanceof Error && [NOT_RUNNING, TOKEN_UNREADABLE, NO_ANSWER].includes(error.message))) throw error;
       throw new Error("Unknown plugin, or MOSS couldn't read its sign-ins. Check moss plugin list.");
     }
   };
@@ -52,7 +52,7 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
   if (!entry) throw new Error(`Choose a sign-in index from moss credentials list ${name}`);
   const target = { id, index: entry.index };
   if (action === "remove" || action === "logout") {
-    const result = PLUGINS_METHODS.pluginAuthSignOut.result.parse(await call("plugin.auth.signOut", target));
+    const result = answered(PLUGINS_METHODS.pluginAuthSignOut.result, await call("plugin.auth.signOut", target));
     return "card" in result ? "Confirm sign-out in MOSS." : `${id} signed out`;
   }
   const key = entry.method === "api-key" ? onOneLine((await readKey()).trim()) : undefined;
@@ -62,7 +62,7 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
     if (key !== undefined) throw new Error("MOSS could not save the key. Check the key and your sign-in permissions.");
     throw error;
   });
-  const result = PLUGINS_METHODS.pluginAuthSignIn.result.parse(raw);
+  const result = answered(PLUGINS_METHODS.pluginAuthSignIn.result, raw);
   if (result.authorizeUrl && key === undefined) return `Open this link to finish signing in:\n${result.authorizeUrl}\nCheck with moss credentials list ${id}`;
   if (result.state === "failed" || result.state === "signed-out") throw new Error("Sign-in failed.");
   return `${id} ${result.state}`;
@@ -70,19 +70,19 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
 
 export async function runModel(args: readonly string[], call: Call): Promise<string> {
   if (!args.length || (args.length === 1 && args[0] === "list")) {
-    const result = SESSIONS_METHODS.modelsList.result.parse(await call("models.list", {}));
+    const result = answered(SESSIONS_METHODS.modelsList.result, await call("models.list", {}));
     return [`Default: ${result.default ?? "none"}`, ...result.models.map(m => m.id)].join("\n");
   }
   if (args.length !== 1 || !args[0] || args[0].startsWith("-")) throw new Error("usage: moss model [provider/model]");
-  const { setup } = SESSIONS_METHODS.modelsSetDefault.result.parse(await call("models.setDefault", { model: args[0] }));
+  const { setup } = answered(SESSIONS_METHODS.modelsSetDefault.result, await call("models.setDefault", { model: args[0] }));
   return `Default: ${setup.default?.model ?? "none"}`;
 }
 
 export async function readStatus(call: Call): Promise<string> {
   const [host, pair, setup] = await Promise.all([
-    call("host.status", {}).then(r => HostStatusResult.parse(r)),
-    call("pair.status", {}).then(r => PairStatus.parse(r)),
-    call("setup.state", {}).then(r => SetupState.parse(r)),
+    call("host.status", {}).then(r => answered(HostStatusResult, r)),
+    call("pair.status", {}).then(r => answered(PairStatus, r)),
+    call("setup.state", {}).then(r => answered(SetupState, r)),
   ]);
   return [
     `MOSS host: ${host.state} · crashes: ${host.crashes}${host.gaveUp ? " (stopped retrying)" : ""}`,

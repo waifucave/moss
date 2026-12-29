@@ -3,9 +3,9 @@
 // plugin's data and nothing keeps a second copy. Declarations come from the registry's manifests, values from the
 // plugin host's file (`settings/plugins/<id>.json`'s `bot` map), and a change goes through the plugin host's own
 // `setByUser` (its checks, its events). General: any plugin's bot-scoped setting. Owner: lane BT.
-import { BOT_PORTRAIT, BOT_PORTRAIT_MAX, type PluginSettingView, type Text } from "@waifucave/moss-protocol";
+import type { PluginSettingView, Text } from "@waifucave/moss-protocol";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
+import { perBot, portraitOf, type PluginSettings, type PluginSettingsBackend } from "../plugin-host/api/settings";
 import type { BotPluginSettingsPort } from "./records";
 
 type Scope = "account" | "device" | "bot";
@@ -27,7 +27,7 @@ export function pluginBotSettings(o: {
   const declared = () => o.registry.list().flatMap((r) => {
     const fields = Object.entries(r.manifest?.settings ?? {});
     if (fields.length === 0) return [];
-    return [{ pluginId: r.id, settings: fields.map(([key, f]) => ({ key, scope: ((f as { scope?: Scope }).scope ?? "account") as Scope, ...((f as { default?: unknown }).default === undefined ? {} : { default: (f as { default?: unknown }).default }) })) }];
+    return [{ pluginId: r.id, settings: fields.map(([key, f]) => ({ key, scope: (perBot(f) ? "bot" : (f as { scope?: Scope }).scope ?? "account") as Scope, ...((f as { default?: unknown }).default === undefined ? {} : { default: (f as { default?: unknown }).default }) })) }];
   });
   return {
     declared,
@@ -38,10 +38,13 @@ export function pluginBotSettings(o: {
     portrait(bot) {
       for (const r of o.registry.list()) {
         if (!r.enabled) continue;
-        for (const [key, f] of Object.entries(r.manifest?.settings ?? {})) {
-          if (!isPortrait(f)) continue;
-          const v = o.backend.read(r.id).bot[bot]?.[key];
-          if (typeof v === "string" && v.length <= BOT_PORTRAIT_MAX && BOT_PORTRAIT.test(v)) return v;
+        const fields = r.manifest?.settings ?? {};
+        for (const [key, f] of Object.entries(fields)) {
+          const of = f.dependsOn !== undefined ? fields[f.dependsOn] : undefined;
+          if (!isPortrait(f) || of === undefined) continue;
+          const slot = o.backend.read(r.id).bot[bot] ?? {}, kept = portraitOf(slot[key]), now = Object.hasOwn(slot, f.dependsOn!) ? slot[f.dependsOn!] : of.default;
+          // Another character by now, or none: its picture is none of the bot's.
+          if (kept !== undefined && now !== of.default && kept.of === String(now)) return kept.picture;
         }
       }
       return undefined;

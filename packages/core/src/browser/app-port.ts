@@ -1,5 +1,5 @@
 // The app's side of the browser, as the daemon reaches it: this computer's app connection, asked with `app.tab.open`,
-// `app.tab.command` and `app.tab.list` (the daemon→app requests the MOSS server's `ask` carries; the app answers from
+// `app.tab.command`, `app.tab.list` and `app.browser.configure` (the daemon→app requests the MOSS server's `ask` carries; the app answers from
 // its browser host, `apps/desktop/src/main/browser`). The connection is the pages' owner (`host/tab-frames.ts`'s
 // `pagesOwner`, the one switch): the background host when one is connected with the browser (spec revision 19, item
 // 111), else today's app (MOSS Code's window); never MOSS's window. With none connected the port is absent, and the
@@ -14,6 +14,9 @@ import { BrowserError } from "./policy";
 
 /** The feature an app lists in its hello when it serves `app.tab.*`. */
 export const APP_BROWSER_FEATURE = "browser";
+/** The feature it lists when it takes the browser's network settings too (`app.browser.configure`). An app from before them runs its
+ *  pages as it did: no proxy, no bot on the local network. */
+export const APP_BROWSER_NETWORK_FEATURE = "browser.network";
 /** How long the app has to answer one tab request (a page's first load and a picture are the slow ones). */
 export const APP_TAB_TIMEOUT_MS = 30_000;
 
@@ -32,6 +35,7 @@ export function appTabPort(deps: AppTabDeps): () => AppTabPort | undefined {
     if (app === undefined) return held ? hostDownPort() : undefined;
     const ask = (method: string, params: unknown) => deps.ask(app, method, params, APP_TAB_TIMEOUT_MS);
     return {
+      program: app,
       async open(args) {
         const out = BROWSER_METHODS.appTabOpen.result.parse(await ask("app.tab.open", args));
         return out.tab;
@@ -42,9 +46,9 @@ export function appTabPort(deps: AppTabDeps): () => AppTabPort | undefined {
       async list() {
         return BROWSER_METHODS.appTabList.result.parse(await ask("app.tab.list", {})).tabs;
       },
-      // The app's own defaults hold until `app.browser.configure` is a method of the protocol: the strictest policy for
-      // a bot's tabs (no LAN) and the default proxy setting.
-      async configure(_config: BrowserNetworkConfig) {},
+      async configure(config: BrowserNetworkConfig) {
+        if (app.features.includes(APP_BROWSER_NETWORK_FEATURE)) await ask("app.browser.configure", config);
+      },
     };
   };
 }
