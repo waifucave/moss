@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { lstat as lstatAsync, open as openAsync, readdir as readdirAsync } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { plainStep, type Step } from "./late-steps";
 
 /** One file of the bundled tree, as measured at build time. */
 export interface BundledEntry { sha256: string; size: number }
@@ -179,33 +180,38 @@ export function readBundledFile(root: string, rel: string, manifest: BundledMani
   }
 }
 
+/** A large file is read and written in pieces of this size, so that on a slow disk each piece comes back in its turn: one step that
+ *  stays away then says something about that step, not about the file's size. */
+export const BUNDLED_PIECE = 8 * 1024 * 1024;
+
 /** `readBundledFile` with node:fs/promises: the same checks in the same order and the same refusal texts, without
- *  holding the event loop for each file's I/O. */
-export async function readBundledFileAsync(root: string, rel: string, manifest: BundledManifest = bundledManifest()): Promise<BundledRead> {
+ *  holding the event loop for each file's I/O. Each wait on the disk goes through `step` under the file's name. */
+export async function readBundledFileAsync(root: string, rel: string, manifest: BundledManifest = bundledManifest(), step: Step = plainStep): Promise<BundledRead> {
   if (!validBundledPath(rel)) return { ok: false, refusal: `${rel}: not a plain relative path` };
   const entry = Object.hasOwn(manifest.files, rel) ? manifest.files[rel] : undefined;
   if (entry === undefined) return { ok: false, refusal: `${rel}: not in the bundled-plugins manifest this core was built with` };
   const path = join(root, rel);
   try {
-    const st = await lstatAsync(path);
+    const st = await step(`look at ${rel}`, () => lstatAsync(path));
     if (!st.isFile()) return { ok: false, refusal: `${rel}: not a regular file` };
   } catch (err) {
     return { ok: false, refusal: `${rel}: can't be opened (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
   }
   let handle: Awaited<ReturnType<typeof openAsync>>;
   try {
-    handle = await openAsync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    handle = await step(`open ${rel}`, () => openAsync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)));
   } catch (err) {
     return { ok: false, refusal: `${rel}: can't be opened (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
   }
   try {
-    const st = await handle.stat();
+    const st = await step(`look at the open ${rel}`, () => handle.stat());
     if (!st.isFile()) return { ok: false, refusal: `${rel}: not a regular file` };
     if (st.size !== entry.size) return { ok: false, refusal: `${rel}: ${st.size} bytes, not the manifest's ${entry.size}` };
     const bytes = new Uint8Array(entry.size);
     let at = 0;
     while (at < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, at, bytes.length - at, at);
+      const from = at;
+      const { bytesRead } = await step(`read ${rel} (from byte ${from} of ${bytes.length})`, () => handle.read(bytes, from, Math.min(BUNDLED_PIECE, bytes.length - from), from));
       if (bytesRead === 0) return { ok: false, refusal: `${rel}: shorter than the manifest's ${entry.size} bytes` };
       at += bytesRead;
     }
@@ -214,7 +220,7 @@ export async function readBundledFileAsync(root: string, rel: string, manifest: 
   } catch (err) {
     return { ok: false, refusal: `${rel}: can't be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
   } finally {
-    await handle.close().catch(() => undefined);
+    await step(`close ${rel}`, () => handle.close()).catch(() => undefined);
   }
 }
 
@@ -256,11 +262,11 @@ export function bundledReadWidth(copy: "new" | "existing", platform = process.pl
 }
 
 /** `readBundledPlugin` with node:fs/promises: the same checks, the same refusal texts, the same files. */
-export async function readBundledPluginAsync(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean, width: 1 | 8 = 1): Promise<BundledPluginRead> {
+export async function readBundledPluginAsync(root: string, id: string, manifest: BundledManifest = bundledManifest(), skip?: (rel: string) => boolean, width: 1 | 8 = 1, step: Step = plainStep): Promise<BundledPluginRead> {
   if (!validBundledPath(id) || id.includes("/")) return { ok: false, refusal: `${id}: not a top-level plugin name` };
   const names = Object.keys(manifest.files).filter((rel) => rel.startsWith(`${id}/`) && skip?.(rel) !== true).sort();
   if (names.length === 0) return { ok: false, refusal: `${id}: not in the bundled-plugins manifest this core was built with` };
-  const extra = await extraFilesAsync(root, id, manifest, skip);
+  const extra = await extraFilesAsync(root, id, manifest, skip, step);
   if (extra.length > 0) return { ok: false, refusal: `${id}: its folder holds what the manifest doesn't name: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ", …" : ""}` };
   const files = new Map<string, Uint8Array>();
   const executable = new Set<string>();
@@ -268,9 +274,9 @@ export async function readBundledPluginAsync(root: string, id: string, manifest:
   let batch: BundledRead[] | undefined;
   for (const [i, rel] of names.entries()) {
     if (width > 1 && i % width === 0) {
-      batch = await Promise.all(names.slice(i, i + width).map(path => readBundledFileAsync(root, path, manifest)));
+      batch = await Promise.all(names.slice(i, i + width).map(path => readBundledFileAsync(root, path, manifest, step)));
     }
-    const r = batch === undefined ? await readBundledFileAsync(root, rel, manifest) : batch[i % width]!;
+    const r = batch === undefined ? await readBundledFileAsync(root, rel, manifest, step) : batch[i % width]!;
     if (!r.ok) return { ok: false, refusal: r.refusal };
     files.set(rel, r.bytes);
     if (r.executable) executable.add(rel);
@@ -298,16 +304,16 @@ function extraFiles(root: string, id: string, manifest: BundledManifest, skip?: 
 }
 
 /** `extraFiles` with node:fs/promises. */
-async function extraFilesAsync(root: string, id: string, manifest: BundledManifest, skip?: (rel: string) => boolean): Promise<string[]> {
+async function extraFilesAsync(root: string, id: string, manifest: BundledManifest, skip: ((rel: string) => boolean) | undefined, step: Step): Promise<string[]> {
   const out: string[] = [];
   const walk = async (rel: string): Promise<void> => {
     let names: string[];
-    try { names = await readdirAsync(join(root, rel)); } catch { return; }
+    try { names = await step(`list ${rel}`, () => readdirAsync(join(root, rel))); } catch { return; }
     for (const name of names.sort()) {
       const r = `${rel}/${name}`;
       if (skip?.(`${r}/`) === true) continue;
       let st: Awaited<ReturnType<typeof lstatAsync>>;
-      try { st = await lstatAsync(join(root, r)); } catch { continue; }
+      try { st = await step(`look at ${r}`, () => lstatAsync(join(root, r))); } catch { continue; }
       if (st.isDirectory()) await walk(r);
       else if (!st.isFile() || !Object.hasOwn(manifest.files, r)) out.push(r);
     }

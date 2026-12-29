@@ -232,6 +232,22 @@ describe("loop watch", () => {
     await open;
   });
 
+  test("a span that goes on is said while it does: after 10 s, a minute and ten minutes, and not again", async () => {
+    const k = clock();
+    const said: string[] = [];
+    const w = createLoopWatch({ now: k.now, cpu: k.cpu, say: (l) => said.push(l) });
+    let release: () => void = () => {};
+    const open = w.during("copy the plugins", () => new Promise<void>((r) => { release = r; }));
+    for (let at = 0; at < 1_200_000; at += 250) { w.tick(); k.c.t += 250; }
+    expect(said.filter((l) => l.includes("still under way"))).toEqual([
+      "[loop] copy the plugins is still under way after 10.0 s",
+      "[loop] copy the plugins is still under way after 60.0 s",
+      "[loop] copy the plugins is still under way after 600.0 s",
+    ]);
+    release();
+    await open;
+  });
+
   test("a sync step beside an async span: each in its own list", async () => {
     const k = clock();
     const said: string[] = [];
