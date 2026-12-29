@@ -37,6 +37,9 @@ struct CodingInstructions: View {
     }
 }
 
+/// Words not saved yet, by environment and file: the page may be left by a step back or a swipe.
+@MainActor private enum Unsaved { static var kept: [String: (from: String, draft: String)] = [:] }
+
 private struct TextEditorPage: View {
     let client: EngineClient
     let project, note: String?
@@ -47,6 +50,7 @@ private struct TextEditorPage: View {
     @State private var error: String?
     @State private var busy = false
     @State private var removing = false
+    @State private var place: String?
     var body: some View {
         Form {
             if let original {
@@ -62,10 +66,19 @@ private struct TextEditorPage: View {
         }
         .navigationTitle(Sealed.visible(title)).navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
+        .onChange(of: draft) { _, now in
+            if let place, let original { Unsaved.kept[place] = now == original ? nil : (original, now) }
+        }
         .task {
             do {
+                let host = await client.pairedComputer?.id
                 let text = try await client.instructionText(project: project, note: note)
-                if !Task.isCancelled { original = text; draft = text }
+                if !Task.isCancelled {
+                    let key = [host ?? "", project ?? "", note ?? ""].joined(separator: "\n")
+                    // Only over the text they were written from: a file changed meanwhile is read as it is now.
+                    let waiting = Unsaved.kept[key].flatMap { $0.from == text ? $0.draft : nil }
+                    original = text; draft = waiting ?? text; place = key
+                }
             } catch { if !Task.isCancelled { self.error = phoneText("Couldn’t read this file.") } }
         }
         .confirmationDialog("Remove this note from memory?", isPresented: $removing, titleVisibility: .visible) {
@@ -78,7 +91,12 @@ private struct TextEditorPage: View {
         busy = true
         Task {
             defer { busy = false }
-            do { try await client.saveInstructions(project: project, note: note, text: value); dismiss() }
+            do {
+                try await client.saveInstructions(project: project, note: note, text: value)
+                if let place { Unsaved.kept[place] = nil }
+                place = nil
+                dismiss()
+            }
             catch { self.error = phoneText("Couldn’t save changes. Your text is still here.") }
         }
     }
