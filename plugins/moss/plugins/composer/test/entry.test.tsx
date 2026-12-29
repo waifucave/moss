@@ -876,8 +876,10 @@ describe("the composer entry", () => {
       const { changed, sends } = await mount(WORKS, { calls: agent({ waiting }, {
         "session.takeBack": ({ seq }: { seq: number }) => { waiting.splice(waiting.findIndex((w) => w.seq === seq), 1); return { text: "same" }; },
       }) });
+      // A picture's own first bytes, then whose it is.
+      const shot = (name: string): Uint8Array<ArrayBuffer> => new Uint8Array([137, 80, 78, 71, ...new TextEncoder().encode(name)]);
       for (const name of ["one", "two"]) {
-        const files = [new File([name], name + ".txt"), new File([name], name + ".png", { type: "image/png" })];
+        const files = [new File([name], name + ".txt"), new File([shot(name)], name + ".png", { type: "image/png" })];
         fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
         write("same");
         fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
@@ -896,7 +898,7 @@ describe("the composer entry", () => {
       expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["two.txt", "two.png"]);
       fireEvent.keyDown(box(), { key: "Enter" });
       await act(() => settle());
-      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: new TextEncoder().encode("two") }] });
+      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: shot("two") }] });
       expect(waiting.map((w) => w.seq)).toEqual([7, 10]);
     });
 
@@ -1534,6 +1536,17 @@ describe("the composer entry", () => {
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
       expect(sends.map((s) => s.message)).toEqual([{ text: "read this", files: [{ name: "scan.png", data: new Uint8Array([137, 80, 78, 71]) }] }]);
+    });
+
+    test("a HEIC or a text named like a picture goes to a coding session as a file, not as a picture the engine refuses", async () => {
+      const { sends } = await mount(coding());
+      const heic = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 104, 101, 105, 99]);
+      await paste(new File([heic], "IMG_1.jpg", { type: "image/jpeg" }), new File(["words"], "note.png", { type: "image/png" }), png());
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read these" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      const sent = sends[0]!.message as { files: { name: string }[]; images: unknown[] };
+      expect([sent.files.map((f) => f.name), sent.images.length]).toEqual([["IMG_1.jpg", "note.png"], 1]);
     });
 
     test("elsewhere a picture too large to go as one is refused in a line", async () => {
