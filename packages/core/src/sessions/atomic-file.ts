@@ -37,6 +37,8 @@ const CUT_SAVE_MS = 10 * 60_000;
 const running = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
 };
+/** Whether the save that made `file` may still be going on, in another program than this one. */
+const stillSaving = (pid: number, file: string): boolean => pid !== process.pid && running(pid) && Date.now() - statSync(file).mtimeMs < CUT_SAVE_MS;
 
 /** Where `path` leads, link by link, whether or not what it leads to is there; `path` itself when it is no link. */
 function linkedTo(path: string): string {
@@ -63,43 +65,132 @@ export function removeCutSaves(path: string): void {
     const made = /^(\d+)-[0-9a-f]{8}$/.exec(n.slice(name.length + 5));
     if (made === null) continue;
     try {
-      const pid = Number(made[1]);
-      if (pid !== process.pid && running(pid) && Date.now() - statSync(join(folder, n)).mtimeMs < CUT_SAVE_MS) continue;
+      if (stillSaving(Number(made[1]), join(folder, n))) continue;
       rmSync(join(folder, n), { force: true });
     } catch { /* gone meanwhile */ }
   }
 }
 
-/** Writes `data` over the file itself, which stays the same file. Never cut first: the new text goes over the old one, and a write
- *  that fails (a full disk) puts the old text back. */
-function writeOver(target: string, data: Buffer): void {
-  const before = readFileSync(target);
-  const fd = openSync(target, "r+");
-  const put = (bytes: Buffer): void => {
-    writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at, at));
-    ftruncateSync(fd, bytes.length);
-    syncFile(fd);
-  };
+/** A save into a file itself, noted before the file is touched: what it held and what it is to hold (base64). */
+interface Note { target: string; before: string; after: string }
+
+/** The folder of the notes of saves into files inside projects, in the MOSS home. */
+export const cutSaveNotes = (mossHome: string): string => join(mossHome, "run", "cut-saves");
+
+/** Writes `bytes` over the open file from its start, then cuts what is left of a longer old text. */
+function overwrite(fd: number, bytes: Buffer): void {
+  writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at, at));
+  ftruncateSync(fd, bytes.length);
+  syncFile(fd);
+}
+
+/** Whether `now` is what writing `after` over `before` leaves when it stops part way: the new text up to some point, the old from there on. */
+function partWritten(now: Buffer, before: Buffer, after: Buffer): boolean {
+  let k = 0;
+  while (k < now.length && k < after.length && now[k] === after[k]) k++;
+  return now.subarray(k).equals(before.subarray(k));
+}
+
+const unreadable = (text: Buffer): boolean => {
+  try { JSON.parse(text.toString("utf8")); return false; } catch { return true; }
+};
+
+/** Writes the noted text into the file, where the file is as a cut save leaves it: half of each text, or not JSON at all. One written
+ *  since (by the person, by another program) stays as it is. */
+function finishFrom(note: string): void {
+  let kept: Note;
   try {
-    put(data);
+    kept = JSON.parse(readFileSync(note, "utf8")) as Note;
   } catch (err) {
-    try { put(before); } catch { /* the first failure is the one to tell */ }
+    if (err instanceof SyntaxError) return; // the note itself was cut, so the file was never touched
+    throw err;
+  }
+  const before = Buffer.from(kept.before, "base64"), after = Buffer.from(kept.after, "base64");
+  let now: Buffer;
+  try {
+    now = readFileSync(kept.target);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  if (!partWritten(now, before, after) && !unreadable(now)) return;
+  const fd = openSync(kept.target, "r+");
+  try { overwrite(fd, after); } finally { closeSync(fd); }
+}
+
+/** Finishes the saves into a file itself that a stop or a power cut left part way, from the notes in `folder`. */
+export function finishCutSaves(folder: string): void {
+  let names: string[];
+  try { names = readdirSync(folder); } catch { return; }
+  for (const n of names) {
+    const made = /\.next-(\d+)-[0-9a-f]{8}$/.exec(n);
+    if (made === null) continue;
+    const note = join(folder, n);
+    try {
+      if (stillSaving(Number(made[1]), note)) continue;
+      finishFrom(note);
+      rmSync(note, { force: true });
+    } catch (err) {
+      console.error(`a save that was cut couldn't be finished yet (${(err as NodeJS.ErrnoException).code ?? "error"}): ${note} is kept`);
+    }
+  }
+}
+
+/** Writes `data` over the file itself, which stays the same file. The two texts are first noted in `notes` (owner-only, flushed), so a
+ *  stop part way is finished from there (`finishCutSaves`); a write that fails (a full disk) puts the old text back. */
+function writeOver(target: string, data: Buffer, notes: string): void {
+  const before = readFileSync(target);
+  const kept: Note = { target, before: before.toString("base64"), after: data.toString("base64") };
+  const bytes = Buffer.from(JSON.stringify(kept), "utf8");
+  mkdirSync(notes, { recursive: true, mode: 0o700 });
+  const note = join(notes, `${basename(target)}.next-${process.pid}-${randomBytes(4).toString("hex")}`);
+  const drop = (): void => {
+    try { rmSync(note, { force: true }); } catch { /* found and dropped at the next start: the file is whole */ }
+  };
+  let fd: number;
+  try {
+    const noted = openSync(note, "wx", 0o600);
+    try {
+      writeAll(bytes.length, (at) => writeSync(noted, bytes, at, bytes.length - at));
+      syncFile(noted);
+    } finally {
+      closeSync(noted);
+    }
+    try { syncDir(notes); } catch { /* a drive that can't flush a folder: the note is written all the same */ }
+    fd = openSync(target, "r+");
+  } catch (err) {
+    drop();
+    throw err;
+  }
+  try {
+    overwrite(fd, data);
+    drop();
+  } catch (err) {
+    try {
+      overwrite(fd, before);
+      drop();
+    } catch { /* the first failure is the one to tell; the note stays, and the next start finishes the save */ }
     throw err;
   } finally {
     closeSync(fd);
   }
 }
 
-/** Saves a file the person may edit (settings.json, the trust list, a project's local settings). At no moment is the text in a file
- *  more accounts can read than the one it was in.
+/** Saves a file the person may edit (settings.json, the trust list, a project's local settings) as JSON.
  *
- *  The file is replaced whole: written beside it, with the old one's permissions before the first byte is there, then renamed over it,
- *  so a save that is cut leaves the old file as it was. Where the person linked it elsewhere, the file the link leads to is the one and
- *  the link stays. A file they made read-only is left alone.
- *
- *  On Linux (and with `inPlace`, for a file inside a project) an existing file is written into itself instead, and stays the same file.
- *  `mode`: the permissions of a file that isn't there yet. */
-export function saveJsonFile(path: string, value: unknown, opts: { mode?: number; inPlace?: boolean; platform?: NodeJS.Platform } = {}): void {
+ *  - Permissions: an existing file keeps its own; a new one gets `mode` (before the umask). At no moment is the text in a file more
+ *    accounts can read than that.
+ *  - A cut save (a stop, a power cut) leaves the old text, or is finished with the new one at the next start or save.
+ *  - Links: the file a link leads to is the one saved, and the link stays; a link to a folder that isn't there is refused.
+ *  - A file the person made read-only is refused. A full disk leaves the old text.
+ *  - Temporary files and notes of this save are removed; those a cut save left, at the next start or save.
+ *  - On macOS and Windows the file is replaced whole (written beside it, then renamed over it); a folder that can't be flushed after
+ *    the rename is no failure.
+ *  - On Linux, and everywhere with `inPlace`, an existing file is written into itself and stays the same file, after a note of the
+ *    save is flushed beside it. `inPlace` is for a file inside a project: the folder in the MOSS home for its note (`cutSaveNotes`). */
+export function saveJsonFile(path: string, value: unknown, opts: { mode?: number; inPlace?: string; platform?: NodeJS.Platform } = {}): void {
+  const notes = opts.inPlace ?? dirname(path);
+  finishCutSaves(notes);
   const target = linkedTo(path);
   let kept: number | undefined;
   try {
@@ -120,7 +211,7 @@ export function saveJsonFile(path: string, value: unknown, opts: { mode?: number
     }
   }
   removeCutSaves(target);
-  if (kept !== undefined && (opts.inPlace === true || (opts.platform ?? process.platform) === "linux")) return writeOver(target, data);
+  if (kept !== undefined && (opts.inPlace !== undefined || (opts.platform ?? process.platform) === "linux")) return writeOver(target, data, notes);
   const mode = kept ?? opts.mode;
   const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
   const fd = openSync(tmp, "wx", mode ?? 0o666);

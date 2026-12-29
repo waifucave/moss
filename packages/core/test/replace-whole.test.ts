@@ -33,7 +33,7 @@ test.skipIf(process.platform === "win32")("while a save is written, its file is 
     return real(...args);
   }) as typeof fs.writeSync);
   try { change(path); } finally { spy.mockRestore(); }
-  expect(seen).toEqual([0o600]);
+  expect([...new Set(seen)]).toEqual([0o600]);
   expect(mode(path)).toBe(0o600);
 });
 
@@ -118,6 +118,7 @@ function diskFills(save: () => void): void {
   const real = fs.writeSync;
   let calls = 0;
   const spy = spyOn(fs, "writeSync").mockImplementation(((fd: number, data: Uint8Array, at: number, length: number, position?: number) => {
+    if (position === undefined) return real(fd, data, at, length);
     calls++;
     if (calls === 1) return real(fd, data, at, Math.floor(length / 2), position);
     if (calls === 2) throw Object.assign(new Error("no room"), { code: "ENOSPC" });
@@ -140,16 +141,16 @@ test.skipIf(process.platform === "win32")("while the trust list or a project's s
   const list = join(at, "trust.json");
   writeFileSync(list, JSON.stringify({ version: 1, trustedDirs: [] }));
   chmodSync(list, 0o600);
-  expect(modesWritten(() => new TrustStore(list).trust(at))).toEqual([0o600]);
+  expect([...new Set(modesWritten(() => new TrustStore(list).trust(at)))]).toEqual([0o600]);
   const p = project();
-  expect(modesWritten(() => addLocalDir(p.at, "/more"))).toEqual([0o600]);
+  expect([...new Set(modesWritten(() => addLocalDir(p.at, "/more", dir())))]).toEqual([0o600]);
   expect([mode(list), mode(p.path)]).toEqual([0o600, 0o600]);
 });
 
 test("a project's settings are written into the file itself, with nothing made beside it", () => {
   const p = project();
   const file = statSync(p.path).ino;
-  addLocalDir(p.at, "/more");
+  addLocalDir(p.at, "/more", dir());
   expect(statSync(p.path).ino).toBe(file);
   expect(JSON.parse(readFileSync(p.path, "utf8")).permissions.additionalDirectories).toEqual(["/kept", "/more"]);
   expect(readdirSync(join(p.at, ".moss"))).toEqual(["settings.local.json"]);
@@ -166,7 +167,7 @@ test("on Linux a saved settings file stays the same file", () => {
 
 test("a disk that fills while a file is written into itself leaves the old text", () => {
   const p = project();
-  expect(() => diskFills(() => addLocalDir(p.at, "/a-folder-with-a-long-enough-name"))).toThrow("no room");
+  expect(() => diskFills(() => addLocalDir(p.at, "/a-folder-with-a-long-enough-name", dir()))).toThrow("no room");
   expect(readFileSync(p.path, "utf8")).toBe(p.before);
 });
 
@@ -177,7 +178,7 @@ test.skipIf(process.getuid?.() === 0)("a file the person made read-only is not s
   expect([readFileSync(path, "utf8"), readdirSync(dirname(path))]).toEqual([before, ["settings.json"]]);
   const p = project();
   chmodSync(p.path, 0o400);
-  expect(() => addLocalDir(p.at, "/more")).toThrow();
+  expect(() => addLocalDir(p.at, "/more", dir())).toThrow();
   expect(readFileSync(p.path, "utf8")).toBe(p.before);
 });
 
@@ -199,4 +200,64 @@ test.skipIf(process.platform === "win32")("where a file is replaced whole, its n
     expect(modesWritten(() => saveJsonFile(linked, { schemaVersion: 3, more: true }, { platform: "win32" }))).toEqual([kept]);
     expect([lstatSync(linked).isSymbolicLink(), mode(path), JSON.parse(readFileSync(path, "utf8")).more]).toEqual([true, kept, true]);
   }
+});
+
+/** The power goes half way through the write into the file itself: nothing after it happens, so the old text isn't put back either. */
+function powerCut(save: () => void): void {
+  const real = fs.writeSync;
+  let gone = false;
+  const spy = spyOn(fs, "writeSync").mockImplementation(((fd: number, data: Uint8Array, at: number, length: number, position?: number) => {
+    if (gone) throw new Error("the power went");
+    if (position === undefined) return real(fd, data, at, length);
+    gone = true;
+    real(fd, data, at, Math.floor(length / 2), position);
+    throw new Error("the power went");
+  }) as typeof fs.writeSync);
+  try { expect(save).toThrow("the power went"); } finally { spy.mockRestore(); }
+}
+const home = (): string => { const at = dir(); bootstrapMossDir(at); return at; };
+/** The notes of unfinished saves a home holds. */
+const notes = (at: string): string[] => [at, join(at, "run", "cut-saves")].flatMap((f) => (existsSync(f) ? readdirSync(f) : [])).filter((n) => n.includes(".next-"));
+const folders = (path: string): string[] => JSON.parse(readFileSync(path, "utf8")).permissions.additionalDirectories as string[];
+
+test("a settings file cut half way through being written into itself is finished at the next start", () => {
+  const at = home();
+  const path = join(at, "settings.json");
+  const next = { schemaVersion: 3, kept: "x".repeat(120) };
+  powerCut(() => saveJsonFile(path, next, { platform: "linux" }));
+  expect(() => JSON.parse(readFileSync(path, "utf8"))).toThrow();
+  bootstrapMossDir(at);
+  expect([JSON.parse(readFileSync(path, "utf8")), notes(at)]).toEqual([next, []]);
+});
+
+test("a project's settings cut half way are finished at the next start, with what they forbid", () => {
+  const at = home(), p = project();
+  writeFileSync(p.path, `${JSON.stringify({ permissions: { deny: ["Bash(rm:*)"], additionalDirectories: ["/kept"] } }, null, 2)}\n`);
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  bootstrapMossDir(at);
+  expect([JSON.parse(readFileSync(p.path, "utf8")).permissions.deny, folders(p.path), notes(at)]).toEqual([["Bash(rm:*)"], ["/kept", "/more"], []]);
+  expect(readdirSync(join(p.at, ".moss"))).toEqual(["settings.local.json"]);
+});
+
+test("the next save finishes a cut one before it reads the file", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  addLocalDir(p.at, "/third", at);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more", "/third"], []]);
+});
+
+test("a file the person has written since a cut save stays as they wrote it", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const theirs = `${JSON.stringify({ permissions: { additionalDirectories: ["/mine"] } })}\n`;
+  writeFileSync(p.path, theirs);
+  bootstrapMossDir(at);
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([theirs, []]);
+});
+
+test("a disk with no room to note the save leaves the file and no note", () => {
+  const at = home(), p = project();
+  const spy = spyOn(fs, "writeSync").mockImplementation((() => { throw Object.assign(new Error("no room"), { code: "ENOSPC" }); }) as typeof fs.writeSync);
+  try { expect(() => addLocalDir(p.at, "/more", at)).toThrow("no room"); } finally { spy.mockRestore(); }
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
 });
