@@ -29,7 +29,7 @@ function frame(kind: number, flags: number, ts: bigint, payload: Uint8Array = ne
 const stillsConfig = () => frame(1, 0, 0n, utf8.encode(JSON.stringify({ codec: "jpeg", width: 960, height: 540, codecString: "jpeg" })));
 const still = (ts: bigint) => frame(2, 1, ts, new Uint8Array([0xff, 0xd8]));
 
-function rig(watch: Record<string, unknown> = {}, computers = [computerView("Laptop", { link: "self" }), computerView("Studio"), computerView("Office", { state: "offline" })], overlayNotices = false) {
+function rig(watch: Record<string, unknown> = {}, computers = [computerView("Laptop", { link: "self" }), computerView("Studio"), computerView("Office", { state: "offline" })]) {
   const written: Uint8Array[] = [];
   const ended = { writer: false, reader: false };
   const queue: (Uint8Array | null)[] = [];
@@ -53,7 +53,7 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
   const api = { computers: { list: async () => computers }, streams };
   const runtime = runtimeWith({ api: () => api, core: () => core });
   const decoders = { decodeImage: async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} }) };
-  const treeOf = (props?: Record<string, unknown>) => <TestLayer runtime={runtime}><ScreenPanel overlayNotices={overlayNotices} {...(props !== undefined ? { props } : {})} hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
+  const treeOf = (props?: Record<string, unknown>) => <TestLayer runtime={runtime}><ScreenPanel {...(props !== undefined ? { props } : {})} hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
   const tree = treeOf();
   const stops = () => core.calls.filter((c) => c.method === "screen.remote.stop");
   return { tree, treeOf, core, written, push, stops, ended };
@@ -217,7 +217,7 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([1n]);
   });
 
-  test("the environment's one plain line (control needs Accessibility there) shows over the view as a status line, beside the relay notice's place", async () => {
+  test("the environment's one plain line (control needs Accessibility there) lies over the picture's lower edge as a status line", async () => {
     const r = rig();
     const view = await watching(r);
     expect(view.container.querySelector("[data-screen-notice]")).toBeNull();
@@ -227,13 +227,13 @@ describe("the screen panel", () => {
     const note = view.container.querySelector("[data-screen-notice]");
     expect(note?.textContent).toBe(`Studio — ${line}`);
     expect(note?.getAttribute("role")).toBe("status");
+    expect(note?.closest("[data-screen-view] .cl-screen__notices")).not.toBeNull();
   });
 
   test("the lock notice comes and goes over the same picture, with the controls still beside it", async () => {
-    const r = rig({ relayed: true }, undefined, true);
+    const r = rig();
     const view = await watching(r);
     const box = view.container.querySelector("[data-screen-view]")!;
-    expect(box.querySelector("[data-relay-notice]")?.textContent).toBe(RELAY_NOTICE);
     const canvas = box.querySelector("canvas");
     const stop = view.container.querySelector("[data-screen-stop]");
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
