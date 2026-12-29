@@ -10,6 +10,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { PluginsPage } = await import("../src/window/plugins/PluginsPage");
+const { PairDevice } = await import("../src/window/settings/PairDevice");
 afterEach(cleanup);
 
 const settle = async (ms = 30): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -54,4 +55,22 @@ test("the plugins are read again when something of them changed, such as the OK 
   r.rerender(h(PluginsPage, { rev: 1 }));
   await settle();
   expect(r.container.querySelector("[data-plugin=tides] .chip--paused")).toBeNull();
+});
+
+test("Show a code and Join pressed again while they are asked ask once", async () => {
+  const begin = held({ ok: true as const }), join = held({ ok: true as const });
+  bridge({ pairBegin: begin.call as never, pairJoin: join.call as never });
+  const r = render(h(PairDevice, { pairing: undefined }));
+  const show = () => r.container.querySelector<HTMLButtonElement>("[data-pair-begin]")!;
+  await press(show());
+  await press(show());
+  expect([begin.calls.length, show().disabled]).toEqual([1, true]);
+  await begin.answer();
+  expect(show().disabled).toBe(false);
+  await act(async () => { fireEvent.change(r.container.querySelector("[data-pair-code]")!, { target: { value: "one two" } }); });
+  await press(r.container.querySelector("[data-pair-join]"));
+  // While it joins nothing else is begun, so there is something to see that it works on it.
+  expect([join.calls.length, show().disabled, r.container.querySelector<HTMLInputElement>("[data-pair-code]")!.disabled]).toEqual([1, true, true]);
+  await join.answer();
+  expect(show().disabled).toBe(false);
 });
