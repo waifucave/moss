@@ -1,28 +1,39 @@
-// Every string the Pose bar shows.
+// Every string the Pose bar shows, in the window's language (locales/).
+import { t } from "../strings";
 import type { Effector } from "../../shared/ik";
 
+/** A handle's name in what a pose says to the bot, whatever the window's language. */
+export const SAID: Record<Effector, string> = { leftHand: "left hand", rightHand: "right hand", leftFoot: "left foot", rightFoot: "right foot", head: "head", hips: "hips" };
+
 export const P = {
-  pose: "Pose",
-  poseTitle: "Pose a figure: drag the round handles on its hands, feet, head and hips",
-  bar: "Pose",
-  effectors: { leftHand: "Left hand", rightHand: "Right hand", leftFoot: "Left foot", rightFoot: "Right foot", head: "Head", hips: "Hips" } satisfies Record<Effector, string>,
-  pins: "Hold in place",
-  pin: (name: string) => `Pin ${name.toLowerCase()}`,
-  balance: "Balance",
-  balanceTitle: "Keep its weight over its feet by moving the hips",
-  settle: "Settle",
-  settleTitle: "Let the free arms and legs hang and stand it on the ground",
-  reset: "Reset",
-  resetTitle: "Back to the pose its file has",
-  rig: "Rig",
-  rigTitle: "Give this mesh a skeleton and skin weights, saved as a new file beside it",
-  rigging: "Rigging…",
-  canRig: "This mesh has no skeleton yet. Rig gives it one (it should stand facing front with its arms held out to the sides).",
-  pick: "Pick a model in the list to pose it.",
-  loading: "The model is still loading.",
-  nothing: (why: string) => `Nothing to pose here: ${why}.`,
-  hint: "Drag a handle; let go to keep the pose.",
-  noView: "Posing a figure needs the 3D view, which needs graphics acceleration.",
+  get pose() { return t("scene.pose.pose"); },
+  get poseTitle() { return t("scene.pose.poseTitle"); },
+  get bar() { return t("scene.pose.bar"); },
+  effectors: {
+    get leftHand() { return t("scene.pose.effectors.leftHand"); },
+    get rightHand() { return t("scene.pose.effectors.rightHand"); },
+    get leftFoot() { return t("scene.pose.effectors.leftFoot"); },
+    get rightFoot() { return t("scene.pose.effectors.rightFoot"); },
+    get head() { return t("scene.pose.effectors.head"); },
+    get hips() { return t("scene.pose.effectors.hips"); },
+  } satisfies Record<Effector, string>,
+  get pins() { return t("scene.pose.pins"); },
+  pin: (name: string) => t("scene.pose.pin", { name: name.toLowerCase() }),
+  get balance() { return t("scene.pose.balance"); },
+  get balanceTitle() { return t("scene.pose.balanceTitle"); },
+  get settle() { return t("scene.pose.settle"); },
+  get settleTitle() { return t("scene.pose.settleTitle"); },
+  get reset() { return t("scene.pose.reset"); },
+  get resetTitle() { return t("scene.pose.resetTitle"); },
+  get rig() { return t("scene.pose.rig"); },
+  get rigTitle() { return t("scene.pose.rigTitle"); },
+  get rigging() { return t("scene.pose.rigging"); },
+  get canRig() { return t("scene.pose.canRig"); },
+  get pick() { return t("scene.pose.pick"); },
+  get loading() { return t("scene.pose.loading"); },
+  nothing: (why: string) => t("scene.pose.nothing", { why }),
+  get hint() { return t("scene.pose.hint"); },
+  get noView() { return t("scene.pose.noView"); },
   rigged: (file: string) => `Rigged and saved as ${file}.`,
   // What a pose or a rig says (to the person in the panel, and to the bot through its tools).
   atTarget: (what: string) => `the ${what} is at its target`,
@@ -35,4 +46,4 @@ export const P = {
   riggedWith: (n: number) => `Rigged with ${n} bones; it can be posed now.`,
   noEffector: (what: string) => `this skeleton has no ${what}`,
   atRest: "Back in its rest pose.",
-} as const;
+};

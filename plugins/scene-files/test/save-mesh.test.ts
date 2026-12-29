@@ -54,6 +54,20 @@ describe("a save", () => {
     expect([...t.files.keys()]).toEqual(["home/Mac/m/chair.glb"]);
   });
 
+  test("two saves of one model at the same moment are two files", async () => {
+    const t = setup();
+    const both = await Promise.all([t.send("one", "home/Mac/m/chair.glb", glb("first")), t.send("two", "home/Mac/m/chair.glb", glb("second"))]);
+    expect(both.map((r) => (r.ok ? r.path : r.error)).sort()).toEqual(["home/Mac/m/chair-edited-2.glb", "home/Mac/m/chair-edited.glb"]);
+    expect([...t.files.values()].map(String).filter((x) => /first|second/.test(x))).toHaveLength(2);
+  });
+
+  test("while the folder can't be read nothing is written, and the save says why", async () => {
+    const written: string[] = [];
+    const saves = new MeshSaves(() => ({ stat: async () => { throw new Error("the environment isn't reachable"); }, write: async (p) => void written.push(p) }));
+    expect(await saves.piece({ id: "a", seq: 0, last: true, data: glb().toString("base64"), path: "home/Mac/m/chair.glb" })).toEqual({ ok: false, error: "the file could not be written: the environment isn't reachable" });
+    expect(written).toEqual([]);
+  });
+
   test("a lost piece, bytes that are not a glb, and nonsense are refused with nothing written", async () => {
     const t = setup();
     expect(await t.saves.piece({ id: "d", seq: 0, last: false, data: "AAAA", path: "home/Mac/m/chair.glb" })).toEqual({ ok: true });
