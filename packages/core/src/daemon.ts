@@ -229,7 +229,7 @@ import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
 import { phoneSpeakers, planSender, simulatorOffer } from "./plugin-host/offers";
-import { uiSettingsMethods } from "./plugin-host/ui-settings";
+import { uiLanguage, uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
@@ -5949,7 +5949,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // and the user is told once, under the point's declarer (MOSS for a core point), as a voice that stops is.
     const activeNotices = new ActiveNotices({
       registry: opened.registry,
-      tell: (point, title, text) => {
+      language: () => uiLanguage(mossHome),
+      tell: (point, title, text, unavailable) => {
+        if (unavailable && point.name === "desktop.notifier") {
+          engineNotices.add({ kind: "desktop-notifier-unavailable", text });
+          return;
+        }
         console.error(`[plugins] ${point.name}: ${text}`);
         try {
           notifyService?.send(point.declaredBy === "core" ? BUNDLED_ROOT_PLUGIN : point.declaredBy.pluginId, { title, body: text });
