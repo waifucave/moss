@@ -1,4 +1,4 @@
-import { cardValue, cardWord } from "../../../../packages/app-release/src/card-language";
+import { cardRow, cardWord } from "../../../../packages/app-release/src/card-language";
 /** What a sealed frame's own page says. Each card's field and each button is a frame of its own from the app's sealed
  *  scheme (`moss-sealed://<card id>/<element>?<token>`, spec §5.5): the field inside it is the field's text in the
  *  part's own `card.*` tokens, or a button with the card's own label. The page carries everything the user sees; the
@@ -160,7 +160,7 @@ export function fieldPage(input: { language?: string; cardId: string; token: str
     // One sentence is a sentence, not a list of one.
     if (input.value.type === "list" && field === "detail" && input.value.items.length === 1) return `<p class="text">${esc(sealedEscape(input.value.items[0]!))}</p>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
-    return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(cardWord(r.label, language)))}</dt><dd>${valueHtml(sealedEscape(cardValue(r.label, r.value, language), r.name === true))}</dd>`).join("")}</dl>`;
+    return `<dl class="rows">${input.value.rows.map((r, _, all) => `<dt>${esc(sealedEscape(cardRow(r, all, language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, language).value, r.name === true))}</dd>`).join("")}</dl>`;
   })(drawn);
   return page(input, input.field === "reason" ? CUT_LOOK + body : body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
@@ -466,7 +466,7 @@ export function ownCardPage(input: {
         ? `<pre class="code"><code>${esc(sealedNow(value.code))}</code></pre>`
         : value.type === "list"
           ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
-          : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(cardWord(r.label, input.language)))}</dt><dd>${valueHtml(sealedEscape(cardValue(r.label, r.value, input.language), r.name === true))}</dd>`).join("")}</dl>`;
+          : `<dl class="rows">${value.rows.map((r, _, all) => `<dt>${esc(sealedNow(cardRow(r, all, input.language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, input.language).value, r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };
   const bits = fields.map((name) => bit(name, at(name))).join("\n");

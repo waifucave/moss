@@ -11,7 +11,8 @@ import * as moss from "../../moss/src/main/sealed-pages";
 import * as code from "../src/main/sealed-pages";
 import { cardWord } from "../../../packages/app-release/src/card-language";
 import { ACTION_ASKS, TOOLS_ASK } from "../../../packages/core/src/settings-list/change-words";
-import { changeSaid } from "../../../packages/core/src/settings-list/bot-tools";
+import { changeSaid, confirmChange } from "../../../packages/core/src/settings-list/bot-tools";
+import { LEVEL_TITLES } from "../../../packages/core/src/settings-list/entries";
 import { verbs } from "../../../packages/core/src/approvals/verbs";
 import { WANTED_BY } from "../../../packages/core/src/approvals/wanted-by";
 
@@ -108,10 +109,22 @@ for (const [app, pages] of [["MOSS", moss], ["MOSS Code", code]] as const) {
     expect(pages.fieldPage({ ...page, field: "reason", value: { type: "text", text: "Delete" } })).toContain("Delete");
   });
 
-  test(`${app}: what a setting is and would be is said in Japanese beside Now and To; the same word is a name in any other row`, () => {
-    const rows = { type: "rows", rows: [{ label: "Now", value: "Ask before risky actions" }, { label: "To", value: "Fully automatic" }, { label: "Plugin", value: "Ask" }, { label: "To", value: "Fern's own" }] } as const;
-    const drawn = pages.fieldPage({ ...page, field: "detail", value: rows as never }).replace(/<[^>]+>/g, " ");
-    for (const t of ["リスクのある操作の前に確認", "変更後", "全自動", "Ask", "Fern's own"]) expect(drawn.replaceAll("&#39;", "'")).toContain(t);
+  test(`${app}: a level's card and a tool's card as the engine makes them say the new value in Japanese; To on another card is who it goes to`, async () => {
+    const drawnOf = async (details: Record<string, string>): Promise<string> => {
+      let rows: unknown;
+      await confirmChange({ request: async (r: { fields: Record<string, unknown> }) => { rows = r.fields.detail; return false; }, origin: () => "user", started: () => undefined, granted: () => true, session: "bot:fern" } as never, "Raise the approval level?", details);
+      return pages.fieldPage({ ...page, field: "detail", value: rows as never }).replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ");
+    };
+    for (const level of Object.keys(LEVEL_TITLES)) {
+      const drawn = await drawnOf({ Environment: "Studio", Setting: "Studio's level", ID: "computer.level", To: level });
+      expect(drawn).toContain("変更後");
+      expect(drawn).not.toMatch(new RegExp(`(^|\\s)${level}(\\s|$)`));
+    }
+    for (const title of Object.values(LEVEL_TITLES)) expect(await drawnOf({ Setting: "Level", Now: title, To: title })).not.toContain(title);
+    expect(await drawnOf({ Connector: "Notion", Tools: "Read only (2)", Now: "Ask", To: "Always allow" })).toContain("常に許可");
+    const mail = await drawnOf({ To: "Ask", Subject: "Hello" });
+    expect(mail).toContain("宛先");
+    expect(mail).toContain("Ask");
   });
 
   test(`${app}: an answer that didn't go through, a cut preview and the boxes to tick are said in Japanese`, () => {

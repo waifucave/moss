@@ -11,14 +11,17 @@ const values = new Map<string, string>();
 for (const key of Object.keys(en.strings) as (keyof typeof en.strings)[]) {
   (key.startsWith("moss.card.v.") ? values : japanese).set(en.strings[key], ja.strings[key]);
 }
-/** The rows such a value stands in, by the engine's own headings. */
-const CHANGES: ReadonlySet<string> = new Set(["Now", "To", "New value"]);
+/** The rows such a value stands in, by the engine's own headings, and the headings that say a card is about a setting: "To" on any other card is
+ *  who something goes to. */
+const CHANGES: ReadonlySet<string> = new Set(["Now", "To", "New value"]), SETTINGS: ReadonlySet<string> = new Set(["Now", "Setting", "Tools"]);
 
 export function cardWord(english: string, language?: string): string {
   return language && /^ja(?:-|$)/i.test(language) ? japanese.get(english) ?? english : english;
 }
 
-/** A row's value: said in the person's language only beside "Now", "To" or "New value"; anywhere else it is a name or their own words. */
-export function cardValue(label: string, english: string, language?: string): string {
-  return language && /^ja(?:-|$)/i.test(language) && CHANGES.has(label) ? values.get(english) ?? english : english;
+/** One row of a card among its rows: its heading, and its value where that is what a setting is or would be. Any other value is a name or somebody's
+ *  own words and stays. */
+export function cardRow(row: { label: string; value: string }, rows: readonly { label: string }[], language?: string): { label: string; value: string } {
+  const change = CHANGES.has(row.label) && language !== undefined && /^ja(?:-|$)/i.test(language) && rows.some((r) => SETTINGS.has(r.label));
+  return { label: change ? values.get(row.label) ?? cardWord(row.label, language) : cardWord(row.label, language), value: change ? values.get(row.value) ?? row.value : row.value };
 }

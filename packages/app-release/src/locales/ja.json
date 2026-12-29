@@ -341,7 +341,7 @@
     "moss.card.w.theRoutine": "ルーチン",
     "moss.card.w.theSession": "セッション",
     "moss.card.w.thisEnvironment": "この環境",
-    "moss.card.w.to": "変更後",
+    "moss.card.w.to": "宛先",
     "moss.card.w.transfer": "移す",
     "moss.card.w.transferMain": "メインを移しますか？",
     "moss.card.w.turnAPluginOff": "プラグインをオフにしますか？",
@@ -523,6 +523,16 @@
     "moss.card.v.whenNeeded": "必要なとき",
     "moss.card.v.oneByOne": "個別に設定",
     "moss.card.v.alwaysBlock": "常にブロック",
-    "moss.card.v.allowed": "常に許可"
+    "moss.card.v.allowed": "常に許可",
+    "moss.card.v.rawReadOnly": "読み取り専用",
+    "moss.card.v.rawAsk": "確認",
+    "moss.card.v.rawAskRisky": "リスクのある操作の前に確認",
+    "moss.card.v.rawAcceptEdits": "リスクのある操作の前に確認、編集は許可",
+    "moss.card.v.rawAutomatic": "全自動",
+    "moss.card.v.rawAllow": "常に許可",
+    "moss.card.v.rawTrue": "オン",
+    "moss.card.v.rawFalse": "オフ",
+    "moss.card.v.rawNull": "なし",
+    "moss.card.v.to": "変更後"
   }
 }

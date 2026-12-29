@@ -523,6 +523,16 @@
     "moss.card.v.whenNeeded": "When needed",
     "moss.card.v.oneByOne": "Set one by one",
     "moss.card.v.alwaysBlock": "Always block",
-    "moss.card.v.allowed": "Always allow"
+    "moss.card.v.allowed": "Always allow",
+    "moss.card.v.rawReadOnly": "read-only",
+    "moss.card.v.rawAsk": "ask",
+    "moss.card.v.rawAskRisky": "ask-risky",
+    "moss.card.v.rawAcceptEdits": "accept-edits",
+    "moss.card.v.rawAutomatic": "automatic",
+    "moss.card.v.rawAllow": "allow",
+    "moss.card.v.rawTrue": "true",
+    "moss.card.v.rawFalse": "false",
+    "moss.card.v.rawNull": "null",
+    "moss.card.v.to": "To"
   }
 }
