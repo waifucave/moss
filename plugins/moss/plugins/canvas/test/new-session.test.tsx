@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { NewSessionPage, type NewSessionPageProps, type StartChosen } from "../client/NewSessionPage";
 import { repositoryOf, startSource } from "../client/start";
 import { S } from "../client/strings";
@@ -16,6 +17,18 @@ function press(el: Element, init: { key?: string } = {}) {
   Object.defineProperty(e, "isTrusted", { value: true });
   act(() => { el.dispatchEvent(e); });
 }
+
+test("a menu's search keeps the arrows and Escape while a word is being converted", () => {
+  let closed = 0;
+  render(<ChoiceMenu label="Start in" side="start" opener={{ current: null }} onClose={() => { closed += 1; }} find={{ label: "Search folders", value: "", onChange: () => undefined }} sections={[{ items: [{ id: "a", label: "web-app" }] }]} />);
+  const field = screen.getByRole("textbox", { name: "Search folders" });
+  expect(document.activeElement).toBe(field);
+  fireEvent.keyDown(field, { key: "ArrowDown", isComposing: true });
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+  expect([document.activeElement === field, closed]).toEqual([true, 0]);
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(closed).toBe(1);
+});
 
 const HOME = { home: true, folders: [{ token: "h1", name: "website" }, { token: "h2", name: "notes" }], recent: [{ token: "r1", name: "web-app", repository: true, branch: "main" }, { token: "r2", name: "docs-site" }], more: false };
 const OPENED: Record<string, unknown> = {

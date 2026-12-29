@@ -24,6 +24,7 @@
     "moss.sidebar.newProject": "新規プロジェクト",
     "moss.sidebar.refusedSeen": "OK",
     "moss.sidebar.notMoved": "セッションを移動できませんでした。",
+    "moss.sidebar.notDone": "実行できませんでした。",
     "moss.sidebar.move": "移動",
     "moss.sidebar.menuOf": "{title}の操作",
     "moss.sidebar.openPr": "プルリクエストを開く",

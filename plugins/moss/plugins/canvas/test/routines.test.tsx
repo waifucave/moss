@@ -97,6 +97,20 @@ test("a new routine is made from its words, its time, its folder and the agent",
   expect([typeof root, typeof model, typeof effort]).toEqual(["string", "string", "string"]);
 });
 
+test("what was typed for a routine stays through Escape and a press beside it; Cancel closes it", async () => {
+  show({}, []);
+  fireEvent.click(screen.getByRole("button", { name: "New routine" }));
+  const dialog = screen.getByRole("dialog", { name: "New routine" });
+  const told = within(dialog).getByRole("textbox", { name: /^What it should do/ }) as HTMLTextAreaElement;
+  told.focus();
+  fireEvent.change(told, { target: { value: "Check every link, every week, and write down the ones that are broken." } });
+  fireEvent.keyDown(told, { key: "Escape" });
+  fireEvent.mouseDown(document.querySelector(".cl-over-ground")!);
+  expect([screen.queryByRole("dialog") !== null, told.value.startsWith("Check every link"), document.activeElement === told]).toEqual([true, true, true]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("a change sends only what changed", async () => {
   const h = show();
   menu("Find flaky tests", "Edit");

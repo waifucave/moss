@@ -717,6 +717,11 @@ describe("the conversation entry", () => {
 
     // Taken back before the answer, and left out by choice: nothing is said, and the choice ends it.
     await asks("card_back", 7_000, "Never mind");
+    // Escape that only cancels a word's conversion keeps the note.
+    const noteBox = screen.getByRole("textbox", { name: "Note for the agent" }) as HTMLTextAreaElement;
+    const noted = noteBox.value;
+    fireEvent.keyDown(noteBox, { key: "Escape", isComposing: true });
+    expect([screen.queryByRole("textbox", { name: "Note for the agent" }) === noteBox, noteBox.value, noted !== ""]).toEqual([true, noted, true]);
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Note for the agent" }), { key: "Escape" });
     await over();
     expect(told()).toBeNull();
