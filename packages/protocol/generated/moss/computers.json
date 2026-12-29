@@ -5672,7 +5672,7 @@
       }
     },
     "tree.write": {
-      "doc": "Writes a file on the computer that holds it, inside the fence; `executable` sets its mode (a new file keeps it off).",
+      "doc": "Writes a file on the computer that holds it, inside the fence; `executable` sets its mode (a new file keeps it off). `was`: what the caller saw there; a file that is something else at the moment of the write is left as it is (conflict).",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -6360,6 +6360,30 @@
           },
           "executable": {
             "type": "boolean"
+          },
+          "was": {
+            "type": "object",
+            "properties": {
+              "absent": {
+                "type": "boolean",
+                "const": true
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "modifiedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

@@ -59,6 +59,18 @@ const type = async (menu: string, choice: string) => { await press(menu); await 
 const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
 
 describe("the library", () => {
+  for (const ext of ["png", "mp4", "csv", "json"]) test("a personal ." + ext + " displays first and Edit opens its editor", async () => {
+    const name = "Sample." + ext;
+    const own = item(8, name, { id: "p.Studio/" + name, session: undefined, own: { folder: "Library", path: "home/Studio/Library/" + name } });
+    const w = mount({ "library.list": () => ({ items: [own], more: false, asking: false }), "library.read": () => ({ text: "File contents" }) }, {}, true, [ext]);
+    await ready();
+    await press(/^Sample[.]/);
+    expect(document.querySelector("[data-editor]")).toBeNull();
+    expect(w.of("library.read")).toEqual([{ id: own.id }]);
+    await press("Edit");
+    expect(document.querySelector("[data-editor]")?.getAttribute("data-editor")).toBe(own.own!.path!);
+  });
+
   test("one observer starts just the previews near the page and releases the rest on leaving", async () => {
     const real = globalThis.IntersectionObserver;
     const watching = new Set<Element>();

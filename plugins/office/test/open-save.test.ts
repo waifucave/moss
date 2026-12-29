@@ -3,6 +3,7 @@
 // events), and a file store the host half writes. The fakes can show a file as the shown document, put it BESIDE the one
 // shown (as WordCraft does), or ignore it. What is asserted is the store's bytes: a file is never written with another's
 // content, and an open the editor didn't confirm leaves the panel's name and save target as they were.
+import { GONE_LINE } from "../shared/save";
 import { CHANGED_LINE } from "../shared/save-guard";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk";
@@ -288,6 +289,19 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one", true]);
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one+two", false]);
+    });
+
+    test("the file is gone since it was opened: a save says so and offers Save as, the work stays unsaved, and nothing is written back unasked", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      w.fs.store.delete(A);
+      expect(await w.tool("OfficeSave", { app: appId })).toEqual({ error: true, text: expect.stringContaining(GONE_LINE) });
+      expect((await w.ctl.save(true)).saved).toBe(false);
+      expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: GONE_LINE, error: true, saveAs: true } });
+      expect(w.fs.store.size).toBe(0);
+      expect((await w.tool("OfficeSave", { app: appId, replace: true })).text).toStartWith(`Saved A.${ext}`);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+edit");
     });
 
     test("the file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it, and the edit stays unsaved; the same content again refuses nothing", async () => {

@@ -45,6 +45,11 @@ export const scopeOf = (p: { session?: string; bot?: string } | undefined): Scop
 export const sameScope = (a: Scope, b: Scope): boolean => ("session" in a ? "session" in b && a.session === b.session : "bot" in b && a.bot === b.bot);
 const baseName = (name: string): string => name.replace(/\.[^.]+$/, "") || name;
 
+const removedLine = (before: SceneDoc, now: SceneDoc): string => {
+  const gone = before.nodes.filter((n) => !now.nodes.some((m) => m.id === n.id));
+  return gone.length === 1 ? S.removedOne(gone[0]!.name) : S.removedMany(gone.length);
+};
+
 export function ScenePanel({ props }: { props?: ScenePanelProps }) {
   const scope = useMemo(() => scopeOf(props), [props?.session, props?.bot]);
   if (scope === undefined) return <div className="moss-scene" aria-label={S.panel}><p className="moss-scene__hint">{S.noScope}</p></div>;
@@ -58,6 +63,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("translate");
   const [message, setMessage] = useState<string | null>(null);
+  /** What the last change removed, whoever made it: brought back by Undo until the next change. */
+  const [removed, setRemoved] = useState<{ rev: number; before: SceneDoc; strokes: boolean } | undefined>(undefined);
   const [loading, setLoading] = useState(0);
   const [gpu, setGpu] = useState(webglAvailable);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -89,7 +96,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       if (r.ok) {
         got.current = true;
         setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
-        setMessage(r.dropped !== undefined ? S.dropped : r.note ?? null);
+        // What a remove took away is said by the line with Undo.
+        setMessage(op.op === "remove" || op.op === "clear" ? null : r.note ?? null);
       } else setMessage(S.refused(r.error));
       return r;
     } catch (e) {
@@ -166,9 +174,13 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   // The document into the graph: a diff, so a model whose path did not change stays as it is.
   useEffect(() => {
     graphRef.current?.apply(doc, dragging.current !== undefined ? { keepTransform: dragging.current } : {});
+    const before = drawnDoc.current, stroked = editorsRef.current?.unsaved === true;
     drawnDoc.current = doc;
     if (graphRef.current !== undefined) editorsRef.current?.keepUnder(graphRef.current.root);
-    setStrokes(editorsRef.current?.unsaved === true);
+    const strokes = editorsRef.current?.unsaved === true;
+    setStrokes(strokes);
+    const gone = before !== undefined && doc.rev === before.rev + 1 && before.nodes.some((n) => !doc.nodes.some((m) => m.id === n.id));
+    setRemoved(gone ? { rev: doc.rev, before, strokes: stroked && !strokes } : undefined);
     if (selected !== null && !doc.nodes.some((n) => n.id === selected)) setSelected(null);
   }, [doc]);
   useEffect(() => { viewRef.current?.select(selected); }, [selected, doc]);
@@ -183,7 +195,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       got.current = true;
       setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
     }, (e: unknown) => {
-      if (!live) return;
+      // A change heard meanwhile carried the whole scene: this read isn't needed any more.
+      if (!live || got.current === true) return;
       got.current = e instanceof Error && e.message === UNREADABLE ? S.refused(UNREADABLE) : S.callFailed;
       setMessage(got.current);
     });
@@ -366,6 +379,12 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         }} />
       ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
+      {removed !== undefined ? (
+        <p className="moss-scene__note" role="status">
+          {removedLine(removed.before, doc)} {removed.strokes ? `${S.strokesGone} ` : ""}
+          <button type="button" className="moss-scene__link" onClick={() => void send({ op: "restore", rev: removed.rev, nodes: removed.before.nodes as never })}>{S.undo}</button>
+        </p>
+      ) : null}
       <div className="moss-scene__view" ref={boxRef}>
         {gpu ? <canvas ref={canvasRef} aria-label={S.viewport} /> : <p className="moss-scene__hint">{S.noGpu}</p>}
         {loading > 0 ? <p className="moss-scene__overlay" role="status">{S.loading(loading)}</p> : gpu && doc.nodes.length === 0 ? <p className="moss-scene__overlay">{S.empty}</p> : null}

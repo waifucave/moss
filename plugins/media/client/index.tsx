@@ -1,3 +1,4 @@
+import type { EditProps } from "../../../vendor/craft/edit";
 import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
@@ -218,3 +219,17 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
     </section>
   );
 }
+
+function Media({ props }: { props: EditProps }) {
+  const api = usePluginApi();
+  const app = appById(props.extension === "ecproj" ? "effectcraft" : "filmcraft")!;
+  const [why, setWhy] = useState<string>();
+  useEffect(() => {
+    if (!props.path) return;
+    void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
+      .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
+  }, [props.id]);
+  return <>{why && <p role="alert">{why}</p>}<MediaPanel aside={{ awaits: props.path !== undefined }} app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} closing={props.closing} /></>;
+}
+export const VideoEdit = Media;
+export const MotionEdit = Media;

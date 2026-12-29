@@ -2755,3 +2755,5 @@ export function AppView({ call, className, fill, fallback, larger }: AppViewProp
 export const CardKit: CardComponents = Object.assign(Card, { Field: CardField, Approve: CardApprove, Deny: CardDeny });
 // The UI API as lane B declared it.
 export const ui: UiApi = { Spot: Spot as unknown as UiComponent<SpotElementProps>, Card: CardKit, AppView, usePluginApi, useTokens, useT, useApprovals };
+
+export { desktopNotifier } from "../manifest/notifier";

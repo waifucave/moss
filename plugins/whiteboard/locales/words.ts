@@ -111,6 +111,8 @@ export const L = {
   get noRows() { return t("whiteboard.noRows"); },
   get noNumbers() { return t("whiteboard.noNumbers"); },
   get sourceAgain() { return t("whiteboard.sourceAgain"); },
+  get asShiftJis() { return t("whiteboard.asShiftJis"); },
+  get maybeBehind() { return t("whiteboard.maybeBehind"); },
   get behind() { return t("whiteboard.behind"); },
   get sourceMissing() { return t("whiteboard.sourceMissing"); },
   openIn: (title: string) => t("whiteboard.openIn", { title }),

@@ -158,3 +158,13 @@ test("the light rests while the window is away, and with reduced motion", () => 
   startStill(host, "MOSS", "failed", "Studio")();
   expect(host.childElementCount).toBe(0);
 });
+
+test("a reason that changes while the page says why is the one it says", () => {
+  const host = place();
+  const start = startConnection(host, "MOSS", actions);
+  start.fail("MOSS is still starting. Give it a moment.");
+  start.fail("MOSS hasn't started.");
+  expect(card(host).textContent).toContain("MOSS hasn't started.");
+  expect(card(host).textContent).not.toContain("still starting");
+  start.stop();
+});

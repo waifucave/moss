@@ -86,7 +86,9 @@ import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-sett
 import { SUGGEST_NAME } from "../../registry/suggest";
 import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
-import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { withCardWaits } from "../../approvals/card-waits";
+import { scriptWords } from "../script-words";
+import { coreToolsServer, routedMcpServer, toolUseIdOf, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { actsOnScreen, endedByPause } from "./held-acts";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -2736,7 +2738,7 @@ export class BotSessionDriver implements SessionDriver {
       disallowedTools: [...(base.disallowedTools ?? []), ...(small !== undefined ? [] : GONE_BUILTINS)],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
-      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
+      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, execManualNote: scriptWords(this.#router?.shell, ctx.computer), ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
         hostToolSearch: GLOSSARY_TOOL_NAME,
         toolSearchEnabled: true,
         deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
@@ -2790,7 +2792,9 @@ export class BotSessionDriver implements SessionDriver {
     // The runtime's lock key follows the session's computers from its first call (and again for a runtime opened anew).
     await this.#door?.applyRuntimeHints();
     names.bind(options);
-    const q = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options }));
+    // A script's clock stands still while a card for one of its calls waits, whoever raised it.
+    const forScript = this.#builtExec ? withCardWaits(options, toolUseIdOf, (callId, waits) => { void q.setExecCard?.(callId, waits).catch(() => { /* the runtime ended */ }); }) : options;
+    const q: ReturnType<typeof sdkQuery> = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options: forScript }));
     this.#generation += 1;
     let claimed = 0;
     const projector = createProjector({

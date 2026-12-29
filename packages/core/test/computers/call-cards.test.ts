@@ -109,6 +109,15 @@ describe("the call cards", () => {
     for (const [target, code] of [["home/א/1", "home/\\u{05D0}/1"], ["docs\u2215notes", "docs\\u{2215}notes"], ["docs\u2044notes", "docs\\u{2044}notes"], ["\u2025/x", "\\u{2025}/x"], ["home/Studio/сору", "home/Studio/\\u{0441}\\u{043E}\\u{0440}\\u{0443}"], ["日本", "\\u{65E5}\\u{672C}"]] as const) expect(points(target).command).toEqual({ type: "code", code });
   });
 
+  test("a person's yes for one link target is refused for another, and for a link of another name", async () => {
+    const phone = await makePhone(), link = { path: "home/Studio/link", target: "docs/notes" };
+    const signed = await sign(phone.device, "Studio", render({ computer: "Studio", method: "tree.symlink", params: link })!);
+    const ledger = new MemoryAnswerLedger();
+    const judged = (params: object) => verifySignedAnswer(signed, { self: "Studio", method: "tree.symlink", params, now: Date.now(), sha256, devices: phone.devices, ledger, render });
+    for (const other of [{ ...link, target: "docs/other" }, { ...link, target: "docs\u2215notes" }, { ...link, path: "home/Studio/link2" }]) expect(await judged(other)).toBe("unbound");
+    expect(await judged(link)).toBe("ok");
+  });
+
   test("a long path goes whole into code; a long name shows its beginning and its end; a command shows what hides", () => {
     const deep = `home/Studio/${"a/".repeat(2100)}secret.key`;
     const write = render({ computer: "Studio", method: "tree.remove", params: { path: deep } })!;

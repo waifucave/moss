@@ -37,17 +37,17 @@
 //   user's signed answer bound to exactly that call lets it through; the refusal carries this computer's card for the
 //   calling computer to show. Reads, lists, glob and grep are fenced but never asked about.
 import { replaceUnchanged, writing } from "../files-pieced/revision";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
   canonicalJson, DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_TRANSFER, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
-  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TurnOrigin,
+  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TreeWas, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
 import { pathWithin } from "../fence/fold";
 import type { Clock } from "../contracts/clock";
-import { ContractError, type Unsubscribe } from "../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FencedPath, type FenceOp, type FenceVerdict } from "../contracts/fence";
 import { isInside } from "../contracts/common";
 import { peerFilesDir } from "../bots/paths";
@@ -160,7 +160,8 @@ export interface Holder {
   stat(path: string, call: HolderCall & { noFollow?: boolean }): Promise<FileStat | null>;
   /** `noFollow`: as `stat`, and the opened file must be the path walked; one call, so nothing comes between. */
   read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData>;
-  write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void>;
+  /** `was`: what the caller saw there; a file that is something else right at the write is left as it is (`conflict`). */
+  write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void>;
   /** Tree 1.2, for a mount: bytes at an offset of an existing file (past the end: zeros in the gap), durable when it
    *  returns; the file's stat after. */
   writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat>;
@@ -360,6 +361,27 @@ function realOrNearestNow(path: string): { real: string; exact: boolean } {
       p = up;
     }
   }
+}
+
+/** The refusal of a change made from a text the file no longer has. */
+export function changedSinceRead(path: string): ContractError {
+  return new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
+}
+
+/** Whether an open file is what `was` says was there. */
+async function isStill(fh: fsp.FileHandle, was: TreeWas): Promise<boolean> {
+  const st = await fh.stat();
+  if ((was.size !== undefined && st.size !== was.size) || (was.modifiedAt !== undefined && Math.max(0, Math.floor(st.mtimeMs)) !== was.modifiedAt)) return false;
+  if (was.sha256 === undefined) return true;
+  // (What was read to be edited came in one read: nothing larger can be it.)
+  if (st.size > TREE_IO_MAX) return false;
+  const bytes = Buffer.alloc(st.size);
+  for (let at = 0; at < bytes.length;) {
+    const { bytesRead } = await fh.read(bytes, at, bytes.length - at, at);
+    if (bytesRead === 0) return false;
+    at += bytesRead;
+  }
+  return createHash("sha256").update(bytes).digest("hex") === was.sha256;
 }
 
 /** A refusal by the person's read rules, which the fence's own verdict has no kind for (`#fenced` says it in words). */
@@ -768,7 +790,7 @@ export class LocalHolder implements Holder {
     }
   }
 
-  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
+  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void> {
     this.#caller(call, path);
     this.#namesChanged("write", call, [path]);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
@@ -778,12 +800,20 @@ export class LocalHolder implements Holder {
     await this.#sessionChange(call, "write", [r.real]);
     if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit", [r.real]);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`);
+    const was = call.was;
+    // (No folder and no empty file is made for a file that is gone.)
+    if (was !== undefined && was.absent !== true && (await fsp.lstat(r.real).catch(() => undefined)) === undefined) throw changedSinceRead(path);
     await this.#mkdirs(r.root, dirname(r.real), path);
     const end = writing(r.real);
     try {
       // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
-      const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT, call, "write", path);
+      const flags = was === undefined ? FS.O_WRONLY | FS.O_CREAT : was.absent === true ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : was.sha256 === undefined ? FS.O_WRONLY : FS.O_RDWR;
+      const fh = await this.#openChecked(r, flags, call, "write", path).catch((e: unknown) => {
+        throw was !== undefined && isContractError(e, was.absent === true ? "conflict" : "not_found") ? changedSinceRead(path) : e;
+      });
       try {
+        // On the open file, after every wait (a reviewer, a person's card): nothing comes between this look and the write.
+        if (was !== undefined && was.absent !== true && !(await isStill(fh, was))) throw changedSinceRead(path);
         await fh.truncate(0);
         let off = 0;
         while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off)).bytesWritten;

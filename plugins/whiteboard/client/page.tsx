@@ -233,12 +233,12 @@ export function Open({ path, kind, title }: { path: string; kind: string; title:
   return <><button type="button" className="work-open" onClick={press}>{L.openIn(title)}</button>{error && <p role="alert">{error}</p>}</>;
 }
 
-export function Preview({ props, children }: { props: ViewProps; children(value: unknown): ReactNode }) {
+export function Preview({ props, children, parse = decode }: { props: ViewProps; parse?: (bytes: Uint8Array) => unknown; children(value: unknown): ReactNode }) {
   const [content, set] = useState<ReactNode>();
   const view = useMemo(() => new FileView({
     status: "ready", dirty: false, onChange: () => () => {},
     async open(_, bytes) {
-      try { set(children(decode(bytes))); }
+      try { set(children(parse(bytes))); }
       catch (e) { set(<p role="alert">{displayedError(why(e))}</p>); }
       return { opened: true };
     },
