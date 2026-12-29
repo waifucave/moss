@@ -165,7 +165,7 @@ describe("a phone watches a tab of the environment it is linked to", () => {
   test("who may not watch a tab's stream gets no picture of it either, in the same words", async () => {
     const s = setup();
     const [botTab, sessionTab, ownTab] = await threeTabs(s);
-    const as: Caller = { kind: "session", sessionId: "s_other" };
+    const as: Caller = { kind: "session", sessionId: "s_other", sessionKind: "coding" };
     const words = async (work: Promise<unknown>) => work.then(() => "let through", (e: Error & { code?: unknown }) => `${String(e.code)} ${e.message}`);
     for (const id of [botTab, sessionTab, ownTab, "tab_9"]) {
       const streamed = await words(s.fromPeer("browser.stream", { id, on: true }, as));
