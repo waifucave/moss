@@ -149,7 +149,7 @@ private fun TabPictureArea(model: TabWatchModel) {
         is TabWatchModel.State.Ended -> said(s.words)
         TabWatchModel.State.Starting -> Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) { Connecting(loading = phoneText("Opening the tab"), retry = { model.retry() }) }
         // Its page can't be pictured now (a tab that draws nothing): its room.
-        TabWatchModel.State.Pictures -> Icon(MossIcon.Globe.vector, null, Modifier.size(40.dp), tint = c.quiet)
+        TabWatchModel.State.Pictures -> if (model.loading) said("The page is loading.") else Icon(MossIcon.Globe.vector, null, Modifier.size(40.dp), tint = c.quiet)
         TabWatchModel.State.Live -> {}
     }
 }

@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
-import { rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@waifucave/moss-protocol/raster-picture";
+import { jpegTurn, rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@waifucave/moss-protocol/raster-picture";
 import { UNREADABLE, type Dropped } from "./dropped";
 import { windowText } from "../shared/window-words";
 
@@ -22,8 +22,23 @@ export const PICTURE_MAX_BYTES = STAGE_IMAGE_MAX_BYTES;
 /** `path` is where it was picked from; a pasted one has none. It stays in main. */
 export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string };
 export type PickedFile = { name: string; path: string };
-/** A smaller JPEG of a picture, or undefined when none can be made. */
-export type Shrink = (bytes: Buffer) => Buffer | undefined;
+/** A smaller copy of a picture (`smallerCopy`), or undefined when none can be made. `flat`: as a JPEG whatever it shows through. */
+export type Shrink = (bytes: Buffer, flat?: boolean) => Buffer | undefined;
+
+/** A picture made smaller as Electron writes it, keeping what would be missed: one with see-through parts stays a PNG where that fits
+ *  (a JPEG has none: they came out black), and a JPEG that says how it lies says so again (`nativeImage` reads and writes no such tag),
+ *  by which the engine turns it upright. */
+export function smallerCopy(original: Buffer, made: { seeThrough: () => boolean; png: () => Buffer; jpeg: () => Buffer }, flat = false): Buffer {
+  if (!flat && made.seeThrough()) {
+    const png = made.png();
+    if (png.length <= PICTURE_MAX_BYTES) return png;
+  }
+  const jpeg = made.jpeg(), turn = jpegTurn(original);
+  if (turn === 1) return jpeg;
+  // The smallest EXIF there is: one entry, the turn (0x0112).
+  const tag = Buffer.from([0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0]);
+  return Buffer.concat([jpeg.subarray(0, 2), tag, jpeg.subarray(2)]);
+}
 /** A file's picture type by its first bytes, never its name, and its size; undefined for anything that isn't a PNG, JPEG or WebP file. */
 function pictureAt(path: string): { mediaType: RasterType; size: number } | undefined {
   try {
@@ -91,7 +106,7 @@ export class PickedAttachments {
         if (bytes.length > PICTURE_MAX_BYTES) {
           const smaller = shrink(bytes);
           if (smaller === undefined || smaller.length > PICTURE_MAX_BYTES) return refuse("This picture is too large to paste. Try a smaller picture.");
-          bytes = smaller; mediaType = "image/jpeg";
+          bytes = smaller; mediaType = rasterType(smaller) ?? "image/jpeg";
         }
         const preview = thumbnail(bytes);
         if (preview === undefined) return refuse("MOSS couldn't read this picture. Try another copy.");
@@ -118,17 +133,19 @@ export class PickedAttachments {
   }
 }
 
-/** One message's pictures made to fit the one request they travel in. While together they don't, the largest goes another way: one
+/** One message's pictures made to fit the one request they travel in, beside its words. While together they don't, the largest goes another way: one
  *  with a file of its own as that file (the bot opens it, whole), a pasted one smaller. `room`: how many more files the message
- *  takes. Undefined when they can't be made to fit. */
-export function fitPictures(images: readonly PickedImage[], room: number, shrink: Shrink): { images: PickedImage[]; files: PickedFile[] } | undefined {
+ *  takes. Undefined when they can't be made to fit. A see-through one kept as a PNG that still doesn't fit goes as a JPEG after all. */
+export function fitPictures(images: readonly PickedImage[], room: number, shrink: Shrink, words = ""): { images: PickedImage[]; files: PickedFile[] } | undefined {
   const kept = [...images], files: PickedFile[] = [], made = new Set<PickedImage>();
-  while (kept.reduce((n, i) => n + i.data.length, 0) > STAGE_IMAGE_B64_MAX_LENGTH) {
+  while (kept.length > 0 && kept.reduce((n, i) => n + i.data.length, Buffer.byteLength(words)) > STAGE_IMAGE_B64_MAX_LENGTH) {
     let at = -1;
-    kept.forEach((image, i) => {
-      const can = image.path !== undefined ? files.length < room : !made.has(image);
-      if (can && (at < 0 || image.data.length > kept[at]!.data.length)) at = i;
+    const largest = (can: (image: PickedImage) => boolean): void => kept.forEach((image, i) => {
+      if (can(image) && (at < 0 || image.data.length > kept[at]!.data.length)) at = i;
     });
+    largest((image) => (image.path !== undefined ? files.length < room : !made.has(image)));
+    const flat = at < 0;
+    if (flat) largest((image) => made.has(image) && image.mediaType === "image/png");
     const big = kept[at];
     if (big === undefined) return undefined;
     if (big.path !== undefined) {
@@ -136,9 +153,9 @@ export function fitPictures(images: readonly PickedImage[], room: number, shrink
       files.push({ name: big.name, path: big.path });
       continue;
     }
-    const smaller = shrink(Buffer.from(big.data, "base64"));
+    const smaller = shrink(Buffer.from(big.data, "base64"), flat);
     if (smaller === undefined) return undefined;
-    const next: PickedImage = { name: big.name, mediaType: "image/jpeg", data: smaller.toString("base64") };
+    const next: PickedImage = { name: big.name, mediaType: rasterType(smaller) ?? "image/jpeg", data: smaller.toString("base64") };
     made.add(next);
     kept[at] = next;
   }

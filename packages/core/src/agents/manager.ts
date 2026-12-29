@@ -113,6 +113,7 @@ import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
+import type { ReadCopy } from "../sessions/kept-there";
 import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, MAX_CHECKED_PATHS, namesUnlistedPaths } from "./paths";
 import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPage, type FormAnswer } from "./agent-questions";
@@ -216,6 +217,8 @@ export interface AgentManagerOptions {
   };
   /** `Sessions` and `Routines`: one of their calls, done as the person's own (through the one door between their environments). Without it neither is offered. */
   sessionCalls?(call: SessionsCall | RoutinesCall, params: Record<string, unknown>): Promise<unknown>;
+  /** `Sessions`, read: how what is here of a session another environment keeps stands (`KeptThere.copy`). */
+  sessionCopy?(session: string): ReadCopy | undefined;
   /** `Sessions` starting one: the person's own `agent.start`, for that session (`by`), without its first message. */
   sessionStart?(params: SessionStart, by: StartedFor): Promise<{ session: string }>;
   /** The sessions agents propose to the person (`sessions/proposals.ts`). */
@@ -3191,13 +3194,21 @@ export class AgentManager {
     const answers: Record<string, string> = {};
     for (const questions of cardQuestions(form)) {
       const said = await bridge("AskUserQuestion", { questions }, { signal, toolUseID: `ask-${randomBytes(8).toString("hex")}` } as Parameters<typeof bridge>[2]);
-      const given = said?.behavior === "allow" ? (said.updatedInput as { answers?: Record<string, unknown> } | undefined)?.answers : undefined;
+      const input = said?.behavior === "allow" ? said.updatedInput as { answers?: Record<string, unknown>; annotations?: Record<string, { notes?: unknown }> } | undefined : undefined;
+      const given = input?.answers;
       if (signal.aborted) return { action: "decline" };
       if (given === undefined) {
         this.#tellAgent(e, "[MOSS, on your question: the person didn't answer it. Go on without an answer.]");
         return { action: "decline" };
       }
       for (const [q, a] of Object.entries(given)) if (typeof a === "string") answers[q] = a;
+      // ACP form values have no field for the person's notes. Keep the selected
+      // value intact and pass their words along the same way as other free text.
+      const notes = questions.flatMap(({ question }) => {
+        const note = input?.annotations?.[question]?.notes;
+        return typeof note === "string" && note.trim() ? [`${JSON.stringify(question)}: ${JSON.stringify(note)}`] : [];
+      });
+      if (notes.length > 0) this.#tellAgent(e, `[The person's notes on your questions:\n${notes.join("\n")}]`);
     }
     const { answer, unsaid } = formContent(form, answers);
     if (unsaid.length > 0) this.#tellAgent(e, `[The person's own answer, which your form has no place for:\n${unsaid.join("\n")}]`);
@@ -3916,7 +3927,7 @@ export class AgentManager {
           const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
             ? await sessionsCall(c.input, {
               environments: this.#o.environments ?? PLAIN_ENVIRONMENTS,
-              self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
+              self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params), opens: opensAt(this.#levelOf(e), this.#o.opensOn?.()), copy: (session) => this.#o.sessionCopy?.(session),
               ...(e.bot !== undefined && !this.#o.host.personWrote(e.id) ? { looksOnly: true } : {}),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
               ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => {

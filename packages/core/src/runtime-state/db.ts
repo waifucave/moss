@@ -31,7 +31,7 @@ export interface RuntimeStateDb { readonly path: string; readonly db: Database; 
 const MIGRATIONS: ReadonlyArray<{
   version: number;
   up: (db: Database) => void;
-  /** Rebuilds a table other tables reference: the runner turns foreign keys OFF around the migration's
+  /** Rebuilds a table other tables reference: the runner (`migrateWhole`) turns foreign keys OFF around the
    *  transaction (SQLite ignores the pragma inside one) and proves `foreign_key_check` no worse after. */
   rebuildsParentTable?: true;
 }> = [
@@ -251,6 +251,34 @@ const MIGRATIONS: ReadonlyArray<{
   { version: 21, up: migrateCoworkResumeSchema },
 ];
 
+/**
+ * Every step the store still needs, in ONE transaction: an update brings all of them or none. Saved one by one, a second step that failed (a full
+ * disk) left the first one's version behind, and the MOSS from before the update refuses a store with a newer version: nobody could go back.
+ *
+ * A step that rebuilds a parent table needs foreign keys OFF, and SQLite ignores that pragma inside a transaction: they are off around the whole
+ * when one of the steps is such a one, and `foreign_key_check` must be no worse after EACH step (the ones that would have had the keys on, too).
+ */
+function migrateWhole(db: Database): void {
+  const version = () => db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
+  const from = version();
+  const keysOff = MIGRATIONS.some((m) => m.version > from && m.rebuildsParentTable);
+  if (keysOff) db.run("PRAGMA foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      for (const m of MIGRATIONS) {
+        if (version() >= m.version) continue;
+        const before = keysOff ? foreignKeyViolations(db) : 0;
+        m.up(db);
+        const after = keysOff ? foreignKeyViolations(db) : 0;
+        if (after > before) throw new Error(`runtime-state migration v${m.version} would break ${after - before} foreign key reference(s)`);
+        db.run(`PRAGMA user_version = ${m.version}`);
+      }
+    }).immediate();
+  } finally {
+    if (keysOff) db.run("PRAGMA foreign_keys = ON");
+  }
+}
+
 /** `PRAGMA foreign_key_check`'s row count — how many child rows point at no parent. */
 function foreignKeyViolations(db: Database): number {
   return db.query("PRAGMA foreign_key_check").all().length;
@@ -438,27 +466,12 @@ export function openRuntimeStateDb(home: string, opts: { readonly?: boolean; cre
   // not "has the current version of it"; `schemaVersion()` reports the truth and the one reader
   // that cares (`doctor.ts`) says "unmigrated — the next daemon boot migrates it in place".
   if (opts.readonly && version() < 1) { opened.close(); throw new RuntimeStateUnavailableError(path, "unmigrated"); }
-  if (!opts.readonly) {
-    for (const m of MIGRATIONS) {
-      if (version() >= m.version) continue;
-      if (!m.rebuildsParentTable) {
-        opened.transaction(() => { m.up(opened); opened.run(`PRAGMA user_version = ${m.version}`); })();
-        continue;
-      }
-      // SQLite's generalized ALTER TABLE procedure: keys off OUTSIDE the transaction (the pragma is a
-      // no-op inside one), the rebuild, then `foreign_key_check` — no worse than before — before commit.
-      opened.run("PRAGMA foreign_keys = OFF");
-      try {
-        opened.transaction(() => {
-          const before = foreignKeyViolations(opened);
-          m.up(opened);
-          const after = foreignKeyViolations(opened);
-          if (after > before) throw new Error(`runtime-state migration v${m.version} would break ${after - before} foreign key reference(s)`);
-          opened.run(`PRAGMA user_version = ${m.version}`);
-        })();
-      } finally {
-        opened.run("PRAGMA foreign_keys = ON");
-      }
+  if (!opts.readonly && version() < RUNTIME_STATE_SCHEMA_VERSION) {
+    try {
+      migrateWhole(opened);
+    } catch (err) {
+      try { opened.close(); } catch { /* the migration's own error is the one to say */ }
+      throw err;
     }
   }
   const committedWriteListeners = new Set<() => void>();

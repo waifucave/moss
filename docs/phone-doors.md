@@ -27,7 +27,7 @@ These are open to a paired phone today and were not changed by the later doors:
   (`bot.conversation`, `session.history`, `session.diff`, `session.outputs`, `session.context`, …).
 - Run any plugin's command (`command.run`).
 - Watch the person's browser: `browser.picture` gives the newest picture of a tab (an agent's own, or a frame that is there anyway; one is taken where there is
-  none), which is all a phone asks for while it only watches; `browser.stream` has the computer send the tab live, as video, from the moment the person takes it
+  none, and every few seconds while a device asks and none came by itself; `loading` where the page the tab went to has none yet), which is all a phone asks for while it only watches; `browser.stream` has the computer send the tab live, as video, from the moment the person takes it
   over. Both name the tab by its id, and who may ask for one may ask for the other. The call does not ask whose tab it is (the protocol's definition, `packages/protocol/src/browser.ts`; what the
   desktop app does with the request is the app's side, which this page does not vouch for).
 - Switch the model of a session or a bot (`session.setModel`), to any model the computer offers, with any effort. A phone cannot start a bot or
@@ -267,7 +267,7 @@ operation. The phone releases the watch when it leaves the picture.
 
 ## What a phone still cannot do
 
-Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself); set a bot's user layer;
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself, its local network); set more of a bot's user layer than that;
 pair another device or read and write the general folder tree. It can read a session's folder through `session.files`.
 Bot deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.

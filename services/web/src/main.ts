@@ -6,7 +6,8 @@
 import { Companion, connectFailureWords, type Connection, PairingError, type PairRecord } from "./app";
 import { DEFAULT_ICE_SERVERS, readInvite, type RtcEnvironment, type StreamCodec } from "../protocol";
 import { IndexedDbStore } from "./store";
-import { type BrowserTab, decodableCodecs, ownerLabel, TabList, TabStreamInbox, tabTitle, TabWatch, type WatchState } from "./tabs";
+import { keyInput, TabViewer, type ViewerInput, type ViewState } from "./tab-viewer";
+import { type BrowserTab, decodableCodecs, ownerLabel, TabList, TabStreamInbox, tabTitle } from "./tabs";
 
 interface PageConfig {
   handshake: string;
@@ -215,7 +216,7 @@ async function bots(record: PairRecord): Promise<void> {
   );
 }
 
-/** The computer's open tabs, kept current; each can be watched live. */
+/** The computer's open tabs, kept current; each can be watched. */
 async function tabs(record: PairRecord, botList: BotView[]): Promise<void> {
   const link = connection!.link;
   const names = new Map(botList.map((b) => [b.id, b.name]));
@@ -254,25 +255,36 @@ async function tabs(record: PairRecord, botList: BotView[]): Promise<void> {
   }
 }
 
-/** One tab, live. Viewing only: nothing done here reaches the tab. */
+/** One tab: its pictures, and live with the person's own input from "Take over" to "Give back". */
 async function watch(record: PairRecord, botList: BotView[], tab: BrowserTab): Promise<void> {
   const link = connection!.link;
   inbox ??= new TabStreamInbox(link);
   const canvas = el("canvas", { className: "live" });
-  canvas.setAttribute("aria-label", `${tabTitle(tab)}, live from ${record.computerName}`);
+  canvas.setAttribute("aria-label", `${tabTitle(tab)}, on ${record.computerName}`);
   const ctx = canvas.getContext("2d");
   const said = el("p", { className: "muted", text: "Starting…" });
-  const say = (state: WatchState) => {
+  const noted = el("p", { className: "muted" });
+  const take = button("Take over", () => void watching.takeOver(), true);
+  const back = button("Give back", () => void watching.giveBack());
+  const say = (state: ViewState, held: boolean, note?: string) => {
+    if (held && back.hidden) canvas.focus();
+    canvas.tabIndex = held ? 0 : -1;
+    // The page before isn't shown as the one it is on.
+    canvas.style.visibility = state.kind === "pictures" && state.loading ? "hidden" : "";
+    take.hidden = !watching.canTakeOver;
+    back.hidden = !held;
+    noted.textContent = note ?? "";
     said.textContent =
       state.kind === "starting" ? "Starting…"
-      : state.kind === "live" ? `Live from ${record.computerName}. Viewing only.`
+      : held ? "You're using this tab. The agent waits until you give it back."
+      : state.kind === "pictures" ? (state.loading ? "The page is loading." : "")
+      : state.kind === "live" ? `Live from ${record.computerName}.`
       : state.kind === "ended" ? (state.reason === "closed" ? "The tab was closed." : state.reason === "stopped" ? "The stream stopped." : `The stream failed${state.message ? `: ${state.message}` : "."}`)
       : `Can't show this tab: ${state.message}`;
   };
-  // The screen is drawn at once; the watch waits for the codecs itself, and asks nothing if the person left meanwhile.
-  const watching = new TabWatch(link, inbox, tab.id, {
+  const watching = new TabViewer(link, inbox, tab.id, {
     codecs: browserCodecs(),
-    onState: say,
+    onChange: say,
     onPicture: (p) => {
       if (canvas.width !== p.width || canvas.height !== p.height) {
         canvas.width = p.width;
@@ -282,12 +294,53 @@ async function watch(record: PairRecord, botList: BotView[], tab: BrowserTab): P
       p.close();
     },
   });
+  back.hidden = take.hidden = true;
+  driven(canvas, watching);
   show(
-    el("div", { className: "card" }, el("h2", { text: tabTitle(tab) }), el("p", { className: "url", text: tab.url }), canvas, said),
+    el("div", { className: "card" }, el("h2", { text: tabTitle(tab) }), el("p", { className: "url", text: tab.url }), canvas, said, noted, el("div", { className: "actions" }, take, back)),
     el("div", { className: "actions" }, button("Back to tabs", () => void tabs(record, botList))),
   );
   leaveScreen = () => void watching.leave();
   await watching.start();
+}
+
+/** The pointer and the keys on the picture go to the page, while the person has it. */
+function driven(canvas: HTMLCanvasElement, watching: TabViewer): void {
+  const at = (e: MouseEvent): { x: number; y: number } | undefined => {
+    const size = watching.size, box = canvas.getBoundingClientRect();
+    if (!watching.held || size === undefined || box.width === 0 || box.height === 0) return undefined;
+    const inside = (v: number, most: number) => Math.min(Math.max(v, 0), most);
+    return { x: inside(((e.clientX - box.left) / box.width) * size.width, size.width), y: inside(((e.clientY - box.top) / box.height) * size.height, size.height) };
+  };
+  const mouse = (type: "down" | "up" | "move") => (e: PointerEvent) => {
+    const p = at(e);
+    if (p === undefined) return;
+    e.preventDefault();
+    if (type === "down") {
+      canvas.focus();
+      canvas.setPointerCapture(e.pointerId);
+    }
+    const button = (["left", "middle", "right"] as const)[e.button] ?? "left";
+    watching.send({ kind: "mouse", type, ...p, ...(type === "move" ? {} : { button, clicks: 1 }) });
+  };
+  canvas.addEventListener("pointerdown", mouse("down"));
+  canvas.addEventListener("pointermove", mouse("move"));
+  canvas.addEventListener("pointerup", mouse("up"));
+  canvas.addEventListener("contextmenu", (e) => { if (watching.held) e.preventDefault(); });
+  canvas.addEventListener("wheel", (e) => {
+    const p = at(e);
+    if (p === undefined) return;
+    e.preventDefault();
+    watching.send({ kind: "wheel", ...p, dx: -e.deltaX, dy: -e.deltaY });
+  }, { passive: false });
+  const key = (e: KeyboardEvent) => {
+    const input: ViewerInput | undefined = watching.held && !e.isComposing ? keyInput(e) : undefined;
+    if (input === undefined) return;
+    e.preventDefault();
+    watching.send(input);
+  };
+  canvas.addEventListener("keydown", key);
+  canvas.addEventListener("keyup", key);
 }
 
 /** One line of the transcript from a session event, when it carries text. */

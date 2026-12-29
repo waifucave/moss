@@ -204,7 +204,7 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     expect(p.there.tabs(PERSON)[0]!.heldByUser).toBe(false);
   });
 
-  test("a move or a scroll takes nothing over; the first press does, and what is typed goes there; given back, the agent has it again", async () => {
+  test("a move or a scroll takes nothing over; the first press does and no more, and what is done in the live page goes there; given back, the agent has it again", async () => {
     const p = await pair();
     const tab = await p.open();
     p.away.subscribe(tab.id, () => {});
@@ -212,7 +212,15 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     await p.away.input(tab.id, [move, { kind: "wheel", x: 5, y: 5, dx: 0, dy: -10 }]);
     expect([p.there.tabs(PERSON)[0]!.heldByUser, p.away.view(tab.id)!.heldByUser]).toEqual([false, false]);
     await p.away.input(tab.id, [move, down]);
-    await p.away.input(tab.id, [{ kind: "ime", text: "héllo" }]);
+    // That press was made on a picture: the page may be another by now, so it does nothing there, nor does what follows until the live page is seen.
+    await p.away.input(tab.id, [{ ...down, type: "up" }, { kind: "ime", text: "too early" }]);
+    await wait(20);
+    expect(p.input).toEqual([]);
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    p.picture([4]);
+    await until("the live page", () => seen.at(-1) === "4");
+    await p.away.input(tab.id, [down, { kind: "ime", text: "héllo" }]);
     await until("the input is there", () => p.input.length === 2);
     expect(p.input).toEqual([down, { kind: "ime", text: "héllo" }]);
     expect([p.there.tabs(PERSON)[0]!.heldByUser, p.away.view(tab.id)!.heldByUser]).toEqual([true, true]);
@@ -233,18 +241,37 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     const door = p.wire.sides.notebook!.streams.get("browser.input")!;
     p.wire.sides.notebook!.streams.set("browser.input", (...a) => { lines++; door(...a); });
     const letter = (key: string): TabInputEvent => ({ kind: "key", type: "char", key });
-    const typed = [p.away.input(tab.id, [{ kind: "mouse", type: "down", x: 1, y: 1, button: "left", clicks: 1 }]), ...[..."typed"].map((k) => p.away.input(tab.id, [letter(k)]))];
-    await Promise.all(typed);
+    await p.away.input(tab.id, [DOWN]);
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    p.picture([4]);
+    await until("the live page", () => seen.at(-1) === "4");
+    await Promise.all([..."typed"].map((k) => p.away.input(tab.id, [letter(k)])));
     says(false);
     expect(p.away.view(tab.id)!.heldByUser).toBe(true);
     await Promise.all([..."from"].map((k) => p.away.input(tab.id, [letter(k)])));
     says(true);
     await Promise.all([..."here"].map((k) => p.away.input(tab.id, [letter(k)])));
-    await until("all of it is there", () => p.input.length === 14);
+    await until("all of it is there", () => p.input.length === 13);
     expect([p.input.map((e) => (e.kind === "key" ? e.key : "")).join(""), lines]).toEqual(["typedfromhere", 1]);
     // Said after its own word that the person has it, it is over.
     says(false);
     expect(p.away.view(tab.id)!.heldByUser).toBe(false);
+  });
+
+  test("a page with no picture yet is loading here, and the one before is not shown for it", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    await until("a picture", () => seen.at(-1) === "9");
+    const slow = Promise.withResolvers<unknown>();
+    p.app.answers.screenshot = slow.promise;
+    await p.here.navigate(PERSON, tab.id, "http://localhost:5173/other");
+    await until("it says that it loads", () => p.away.view(tab.id)!.loading && seen.at(-1) !== "9");
+    slow.resolve(shot([6]));
+    await until("the new page", () => seen.at(-1) === "6");
+    expect(p.away.view(tab.id)!.loading).toBe(false);
   });
 
   test("leaving the view gives a taken page back; closing the tab here leaves the session's page there", async () => {

@@ -814,15 +814,20 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
     check("the_panel_says_where_it_runs", await until("the line", 20_000, async () => (await line()).startsWith("This page runs on Beta.")).catch(() => false), await line());
     check("its_picture_is_drawn_here", await until("the picture", 30_000, () => /the panel drew the host's tab \((\d+)x(\d+)\)/.test(logOf("app"))).catch(() => false), /the panel drew the host's tab \([^)]*\)/.exec(logOf("app"))?.[0] ?? "no picture");
     // The field stands at 600..900 by 380..440 in the page's own points; the panel shows the page smaller.
-    writeFileSync(pressFile, "750,410,typedfromhere");
-    const landed = await until("the press at the page", 20_000, () => said.presses[0]).catch(() => undefined);
+    // The first press only takes the page over: it was made on a picture of it.
+    writeFileSync(pressFile, "750,410,early");
+    check("the_panel_says_the_person_has_it", await until("the line", 20_000, async () => (await line()).includes("You have it now")).catch(() => false), await line());
+    await sleep(1_000);
+    check("the_first_press_only_takes_over", said.presses.length === 0 && said.typed === "", J(said));
+    const landed = await until("the press at the page", 20_000, () => { if (said.presses[0] === undefined) writeFileSync(pressFile, "750,410"); return said.presses[0]; }, 1_000).catch(() => undefined);
     check("a_press_lands_where_it_was_made", landed !== undefined && Math.abs(landed.x - 750) <= 3 && Math.abs(landed.y - 410) <= 3, J(landed ?? null));
+    await sleep(500);
+    writeFileSync(pressFile, "750,410,typedfromhere");
     check("typing_reaches_the_page", await until("the typing", 15_000, () => said.typed === "typedfromhere").catch(() => false), said.typed);
-    check("the_panel_says_the_person_has_it", await until("the line", 10_000, async () => (await line()).includes("You have it now")).catch(() => false), await line());
     const told = async (): Promise<string> => J(await beta.app.request("session.history", { id: session, limit: 100 }));
     check("its_agent_is_told", await until("the notes", 20_000, async () => { const t = await told(); return t.includes(`The person opened a new tab in your browser, at http://localhost:${port}/`) && t.includes("The person took over the browser tab"); }).catch(() => false));
     await press("Give back", ".cl-browser__give-back");
-    check("given_back", await until("the line", 10_000, async () => (await line()).includes("Press in it to take over")).catch(() => false), await line());
+    check("given_back", await until("the line", 10_000, async () => (await line()).includes("until you take over")).catch(() => false), await line());
     check("its_agent_hears_that_too", await until("the notice", 20_000, async () => (await told()).includes("The person gave the tab back")).catch(() => false));
   } catch (e) {
     row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));

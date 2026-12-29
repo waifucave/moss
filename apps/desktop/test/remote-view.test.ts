@@ -22,7 +22,7 @@ function harness(clipboard = "", took?: (events: unknown[]) => Promise<void>) {
     request: async (method, params) => { calls.push({ method, params }); if (method === "browser.view.input") await took?.((params as { events: unknown[] }).events); return method === "browser.view.open" ? { stream: `s${calls.length}` } : { ok: true }; },
     makeViewport: () => {
       let fn: ((ev: ViewportInput, focused: boolean) => void) | undefined;
-      const vp = { real: new RealInput(() => now), drawn: 0, destroyed: false, loading: [] as boolean[], setLoading: (on: boolean) => { vp.loading.push(on); }, place: () => undefined, draw: () => { vp.drawn++; }, onInput: (f: typeof fn) => { fn = f; }, destroy: () => { vp.destroyed = true; }, send: (ev: ViewportInput, focused = false) => fn?.(ev, focused) };
+      const vp = { real: new RealInput(() => now), drawn: 0, destroyed: false, loading: [] as boolean[], setLoading: (on: boolean) => { vp.loading.push(on); }, take: [] as boolean[], setTake: (on: boolean) => { vp.take.push(on); }, place: () => undefined, draw: () => { vp.drawn++; }, onInput: (f: typeof fn) => { fn = f; }, destroy: () => { vp.destroyed = true; }, send: (ev: ViewportInput, focused = false) => fn?.(ev, focused) };
       vps.push(vp as never);
       return vp as never;
     },
@@ -46,6 +46,17 @@ test("a session's tab shown in the panel's view opens a view stream at the panel
   h.views.tabChanged(tab("t1", { kind: "session", session: "s_1" } as TabView["owner"]));
   expect(h.vps[0]!.destroyed).toBe(true);
   expect(h.calls.at(-1)).toEqual({ method: "browser.view.close", params: { stream: "s1" } });
+});
+
+test("in a window with larger or smaller text the page is asked for at the panel's own size, not at its points", async () => {
+  for (const [scale, viewport] of [[1.125, { width: 569, height: 427 }], [0.9, { width: 711, height: 533 }]] as const) {
+    const h = harness();
+    h.views.enable(true);
+    h.views.setTarget("browser", { ...target, scale });
+    h.views.tabChanged(tab("t1", { kind: "user" }, "browser"));
+    await settle();
+    expect(h.calls[0]).toEqual({ method: "browser.view.open", params: { tab: "t1", viewport } });
+  }
 });
 
 test("a picture that comes before the answer that names its stream is drawn once the answer is in (a page at rest sends no other)", async () => {
@@ -273,4 +284,38 @@ test("what is typed while the engine is still busy with the press before it goes
   await new Promise((r) => setTimeout(r, 20));
   const moves = h.calls.slice(before).flatMap((c) => (c.params as { events: { x: number }[] }).events.map((e) => e.x));
   expect(moves).toEqual([1, 50]);
+});
+
+test("a page of another environment has Take over until the person has it; their press on it, or their key, takes it over and says nothing to the page", async () => {
+  const h = harness();
+  h.views.setTarget("browser", target);
+  const away = tab("away_1", { kind: "session", session: "s_1" } as TabView["owner"], "browser");
+  h.views.tabChanged(away);
+  await settle();
+  const vp = h.vps[0]! as unknown as { take: boolean[]; real: RealInput; send(ev: ViewportInput, focused?: boolean): void };
+  expect(vp.take).toEqual([true]);
+  const sent = () => h.calls.filter((c) => c.method === "browser.view.input").map((c) => (c.params as { events: unknown }).events);
+  // A page that says so by itself takes nothing.
+  vp.send({ kind: "take", by: "press" });
+  await settle();
+  expect(sent()).toEqual([]);
+  vp.real.saw("down");
+  vp.send({ kind: "take", by: "press" });
+  await settle();
+  vp.real.saw("key");
+  vp.send({ kind: "take", by: "key" }, true);
+  await settle();
+  expect(sent()).toEqual([[{ kind: "ime", text: "" }], [{ kind: "ime", text: "" }]]);
+  h.views.tabChanged({ ...away, heldByUser: true } as TabView);
+  expect(vp.take).toEqual([true, false]);
+  vp.real.saw("down");
+  vp.send({ kind: "take", by: "press" });
+  await settle();
+  expect(sent()).toHaveLength(2);
+  // One of this environment's own is taken by using it.
+  h.views.enable(true);
+  h.views.tabChanged({ ...away, view: undefined, place: "headless" } as TabView);
+  h.views.tabChanged(tab("t1", { kind: "user" }, "browser"));
+  await settle();
+  expect((h.vps.at(-1)! as unknown as { take: boolean[] }).take).toEqual([false]);
 });

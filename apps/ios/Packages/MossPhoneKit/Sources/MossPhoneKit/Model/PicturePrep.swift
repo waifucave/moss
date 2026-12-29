@@ -20,6 +20,12 @@ public enum PicturePrep {
         return b.starts(with: [0x89, 0x50, 0x4E, 0x47]) || b.starts(with: [0xFF, 0xD8, 0xFF]) || has("GIF8") || (has("RIFF") && has("WEBP", at: 8))
     }
 
+    /// `prepare` away from the screen's thread: a very large HEIC is decoded, drawn and written again, twice where the first
+    /// doesn't fit, which takes seconds and hundreds of megabytes.
+    static func ready(_ data: Data, by work: @escaping @Sendable (Data) throws -> (data: Data, thumbnail: Data) = { try prepare($0) }) async throws -> (data: Data, thumbnail: Data) {
+        try await Task.detached(priority: .userInitiated) { try work(data) }.value
+    }
+
     /// The bytes to stage, and a small thumbnail for the chip.
     public static func prepare(_ data: Data, maxBytes: Int = maxBytes) throws -> (data: Data, thumbnail: Data) {
         guard let image = UIImage(data: data) else { throw Refusal.notAPicture }

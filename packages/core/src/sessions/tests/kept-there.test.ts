@@ -145,3 +145,26 @@ test("an environment set to read only takes no command, no keys and no close of 
   expect(await act("terminal.join", {}, "read-only")).toEqual({ ok: true });
   expect(ran).toEqual(["terminal.runLine", "terminal.write", "terminal.close", "terminal.join"]);
 });
+
+test("what is here of a session is said as it stands: followed, a copy of then, or not come; whoever reads one on its way waits until it can be read", async () => {
+  const at: { listed: boolean; up: boolean; ends?: () => void } = { listed: true, up: false };
+  const views = { get: (id: string) => (id === "c_there" ? { ...SESSIONS[id], ...(at.listed ? { listed: true } : {}) } : SESSIONS[id]), runsElsewhere: (id: string) => id === "c_there" } as unknown as KeptThereOptions["host"];
+  const p = new KeptThere({
+    host: views, send: async () => ({ seq: 1 }), up: () => at.up, seenAt: () => 7,
+    fetch: async () => { if (!at.up) throw new ContractError("computer_offline", "off"); at.listed = false; await new Promise<void>((r) => { at.ends = r; }); },
+  });
+  await p.whole("c_there");
+  expect([p.copy("c_here"), p.copy("c_there")]).toEqual([undefined, { computer: "Laptop", up: false, out: false, absent: true, at: 7 }]);
+  at.up = true;
+  expect(p.copy("c_there")).toMatchObject({ up: true, absent: true });
+  const first = p.whole("c_there");
+  let read = false;
+  const second = p.whole("c_there").then(() => { read = true; });
+  await new Promise((r) => setTimeout(r, 5));
+  expect([at.listed, read]).toEqual([false, false]);
+  at.ends!();
+  await Promise.all([first, second]);
+  expect([read, p.copy("c_there")]).toEqual([true, undefined]);
+  at.up = false;
+  expect(p.copy("c_there")).toEqual({ computer: "Laptop", up: false, out: false, at: 7 });
+});

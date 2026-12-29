@@ -220,6 +220,8 @@ class FakeEngineClient(
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
             SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: starts things by itself", "Its own first words, and a look a few times a day for something useful to do.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
+            SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
+                apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(false), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             field("weather.units", "Units", "choice", SettingValue.Text("metric"), choices = listOf(SettingChoice(SettingValue.Text("metric"), "Metric"), SettingChoice(SettingValue.Text("imperial"), "Imperial"))),
             field("weather.homeTown", "homeTown", "text", SettingValue.Text("Lisbon")),
             // It decides what the plugin reaches: the engine asks on its card.
@@ -234,6 +236,11 @@ class FakeEngineClient(
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("computer.attachedPointer", "opensky", "Show a pointer in attached apps",
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("browser.proxy", "opensky", "Proxy for MOSS's browser", "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("explicit"), change = SettingChange.yes,
+                choices = listOf(SettingChoice(SettingValue.Text("off"), "No proxy"), SettingChoice(SettingValue.Text("system"), "This system's proxy"), SettingChoice(SettingValue.Text("explicit"), "Your own address"))),
+            SettingsEntry("browser.proxyAddress", "opensky", "Your proxy's address", "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
+                apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text("http://192.168.1.5:3128"), change = SettingChange.yes),
             SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
@@ -1370,7 +1377,10 @@ class FakeEngineClient(
         staged.add(path); return path
     }
     val stagedFiles = mutableListOf<String>()
+    /** An upload that stands still until this is completed. */
+    var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile {
+        uploadGate?.await()
         maybeFail()
         if (data.size > FILE_LIMIT) throw FileTooLarge(FILE_LIMIT)
         val path = "staged/$session/$name"
@@ -1739,7 +1749,7 @@ class FakeEngineClient(
     private var stills = 1L
     private var still: TabStill? = null
     private var stillSet = false
-    /** The agent takes a picture of its tab; null: there is none. */
+    /** The agent takes a picture of its tab; null: there is none of the page it is on. */
     fun setTabPicture(jpeg: ByteArray?) { stills += 1; stillSet = true; still = jpeg?.let { TabStill(stills, it) } }
     /** An older engine: no single pictures of a tab. */
     var offersPictures = true
@@ -1754,7 +1764,7 @@ class FakeEngineClient(
         if (!offersPictures) throw TabPicturesNotOffered()
         if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
         if (!stillSet) { stillSet = true; still = TabStill(1, tabStill()) }
-        return still?.takeIf { it.number != after }
+        return (still ?: throw TabPageLoading()).takeIf { it.number != after }
     }
     /** The tab's first picture; a test without the platform's graphics gives its own. */
     var tabStill: () -> ByteArray = { SampleData.tabJPEG(242, "Quarterly report") }
@@ -1942,7 +1952,8 @@ class FakeEngineClient(
     fun setConnection(c: ConnectionState) { connection = c; emit(EngineEvent.Connection(c)) }
     var unpairCount = 0
         private set
-    override suspend fun unpair() {
+    override suspend fun unpair(pressed: String?) {
+        if (pressed != null && pressed != activeHostId) return
         unpairCount += 1
         val id = activeHostId
         if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }

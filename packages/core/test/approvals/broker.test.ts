@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card, Level, TurnOrigin } from "@waifucave/moss-protocol";
+import { Card, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, RESOLVED_KEEP_MS, UNRESOLVED_PATHS_REASON, type MossApprovalRequest } from "../../src/approvals/broker";
-import { botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
+import { CODE_MAX, botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
 import { fileRuleStore, savedRulesPath } from "../../src/approvals/rule-store";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "../../src/approvals/strings";
 import type { Clock } from "../../src/contracts/clock";
@@ -13,6 +13,8 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { ApprovalRequest, Reviewer } from "../../src/contracts/approval-broker";
 import type { BotSessionContext } from "../../src/bots/service";
 import { MossFence } from "../../src/fence/fence";
+import { EngineCardRouter } from "../../src/surfaces/card-router";
+import { routeBrokerCards } from "../../src/surfaces/routing";
 import { brokerCardOpener } from "../../src/devices/rpc";
 
 // B's suite: every rule of the contract, against the real broker.
@@ -202,6 +204,22 @@ describe("the real broker's saved rules and records", () => {
     expect(events).toEqual([]);
   });
 
+  test("an immediate decline leaves no card on the island or in a later listener's list", async () => {
+    const clock = clockAt(), b = new MossApprovalBroker({ clock, levels: () => "ask" });
+    const first = answerNext(b, "deny");
+    const router = new EngineCardRouter({ clock, hostLive: true });
+    const off = routeBrokerCards(b, router);
+    const events: string[] = [];
+    b.watch((e) => events.push(e.type));
+    expect(await b.request(bash())).toMatchObject({ allowed: false, by: "card" });
+    const card = await first;
+    expect(b.get(card.id)?.outcome).toBe("denied");
+    expect([b.cards().length, router.list().length]).toEqual([0, 0]);
+    expect(events).toEqual(["requested", "resolved"]);
+    off();
+    b.close();
+  });
+
   test("resolved cards stay readable for a day, then go", async () => {
     const clock = clockAt();
     const b = new MossApprovalBroker({ clock });
@@ -284,6 +302,23 @@ describe("a bot's tool calls through the broker", () => {
     expect(resolveSessionPath("a.md", scratch, homedir())).toBe(join(scratch, "a.md"));
   });
 
+  test("long commands and edits with emoji stay readable on every card", async () => {
+    const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask" });
+    const command = "echo " + "旅".repeat(193) + "🍵" + " مرحبا".repeat(700);
+    const edit = { file_path: "plan.txt", old_string: "tea", new_string: "" };
+    const start = JSON.stringify(edit, null, 2).lastIndexOf('"');
+    edit.new_string = "旅".repeat(CODE_MAX - start - 1) + "🍵 次";
+    for (const [tool, input] of [["Bash", { command }], ["Edit", edit]] as const) {
+      const shown = answerNext(b, "deny");
+      expect(await b.request(botToolRequest(ctx, "user", tool, input))).toMatchObject({ allowed: false, by: "card" });
+      const card = await shown;
+      expect([tool, Card.safeParse(card).success]).toEqual([tool, true]);
+      if (tool === "Bash") expect(card.fields.command).toEqual({ type: "code", language: "sh", code: command });
+      else expect(card.fields.detail).toMatchObject({ code: expect.stringContaining("more characters not shown here") });
+    }
+    b.close();
+  });
+
   test("the card: table strings in text, everything a model or plugin chose in code, hiding characters out", () => {
     const r = botToolRequest(ctx, "user", "Edit", { file_path: "a\u202E.ts", old_string: "x", new_string: "y" });
     expect(r).toMatchObject({ kind: "tool", session: "s1", bot: "luna", computers: ["Studio"], effect: "edit", paths: [join(scratch, "a\u202E.ts")], ruleKey: `builtin:Edit(${join(scratch, "a\u202E.ts")})` });
@@ -357,6 +392,22 @@ describe("a bot's tool calls through the broker", () => {
 });
 
 describe("the broker's close (INT, #292 review: the daemon closes it first at the stop)", () => {
+  test("shutting down during review leaves no late card and tells both callers it was cancelled", async () => {
+    let finish!: (v: "unavailable") => void;
+    const review = new Promise<"unavailable">((resolve) => { finish = resolve; });
+    const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask-risky", reviewer: () => review });
+    const events: string[] = [];
+    b.watch((e) => events.push(e.type));
+    const requested = b.request(bash()), decision = b.decideOnly(bash());
+    await Bun.sleep(0);
+    b.close();
+    finish("unavailable");
+    await Bun.sleep(0);
+    expect(events).toEqual([]);
+    expect(b.cards()).toEqual([]);
+    for (const result of await Promise.all([requested, decision])) expect(result).toEqual({ allowed: false, by: "cancelled" });
+  });
+
   test("an open card is cancelled, and a request after the close is refused without a card", async () => {
     const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask" });
     const pending = b.request(bash());

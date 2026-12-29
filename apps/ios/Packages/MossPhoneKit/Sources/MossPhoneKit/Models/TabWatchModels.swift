@@ -38,6 +38,8 @@ public struct TabPicture: Equatable, Sendable {
     public let jpeg: Data
     public init(number: UInt64, jpeg: Data) { self.number = number; self.jpeg = jpeg }
 }
+/// The page the tab is on has no picture yet: one had before is of another page.
+public struct TabPageLoading: Error, Equatable, Sendable { public init() {} }
 /// The tab isn't there any more.
 public struct TabGone: Error, Equatable, Sendable { public init() {} }
 /// An older engine, which gives a phone no single pictures of a tab.
@@ -74,6 +76,8 @@ public protocol TabWatching: AnyObject, Sendable {
     func nextPiece() async -> TabPiece?
     /// The link to the computer goes through a slow relay: the computer sends no video, only pictures at a low rate.
     var relayed: Bool { get }
+    /// The stream's own id: the page's size is chosen for this watch (`browser.device`).
+    var stream: String { get }
     func ack(timestamp: Int64)
     /// A frame couldn't be decoded: ask the computer for a keyframe (acknowledge that frame with `ack` as usual).
     func requestKeyframe()

@@ -69,7 +69,22 @@ export interface KeptThereOptions {
   up?(computer: string): boolean;
   /** Whether it was one of the person's environments and isn't any more. */
   out?: OutOf;
+  /** When an environment was last heard of (the device registry's `lastSeenAt`). */
+  seenAt?(computer: string): number | undefined;
   log?(line: string): void;
+}
+
+/** How what is read here of a session another environment keeps stands (`KeptThere.copy`). */
+export interface ReadCopy {
+  computer: string;
+  /** That environment can be asked now. */
+  up: boolean;
+  /** It isn't one of the person's any more. */
+  out: boolean;
+  /** Its conversation never came here: nothing of it can be read. Absent: a copy of it is here. */
+  absent?: true;
+  /** When that environment was last heard of, where that is known. (The conversation may have come from there before that.) */
+  at?: number;
 }
 
 /** The sessions an agent runs in. */
@@ -115,14 +130,32 @@ export class KeptThere {
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
 
-  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read. */
-  async whole(id: string): Promise<void> {
+  /** Conversations on their way because somebody opened them. One counts as here a moment before it can be read, so another reader waits for it too. */
+  readonly #coming = new Map<string, Promise<void>>();
+  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read (`copy`
+   *  says so). */
+  whole(id: string): Promise<void> {
+    const going = this.#coming.get(id);
+    if (going !== undefined) return going;
+    const coming = this.#bring(id).finally(() => { this.#coming.delete(id); });
+    this.#coming.set(id, coming);
+    return coming;
+  }
+  async #bring(id: string): Promise<void> {
     const computer = this.o.fetch !== undefined && this.o.host.get(id)?.listed === true ? this.keeper(id) : undefined;
     if (computer === undefined) return;
     try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch (err) {
       this.#wanted.add(id);
       this.o.log?.(`[sessions] the conversation of ${id} on ${computer} didn't come: ${err instanceof Error ? err.message.slice(0, 200) : "?"}`);
     }
+  }
+  /** What a reader of a session is told once it was asked for (`whole`): undefined for one kept here, and for one whose conversation is here and
+   *  whose environment can be asked, so that the copy follows it. */
+  copy(id: string): ReadCopy | undefined {
+    const computer = this.keeper(id);
+    if (computer === undefined) return undefined;
+    const absent = this.o.host.get(id)?.listed === true, up = this.linked(computer), at = this.o.seenAt?.(computer);
+    return up && !absent ? undefined : { computer, up, out: this.out(computer), ...(absent ? { absent } : {}), ...(at === undefined ? {} : { at }) };
   }
   /** The person opens a session of `computer`'s from a list of that environment's own (a project's sessions, a routine's runs): one that isn't
    *  listed here yet is waited for a moment, and its conversation comes. */

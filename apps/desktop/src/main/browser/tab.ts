@@ -11,8 +11,10 @@ import { TabDebugger } from "./cdp";
 import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor, type AppTabEvent, type Screenshot, type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport } from "./contract";
 import { FrameStore } from "./frames";
 import { guardPage, hardenSession } from "./session";
+import { PageLoads } from "./page-loads";
 import { PRESENTING_RESETS } from "./presenting";
 import { firstIcon, siteIconData } from "./site-icon";
+import type { Scaled } from "./view-scale";
 
 /** Frame rates (S7 §7.1): a bot's tab draws at 10 fps while nobody watches, at 60 while the person does. */
 export const BOT_FPS = 10;
@@ -34,6 +36,7 @@ export interface TabEnv {
   report(event: AppTabEvent): void;
   /** Why a page didn't load, where Chromium's own word only says that its proxy (our network filter) couldn't connect. */
   whyFailed(url: string, said: string): string;
+  log?(line: string): void;
   /** A page opened a window: the host decides what becomes of it. */
   windowOpen(tab: BrowserTab, details: { url: string; frameName: string; disposition: string }): ReturnType<Parameters<WebContents["setWindowOpenHandler"]>[0]>;
   /** A page's window was made (cross-site popups stay offscreen tabs). */
@@ -64,7 +67,10 @@ export function tabWebPreferences(partition: string, offscreen: boolean): WebPre
 export abstract class BrowserTab {
   readonly partition: string;
   place: TabPlace = "headless";
+  /** The size it was given: while it is shown, its panel's, in the panel's own pixels. */
   viewport: Viewport = { ...AGENT_VIEWPORT };
+  /** The size its page is laid out at, which is what its pictures have: what is told of the tab. */
+  protected get laid(): Viewport { return this.viewport; }
   view: string | undefined;
   readonly debugger: TabDebugger;
   private closedBy: "user" | "page" | "crash" | undefined;
@@ -80,6 +86,9 @@ export abstract class BrowserTab {
   private iconRound = 0;
   /** Why the page it was sent to didn't load (`TabView.failed`). */
   private failed: string | undefined;
+  private readonly loads: PageLoads;
+  /** How often it was sent somewhere. */
+  private sent = 0;
 
   /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
    *  the viewport then sends it as touch events itself (`viewport.ts`). */
@@ -89,6 +98,7 @@ export abstract class BrowserTab {
 
   protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv, partition = partitionFor(owner)) {
     this.partition = partition;
+    this.loads = new PageLoads(env.whyFailed, env.log);
     this.debugger = new TabDebugger(contents, (method, params) => env.report({ kind: "cdp", id, method, params }));
   }
 
@@ -107,6 +117,12 @@ export abstract class BrowserTab {
     // was there: a download, or another navigation that took over.)
     c.on("did-fail-load", (_e, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === -3) return;
+      if (this.loads.again(url, description)) {
+        // At once, before the error page is there to be read; not from inside Chromium's own report.
+        const round = this.sent;
+        setImmediate(() => { if (!this.closed && this.sent === round) this.contents.loadURL(url).catch(() => undefined); });
+        return;
+      }
       this.failed = this.env.whyFailed(url, description || `error ${code}`).slice(0, 200);
       this.changed();
     });
@@ -148,7 +164,7 @@ export abstract class BrowserTab {
       url: destroyed ? "about:blank" : c.getURL() || "about:blank",
       title: destroyed ? "" : c.getTitle(),
       place: this.place,
-      viewport: { ...this.viewport },
+      viewport: { ...this.laid },
       loading: destroyed ? false : c.isLoading(),
       heldByUser: false,
       // lane HS: the view it is shown in, so a report never takes it away (the window half of the browser follows it).
@@ -189,7 +205,9 @@ export abstract class BrowserTab {
   async navigate(url: string): Promise<void> {
     if (!isBrowserUrlAllowed(url)) throw new Error(`the browser doesn't open ${url}`);
     // Not awaited to the load's end: a slow page shouldn't hold the call (the bot waits for what it needs).
-    this.contents.loadURL(url).catch(() => undefined);
+    this.sent++;
+    const over = this.loads.asked(url);
+    this.contents.loadURL(url).then(over, over);
     this.changed();
   }
 
@@ -227,7 +245,7 @@ export abstract class BrowserTab {
     if (format === "webp") {
       // Electron's images encode PNG and JPEG only: the page's compositor does WebP.
       const r = (await this.debugger.internal("Page.captureScreenshot", { format: "webp", ...(quality !== undefined ? { quality } : {}) })) as { data: string };
-      return { format, data: r.data, width: this.viewport.width, height: this.viewport.height, takenAt };
+      return { format, data: r.data, ...this.laid, takenAt };
     }
     const pic = await this.picture();
     if (pic === undefined || pic.image.isEmpty()) {
@@ -441,6 +459,8 @@ export class HostTab extends BrowserTab {
   private parent: BaseWindow;
   /** The window the view stands in now: its `parent`, or the host's for a picture while the parent is hidden (`picture`). */
   private standsIn: BaseWindow;
+  /** The panel's text size: this view has no zoom of its own, so its page is laid out at the window's points. */
+  private scale = 1;
 
   private constructor(id: string, owner: TabOwner, webView: WebContentsView, private readonly host: BaseWindow, env: TabEnv) {
     super(id, owner, "host", webView.webContents, env);
@@ -457,17 +477,23 @@ export class HostTab extends BrowserTab {
     return tab;
   }
 
-  setPlace(place: TabPlace, viewport: Viewport, target?: { window: BaseWindow; bounds: Rectangle }): void {
+  setPlace(place: TabPlace, viewport: Viewport, target?: { window: BaseWindow; bounds: Rectangle } & Scaled): void {
     this.place = place;
     this.viewport = { ...viewport };
     const next = place === "shown" && target !== undefined ? target.window : this.host;
     this.parent = next;
     this.standIn(next);
-    this.webView.setBounds(place === "shown" && target !== undefined
-      ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: viewport.width, height: viewport.height }
-      : { x: 0, y: 0, width: viewport.width, height: viewport.height });
+    // (The panel's pixels are the window's points only at the text size Default.)
+    const at = place === "shown" ? target : undefined;
+    // (Out of sight while its panel is hidden it keeps the size it had there.)
+    if (at !== undefined || place !== "shown") this.scale = at?.scale ?? 1;
+    this.webView.setBounds({ x: Math.round(at?.bounds.x ?? 0), y: Math.round(at?.bounds.y ?? 0), ...this.laid });
     this.leftPresentingView();
     this.changed();
+  }
+
+  protected override get laid(): Viewport {
+    return { width: Math.round(this.viewport.width * this.scale), height: Math.round(this.viewport.height * this.scale) };
   }
 
   /** Moving a view between windows keeps its page: no reload (S7 §1). */

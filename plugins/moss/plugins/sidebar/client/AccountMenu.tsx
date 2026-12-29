@@ -8,9 +8,10 @@ import { MenuPlace } from "./SessionMenu";
 import { S } from "./strings";
 import type { PlanUse } from "./types";
 
-/** The reading that says most: the fullest window still running, of the plans MOSS can read. */
+/** The reading that says most: the fullest window still running, of the plans MOSS can read. What everybody together uses (`other:everyone, …`, for
+ *  whoever runs the service) is no plan of the person's. */
 export function fullest(readings: readonly PlanUse[], now: number): PlanUse | undefined {
-  return readings.filter((r) => r.resetsAt === undefined || r.resetsAt > now).sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  return readings.filter((r) => (r.resetsAt === undefined || r.resetsAt > now) && !/^other:everyone\b/i.test(r.window ?? "")).sort((a, b) => b.usedPercent - a.usedPercent)[0];
 }
 
 /** The plan's name, as the account row says it; none where its app named only itself. */
@@ -19,11 +20,12 @@ export function planName(use: PlanUse | undefined): string | undefined {
   return name === "" || name.toLowerCase() === use?.source?.toLowerCase() ? undefined : name[0]!.toUpperCase() + name.slice(1);
 }
 
-/** `43% · resets Thu`; within a day, the hour. */
+const DAY = 86_400_000;
+/** `43% · resets Thu`; within a day, the hour; a week away or more, the date. */
 export function planLine(use: PlanUse, now: number): string {
   const pct = `${Math.round(use.usedPercent)}%`;
   if (use.resetsAt === undefined) return pct;
-  const when = new Date(use.resetsAt).toLocaleString(windowLanguage(), use.resetsAt - now < 86_400_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short" });
+  const when = new Date(use.resetsAt).toLocaleString(windowLanguage(), use.resetsAt - now < DAY ? { hour: "numeric", minute: "2-digit" } : use.resetsAt - now < 6.5 * DAY ? { weekday: "short" } : { month: "short", day: "numeric" });
   return `${pct} · ${S.resets(when)}`;
 }
 

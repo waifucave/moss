@@ -1,9 +1,9 @@
 // The model's files (`src/local-model/files.ts`): fetched once into the home, from a server on this computer that stands in for the release.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeLocalEngineManifest } from "@waifucave/clover-provider-runtime";
-import { ModelFiles, noRoomText, UNREACHABLE_TEXT, WRONG_FILE_TEXT, type ModelFilesOptions } from "../../src/local-model/files";
+import { cantSaveText, ModelFiles, noRoomText, UNREACHABLE_TEXT, WRONG_FILE_TEXT, type ModelFilesOptions } from "../../src/local-model/files";
 import type { ModelFilesChoice } from "../../src/local-model/files-choice";
 import { modelFolder, modelsRoot } from "../../src/local-model/where";
 import { cleanUp, cleanUpWith, fileServer, madeUp, madeUpModel, temp, until, type FileServer } from "./helpers";
@@ -182,6 +182,49 @@ describe("the model's files", () => {
     turn = false;
     await here(m);
     expect(new Set(m.now.said)).toEqual(new Set(["coming", "here"]));
+  });
+
+  test("a turn that is already going when the download is due holds it without the disk being gone through again and again", async () => {
+    const s = await server();
+    let turn = true, tries = 0;
+    const m = make(s, { busy: () => turn, free: async () => { tries++; return 100 * GIB; } });
+    mkdirSync(m.dir, { recursive: true });
+    writeFileSync(join(m.dir, "small.gguf.part"), WEIGHTS.subarray(0, 200_000));
+    await m.files.whole();
+    m.files.follow();
+    await Bun.sleep(100);
+    expect([tries, s.asked, m.files.state().at]).toEqual([0, [], "coming"]);
+    turn = false;
+    await here(m);
+    expect(s.asked).toEqual(["small.gguf from 200000", "eyes.gguf"]);
+  });
+
+  test.skipIf(process.platform === "win32")("a copy in an app here that can't be read is fetched like any other", async () => {
+    const s = await server();
+    const app = temp();
+    mkdirSync(join(app, "model"));
+    writeFileSync(join(app, "model", "small.gguf"), WEIGHTS);
+    writeFileSync(join(app, "model", "eyes.gguf"), EYES);
+    writeLocalEngineManifest(app, model);
+    chmodSync(join(app, "model", "small.gguf"), 0);
+    const m = make(s, { others: () => [app] });
+    m.files.follow();
+    await here(m);
+    expect(s.asked).toEqual(["small.gguf"]);
+  });
+
+  test("a folder that can't be written to is said as that, not as GitHub's; it goes on once it can be", async () => {
+    const s = await server();
+    const m = make(s);
+    writeFileSync(join(m.home, "run"), "in the way");
+    m.files.follow();
+    await until(() => (m.files.state() as { why?: string }).why !== undefined);
+    expect(m.files.state()).toMatchObject({ at: "stopped", why: cantSaveText(m.dir) });
+    expect(s.asked).toEqual([]);
+    // One line of the settings list, whatever the folder's name.
+    expect(cantSaveText(`/home/${"long/".repeat(60)}run`).length).toBeLessThanOrEqual(200);
+    rmSync(join(m.home, "run"));
+    await here(m);
   });
 
   test("paused, it stops and keeps what came; removed, nothing of it stays and nothing is fetched until the person asks", async () => {

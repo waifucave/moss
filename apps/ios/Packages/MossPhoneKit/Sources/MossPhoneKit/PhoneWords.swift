@@ -64,6 +64,15 @@ func phoneText(_ english: String, _ arguments: Any...) -> String {
     PhoneWords.current.text(english, arguments)
 }
 
+/// The environment's own sentences that a person meets on a phone: it has them in English alone. Any other line stays as it is said.
+func engineWords(_ said: String) -> String {
+    if let m = said.wholeMatch(of: #/Fill in (.+) first: the steps on (.+)'s page say where it comes from\./#) {
+        return phoneText("Fill in {0} first: the steps on {1}'s page say where it comes from.", String(m.1), String(m.2))
+    }
+    if said == "Type a folder or file, like ~/Private" { return phoneText("Type a folder or file, like ~/Private.") }
+    return phoneText(said)
+}
+
 /// What the environment says beside a model of the two clouds that run Claude: its price there, or that the chosen place doesn't have it. Any other line
 /// stays as it is said.
 func modelWords(_ said: String) -> String {
@@ -72,6 +81,44 @@ func modelWords(_ said: String) -> String {
         return phoneText("{0} isn't available with “{1}”.", String(m.1), phoneText(String(m.2))) + " " + phoneText(String(m.3))
     }
     return said
+}
+
+/// The local model's download says how far it is (`localFilesChoices` in the engine's settings list), so these lines hold numbers, or a folder: each is known
+/// by its fixed parts.
+private let downloadLines = [
+    "On this environment, {0}",
+    "Downloading, {0}% of {1}",
+    "Goes on by itself, {0}% of {1}",
+    "Paused, {0}% of {1}",
+    "Off, with {0}% of {1} downloaded",
+    "Download, {0}",
+    "It needs 3 GB of free space, and there is {0}.",
+    "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
+]
+
+/// A choice of one of the environment's settings, as this phone says it.
+func choiceWords(_ setting: String, _ said: String) -> String {
+    guard setting == "model.localFiles" else { return phoneText(said) }
+    for line in downloadLines {
+        let fixed = line.replacingOccurrences(of: "{1}", with: "{0}").components(separatedBy: "{0}")
+        guard said.hasPrefix(fixed[0]), said.hasSuffix(fixed[fixed.count - 1]) else { continue }
+        var rest = said.dropFirst(fixed[0].count).dropLast(fixed[fixed.count - 1].count)
+        var values: [Any] = []
+        for part in fixed.dropFirst().dropLast() {
+            guard let at = rest.range(of: part) else { break }
+            values.append(String(rest[..<at.lowerBound]))
+            rest = rest[at.upperBound...]
+        }
+        values.append(String(rest))
+        if values.count == fixed.count - 1 { return PhoneWords.current.text(line, values) }
+    }
+    return phoneText(said)
+}
+
+/// Why an environment doesn't keep a coding routine (`code-routines/service.ts`). Any other line stays as it is said.
+func routineWords(_ said: String) -> String {
+    if let m = said.wholeMatch(of: #/There is a routine named (.+) on (.+) already\./#) { return phoneText("There is a routine named {0} on {1} already.", String(m.1), String(m.2)) }
+    return phoneText(said)
 }
 
 public extension View {

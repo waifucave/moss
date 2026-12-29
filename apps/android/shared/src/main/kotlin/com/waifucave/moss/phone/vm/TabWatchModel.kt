@@ -61,6 +61,9 @@ class TabWatchModel(
         private set
     var videoSeen by mutableStateOf(false)
         private set
+    /** The page the tab is on has no picture yet. */
+    var loading by mutableStateOf(false)
+        private set
     /** The shown picture's size in the computer's viewport pixels, once known. */
     var size by mutableStateOf<Size?>(if (tab.width > 0 && tab.height > 0) Size(tab.width.toFloat(), tab.height.toFloat()) else null)
         private set
@@ -160,13 +163,21 @@ class TabWatchModel(
                     if (watch == null && !changing) {
                         if (new != null && image != null) {
                             number = new.number
-                            picture = image
+                            picture = image; loading = false
                             image.image?.let { size = Size(it.width.toFloat(), it.height.toFloat()) }
                             showsVideo = false; videoSeen = false
                         }
                         state = State.Pictures
                     }
-                } catch (e: CancellationException) { throw e } catch (e: TabGone) {
+                } catch (e: CancellationException) { throw e } catch (e: TabPageLoading) {
+                    if (g != generation) return
+                    answered = true
+                    if (watch == null && !changing) {
+                        // The page before isn't shown as the one it is on.
+                        number = null; picture = null; showsVideo = false; videoSeen = false; loading = true
+                        state = State.Pictures
+                    }
+                } catch (e: TabGone) {
                     if (g != generation) return
                     state = State.Ended(words(TabEndReason.closed)); finish()
                     return
@@ -312,9 +323,15 @@ class TabWatchModel(
                 val at = when (what) { is PageChoice.Part -> page.parts[what.index].at; is PageChoice.Marked -> what.at }
                 val said = client.code.pointed(tab.id, what, on)
                 val picture = cut(page, if (part != null) PagePoints.around(at, page) else at)
-                val there = put(PointedPart(PagePoints.nameOf(part), picture.full, picture.small, phoneText("What the page says.txt"), PagePoints.wordsFile(page, part, at, said)))
+                val chose = PointedPart(PagePoints.nameOf(part), picture.full, picture.small, phoneText("What the page says.txt"), PagePoints.wordsFile(page, part, at, said))
+                val there = try { put(chose) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    pointNote = "This part couldn't be added to your message. Try again."
+                    return@launch
+                }
                 if (there) { stopPointing(); pointNote = "Added to your message."; then() } else pointNote = "Your message has no room for this. Send it first."
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { pointNote = "This part couldn't be read. Choose it again." }
+            } catch (e: CancellationException) { throw e } catch (_: PageChanged) { stopPointing(); pointNote = "The page has changed. Point at it again." }
+            // (What they pointed at isn't there any more: the page is read anew when they point again.)
+            catch (_: Exception) { pointNote = "This part couldn't be read. Choose it again." }
             finally { pointBusy = false }
         }
     }

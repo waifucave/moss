@@ -24,6 +24,7 @@ import { SIDE_CHATS_FEATURE, THREAD_MESSAGES_MAX, KEPT_FILE_MAX, REPLY_FILE_SEND
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
 import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
+import { upright, uprightData } from "../agent/upright";
 import { sniffImageMediaType, StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
 import { CONTRACT_ERROR_CODES, ContractError, isContractError, RPC_ERROR_OF, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
@@ -386,11 +387,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // A session another environment keeps has its pictures there, and the message names them there. (One this computer keeps
         // while its agent runs elsewhere takes them here: they go there with the message.)
         if (!there.asks) throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
-        const path = await there.picture(away, { id, mediaType, dataBase64 });
+        const path = await there.picture(away, { id, mediaType, dataBase64: await uprightData(dataBase64) });
         if (!isLocal(caller)) staged.add(remoteKey(id, caller), path, true);
         return { path };
       }
-      const path = stagePictureFor(id, mediaType, dataBase64);
+      const path = stagePictureFor(id, mediaType, await uprightData(dataBase64));
       if (!isLocal(caller)) staged.add(remoteKey(id, caller), path);
       return { path };
     }),
@@ -412,12 +413,17 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
       const r = files.stage({ device: caller.device!, client: caller.client }, target,
         "mediaType" in p ? { mediaType: p.mediaType, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 }, "picture");
-      if (r.done && r.path !== undefined && away !== undefined) {
-        const whole = readFileSync(r.path);
-        rmSync(r.path, { force: true });
-        const mediaType = sniffImageMediaType(whole);
-        if (mediaType === undefined) throw new ContractError("refused", "The picture couldn't be staged.");
-        r.path = await there.picture(away, { id: p.id, mediaType, dataBase64: whole.toString("base64") });
+      if (r.done && r.path !== undefined) {
+        // Whole here now: a photo sent as the camera kept it is turned upright, and one for another environment goes there.
+        const held = readFileSync(r.path);
+        const whole = Buffer.from(await upright(held));
+        if (away !== undefined || !whole.equals(held)) {
+          rmSync(r.path, { force: true });
+          const mediaType = sniffImageMediaType(whole);
+          if (mediaType === undefined) throw new ContractError("refused", "The picture couldn't be staged.");
+          const picture = { id: p.id, mediaType, dataBase64: whole.toString("base64") };
+          r.path = away !== undefined ? await there.picture(away, picture) : stagePictureFor(p.id, mediaType, picture.dataBase64);
+        }
       }
       if (r.done && r.path !== undefined) staged.add(remoteKey(p.id, caller), r.path, away !== undefined);
       return r;

@@ -122,8 +122,10 @@ export async function packFolder(path: string, out: string, userHome: string, si
   await writeFile(join(git, "info", "attributes"), AS_IT_IS);
   let shallow: string | undefined;
   if (repo !== undefined) {
-    const common = (await readGit(top, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))?.out.trim();
-    if (!common) throw refuse("Its repository couldn't be read.");
+    // (As seen from the folder, perhaps: a git before 2.31 can't be asked for its whole path.)
+    const named = (await readGit(top, ["rev-parse", "--git-common-dir"]))?.out.trim();
+    if (!named) throw refuse("Its repository couldn't be read.");
+    const common = resolve(top, named);
     b.common = common;
     for (const under of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"]) {
       if (await exists(join(repo.gitDir, under))) throw refuse("A merge or a rebase is under way in its folder. Finish it, or leave it, first.");
@@ -244,7 +246,7 @@ export async function placeWorktree(c: Carried, file: string, clone: string, und
   if (g?.head === undefined || g.shallow !== undefined || repo === undefined) throw refuse("That clone can't take a worktree.");
   const what = "The copy couldn't be written there.";
   const carrier = join(under, `.${c.name}.${randomBytes(4).toString("hex")}`);
-  const objects = (await must(repo.top, ["rev-parse", "--path-format=absolute", "--git-path", "objects"], { what })).trim();
+  const objects = resolve(repo.top, (await must(repo.top, ["rev-parse", "--git-path", "objects"], { what })).trim());
   await mkdir(under, { recursive: true });
   let top = "";
   let made: string | undefined;

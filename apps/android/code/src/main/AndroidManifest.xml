@@ -27,11 +27,13 @@
         <!-- What this build is, for Settings (the build's own stamp; a word first, so neither is read as a number). -->
         <meta-data android:name="moss.built" android:value="at ${mossBuiltAt}" />
         <meta-data android:name="moss.commit" android:value="commit ${mossCommit}" />
+        <!-- The app draws itself anew for each of these (dark at sunset, a larger text, a chosen language): a new activity would lose the
+             screen the person is on and what they typed. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection|fontWeightAdjustment|colorMode|touchscreen|mcc|mnc"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

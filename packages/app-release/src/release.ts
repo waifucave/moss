@@ -17,14 +17,22 @@ import { AppInstallRecord, compareReleases, MOSS_ERR, SemverVersion, type Progra
 export type ReleaseNotice =
   | { kind: "updating"; phase: "checking" | "downloading" | "installing"; needs: string }
   | { kind: "offline"; needs: string }
-  | { kind: "cannot"; needs: string; command?: string }
+  | { kind: "cannot"; needs: string; command?: string; way?: UpdateWay }
   | { kind: "waiting"; incoming: string; turns: number; agents: number }
   | { kind: "switching"; incoming: string }
   /** The switch went on and the new engine hasn't answered: said plainly, with a way to ask again (`BringWatch.retry`). */
   | { kind: "engine-down"; incoming: string };
 
-/** What an update check found (updater.ts's `checkNow`). */
+/** What the person can do when the app can't bring its update in by itself: install a downloaded copy over this one (an install came to nothing),
+ *  update through apt or dnf, move the app out of the disk image it runs from, or make room on the disk. */
+export type UpdateWay = "download" | "packages" | "place" | "room";
+
+/** An install that started quits the app within this (macOS's Squirrel first fetches it from electron-updater). */
+export const INSTALL_QUIT_MS = 120_000;
+
+/** What an update check found (updater.ts's `checkNow`). `packages`, `place`, `room`: this copy can't take one, and why (`UpdateWay`). */
 export type UpdateOutcome =
+  | { kind: "packages" | "place" | "room" }
   | { kind: "ready"; version: string }
   | { kind: "none" }
   | { kind: "offline" }
@@ -95,7 +103,11 @@ export interface CatchUpDeps {
   /** Asked just before the install quits the app: false (the person kept the app open, because a panel holds work not yet saved) waits
    *  `retryMs` and goes round again, asking nothing more until nothing is held (the app's own answer decides). Absent: always yes. */
   mayInstall?(): Promise<boolean>;
-  /** The install did not start (`install()` said false): whatever was released for it (a yes to losing unsaved work) is held again. */
+  /** Whether this version may be installed now; false after installs of it that came to nothing (`InstallAttempts`). Absent: always. */
+  mayTry?(version: string): boolean;
+  /** An install of this version starts now (`InstallAttempts.began`). False: it couldn't be noted, and then nothing is installed. */
+  began?(version: string): boolean;
+  /** The install did not start (`install()` said false, or the app still runs after INSTALL_QUIT_MS): whatever was released for it (a yes to losing unsaved work) is held again. */
   installFailed?(): void;
   notice(n: ReleaseNotice | undefined): void;
   /** Runs `fn` after `ms`. */
@@ -108,6 +120,8 @@ export interface CatchUpDeps {
 }
 
 export const CATCH_UP_RETRY_MS = 30_000;
+/** Between looks while an install that came to nothing isn't tried again yet: each look reads the whole download once more. */
+export const CATCH_UP_HELD_MS = 10 * 60_000;
 
 /** The app that is behind: updates itself before it connects. */
 export class ReleaseCatchUp {
@@ -137,6 +151,12 @@ export class ReleaseCatchUp {
       let r: UpdateOutcome;
       try { r = await this.d.check(); } catch (err) { r = { kind: "failed", why: err instanceof Error ? err.message : String(err) }; }
       if (r.kind === "ready" && SemverVersion.safeParse(r.version).success && compareReleases(r.version, this.#needs!) >= 0) {
+        if (this.d.mayTry?.(r.version) === false) {
+          this.d.log(`release: ${r.version} was installed and isn't here: the person is told, and it is tried again later`);
+          this.d.notice({ kind: "cannot", needs, way: "download" });
+          await new Promise<void>((resolve) => this.d.after(CATCH_UP_HELD_MS, resolve));
+          continue;
+        }
         const go = this.d.mayInstall === undefined ? true : await this.d.mayInstall().catch(() => false);
         if (!go) {
           // The person kept the app open: the update waits, with the notice still saying it is behind, and asks again later.
@@ -145,20 +165,35 @@ export class ReleaseCatchUp {
           await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
           continue;
         }
+        if (this.d.began?.(r.version) === false) {
+          // Not even one line fits on the disk: the app that starts next wouldn't know of this try, and would try again at once.
+          this.d.log("release: the try can't be noted; nothing is installed until it can");
+          this.d.installFailed?.();
+          this.d.notice({ kind: "cannot", needs, way: "room" });
+          await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
+          continue;
+        }
         this.d.notice({ kind: "updating", phase: "installing", needs });
-        if (this.d.install()) return; // the app quits and the new one starts; this notice stays until then
-        this.d.log("release: the update downloaded but did not start installing; checking again later");
+        // The app quits and the new one starts; this notice stays until then. Still here long after: the install failed without a word.
+        const started = this.d.install();
+        if (started) await new Promise<void>((resolve) => this.d.after(INSTALL_QUIT_MS, resolve));
+        this.d.log(`release: the update downloaded but ${started ? "the app still runs" : "did not start installing"}; checking again later`);
         this.d.installFailed?.();
       } else {
         this.d.log(`release: looking for release ${needs}: ${r.kind}${r.kind === "failed" ? ` (${r.why.slice(0, 160)})` : ""}`);
         // Offline: says so plainly and does not connect. Anything else: this build can't reach it.
-        this.d.notice(r.kind === "offline" ? { kind: "offline", needs } : { kind: "cannot", needs, ...this.#way() });
+        this.d.notice(r.kind === "offline" ? { kind: "offline", needs }
+          : r.kind === "packages" || r.kind === "place" || r.kind === "room" ? { kind: "cannot", needs, way: r.kind }
+          : { kind: "cannot", needs, ...this.#way() });
       }
       await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
     }
   }
 }
 
+/** How long the engine may take to answer `release.bring`: it copies the new engine and the programs beside it and starts it once to ask its version,
+ *  which under a virus scanner takes longer than an ordinary call. Given up too early, the window said the update couldn't be installed while it was. */
+export const BRING_ANSWER_MS = 120_000;
 /** A switch's new engine has not answered after this long: the app starts it through the OS itself (S2). */
 export const SWITCH_START_MS = 8_000;
 /** ... and after this long it says so, with a way to try again. */
@@ -285,6 +320,10 @@ export interface ReleaseDeps {
    *  server's outcome and the wait between looks. Undefined in a release build. */
   stand?: { outcome?: string | undefined; retryMs?: string | undefined };
   updater(): { checkNow(): Promise<UpdateOutcome>; install(now: boolean): boolean } | undefined;
+  /** Resolves once `updater` is there (it loads while the engine is dialled, and a hello can be refused before): awaited by each check. */
+  updaterReady?(): Promise<unknown> | undefined;
+  mayTry?(version: string): boolean;
+  began?(version: string): boolean;
   /** Whether the install that quits the app may go on (asks the person when a panel holds unsaved work); absent: yes. */
   mayInstall?(): Promise<boolean>;
   /** The install (or the engine's switch) did not start: what a yes released is held again. */
@@ -313,15 +352,21 @@ export function createRelease(d: ReleaseDeps) {
   const stand = testUpdateOutcome(d.stand?.outcome);
   const retry = Number(d.stand?.retryMs);
   const catchUp = new ReleaseCatchUp({
-    check: async () => stand ?? (await d.updater()?.checkNow()) ?? { kind: "unavailable" },
+    check: async () => {
+      if (stand !== undefined) return stand;
+      await d.updaterReady?.();
+      return (await d.updater()?.checkNow()) ?? { kind: "unavailable" };
+    },
     install: () => {
       if (stand !== undefined) { d.log("release: a test build's stand-in update installs here (nothing is installed)"); return true; }
       return d.updater()?.install(true) ?? false;
     },
     ...(d.mayInstall ? { mayInstall: d.mayInstall } : {}),
     ...(d.installFailed ? { installFailed: d.installFailed } : {}),
+    ...(d.mayTry ? { mayTry: d.mayTry } : {}),
+    ...(d.began ? { began: d.began } : {}),
     notice,
-    after: (ms, fn) => { setTimeout(fn, retry > 0 ? retry : ms); },
+    after: (ms, fn) => { setTimeout(fn, retry > 0 && ms !== INSTALL_QUIT_MS ? retry : ms); },
     ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}),
     log: d.log,
   });

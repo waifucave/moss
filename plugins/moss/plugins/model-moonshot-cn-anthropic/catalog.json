@@ -151,7 +151,9 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "kimi-k3",
       "modelFamily": "kimi",
@@ -274,7 +276,9 @@
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
@@ -397,7 +401,9 @@
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "kimi-k3.1-pro-highspeed",
       "modelFamily": "kimi",

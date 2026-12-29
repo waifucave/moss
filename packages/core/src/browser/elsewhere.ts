@@ -5,7 +5,8 @@
 //   open, another address   session.openPage, answered by the computer that runs the session (`open`, given by the daemon)
 //   the picture             browser.picture there, once a second while the panel shows the tab: nothing is streamed for a page that is only watched
 //   the person's input      browser.stream there (as jpeg pictures) and browser.take on their first press, then a browser.input link stream; browser.giveBack
-//                           ends them, and the pictures come again
+//                           ends them, and the pictures come again. That press only takes the tab: it was made on a picture, and the page can be another by
+//                           now, so what they do counts from the first live picture on
 //   its address and title   the tab_changed and tab_closed that computer tells the devices that use a tab
 //
 // Here such a tab is a tab of the session's own with an id of this computer's (`AWAY_TAB_PREFIX`), so the panel lists, shows and hides it like any other. Only the
@@ -26,6 +27,8 @@ import { encodeStreamAck, STREAM_LINK_LABEL, StreamFrameReader } from "./stream"
 const WINDOW = 4;
 const STREAM_WAIT_MS = 10_000;
 /** What that computer answers a call its MOSS doesn't know. */
+/** A plain light ground, where the page a tab is on has no picture yet. */
+const NO_PAGE = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAQABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL8AH//Z";
 const UNKNOWN_THERE: ReadonlySet<string> = new Set(["refused", "invalid"]);
 
 export interface ElsewhereOptions {
@@ -57,6 +60,10 @@ interface Watch {
   looking?: boolean;
   /** The page is streamed: the person has it, or that computer's MOSS is older and gives no single pictures (`older`). */
   live: boolean;
+  /** A picture of the stream is here: the person sees the page as it is. */
+  framed?: boolean;
+  /** The page it is on has no picture yet, and the panel says that it loads. */
+  loading?: boolean;
   older?: true;
   /** The stream being started or shown now; an earlier one says nothing any more. */
   run?: object;
@@ -70,6 +77,8 @@ interface Away {
   view: TabView;
   watch?: Watch;
   taking?: Promise<LinkStream>;
+  /** Where the person's input goes, once the tab is theirs. */
+  input?: LinkStream;
   /** That computer has said the tab is the person's since they took it here: only then does its "nobody's" end what was taken (one
    *  sent before the press can arrive after it). */
   heldThere?: boolean;
@@ -165,18 +174,19 @@ export class TabsElsewhere {
     };
   }
 
-  /** The person's input to the picture. Their first press takes the tab over there; a move or a scroll alone doesn't. */
+  /** The person's input to the picture. Their first press takes the tab over there and does nothing else; a move or a scroll alone doesn't. */
   async input(id: string, events: readonly TabInputEvent[]): Promise<void> {
     const a = this.#get(id);
     if (a.taking === undefined) {
-      const first = events.findIndex((e) => e.kind === "ime" || ((e.kind === "mouse" || e.kind === "key") && e.type === "down"));
-      if (first < 0) return;
-      events = events.slice(first);
+      if (!events.some((e) => e.kind === "ime" || ((e.kind === "mouse" || e.kind === "key") && e.type === "down"))) return;
       a.taking = this.#take(a);
       const taking = a.taking;
       taking.catch((e: unknown) => { if (a.taking === taking) this.#letGo(a); this.o.log?.(`a tab on ${a.computer} wasn't taken over: ${said(e)}`); });
+      await taking;
+      return;
     }
-    const link = await a.taking;
+    const link = a.input;
+    if (link === undefined || a.watch?.framed !== true) return;
     for (const e of events) {
       const line = new TextEncoder().encode(`${JSON.stringify(e)}\n`);
       if (line.byteLength <= BROWSER_INPUT_LINE_MAX) await link.write(line);
@@ -250,7 +260,7 @@ export class TabsElsewhere {
   /** What that computer says of the tab: its page is its own; where it is shown, and whether the person has it, is this computer's. */
   #heard(a: Away, tab: TabView): void {
     const { icon: _icon, ...rest } = a.view;
-    a.view = { ...rest, url: tab.url, title: tab.title, loading: tab.loading, viewport: tab.viewport, ...(tab.icon !== undefined ? { icon: tab.icon } : {}) };
+    a.view = { ...rest, url: tab.url, title: tab.title, loading: tab.loading || a.watch?.loading === true, viewport: tab.viewport, ...(tab.icon !== undefined ? { icon: tab.icon } : {}) };
     if (tab.heldByUser) { if (a.taking !== undefined) a.heldThere = true; }
     // Given back there (its own person took it, its page went): what was taken from here is over.
     else if (a.heldThere === true) this.#letGo(a);
@@ -259,7 +269,7 @@ export class TabsElsewhere {
   /** What was taken from here is over: its input ends, and the next press takes the tab anew. */
   #letGo(a: Away): Promise<LinkStream> | undefined {
     const { taking } = a;
-    a.taking = undefined;
+    a.taking = a.input = undefined;
     a.heldThere = undefined;
     a.view.heldByUser = false;
     this.#still(a);
@@ -289,9 +299,19 @@ export class TabsElsewhere {
     try {
       while (wanted()) {
         try {
-          const { image } = Shown.parse(await this.#call(a.computer, "browser.picture", { id: a.there, ...(w.number === undefined ? {} : { after: w.number }) }));
+          const { image, loading } = Shown.parse(await this.#call(a.computer, "browser.picture", { id: a.there, ...(w.number === undefined ? {} : { after: w.number }) }));
           if (!wanted()) break;
-          if (image !== undefined) { w.number = image.number; this.#show(a, w, image.data, a.view.viewport); }
+          if (loading === true && w.loading !== true) {
+            w.loading = true;
+            w.number = undefined;
+            this.#show(a, w, NO_PAGE, a.view.viewport);
+            this.#patch(a, { loading: true });
+          }
+          if (image !== undefined) {
+            w.number = image.number;
+            this.#show(a, w, image.data, a.view.viewport);
+            if (w.loading === true) { w.loading = false; this.#patch(a, { loading: false }); }
+          }
         } catch (e) {
           if (wanted() && e instanceof ContractError && UNKNOWN_THERE.has(e.code)) {
             this.o.log?.(`${a.computer} gives no single pictures of a tab (${said(e)}); it is streamed`);
@@ -318,7 +338,7 @@ export class TabsElsewhere {
     void this.#look(a, w);
   }
   #stopStream(a: Away, w: Watch): void {
-    w.live = false;
+    w.live = w.framed = false;
     w.ended = true;
     w.run = w.link = w.stream = undefined;
     this.#stopThere(a);
@@ -328,6 +348,7 @@ export class TabsElsewhere {
     if (!w.ended) return;
     w.ended = false;
     w.live = true;
+    w.framed = false;
     const run = w.run = {};
     try {
       const { stream } = Answer.parse(await this.#call(a.computer, "browser.stream", { id: a.there, on: true, codecs: ["jpeg"], window: WINDOW }));
@@ -346,6 +367,8 @@ export class TabsElsewhere {
           if (c.kind === "ended") { over(); continue; }
           if (c.kind === "config") { w.size = { width: c.width, height: c.height }; continue; }
           void Promise.resolve(link.write(encodeStreamAck(c.timestamp))).catch(() => undefined);
+          w.framed = true;
+          if (w.loading === true) { w.loading = false; this.#patch(a, { loading: false }); }
           this.#show(a, w, Buffer.from(c.data).toString("base64"), w.size ?? a.view.viewport);
         }
       });
@@ -362,6 +385,7 @@ export class TabsElsewhere {
     this.#letGo(a);
     if (held) this.#patch(a, { heldByUser: false });
     if (w === undefined) return;
+    if (w.loading === true) { w.loading = false; this.#patch(a, { loading: false }); }
     if (tell) { if (w.live) this.#stopStream(a, w); }
     // (An older one's stream is started again when it is back.)
     else if (w.older === true) { w.ended = true; w.link = undefined; }
@@ -379,7 +403,7 @@ export class TabsElsewhere {
     const link = await this.o.transport.connect(a.device);
     const input = link.openStream(BROWSER_INPUT_LABEL, "control", { stream });
     // (Given back while it was being taken: the stream ends as it opens.)
-    if (a.taking !== undefined) this.#patch(a, { heldByUser: true });
+    if (a.taking !== undefined) { a.input = input; this.#patch(a, { heldByUser: true }); }
     // (One that ends after another was opened says nothing of that one.)
     const mine = a.taking;
     input.onEnd(() => { if (a.taking !== undefined && a.taking === mine) { this.#letGo(a); this.#patch(a, { heldByUser: false }); } });

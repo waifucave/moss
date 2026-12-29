@@ -26,6 +26,8 @@ public final class TabWatchModel {
     /// The stream is video: the view of `video` shows it, once `videoSeen`.
     public private(set) var showsVideo = false
     public private(set) var videoSeen = false
+    /// The page the tab is on has no picture yet.
+    public private(set) var loading = false
     /// The shown picture's size in points of the computer's viewport, once known.
     public private(set) var size: CGSize?
     /// The link goes through a slow relay: the computer sends pictures at a low rate, no video.
@@ -70,8 +72,12 @@ public final class TabWatchModel {
     /// Another environment than the one this phone is connected to, by its name.
     @ObservationIgnored let on: String?
 
-    public init(tab: ViewableTab, client: EngineClient, on: String? = nil) {
-        self.tab = tab; self.client = client; self.on = on
+    /// Puts what the person pointed at into their message; none where there is no message box. False: it has no room for it.
+    @ObservationIgnored private let into: ((PointedPart) async throws -> Bool)?
+
+    public convenience init(tab: ViewableTab, client: EngineClient, on: String? = nil) { self.init(tab: tab, client: client, on: on, into: nil) }
+    init(tab: ViewableTab, client: EngineClient, on: String?, into: ((PointedPart) async throws -> Bool)?) {
+        self.tab = tab; self.client = client; self.on = on; self.into = into
         if tab.width > 0, tab.height > 0 { size = CGSize(width: tab.width, height: tab.height) }
     }
 
@@ -82,6 +88,86 @@ public final class TabWatchModel {
         generation += 1
         let g = generation
         task = Task { [weak self] in await self?.look(g) }
+        if offered == nil {
+            Task { [weak self, client] in
+                let features = (try? await client.phoneControls())?.features
+                self?.offered = features.map(Set.init)
+            }
+        }
+    }
+
+    // MARK: Pointing at a part of the page, and the page's size
+
+    /// What the environment offers, once it said so.
+    private var offered: Set<String>?
+    var canPoint: Bool { into != nil && (state == .pictures || state == .live) && offered?.contains("browserPoint") == true }
+    /// The picture of the page the person points in, while they do.
+    private(set) var pointing: PageReading?
+    private(set) var chosen: PageChoice?
+    private(set) var pointBusy = false
+    private(set) var pointNote: String?
+
+    func startPointing() async {
+        guard canPoint, !pointBusy else { return }
+        pointBusy = true; pointNote = nil; chosen = nil
+        defer { pointBusy = false }
+        let g = generation
+        do {
+            let page = try await client.pointAt(tab: tab.id, on: on)
+            if g == generation, state == .live || state == .pictures { pointing = page }
+        } catch { if g == generation { pointNote = "The page couldn't be read. Try again." } }
+    }
+    func choose(_ what: PageChoice) { if !pointBusy { chosen = what; pointNote = nil } }
+    /// The next part, or the one before (an attached keyboard's arrows).
+    func step(_ by: Int) {
+        guard let count = pointing?.parts.count, count > 0 else { return }
+        if case .part(let i) = chosen { choose(.part((i + by + count) % count)) } else { choose(.part(0)) }
+    }
+    func stopPointing() { pointing = nil; chosen = nil; pointNote = nil }
+
+    /// The chosen part goes into the message, as a picture and the page's words about it. True: it is there.
+    func addPointed() async -> Bool {
+        guard let page = pointing, let chosen, let at = page.place(of: chosen), let into, !pointBusy else { return false }
+        pointBusy = true; pointNote = nil
+        defer { pointBusy = false }
+        let part = page.part(of: chosen), g = generation
+        do {
+            let said = try await client.pointed(tab: tab.id, at: chosen, on: on)
+            let cut = await Task.detached(priority: .userInitiated) { page.cutOut(part == nil ? at : page.around(at)) }.value
+            guard let cut else { throw SessionPanelUnavailable() }
+            guard g == generation, pointing == page else { return false }
+            let there = try await into(PointedPart(picture: cut, file: phoneText("What the page says.txt"), words: page.wordsFile(part, at: at, said: said)))
+            if there { stopPointing() } else { pointNote = "Your message has no room for this. Send it first." }
+            return there
+        } catch is PointedNotTaken { if pointing == page { pointNote = "This session’s agent takes no pictures or files." } }
+        // What they pointed at isn't there any more: the page is read anew when they point again.
+        catch is PageChanged { if pointing == page { stopPointing(); pointNote = "The page has changed. Point at it again." } }
+        catch { if pointing == page { pointNote = "This part couldn't be read. Choose it again." } }
+        return false
+    }
+
+    /// (The page is shown at that size for as long as it is streamed here.)
+    var canResize: Bool { watch != nil && state == .live && offered?.contains("browserDevice") == true }
+    /// What the page is shown as; nil: as its environment has it.
+    private(set) var device: PageDevice?
+    func show(_ wanted: PageDevice?) async {
+        guard let w = watch, wanted != device else { return }
+        let had = device
+        device = wanted; controlNote = nil
+        // The picture the person points in is of the page as it was.
+        stopPointing()
+        do { try await client.showPage(tab: tab.id, stream: w.stream, as: wanted, on: on) } catch {
+            guard watch === w, device == wanted else { return }
+            device = had; controlNote = "Couldn't change the page's size."
+        }
+    }
+    /// Another watch of the same page shows it as the person chose before.
+    private func showAgain(_ w: TabWatching) {
+        guard let device else { return }
+        Task { [weak self, client, tab, on] in
+            do { try await client.showPage(tab: tab.id, stream: w.stream, as: device, on: on) }
+            catch { if let self, self.watch === w, self.device == device { self.device = nil } }
+        }
     }
 
     /// Stops watching: a tab held from here is given back first, the computer is told, the stream ends.
@@ -91,6 +177,7 @@ public final class TabWatchModel {
         changing = false
         let w = watch; watch = nil
         let wasHeld = held; held = false
+        stopPointing()
         guard let w else { return }
         if wasHeld {
             // Leaving the screen gives the tab back: what was typed is written first, then the bot goes on.
@@ -117,10 +204,19 @@ public final class TabWatchModel {
                     if watch == nil, !changing {
                         if let new, let image {
                             number = new.number
-                            picture = image; seen = true
+                            picture = image; seen = true; loading = false
                             size = image.size
                             if showsVideo { showsVideo = false; videoSeen = false; video.clear() }
                         }
+                        state = .pictures
+                    }
+                } catch is TabPageLoading {
+                    guard g == generation else { return }
+                    answered = true
+                    if watch == nil, !changing {
+                        // The page before isn't shown as the one it is on.
+                        number = nil; picture = nil; seen = false; loading = true
+                        if showsVideo { showsVideo = false; videoSeen = false; video.clear() }
                         state = .pictures
                     }
                 } catch is TabGone {
@@ -313,6 +409,7 @@ public final class TabWatchModel {
         page = nil
         videoSeen = false
         decoder.reset()
+        showAgain(w)
         var codec: TabVideoCodec?
         while let piece = await w.nextPiece() {
             guard g == generation, watch === w else { return }
@@ -355,7 +452,7 @@ public final class TabWatchModel {
         }
     }
 
-    private func finish() { watch = nil; task?.cancel(); task = nil; held = false; clearInputNote() }
+    private func finish() { stopPointing(); watch = nil; task?.cancel(); task = nil; held = false; clearInputNote() }
 
     private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: TabWatching) async {
         switch codec {

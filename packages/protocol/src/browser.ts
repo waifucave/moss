@@ -372,11 +372,13 @@ export const BROWSER_METHODS = {
   }),
   browserPicture: defineMethod({
     /** What a viewer sees of a tab before it takes it over: the newest picture there is, the agent's own or one this environment has of the tab anyway.
-     *  Nothing is streamed for it; a tab that has none yet is asked for one, once. Who may ask is who may watch it (`browser.stream`). */
+     *  Nothing is streamed for it; while somebody asks, one is made every few seconds where none came by itself. `loading`: there is none yet of the page the
+     *  tab is on, and what the caller has is of another one. Who may ask is who may watch it (`browser.stream`). */
     name: "browser.picture", owner: "L", roles: ["remote", "peer"], capability: "browser",
     params: z.object({ id: utf16(128, 1), /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }),
     result: z.object({
       image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      loading: z.literal(true).optional(),
     }),
     doc: "The newest picture of a tab of this environment, or of another one (`computer`), for another of the person's devices. It starts no stream.",
   }),
@@ -455,6 +457,21 @@ export const BROWSER_METHODS = {
     name: "app.tab.list", owner: "L", roles: ["app"], direction: "from-daemon",
     params: z.object({}), result: z.object({ tabs: z.array(TabView) }),
     doc: "The app's tabs, after either side restarted.",
+  }),
+  appBrowserConfigure: defineMethod({
+    name: "app.browser.configure", owner: "L", roles: ["app"], direction: "from-daemon",
+    params: z.object({
+      /** An explicit proxy's address holds no user and no password: the engine refuses one that does. */
+      proxy: z.discriminatedUnion("mode", [
+        z.object({ mode: z.literal("off") }),
+        z.object({ mode: z.literal("system") }),
+        z.object({ mode: z.literal("explicit"), url: utf16(2048, 1), bypass: z.array(utf16(256, 1)).max(256).optional() }),
+      ]),
+      /** The bots whose tabs may reach the local network. */
+      lanBots: z.array(BotId).max(10_000),
+    }),
+    result: Ok,
+    doc: "The browser's network settings, whole: told at each change and before the first tab, to an app that lists the feature `browser.network`.",
   }),
   browserReport: defineMethod({
     name: "browser.report", owner: "L", roles: ["app"],
