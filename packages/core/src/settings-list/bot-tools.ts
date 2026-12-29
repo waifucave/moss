@@ -12,6 +12,9 @@ import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import { isContractError } from "../contracts/common";
+import { MethodError } from "../rpc/handler";
+import { MossRpcError } from "../ipc/moss";
+import { homedir } from "node:os";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -134,13 +137,19 @@ const actions = SETTINGS_ACTIONS;
 type Action = keyof typeof actions;
 /** The way back, in the words of the action's own line; none where the line names none. */
 const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
-/** A failure in the words of whoever refused: the engine's own sentences, which never hold a secret (a `ContractError`, or an RPC
- *  error, whose code is below zero; an internal one only where a contract's refusal is behind it). Anything else stays unsaid. */
+/** A failure in the engine's own words, the home folder written `~`: a `ContractError`, or an RPC error it built from one or wrote
+ *  itself. `failed` is the code that carries what a plugin's handler or another environment threw, so it stays unsaid, and so does
+ *  an error of any other kind (a connector's, a library's): that text may hold anything. */
 export function refusalOf(err: unknown): string | undefined {
-  if (!(err instanceof Error)) return undefined;
-  const { code, data } = err as { code?: unknown; data?: { code?: unknown } };
-  const said = isContractError(err) || (typeof code === "number" && code < 0 && (code !== ERR.INTERNAL || data?.code !== undefined));
-  return said ? err.message.slice(0, 600) : undefined;
+  let said = false;
+  if (isContractError(err)) said = err.code !== "failed";
+  else if (err instanceof MethodError || err instanceof MossRpcError) {
+    const code = (err.data as { code?: unknown } | undefined)?.code;
+    said = code !== "failed" && (err.code !== ERR.INTERNAL || code !== undefined);
+  }
+  if (!said) return undefined;
+  const { message } = err as Error, home = homedir();
+  return (home.length > 1 ? message.replaceAll(`${home}/`, "~/") : message).slice(0, 600);
 }
 /** The fields' names alone: what stood in them may be a secret. */
 const wrongFields = (error: z.ZodError) => ({ text: `Check ${[...new Set(error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true });

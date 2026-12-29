@@ -8,6 +8,10 @@ import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { settingsTools, type SettingsTools } from "../../src/settings-list/bot-tools";
 import { SecretPrompts, ref } from "../../src/settings-list/secret-prompts";
 import { secretsTool, type SecretUse } from "../../src/settings-list/secrets-tool";
+import { SettingsList } from "../../src/settings-list/service";
+import { FakePluginHost } from "../../src/contracts/fakes/plugin-host";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { homedir } from "node:os";
 
 function deps(over: Partial<SettingsTools> = {}) {
   return {
@@ -45,6 +49,35 @@ describe("SettingsAction says why nothing was done", () => {
     expect((await say("plugin.restart", { id: "moss/slack" })).undo).toBeUndefined();
     expect((await say("plugin.setEnabled", { id: "moss/slack", enabled: false })).undo).toBe("Reverse to undo");
     expect((await say("bot.delete", { id: "fig" })).undo).toBe("Permanently delete, no undo");
+  });
+});
+
+describe("what the engine didn't write isn't repeated to the bot", () => {
+  const unsaid = "Could not complete the request. Check the ID, fields and environment, then read the current state.";
+  const written = "GET https://api.example.test/voices?key=sample-key-123 failed";
+
+  test("a plugin's handler that throws behind a field's choices", async () => {
+    const host = new FakePluginHost({ clock: new FakeClock() });
+    host.define("moss/voice", { listeners: () => { throw new Error(written); } });
+    const service = new SettingsList({ sources: { pluginChoices: async (pluginId: string) => host.invoke({ pluginId, handler: "listeners", ui: true, args: {}, caller: { kind: "core" } }) } } as never);
+    const entry = { id: "plugin:moss/voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:moss/voice.listener" };
+    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: (p: { list: string }) => service.choicesHere(p.list) } as never });
+    const r = await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id });
+    expect(r).toMatchObject({ isError: true, text: unsaid });
+  });
+  test("nor another environment's thrown text, a connector's error, or an internal one behind `failed`", async () => {
+    for (const err of [
+      new ContractError("failed", written),
+      new MethodError(ERR.INTERNAL, written, { code: "failed" }),
+      Object.assign(new Error(written), { code: -32000 }),
+    ]) {
+      const r = await action(deps({ dispatch: throws(err) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
+      expect(r).toMatchObject({ isError: true, text: unsaid });
+    }
+  });
+  test("a path under the home folder is written from ~", async () => {
+    const r = await action(deps({ dispatch: throws(new ContractError("refused", `a file in ${homedir()}/notes/data is still in use`)) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
+    expect(r.text).toBe("Not done: a file in ~/notes/data is still in use");
   });
 });
 
