@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
+import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import { spawnPlan } from "../src/agents/process/spawn-plan";
 import { launcherText } from "../src/browser/own-browser";
@@ -111,7 +112,7 @@ async function rpc(path: string) {
   const decoder = new LineDecoder();
   let next = 1;
   const over = () => { for (const [id, answer] of pending) { pending.delete(id); answer({ error: { message: "the connection closed" } }); } };
-  const socket = await Bun.connect({ unix: path, socket: {
+  const socket = await Bun.connect({ unix: await engineEndpoint(path), socket: {
     data(_s, chunk) {
       for (const l of decoder.push(chunk)) {
         const m = JSON.parse(l) as Record<string, unknown>;
@@ -148,15 +149,8 @@ test.each(NAMES)("an engine whose home is %s's: a plugin starts in it and answer
     if (line !== null) { at = JSON.parse(line[1]!) as string; break; }
   }
   expect([at === "", said.slice(at === "" ? -2_000 : said.length)]).toEqual([false, ""]);
-  // Windows names a pipe's client a moment after it connects, and asks one it can't tell to come again.
-  let app = await rpc(at), hello: Record<string, unknown> = {};
-  for (let i = 0; i < 9; i++) {
-    hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: ["app.quit"] });
-    if (!win || hello["error"] === undefined) break;
-    app.close();
-    await Bun.sleep(500);
-    app = await rpc(at);
-  }
+  const app = await rpc(at);
+  const hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: ["app.quit"] });
   expect(hello["error"]).toBeUndefined();
   const pluginNow = async () => ((await app.request("plugin.get", { id: "tarot" }))["result"] as { plugin: { state: string } } | undefined)?.plugin;
   const until = async (what: () => Promise<boolean>) => { const t0 = Date.now(); while (!(await what()) && Date.now() - t0 < 60_000) await Bun.sleep(20); };
