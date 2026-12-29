@@ -83,6 +83,8 @@ export abstract class BrowserTab {
   /** Why the page it was sent to didn't load (`TabView.failed`). */
   private failed: string | undefined;
   private readonly loads: PageLoads;
+  /** How often it was sent somewhere. */
+  private sent = 0;
 
   /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
    *  the viewport then sends it as touch events itself (`viewport.ts`). */
@@ -110,7 +112,13 @@ export abstract class BrowserTab {
     // A page that didn't load: Chromium shows an error page with nothing on it, so whoever reads the tab needs the reason. (An aborted load, -3, leaves the page that
     // was there: a download, or another navigation that took over.)
     c.on("did-fail-load", (_e, code, description, url, isMainFrame) => {
-      if (!isMainFrame || code === -3 || this.loads.repeats(url, description)) return;
+      if (!isMainFrame || code === -3) return;
+      if (this.loads.again(url, description)) {
+        // At once, before the error page is there to be read; not from inside Chromium's own report.
+        const round = this.sent;
+        setImmediate(() => { if (!this.closed && this.sent === round) this.contents.loadURL(url).catch(() => undefined); });
+        return;
+      }
       this.failed = this.env.whyFailed(url, description || `error ${code}`).slice(0, 200);
       this.changed();
     });
@@ -193,7 +201,9 @@ export abstract class BrowserTab {
   async navigate(url: string): Promise<void> {
     if (!isBrowserUrlAllowed(url)) throw new Error(`the browser doesn't open ${url}`);
     // Not awaited to the load's end: a slow page shouldn't hold the call (the bot waits for what it needs).
-    void this.loads.go(url, () => (this.closed ? Promise.resolve() : this.contents.loadURL(url)));
+    this.sent++;
+    const over = this.loads.asked(url);
+    this.contents.loadURL(url).then(over, over);
     this.changed();
   }
 

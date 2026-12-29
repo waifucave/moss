@@ -594,6 +594,37 @@ async function main(): Promise<void> {
     return { ok, detail: { there, over, after, wentDirect, askedMore: asked.length - askedBefore, kept } };
   });
 
+  await step("a page whose connection to the filter wasn't made is loaded once more, at once, and the tab says no failure", async () => {
+    if (gamma === undefined) return { ok: false, detail: "no tab" };
+    // The bot's partition is pointed at a port nobody listens on until its page has failed there; then a proxy is there (it joins the page to the
+    // fixture's server). The next step's change of the bot's LAN setting points the partition at the filter again.
+    let joined = 0;
+    const late = createNetServer((c) => {
+      c.on("error", () => undefined);
+      c.once("data", () => {
+        c.write(Buffer.from([5, 0]));
+        c.once("data", () => {
+          joined++;
+          const up = netConnect(port, "127.0.0.1", () => { c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])); up.pipe(c); c.pipe(up); });
+          up.on("error", () => c.destroy());
+        });
+      });
+    });
+    const latePort = await new Promise<number>((r) => late.listen(0, "127.0.0.1", () => { const p = (late.address() as AddressInfo).port; late.close(() => r(p)); }));
+    const s = session.fromPartition(gamma.partition);
+    await s.setProxy({ mode: "fixed_servers", proxyRules: `socks5://127.0.0.1:${latePort}`, proxyBypassRules: "<-loopback>" });
+    await s.closeAllConnections();
+    const failures: string[] = [];
+    const contents = webContents.getAllWebContents().find((c) => c.session === s)!;
+    contents.once("did-fail-load", (_e, _code, words) => { failures.push(words); late.listen(latePort, "127.0.0.1"); });
+    const [seen, logged] = [reports.length, netLogs.length];
+    const loaded = await go(gamma.id, `http://nas.test:${port}/page?again`, 20_000);
+    const said = reports.slice(seen).flatMap((e) => ("tab" in e && e.tab.id === gamma!.id && e.tab.failed !== undefined ? [e.tab.failed] : []));
+    const once = netLogs.slice(logged).filter((l) => l.includes("is loaded once more")).length;
+    late.close();
+    return { ok: loaded && failures[0] === "ERR_PROXY_CONNECTION_FAILED" && joined > 0 && said.length === 0 && once === 1, detail: { loaded, failures, joined, said, once } };
+  });
+
   await step("the proxy setting off: the next connection goes direct (the public address is never reached here), and the proxy is asked nothing more", async () => {
     if (gamma === undefined) return { ok: false, detail: "no tab" };
     await proxied.configure({ proxy: { mode: "off" }, lanBots: [] });

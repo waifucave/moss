@@ -37,47 +37,29 @@ describe("the contract mirrors", () => {
 });
 
 describe("a page the network filter never answered", () => {
-  const failing = (codes: (string | undefined)[], why = (_url: string, said: string) => said) => {
-    const log: string[] = [], shown: string[] = [];
-    let asked = 0;
-    const loads = new PageLoads(why, (l) => log.push(l));
-    const load = async (url: string) => {
-      const code = codes[asked++];
-      if (code === undefined) return;
-      // As Electron does it: the tab hears of the failure first, then the call fails.
-      if (!loads.repeats(url, code)) shown.push(code);
-      throw Object.assign(new Error(code), { code, url });
-    };
-    return { log, shown, asked: () => asked, go: (url = "http://shop.test/cart") => loads.go(url, () => load(new URL(url).href)) };
-  };
-  test("is loaded once more, and the tab shows no failure", async () => {
-    for (const code of ["ERR_PROXY_CONNECTION_FAILED", "ERR_SOCKS_CONNECTION_FAILED"]) {
-      const t = failing([code]);
-      await t.go();
-      expect([t.asked(), t.shown, t.log]).toEqual([2, [], [`browser: a page didn't reach the network filter (${code}) and was loaded once more`]]);
+  const CART = "http://shop.test/cart";
+  test("is loaded once more, whichever way it wasn't answered; a second failure is the tab's", () => {
+    for (const said of ["ERR_PROXY_CONNECTION_FAILED", "ERR_SOCKS_CONNECTION_FAILED"]) {
+      const log: string[] = [], loads = new PageLoads((_url, word) => word, (l) => log.push(l));
+      loads.asked("http://shop.test:80/cart");
+      expect([loads.again(CART, said), loads.again(CART, said)]).toEqual([true, false]);
+      expect(log).toEqual([`browser: a page didn't reach the network filter (${said}) and is loaded once more`]);
     }
   });
-  test("a second failure is the tab's", async () => {
-    const t = failing(["ERR_PROXY_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED"]);
-    await t.go();
-    expect([t.asked(), t.shown]).toEqual([2, ["ERR_PROXY_CONNECTION_FAILED"]]);
+  test("not one the filter answered, one that failed further on, or one at an address the page sent it on to", () => {
+    const refused = new PageLoads(() => "ERR_CONNECTION_REFUSED"), loads = new PageLoads((_url, word) => word);
+    refused.asked(CART);
+    loads.asked(CART);
+    expect([refused.again(CART, "ERR_SOCKS_CONNECTION_FAILED"), loads.again(CART, "ERR_CONNECTION_RESET"), loads.again("http://pay.test/", "ERR_PROXY_CONNECTION_FAILED")]).toEqual([false, false, false]);
   });
-  test("one the filter did answer isn't asked for again, nor one that failed further on", async () => {
-    const refused = failing(["ERR_SOCKS_CONNECTION_FAILED"], () => "ERR_CONNECTION_REFUSED");
-    await refused.go();
-    const broken = failing(["ERR_CONNECTION_RESET"]);
-    await broken.go();
-    expect([refused.asked(), refused.shown, broken.asked(), broken.shown]).toEqual([1, ["ERR_SOCKS_CONNECTION_FAILED"], 1, ["ERR_CONNECTION_RESET"]]);
-  });
-  test("the page asked for after it takes its place", async () => {
-    const asked: string[] = [];
-    let fail!: () => void;
-    const loads = new PageLoads((_url, said) => said);
-    const first = loads.go("http://a.test/", () => { asked.push("a"); return new Promise((_r, no) => { fail = () => no(Object.assign(new Error("x"), { code: "ERR_PROXY_CONNECTION_FAILED", url: "http://a.test/" })); }); });
-    await loads.go("http://b.test/", async () => { asked.push("b"); });
-    fail();
-    await first;
-    expect(asked).toEqual(["a", "b"]);
+  test("not once the load is over, and not one another page has taken the place of", () => {
+    const loads = new PageLoads((_url, word) => word);
+    loads.asked(CART)();
+    expect(loads.again(CART, "ERR_PROXY_CONNECTION_FAILED")).toBe(false);
+    const over = loads.asked(CART);
+    loads.asked("http://news.test/");
+    over();
+    expect([loads.again(CART, "ERR_PROXY_CONNECTION_FAILED"), loads.again("http://news.test/", "ERR_PROXY_CONNECTION_FAILED")]).toEqual([false, true]);
   });
 });
 
