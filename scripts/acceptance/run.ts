@@ -489,14 +489,13 @@ if (keepLogs !== undefined) { try { mkdirSync(keepLogs, { recursive: true }); wr
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
 // The MOSS home is `.moss` in the user home, as on the owner's Mac (the product's own default): a sibling folder hid
 // what the folder rules do with a home inside the user's (lane G's Browser screenshot into the bot's scratch).
-// The folder is called as a person's account is (`MOSS_ACCEPT_PERSON`, scripts/acceptance/person.ts): a space, an accent or an apostrophe in it
-// is ordinary, and each has broken something.
+// The folder is called as a person's account is (person.ts).
 const person = personName();
 const userHome = kept_?.user ?? join(root, person);
 const home = kept_?.home ?? join(userHome, ".moss");
 const logs = join(root, "logs");
-/** The run's temp folder; on Windows it is in the person's own folders, as theirs is. */
-const runTmp = process.platform === "win32" && kept_ === undefined && person !== "user" ? join(userHome, "AppData", "Local", "Temp") : join(root, "tmp");
+/** The run's temp folder; on Windows it is among the person's own folders, as theirs is. */
+const runTmp = process.platform === "win32" && kept_ === undefined ? join(userHome, "AppData", "Local", "Temp") : join(root, "tmp");
 /** The run's fake plugin index and npm registry: what it publishes (fake-exa.ts pluginWorldResponse). */
 const pluginWorld = join(root, "plugin-world");
 // The copy's upgrade starts on a keychain file and service of its own: the old run's keys stay with the old install
