@@ -34,8 +34,6 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
 
     /// Remote viewers can read a bot's routines and current activity.
     func routines(bot: String) async throws -> RoutineListing
-    /// What a bot did by itself (`bot.looks`), by its conversation's session.
-    func looks(session: String) async throws -> OwnWorkListing
     /// What a bot remembers (`memory.list`, `memory.read`), to read.
     func memory(bot: String) async throws -> [BotMemoryFile]
     func memoryText(bot: String, path: String) async throws -> String
@@ -342,7 +340,6 @@ public extension EngineClient {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
-    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     func memory(bot: String) async throws -> [BotMemoryFile] { [] }
     func memoryText(bot: String, path: String) async throws -> String { "" }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { nil }

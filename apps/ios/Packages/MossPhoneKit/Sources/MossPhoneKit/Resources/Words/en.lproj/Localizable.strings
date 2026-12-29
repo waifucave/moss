@@ -843,8 +843,6 @@
 "Diamond" = "Diamond";
 "Dictate" = "Dictate";
 "Dictation isn't ready" = "Dictation isn't ready";
-"Didn't finish" = "Didn't finish";
-"Didn’t finish" = "Didn’t finish";
 "Diff" = "Diff";
 "Direct" = "Direct";
 "Direct touch" = "Direct touch";
@@ -867,7 +865,6 @@
 "Dome" = "Dome";
 "Don't quote this" = "Don't quote this";
 "Done" = "Done";
-"Done, without a message to you" = "Done, without a message to you";
 "Done." = "Done.";
 "Don’t save" = "Don’t save";
 "Don’t unlock" = "Don’t unlock";
@@ -1436,7 +1433,6 @@
 "Looking at how large the chat is" = "Looking at how large the chat is";
 "Looking for simulators" = "Looking for simulators";
 "Looking for suggestions" = "Looking for suggestions";
-"Looking now" = "Looking now";
 "Looking…" = "Looking…";
 "Looks around and writes a plan; nothing changes until you start it" = "Looks around and writes a plan; nothing changes until you start it";
 "Looks around, never changes anything" = "Looks around, never changes anything";
@@ -1797,7 +1793,6 @@
 "Nothing is replaced." = "Nothing is replaced.";
 "Nothing needs you" = "Nothing needs you";
 "Nothing on the bar." = "Nothing on the bar.";
-"Nothing to do" = "Nothing to do";
 "Nothing to set here." = "Nothing to set here.";
 "Notices" = "Notices";
 "Notifications" = "Notifications";
@@ -2692,7 +2687,6 @@
 "Stop %lld" = "Stop %1$lld";
 "Stopped" = "Stopped";
 "Stopped after an error" = "Stopped after an error";
-"Stopped at its limit" = "Stopped at its limit";
 "Stopped by you" = "Stopped by you";
 "Stopping" = "Stopping";
 "Stopping…" = "Stopping…";
@@ -3256,7 +3250,6 @@
 "What a bot or a session with no model of its own runs on." = "What a bot or a session with no model of its own runs on.";
 "What bots and agents on this environment may do without asking you." = "What bots and agents on this environment may do without asking you.";
 "What each tool may do" = "What each tool may do";
-"What it did" = "What it did";
 "What it does" = "What it does";
 "What it is for" = "What it is for";
 "What it may do" = "What it may do";
@@ -3329,7 +3322,6 @@
 "Writing" = "Writing";
 "Written" = "Written";
 "Wrote" = "Wrote";
-"Wrote: " = "Wrote: ";
 "Yellow" = "Yellow";
 "Yes" = "Yes";
 "Yesterday" = "Yesterday";
@@ -3642,12 +3634,6 @@
 "{0} h" = "{0} h";
 "%@ h" = "%1$@ h";
 "%lld h" = "%1$lld h";
-"{0} hasn't done anything by itself yet." = "{0} hasn't done anything by itself yet.";
-"%@ hasn't done anything by itself yet." = "%1$@ hasn't done anything by itself yet.";
-"%lld hasn't done anything by itself yet." = "%1$lld hasn't done anything by itself yet.";
-"{0} hasn’t done anything by itself yet." = "{0} hasn’t done anything by itself yet.";
-"%@ hasn’t done anything by itself yet." = "%1$@ hasn’t done anything by itself yet.";
-"%lld hasn’t done anything by itself yet." = "%1$lld hasn’t done anything by itself yet.";
 "{0} hours ago" = "{0} hours ago";
 "%@ hours ago" = "%1$@ hours ago";
 "%lld hours ago" = "%1$lld hours ago";
