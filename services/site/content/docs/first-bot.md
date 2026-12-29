@@ -38,14 +38,14 @@ Each bot has one conversation, which goes on for as long as the bot does, like t
 
 The strip on the left has a face for each bot. Rest the pointer on one to read its name, what it is doing and the last thing it said. An orange dot means the bot needs you.
 
-- **Search**, at the foot of the strip, lists every bot with its last line. Type a name, or a word from what was said last.
-- **A right click** on a face opens the bot's menu: its settings, its conversation, and **Pin**, which keeps it at the top.
+- **Search**, at the foot of the strip, lists every bot. Type a name, or a word from anything that was said. Its tabs show messages, images, files or links alone.
+- **A right click** on a face opens the bot's menu: **Customize** for its look and name, its settings, its conversation, and **Pin**, which keeps it at the top.
 - **Drag a face** to change the order.
 - **In the menu bar**, one bot can be at hand while you work in other apps. Turn it on in **Settings**, **Menu bar**, where you also choose its shortcut.
 
 ## When it needs you
 
-Before a bot does something its level doesn't let it do alone, such as deleting something for good or pressing *Book* on a website, it asks on a card. The card takes the place of its message box until you answer, one at a time. If you're looking at another bot, the bell at the top right has a dot and lists it, and the bot's face gets an orange dot. On Windows and Linux another bot's card shows in a strip at the top of the window instead.
+Before a bot does something its level doesn't let it do alone, such as deleting something for good or pressing *Book* on a website, it asks on a card. The card takes the place of its message box until you answer, one at a time. If you're looking at another bot, the bell at the top right has a dot and lists it, and the bot's face gets an orange dot.
 
 When it only has a question, the choices stand in the conversation. Press one, or write your own answer in the message box. If you're in another app, it shows on the island at the top of your screen.
 
@@ -81,9 +81,9 @@ Press the bot's name at the top of its conversation to change its [look](/docs/f
 
 Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
-On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. Only MOSS, your first bot, can [manage settings and use saved secrets](/docs/settings/); no other bot can be given that.
+On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. Only your first bot can [manage settings and use saved secrets](/docs/settings/); no other bot can be given that.
 
-**Speed and effort.** On the **Model** tab, below the model, **Speed** shows when the model has faster modes, and **Effort** when the model the bot runs on (its own, or your default model) offers effort levels. **Default** leaves the effort to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
+**Speed and effort.** On the **Model** tab, below the model, **Speed** shows when the model has faster modes, and **Effort** when the model the bot runs on (its own, or your default model) offers effort levels. **Default** is the effort of your default model, or for a model of the bot's own the one that model starts with, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 
 When you're done with a bot, **Archive** puts it away. Nothing is deleted: its conversation, memory and routines come back with it when you bring it back from Settings.
 
@@ -91,6 +91,6 @@ To delete instead, open the bot's settings, on the **Archive and delete** tab: u
 
 ## Talking out loud
 
-Hold the microphone button in the message box while you talk, or hold Ctrl+Shift+Space, and let go to send. On a Mac this works right away; on Windows and Linux, first add a key for a voice provider. With a voice set up, the bot says its replies too, unless you turn **Speak replies** off in **Settings**, **Voice**. [Voice](/docs/voice/) has the rest.
+Hold the microphone button in the message box while you talk, or hold Ctrl+Shift+Space, and let go to send. On a Mac this works right away; on Windows and Linux, first pick who writes it down in **Settings**, **Voice**, and add your key there. With a voice picked in its settings, the bot says its replies too, unless you turn **Speak replies** off in **Settings**, **Voice**. [Voice](/docs/voice/) has the rest.
 
 Where nobody can write down what you say, the button is dimmed. Press it to read why. Everything works in text.

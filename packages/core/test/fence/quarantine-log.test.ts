@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { putAwayNotice, placeInWords, quoted } from "../../src/fence/quarantine-log";
 import { quarantinePlanted } from "../../src/fence/fenced-process";
-import { QUARANTINE_LOG, emptyPutAways, livePutAways, quarantineDoctorLines, readPutAways, restorePutAway, unrecordedEntries } from "../../src/fence/quarantine-log";
+import { QUARANTINE_LOG, emptyPutAways, livePutAways, parseEmptyArgs, quarantineDoctorLines, readPutAways, restorePutAway, unrecordedEntries } from "../../src/fence/quarantine-log";
 
 let root: string, home: string, moss: string;
 const at = (iso: string) => () => new Date(iso);
@@ -128,5 +128,17 @@ describe("quarantine record, doctor, restore, empty", () => {
     expect(told[0]).toContain("\\u001b[31m"); expect(told[0]).toContain("\\n"); expect(told[0]!.split("\n").length).toBe(1);
     expect(told[0]).toContain("bot x\\ny\\u001b[2J");
     expect(quoted("a\"b\\c")).toBe('"a\\"b\\\\c"');
+  });
+});
+
+describe("quarantine empty's arguments", () => {
+  test("--days and --dry-run, in either order", () => {
+    expect(parseEmptyArgs(["--days", "30"])).toEqual({ days: 30, dryRun: false });
+    expect(parseEmptyArgs(["--days", "0", "--dry-run"])).toEqual({ days: 0, dryRun: true });
+    expect(parseEmptyArgs(["--dry-run", "--days", "7"])).toEqual({ days: 7, dryRun: true });
+  });
+  test("anything else empties nothing: a misspelled --dry-run is refused, not passed over", () => {
+    for (const args of [["--days", "1", "--dryrun"], ["--days", "1", "--dry-rn"], ["--days", "1", "2"], ["--days"], ["--days", ""], ["--days", "-1"], ["--days", "x"], ["--dry-run"], [], ["--days", "1", "--days", "2"]])
+      expect(parseEmptyArgs(args)).toBeUndefined();
   });
 });

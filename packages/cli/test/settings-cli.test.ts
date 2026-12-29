@@ -96,3 +96,9 @@ test("a key typed where the provider's name belongs is never printed back, whate
   expect(error?.message.includes(typed)).toBe(false);
   expect(error?.message).toContain("Unknown plugin");
 });
+
+test("signing in with no engine running says that MOSS isn't running, not that the plugin is unknown", async () => {
+  const stopped = async (): Promise<never> => { throw new Error("MOSS isn't running on this environment: start it, then try again"); };
+  for (const argv of [["login"], ["login", "deepseek"], ["logout"], ["credentials", "set", "deepseek"], ["credentials", "list", "deepseek"]])
+    await expect(runAuth(argv, stopped, never)).rejects.toThrow("MOSS isn't running on this environment");
+});

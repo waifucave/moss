@@ -151,7 +151,7 @@ Each session shows as much of the agent's work as you like. Choose **Transcript*
 - **Standard**: each group of steps is a line you can open.
 - **Every step**: all steps are open.
 
-The session keeps your choice.
+A [chat](#chats) has **Short** and **Every step**. The session keeps your choice.
 
 ## What changed
 

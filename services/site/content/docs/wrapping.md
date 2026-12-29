@@ -43,7 +43,7 @@ When MOSS wraps an MCP configuration, it moves every value under `env` and `head
 
 ## What a wrapped server may reach
 
-A wrapped MCP server, or a Claude Code plugin's hook, that runs on your environment may reach any host on the network, and its card says so before you OK it. Like every plugin, it is fenced away from MOSS's own files.
+A wrapped MCP server, or a Claude Code plugin's hook, that runs on your environment may reach any host on the network, and its card says so before you OK it. On a Mac it is fenced away from MOSS's own files, like every plugin. On Windows and Linux it runs as you.
 
 ## A Claude Code plugin
 
@@ -51,4 +51,4 @@ MOSS turns a Claude Code plugin's skills and commands into skills, its agents in
 
 ## Servers and skills in a folder
 
-MOSS leaves a folder’s `.mcp.json` and local skills in place. Once you trust the folder, its servers and skills load only while a bot or agent works there.
+MOSS leaves a folder’s `.mcp.json` and local skills in place, and its bots and its own coding agent don’t load them. To use one, add it as a plugin, as above.

@@ -40,6 +40,15 @@ describe("parsePrintArgs", () => {
     expect(parsePrintArgs(["explain the --model flag"])).toEqual({ kind: "ok", prompt: "explain the --model flag", model: undefined });
   });
 
+  test("a misspelled flag, and a prompt without its quotes, are refused", () => {
+    for (const args of [["hello", "--pln"], ["--pln", "hello"], ["--pln"]]) {
+      const r = parsePrintArgs(args);
+      expect(r).toMatchObject({ kind: "usageError", message: expect.stringContaining("unknown option --pln") });
+    }
+    expect(parsePrintArgs(["fix", "the", "bug"])).toEqual({ kind: "usageError", message: PRINT_USAGE });
+    expect(parsePrintArgs(["- a list item"])).toMatchObject({ kind: "ok", prompt: "- a list item" });
+  });
+
   test("--model with nothing after it is a usage error that shows the usage line", () => {
     for (const args of [["hello", "--model"], ["hello", "--model", ""], ["hello", "--model="], ["hello", "--model", "--auto"]]) {
       const r = parsePrintArgs(args);
