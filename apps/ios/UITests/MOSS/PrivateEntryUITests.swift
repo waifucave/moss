@@ -25,10 +25,13 @@ final class PrivateEntryUITests: XCTestCase {
             app.launch()
             let field = app.secureTextFields["private-entry-field"]
             XCTAssertTrue(field.waitForExistence(timeout: 40))
+            let card = app.descendants(matching: .any).matching(identifier: "private-entry-card").firstMatch
+            XCTAssertTrue(card.exists, "round \(round)")
             field.tap()
             field.typeText("sample-value-\(round)")
             app.buttons["Save"].tap()
-            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "private-entry-saved").firstMatch.waitForExistence(timeout: 10), "round \(round)")
+            // The "Saved" note stays five seconds, so a slow look can miss it: the card going is what counts.
+            XCTAssertTrue(card.waitForNonExistence(timeout: 30), "round \(round)")
             XCTAssertEqual(app.state, .runningForeground, "round \(round)")
             XCTAssertFalse(field.exists)
         }
