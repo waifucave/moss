@@ -217,6 +217,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.unsaved.update-title": "Update MOSS now?",
   "moss.core.unsaved.quit-detail": { one: "{which} has changes that aren't saved. Quitting loses them.", other: "{which} have changes that aren't saved. Quitting loses them." },
   "moss.core.unsaved.update-detail": { one: "{which} has changes that aren't saved. Updating restarts MOSS and loses them.", other: "{which} have changes that aren't saved. Updating restarts MOSS and loses them." },
+  "moss.core.unsaved.kept-detail": { one: "{which} has changes that aren't saved. The copy MOSS made a moment ago comes back when you open it again.", other: "{which} have changes that aren't saved. The copies MOSS made a moment ago come back when you open them again." },
   "moss.core.unsaved.logout": "If you keep MOSS open, the Mac won't log out, restart or shut down. It can take up to a minute to say so.",
   "moss.core.unsaved.keep": "Keep open",
   "moss.core.unsaved.quit": "Quit anyway",

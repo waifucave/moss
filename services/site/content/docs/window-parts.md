@@ -110,7 +110,7 @@ const { msg } = await ch.request({ type: "save" }, docBytes, { timeoutMs: 20_000
 
 A frame that has been away from the screen for a minute goes to sleep: its page is dropped, and built again when it comes back, so whatever the page kept only in memory is lost. While a part holds unsaved work, call `useHoldAwake(true)` and its frame isn't put to sleep. Pass `false`, or unmount the part, and the usual timer applies again. Closing the part still closes it, so save when the person leaves the document too.
 
-While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked.
+While a part holds, MOSS asks before its panel closes, its tab is left, or the app quits or restarts. Pass `useHoldAwake(true, { survivesQuit: true })` when the work is on disk and comes back by itself the next time the panel opens, without the person doing anything: the frame still stays awake, and nothing is asked. Pass `useHoldAwake(true, { kept: true })` when the work isn't saved but a recent copy of it is, which your part offers or brings back the next time it opens: MOSS still asks, and doesn't say the work is lost when the part stops.
 
 ### A panel's tab title
 

@@ -1509,6 +1509,11 @@ export class UiRuntime {
     return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m)).map((m) => this.heldTitle(m));
   }
 
+  /** Those of them whose work has its copy: it comes back when the part is opened again. */
+  keptTitles(): string[] {
+    return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m) && m.heldKept === true).map((m) => this.heldTitle(m));
+  }
+
   private holdsUnsaved(m: Mount): boolean {
     return m.kind === "frame" && m.held === true && m.heldSurvivesQuit !== true;
   }
