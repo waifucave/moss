@@ -53,6 +53,8 @@ adb logcat -b crash -c
 adb shell pm clear "$p" >/dev/null
 adb shell pm grant "$p" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb shell am start -W -n "$p/.MainActivity" --es screen home --es scenario quiet >/dev/null
+# (MOSS Code's sessions are in its side panel.)
+tap "Open the side panel"
 tap "$title"
 waits "Session actions"
 ended
