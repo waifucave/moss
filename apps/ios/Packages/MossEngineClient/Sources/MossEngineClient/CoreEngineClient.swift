@@ -2258,8 +2258,9 @@ public actor CoreEngineClient: EngineClient {
         if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName && $0.request.chat == r.chat && $0.request.worktree == r.worktree && $0.request.base == r.base }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
-            if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
-            unsureStarts.remove(at: i)
+            // By what it is, not by its place: while the list was read, another call may have taken it, or another environment emptied them all.
+            unsureStarts.removeAll { $0.request == u.request && $0.at == u.at }
+            if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { return made }
         }
         // What exists before, to tell a session this start made from one already there; unknown when the list can't be read.
         let before: Set<String>? = (try? await c.sessions()).map { Set($0.map(\.id)) }
@@ -2381,7 +2382,8 @@ public actor CoreEngineClient: EngineClient {
         if let i = unsureBots.firstIndex(where: { $0.name == name && $0.model == model }) {
             let u = unsureBots[i]
             let bots = try await c.bots()
-            unsureBots.remove(at: i)
+            // By what it is, not by its place: while the list was read, another call may have taken it, or another environment emptied them all.
+            unsureBots.removeAll { $0.name == u.name && $0.model == u.model && $0.before == u.before }
             if let made = Self.made(name: name, model: model, in: bots, before: u.before) {
                 botOfSession[made.mainSession] = made
                 // Its words were changed before this try: the bot that was made gets them.

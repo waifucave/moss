@@ -240,7 +240,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// What is done with a piece before it is handed on, when a test says so: the unpacking of a large one.
     var unpacks: (() -> Void)?
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { unpacks?(); return FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
-    func bots() async throws -> [Bot] { botList }
+    var botsTake: Duration?
+    func bots() async throws -> [Bot] { if let botsTake { try await Task.sleep(for: botsTake) }; return botList }
     func botSummaries() async throws -> [BotSummary] { [] }
     /// When set, the conversation's pages by where they start (nil: the newest): an answer in the newest, its question
     /// in an older one.
@@ -274,7 +275,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         if createTimesOut { throw LinkError.timeout("no answer") }
         throw notOffered()
     }
-    func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
+    var sessionsTake: Duration?
+    func sessions() async throws -> [SessionRow] { if let sessionsTake { try await Task.sleep(for: sessionsTake) }; return lock.withLock { sessionRows } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         // Its own page where a row gives one for this session; a bot's pages are read by `conversation`.
         if let p = pages?[beforeSeq], p.session == session { return p }
@@ -307,7 +309,12 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func backends(computer: String?) async throws -> [AgentBackend] { [] }
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions { BackendOptions(backend: backend, models: []) }
     func recentStart() async throws -> RecentStart { RecentStart() }
-    func startSession(_ request: StartRequest) async throws -> String { "c1" }
+    var startTimesOut = false, starts = 0
+    func startSession(_ request: StartRequest) async throws -> String {
+        lock.withLock { starts += 1 }
+        if startTimesOut { throw LinkError.timeout("no answer") }
+        return "c1"
+    }
     func models(session: String?) async throws -> NewBotOptions { NewBotOptions(models: []) }
     func runCommand(name: String) async throws {}
     /// What the computer asks of the phone's browser, when a test has it ask; without that there is no such stream.
@@ -1340,6 +1347,40 @@ final class ClientTests: XCTestCase {
         let b = try await c.createBot(name: "Gamma", model: nil)
         XCTAssertEqual(b.id, "gamma")
         XCTAssertEqual(conn.creates, 1, "one make only")
+    }
+
+    func testASecondMakeWhileTheFirstStillLooksEndsWellToo() async throws {
+        let conn = FakeConnection()
+        conn.createTimesOut = true
+        let (c, _) = client(conn)
+        do { _ = try await c.createBot(name: "Gamma", model: nil); XCTFail("no answer, nothing listed") } catch is MayHaveReached {}
+        conn.botList = [Bot(id: "gamma", name: "Gamma", mainSession: "b_gamma")]
+        conn.createTimesOut = false
+        // The list is slow: the second tap arrives while the first still waits for it.
+        conn.botsTake = .milliseconds(300)
+        async let first = c.createBot(name: "Gamma", model: nil)
+        async let second = c.createBot(name: "Gamma", model: nil)
+        let made = try await [first.id, second.id]
+        XCTAssertEqual(made, ["gamma", "gamma"])
+        XCTAssertEqual(conn.creates, 1, "one make only")
+    }
+
+    func testASecondStartWhileTheFirstStillLooksEndsWellToo() async throws {
+        let conn = FakeConnection()
+        conn.startTimesOut = true
+        let (c, _) = client(conn)
+        let request = StartRequest(backend: "moss-code", computer: "Studio", root: "home/Studio/shop")
+        do { _ = try await c.startSession(request); XCTFail("no answer, nothing listed") } catch is MayHaveReached {}
+        var made = SessionRow(id: "c20", computer: "Studio", status: .idle, startedAt: Int64(Date().timeIntervalSince1970 * 1000), updatedAt: 1)
+        made.root = request.root; made.backend = request.backend
+        conn.sessionRows = [made]
+        conn.startTimesOut = false
+        conn.sessionsTake = .milliseconds(300)
+        async let first = c.startSession(request)
+        async let second = c.startSession(request)
+        let both = try await [first, second]
+        XCTAssertEqual(both, ["c20", "c20"])
+        XCTAssertEqual(conn.starts, 1, "one start only")
     }
 
     func testWhatANewBotShouldDoGoesWithItsMake() async throws {
