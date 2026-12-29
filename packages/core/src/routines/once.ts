@@ -16,7 +16,16 @@ const INSTANT = /^at\s+(\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?)\s?
 /** A routine's schedule as its file may have it: what recurs (`parseSpec`), or `at` a moment. */
 export function parseWhen(text: string): WhenSpec {
   const t = text.trim();
-  if (!/^(at|in)\b/i.test(t)) return parseSpec(t);
+  if (!/^(at|in)\b/i.test(t)) {
+    const spec = parseSpec(t);
+    // An impossible date would throw while arming the whole folder. A restricted
+    // weekday can still match by itself, and February can have 29 days.
+    if (spec.kind === "cron" && spec.dow.any && !spec.dom.any && !spec.mon.any) {
+      const longest = Math.max(...[...spec.mon.values].map((month) => new Date(Date.UTC(2000, month, 0)).getUTCDate()));
+      if (Math.min(...spec.dom.values) > longest) throw new TypeError("cron spec is unsatisfiable: that day never occurs in those months");
+    }
+    return spec;
+  }
   if (/^in\b/i.test(t)) throw new TypeError(`"${t}" has no fixed moment; a file says it as \`at 2026-12-27T08:00:00Z\``);
   const instant = INSTANT.exec(t);
   if (instant !== null) {
@@ -43,7 +52,7 @@ export function fixedSchedule(text: string, now: number, timeZone: string): stri
   const t = text.trim(), rel = /^in\s+(\d{1,9})\s*([smhd])$/i.exec(t);
   if (rel === null && !/^at\b/i.test(t)) {
     if (/^in\b/i.test(t)) throw new TypeError(`"${t.slice(0, 80)}" doesn't read: write \`in 20m\` (s, m, h or d)`);
-    parseSpec(t);
+    parseWhen(t);
     return t;
   }
   const at = rel !== null ? now + Number(rel[1]) * UNIT_MS[rel[2]!.toLowerCase() as keyof typeof UNIT_MS] : onceAt(parseWhen(t.replace(/^at/i, "at")) as OnceSpec, timeZone);

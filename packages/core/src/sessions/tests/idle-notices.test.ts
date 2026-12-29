@@ -93,6 +93,20 @@ test("a bot asks another bot, and a session another session: one notice when tha
   }
 });
 
+test("successive notices about a long session id reach the sender once each", async () => {
+  const w = await world(), id = `c_${"a".repeat(126)}`;
+  w.session(id);
+  w.session("c_docs");
+  for (const message of ["first", "second"]) {
+    expect(await w.send("c_docs", { to: id, message, notifyWhenIdle: true })).toMatchObject({ isError: false });
+    await w.end(id);
+    await w.later(1);
+  }
+  const notices = w.notices("c_docs");
+  expect(notices).toHaveLength(2);
+  expect(new Set(notices.map((n) => n.deliveryId)).size).toBe(2);
+});
+
 test("a message without it brings none", async () => {
   const w = await world();
   w.session("c_docs"); w.session("c_tests");

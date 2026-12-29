@@ -47,6 +47,20 @@ test("a moment as it is given, kept as the moment itself", () => {
 });
 
 describe("a routine that runs once", () => {
+  test("changing a moved routine to a local time reads it in the person's current zone", async () => {
+    const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
+    write(home, "0 9 * * *", "timezone: America/New_York\n");
+    await w.engine.start();
+    expect(w.engine.get(ID)?.zone).toBe("America/New_York");
+    const changed = await w.engine.edit(ID, "alpha", { schedule: "at 2026-12-27 09:00" });
+    expect(changed.zone).toBeUndefined();
+    expect(changed.nextRunAt).toBe(START + HOUR);
+    clock.advance(HOUR);
+    await settle();
+    expect(w.runs).toHaveLength(1);
+    w.engine.stop();
+  });
+
   test("runs at its moment, goes from the list with its file, and its run stays readable", async () => {
     const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
     write(home);

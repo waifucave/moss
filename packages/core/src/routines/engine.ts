@@ -35,7 +35,7 @@ import { readOwnFile } from "../bots/own-file";
 import { checkedFields, mintRoutineId, onceOf, parseRoutine, patchRoutine, serializeRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, withZone, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { callsText, entryText, heldIn, howMany, withCall, withCalls, type Brought, type WaitingCalls } from "./calls";
-import { MOST_COUNTED, notRunText, owe, owedFrom, WHY_NOT, type Came, type Owed, type OwedRuns, type WhyNot } from "./not-run";
+import { MOST_COUNTED, notRunBatch, owe, owedFrom, WHY_NOT, type Came, type Owed, type OwedRuns, type WhyNot } from "./not-run";
 import { ENDING_WORDS, LOOK_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
@@ -240,6 +240,7 @@ interface Loaded {
   /** The level its runs get now. */
   level: Level;
   timers: TimerHandle[];
+  armedZone?: string;
   nextRunAt?: number;
 }
 
@@ -329,18 +330,12 @@ export class RoutineEngine {
       const l = this.#loaded.get(routine);
       if (l !== undefined) this.#changes.emit({ bot: l.bot });
     });
-    await this.rescan({ catchUp: true });
-    // What was being tried again when the engine stopped: still in time, or missed. (A one-time routine is due as it is: the scan above has it.)
-    const trying = this.#state.trying ?? {}, waited = (this.#state as unknown as { waiting?: Record<string, unknown> }).waiting ?? {};
-    delete this.#state.trying;
-    // (Runs that waited for the internet, by MOSS from before 2026-12-27.)
+    // Runs that waited for the internet in older versions resume like any other retry.
+    const waited = (this.#state as unknown as { waiting?: Record<string, unknown> }).waiting ?? {};
+    for (const id of Object.keys(waited)) (this.#state.trying ??= {})[id] ??= { at: this.#state.fires[triggerKey(id, 0)] ?? this.#startedAt, why: "internet" };
     delete (this.#state as unknown as { waiting?: unknown }).waiting;
-    for (const [id, t] of [...Object.entries(waited).map(([id]) => [id, { at: this.#state.fires[triggerKey(id, 0)] ?? this.#startedAt, why: "internet" as const }] as const), ...Object.entries(trying)]) {
-      const l = this.#loaded.get(id);
-      if (l?.state !== "active" || onceOf(l.routine) !== undefined) continue;
-      if (this.#startedAt - t.at < SCHEDULE_LATE_MS) void this.#run(l, "its schedule", undefined, undefined, false, undefined, t.at);
-      else this.#notRun(l, t.why, { at: t.at });
-    }
+    await this.rescan({ catchUp: true });
+    for (const id of Object.keys(this.#state.trying ?? {})) if (!this.#loaded.has(id)) this.#forgetTry(id);
     this.#tellSoon();
     // What came during a run the engine's stop cut off: the next run has it.
     for (const id of Object.keys(this.#state.calls ?? {})) this.#callsAfter(id);
@@ -403,7 +398,7 @@ export class RoutineEngine {
       const left = Math.max(0, at - this.#o.clock.now());
       kept.timer = this.#o.clock.setTimeout(() => {
         if (this.#times.get(id) !== kept) return;
-        if (left > MAX_TIMER_MS) { arm(); return; }
+        if (this.#o.clock.now() < at) { arm(); return; }
         const late = this.#o.clock.now() - at > SCHEDULE_LATE_MS;
         void (late ? Promise.resolve() : kept.time.due().catch((err: unknown) => this.#warn(`${id} went wrong: ${err instanceof Error ? err.message : String(err)}`)))
           .then(() => { if (this.#times.get(id) === kept) this.#armTime(id); });
@@ -613,7 +608,8 @@ export class RoutineEngine {
     if (!read.ok) throw new ContractError("refused", read.why === "too-large" ? `${basename(l.path)} is too large to edit` : `${basename(l.path)} can't be edited (${read.why})`);
     const fileName = basename(l.path, ".md");
     if (patch.schedule !== undefined) {
-      try { patch = { ...patch, schedule: fixedSchedule(patch.schedule, this.#o.clock.now(), this.#timeZone(l.routine)) }; }
+      // Changing a bot's schedule drops a zone inherited from a previous environment.
+      try { patch = { ...patch, schedule: this.fixed(patch.schedule, l.routine.agent === undefined ? undefined : l.routine.timezone) }; }
       catch (err) { throw new ContractError("invalid", `the schedule doesn't read: ${err instanceof Error ? err.message : String(err)}`); }
     }
     const out = patchRoutine(read.data.toString("utf8"), fileName, patch);
@@ -803,11 +799,17 @@ export class RoutineEngine {
       seen.add(f.routine.id);
       const before = this.#loaded.get(f.routine.id);
       if (before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
-        if (opts.wake === true && before.state === "active") await this.#arm(before, true, true);
+        if (before.state === "active" && before.armedZone !== this.#timeZone(f.routine)) {
+          // Start following the new local clock now, without replaying its earlier hours.
+          for (const [i, t] of f.routine.triggers.entries()) if ("parsed" in t && t.parsed.kind === "cron") this.#setFire(triggerKey(f.routine.id, i), this.#o.clock.now());
+          await this.#arm(before, opts.wake === true, true);
+          changedBots.add(before.bot);
+        } else if (opts.wake === true && before.state === "active") await this.#arm(before, true, true);
         continue;
       }
       if (before) this.#disarm(before);
       const l: Loaded = { ...f, state: this.#stateOf(f), level: this.#levelOf(f), timers: [] };
+      if (l.state !== "active" || (before && !sameSchedules(before.routine, l.routine))) this.#forgetTry(f.routine.id);
       // The user resumed a routine MOSS paused (took `paused` out of its file): the why goes, and the hour's count.
       if (!f.routine.paused && this.#state.pausedWhy?.[f.routine.id] !== undefined) {
         delete this.#state.pausedWhy[f.routine.id];
@@ -826,6 +828,7 @@ export class RoutineEngine {
       if (!stillThere) {
         this.#disarm(l);
         this.#loaded.delete(key);
+        this.#forgetTry(key);
         this.#dropCalls(key);
         changedBots.add(l.bot);
       }
@@ -921,7 +924,11 @@ export class RoutineEngine {
       l.timers = [];
     }
     const tz = this.#timeZone(l.routine);
+    l.armedZone = tz;
     const own = this.#ofBot(l);
+    const id = l.routine.id, pending = this.#state.trying?.[id];
+    const once = onceOf(l.routine);
+    if (pending && once && (onceAt(once, tz) !== pending.at || l.routine.ran !== undefined || this.#didntRun(l))) this.#forgetTry(id);
     let missed = 0, missedAt = 0;
     let onTime: number | undefined;
     let next: number | undefined;
@@ -932,7 +939,7 @@ export class RoutineEngine {
         if (this.#didntRun(l) !== undefined) continue;
         const at = onceAt(t.parsed, tz);
         next = next === undefined ? at : Math.min(next, at);
-        this.#armOnce(l, at, at);
+        if (this.#state.trying?.[id]?.at !== at) this.#armOnce(l, at, at);
       } else if (t.type === "schedule" && "parsed" in t && t.parsed.kind !== "once") {
         const key = triggerKey(l.routine.id, i);
         const last = this.#state.fires[key];
@@ -962,6 +969,8 @@ export class RoutineEngine {
     if (next === undefined) delete l.nextRunAt;
     else l.nextRunAt = next;
     if (l.routine.ran !== undefined && !this.#running.has(l.routine.id)) this.#cutOff(l);
+    // Re-arming replaces the retry timer too. Settle its original slot before taking a newer one.
+    if (pending && this.#state.trying?.[id] === pending) this.#retry(l, missed > 0 || onTime !== undefined);
     if (missed === 0 && onTime !== undefined) {
       for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
       void this.#run(l, "its schedule", undefined, undefined, false, undefined, onTime);
@@ -1162,7 +1171,7 @@ export class RoutineEngine {
     const timer = this.#o.clock.setTimeout(() => {
       l.timers = l.timers.filter((x) => x !== timer);
       if (this.#loaded.get(l.routine.id) !== l) return;
-      if (delay > MAX_TIMER_MS) {
+      if (this.#o.clock.now() < at) {
         this.#schedule(l, i, t, at);
         return;
       }
@@ -1233,6 +1242,23 @@ export class RoutineEngine {
   /** Whether its bot's switch "Starts things by itself" is off, and it is one of those: it stands as paused. */
   #switchedOff(l: Loaded): boolean { return l.routine.byItself === true && this.#o.ownOff?.(l.bot) !== undefined; }
 
+  #forgetTry(id: string): void {
+    if (this.#state.trying?.[id] === undefined) return;
+    delete this.#state.trying[id];
+    this.#saveState();
+  }
+
+  /** A retry timer can itself sleep through the grace. Keep the original reason, and clear the wait before telling the bot. */
+  #retry(l: Loaded, overtaken = false): void {
+    const id = l.routine.id, t = this.#state.trying?.[id];
+    if (t === undefined || this.#running.has(id)) return;
+    if (overtaken || this.#o.clock.now() - t.at > SCHEDULE_LATE_MS) {
+      delete this.#state.trying![id];
+      this.#notRun(l, t.why, t);
+    } else if (onceOf(l.routine) !== undefined) void this.#runOnce(l, t.at);
+    else void this.#run(l, "its schedule", undefined, undefined, false, undefined, t.at);
+  }
+
   /** A run couldn't begin at its time `at`: tried again while it is no later than one that counts as on time, and then it is one that didn't happen. */
   #tryAgain(l: Loaded, at: number, why: WhyNot, said: string | undefined): RoutineRunView {
     const id = l.routine.id, now = this.#o.clock.now(), before = this.#state.trying?.[id];
@@ -1247,7 +1273,7 @@ export class RoutineEngine {
     const timer = this.#o.clock.setTimeout(() => {
       l.timers = l.timers.filter((x) => x !== timer);
       if (this.#loaded.get(id) !== l || this.#state.trying?.[id]?.at !== at) return;
-      void (onceOf(l.routine) !== undefined ? this.#runOnce(l, at) : this.#run(l, "its schedule", undefined, undefined, false, undefined, at));
+      this.#retry(l);
     }, TRY_AGAIN_MS);
     l.timers.push(timer);
     return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: `It is tried again in a moment: ${WHY_NOT[why]}.` };
@@ -1330,17 +1356,19 @@ export class RoutineEngine {
     }
     const telling = owed.telling?.[bot];
     if (telling === undefined) return;
-    await this.#o.bots.wake!(bot, { routine: Object.keys(telling.runs)[0]!, name: "Routines that didn't run", text: notRunText(telling.runs), at: now, delivery: `routines-not-run:${telling.id}`, missed: true });
+    const { sent, rest, text } = notRunBatch(telling.runs);
+    await this.#o.bots.wake!(bot, { routine: sent[0]![0], name: "Routines that didn't run", text, at: now, delivery: `routines-not-run:${telling.id}`, missed: true });
     // Told, on disk: a one-time one is over now.
-    for (const [id, o] of Object.entries(telling.runs)) {
+    for (const [id, o] of sent) {
       const l = this.#loaded.get(id);
-      if (o.once !== true || l === undefined || this.#didntRun(l) === undefined) continue;
+      if (o.once !== true || l === undefined || this.#didntRun(l) !== o) continue;
       this.#ran(l);
       await this.#goneOnce(id);
     }
-    delete owed.telling![bot];
+    if (rest.length === 0) delete owed.telling![bot];
+    else owed.telling![bot] = { id: randomBytes(9).toString("hex"), runs: Object.fromEntries(rest) };
     this.#saveState();
-    if (owed.due[bot] !== undefined) this.#tellSoon();
+    if (rest.length > 0 || owed.due[bot] !== undefined) this.#tellSoon();
   }
 
   async #run(l: Loaded, why: string, extra?: string | WaitingCalls, onSession?: (id: string) => void, once = false, plugin?: string, due?: number, came?: Came[]): Promise<RoutineRunView> {
@@ -1536,5 +1564,10 @@ function sameKey(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function sameSchedules(a: RoutineFile, b: RoutineFile): boolean {
+  const specs = (r: RoutineFile) => r.triggers.flatMap((t) => "spec" in t ? [t.spec] : []);
+  return a.timezone === b.timezone && JSON.stringify(specs(a)) === JSON.stringify(specs(b));
 }
 
