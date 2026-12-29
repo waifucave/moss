@@ -151,7 +151,10 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",
@@ -277,7 +280,10 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
@@ -401,7 +407,10 @@
           "observedAt": "2026-12-23T00:00:00Z"
         }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.4",
       "modelFamily": "glm",

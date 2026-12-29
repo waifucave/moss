@@ -333,8 +333,8 @@ function retireOld(bin: string): boolean {
 /** One HTTP GET's body, or undefined on anything but a 200, or a body over `maxBytes`. */
 export type Fetcher = (url: string, opts: { accept?: string; maxBytes: number }) => Promise<Uint8Array | undefined>;
 
-/** A body read up to `maxBytes`: undefined (the read stopped) once it is longer. */
-export async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<Uint8Array | undefined> {
+/** A body read up to `maxBytes`: undefined (the read stopped) once it is longer. `moved` at each piece that came. */
+export async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number, moved: () => void = () => {}): Promise<Uint8Array | undefined> {
   if (body === null) return new Uint8Array();
   const reader = body.getReader();
   const parts: Uint8Array[] = [];
@@ -342,6 +342,7 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, maxByt
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    moved();
     size += value.length;
     if (size > maxBytes) {
       await reader.cancel().catch(() => {});
@@ -355,20 +356,31 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, maxByt
   return out;
 }
 
-export const httpFetch: Fetcher = async (url, opts) => {
+/** How long a server may send nothing before its download is given up. The whole one has no limit of its own: the engine is over 100 MB, which a slow
+ *  line takes longer for than any limit that also catches a server that hangs, and a server that never got through never updated. */
+export const FETCH_STALL_MS = 2 * 60_000;
+
+export const httpFetch: Fetcher = (url, opts) => fetchMoving(url, opts);
+
+export async function fetchMoving(url: string, opts: { accept?: string; maxBytes: number }, stallMs = FETCH_STALL_MS): Promise<Uint8Array | undefined> {
+  const stop = new AbortController();
+  let timer = setTimeout(() => stop.abort(), stallMs);
+  const moved = (): void => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), stallMs); };
   try {
-    const r = await fetch(url, { headers: { "User-Agent": "moss-core", ...(opts.accept ? { Accept: opts.accept } : {}) }, redirect: "follow", signal: AbortSignal.timeout(5 * 60_000) });
+    const r = await fetch(url, { headers: { "User-Agent": "moss-core", ...(opts.accept ? { Accept: opts.accept } : {}) }, redirect: "follow", signal: stop.signal });
     if (!r.ok) return undefined;
     const declared = Number(r.headers.get("content-length") ?? NaN);
     if (Number.isFinite(declared) && declared > opts.maxBytes) {
       await r.body?.cancel().catch(() => {});
       return undefined;
     }
-    return await readCapped(r.body, opts.maxBytes);
+    return await readCapped(r.body, opts.maxBytes, moved);
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
-};
+}
 
 /** The new binary's environment for `--version`: PATH alone, and on Windows the two variables a process can't start
  *  without (Winsock and CNG read `SystemRoot`), which CI's installers job runs the built daemon under. */
@@ -475,6 +487,8 @@ export class SelfUpdater {
   /** The manifest the checked binary carries, which `<plugins>.new` measures to. */
   #pluginsSha: string | undefined;
   #ready = false;
+  /** A check runs: on a slow line it can take longer than the time to the next one, and both would write the same `.new`. */
+  #checking = false;
   #applying: Promise<void> | undefined;
   readonly #stop = new AbortController();
   /** Versions whose swap failed: not tried again before `until`. */
@@ -541,8 +555,9 @@ export class SelfUpdater {
   /** Checks now, then every `everyMs`; a checked update installs at the next idle moment. Returns a stop. */
   start(everyMs = SELF_UPDATE_CHECK_MS): () => void {
     const run = (): void => {
-      if (this.#ready) return;
-      void this.check().then((r) => {
+      if (this.#ready || this.#checking) return;
+      this.#checking = true;
+      void this.check().finally(() => { this.#checking = false; }).then((r) => {
         if (r.kind === "ready") this.apply();
         else if (r.kind === "refused") this.d.log(`update: refused: ${r.why}`);
       }, (err: unknown) => this.d.log(`update: the check failed: ${err instanceof Error ? err.message : String(err)}`));
@@ -565,17 +580,17 @@ export class SelfUpdater {
     return this.d.publicKey === undefined ? verifyFeed(name, bytes, sig) : verifyFeed(name, bytes, sig, this.d.publicKey);
   }
 
-  /** The newest release this channel allows that carries this target's update file. */
-  async #release(feedName: string): Promise<Release | undefined> {
+  /** The newest release this channel allows that carries this target's update file; "unread" when the list didn't come, or isn't one. */
+  async #release(feedName: string): Promise<Release | "unread" | undefined> {
     const body = await this.#get(`https://api.github.com/repos/${this.d.repo ?? UPDATE_REPO}/releases?per_page=30`, 4 * 1024 * 1024, "application/vnd.github+json");
-    if (body === undefined) return undefined;
+    if (body === undefined) return "unread";
     let releases: unknown;
     try {
       releases = JSON.parse(new TextDecoder().decode(body));
     } catch {
-      return undefined;
+      return "unread";
     }
-    if (!Array.isArray(releases)) return undefined;
+    if (!Array.isArray(releases)) return "unread";
     return (releases as Release[]).find((r) => r && !r.draft && (this.d.channel === "beta" || !r.prerelease) && Array.isArray(r.assets) && r.assets.some((a) => a?.name === feedName));
   }
 
@@ -583,6 +598,8 @@ export class SelfUpdater {
   async check(): Promise<CheckResult> {
     const feedName = coreFeedFile(this.d.channel, this.d.target);
     const release = await this.#release(feedName);
+    // Said, not taken for "nothing newer": the log is where a server's person looks for why it stays on its version.
+    if (release === "unread") return { kind: "refused", why: "the list of releases could not be read; it is asked again at the next check" };
     if (release === undefined) return { kind: "up to date" };
     const asset = (name: string) => release.assets.find((a) => a.name === name)?.browser_download_url;
     const feedBytes = await this.#get(asset(feedName)!, MAX_FEED_BYTES);
@@ -619,10 +636,16 @@ export class SelfUpdater {
     // 3. Only now does it run: `--version`, PATH alone, 10 s.
     const staged = `${this.d.bin}.new`;
     rmSync(staged, { force: true });
-    writeFileSync(staged, binBytes, { mode: 0o755 });
-    chmodSync(staged, 0o755);
-    // On the disk before anything can point at it.
-    syncFile(staged);
+    try {
+      writeFileSync(staged, binBytes, { mode: 0o755 });
+      chmodSync(staged, 0o755);
+      // On the disk before anything can point at it.
+      syncFile(staged);
+    } catch (err) {
+      // A full disk: what was written of it isn't left to fill it.
+      rmSync(staged, { force: true });
+      throw err;
+    }
     syncDir(dirname(staged));
     const said = await (this.d.runVersion ?? runVersion)(staged);
     if (said !== `moss ${feed.version}`) {

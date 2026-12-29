@@ -41,9 +41,13 @@ export const EVENT_MESH_OP = "scene-mesh-op";
 export type GetArgs = Scope;
 export interface GetResult { readonly doc: SceneDoc }
 
+/** Why a stored scene is neither shown nor changed: this build doesn't read it (the store is synced, and a newer MOSS may have written it). */
+export const UNREADABLE = "This version of MOSS can't read this scene, so nothing is shown or changed. It is still kept: MOSS has to be updated on this environment to open it.";
+
 export type ApplyArgs = Scope & { readonly op: Op };
 export type ApplyResult =
-  | { readonly ok: true; readonly doc: SceneDoc; readonly id?: string; readonly note?: string }
+  /** `dropped`: how many other scenes were removed to make room for this one. */
+  | { readonly ok: true; readonly doc: SceneDoc; readonly id?: string; readonly note?: string; readonly dropped?: number }
   | { readonly ok: false; readonly error: string };
 
 /** host -> panel: the scene changed (the whole document: it is at most MAX_DOC_BYTES). */

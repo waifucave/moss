@@ -201,6 +201,8 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
       entry("model.offline", "When there is no internet", "choice", "ask", { choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Use the local model" }, { value: "never", title: "Never" }] }),
       entry("computer.smallWindow", "Small window while an agent uses your screen", "toggle", true, { help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done." }),
       entry("computer.attachedPointer", "Show a pointer in attached apps", "toggle", true),
+      entry("browser.proxy", "Proxy for MOSS's browser", "choice", "explicit", { help: "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.", choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }, { value: "explicit", title: "Your own address" }] }),
+      entry("browser.proxyAddress", "Your proxy's address", "text", "http://192.168.1.5:3128", { help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none." }),
       entry("opensky:connect", "Connect Chrome", "toggle", true),
       entry("opensky:connect.state", "OpenSky for Chrome", "state", "Connected", { change: "no" }),
       entry("opensky:locked", "See apps while this Mac is locked", "toggle", true),

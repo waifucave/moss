@@ -223,6 +223,16 @@ describe("a bot's looks", () => {
     await w.b.shutdown();
   });
 
+  test("an empty look leaves the conversation asleep", async () => {
+    const w = await world();
+    const id = await w.begun();
+    (await w.look(id)).end({ text: "" });
+    await w.settle();
+    expect(w.inputs(id).map((i) => i.own)).toEqual(["begin"]);
+    expect((await w.looks(id)).looks.map((l) => l.outcome)).toEqual(["nothing"]);
+    await w.b.shutdown();
+  });
+
   test("one that finds something hands it to the bot in its conversation, once, and the next look knows of it", async () => {
     const w = await world();
     const id = await w.begun();
@@ -389,6 +399,46 @@ describe("a bot's looks", () => {
     await w.settle();
     await w.wait(2 * HOUR);
     expect(w.sides(other)).toHaveLength(1);
+    // The scheduler moved on at its limit. The work itself is still running.
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("running");
+    expect((await w.looks(busy)).next).toBeGreaterThan(w.clock.now());
+    expect(w.main(busy).running).toBe(true);
+    w.main(busy).end({ reason: "failed", failure: "error" });
+    await w.settle();
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("failed");
+    await w.b.shutdown();
+  });
+
+  test("a failed turn within the hour ends its look as failed", async () => {
+    const w = await world(), id = await w.begun();
+    (await w.look(id)).end({ text: "Tidy the notes." });
+    await w.settle();
+    w.main(id).end({ reason: "failed", failure: "error" });
+    await w.settle();
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("failed");
+    await w.b.shutdown();
+  });
+
+  test("Stop during compaction ends a queued look without another message from the person", async () => {
+    const w = await world(), id = await w.begun(), main = `b_${id}`;
+    const side = await w.look(id);
+    Object.assign(w.main(id), {
+      compact: ({ signal }: { signal: AbortSignal }) => new Promise<{ compacted: boolean }>((resolve) => {
+        signal.addEventListener("abort", () => resolve({ compacted: false }), { once: true });
+      }),
+    });
+    const compact = w.b.host.compact(main, "user");
+    await w.settle();
+    expect(w.b.host.isCompacting(main)).toBe(true);
+    side.end({ text: "Tidy the notes." });
+    await w.settle();
+    expect(w.b.host.waiting(main)).toBe(1);
+    await w.b.host.interrupt(main, { by: "user" });
+    expect(await compact).toBe("dropped");
+    await w.settle();
+    expect(w.main(id).running).toBe(false);
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("failed");
+    expect((await w.looks(id)).next).toBeGreaterThan(w.clock.now());
     await w.b.shutdown();
   });
 
@@ -550,6 +600,19 @@ describe("a bot's looks", () => {
     await w.b.host.deliver(main, { from: "bot", bot: "luna", session: "b_elsewhere", text: "Look at this." });
     await w.settle();
     expect(un()).toBe(false);
+    await w.b.shutdown();
+  });
+
+  test("turning off a bot's initiative during a look prevents its next turn", async () => {
+    const w = await world();
+    const id = await w.begun();
+    const side = await w.look(id);
+    await w.b.bots.records!.edit(id, { ownWork: false });
+    await w.settle();
+    side.end({ text: "Prepare a list for tomorrow." });
+    await w.settle();
+    expect(w.inputs(id).map((i) => i.own)).toEqual(["begin"]);
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("stopped");
     await w.b.shutdown();
   });
 

@@ -5,7 +5,7 @@
 // another, so a bot's edit and the person's can't overwrite each other.
 import { createHash } from "node:crypto";
 import { emptyDoc, MAX_DOC_BYTES, docBytes, validateDoc, type SceneDoc } from "../shared/doc";
-import { STORAGE_PREFIX, sceneKey, type Scope } from "../shared/contract";
+import { STORAGE_PREFIX, sceneKey, UNREADABLE, type Scope } from "../shared/contract";
 import type { SceneApi } from "./types";
 
 /** What the core accepts as a store key (`STORE_KEY_RE` in the core's plugin host). */
@@ -30,7 +30,7 @@ const isSceneKey = (k: string): boolean => k !== TOUCHED_KEY && (k.startsWith(ST
 const isFull = (e: unknown): boolean => e instanceof Error && /holds up to|too (big|large)|full/i.test(e.message);
 const says = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 
-export type Saved = { ok: true } | { ok: false; error: string };
+export type Saved = { ok: true; /** How many other scenes were removed for it. */ dropped?: number } | { ok: false; error: string };
 
 export class SceneStore {
   readonly #api: Pick<SceneApi, "storage">;
@@ -55,11 +55,14 @@ export class SceneStore {
     }
   }
 
+  /** A scope's scene; an empty one where none is kept. A kept one this build can't read is refused: taken for an empty scene, the
+   *  next change would be written over it. */
   async read(scope: Scope): Promise<SceneDoc> {
     const stored = await this.#api.storage.synced.get(storeKey(scope));
-    if (stored === undefined) return emptyDoc();
+    if (stored === undefined || stored === null) return emptyDoc();
     const valid = validateDoc(stored);
-    return "doc" in valid ? valid.doc : emptyDoc();
+    if ("error" in valid) throw new Error(UNREADABLE);
+    return valid.doc;
   }
 
   /** Saves a scope's scene; when the store is full, removes the oldest other scenes until it fits. */
@@ -71,9 +74,11 @@ export class SceneStore {
     } catch (first) {
       if (!isFull(first)) return { ok: false, error: says(first) };
       let freed = false;
+      let dropped = 0;
       for (const victim of await this.#oldest(key)) {
         try {
           await synced.delete!(victim);
+          dropped++;
         } catch {
           continue;
         }
@@ -87,6 +92,8 @@ export class SceneStore {
       }
       if (!freed) return { ok: false, error: `the 3D store is full and no other scene is left to remove to make room: it holds 1 MB for every scene together, and this scene is ${docBytes(doc)} bytes (at most ${MAX_DOC_BYTES} each)` };
       await this.#forget(key);
+      await this.#touch(key);
+      return { ok: true, dropped };
     }
     await this.#touch(key);
     return { ok: true };

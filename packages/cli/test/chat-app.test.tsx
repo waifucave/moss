@@ -61,7 +61,7 @@ test("what is typed stands in the message box, with the cursor where it is, with
 test("several bots: the first is marked, the arrows and a number choose, and typing at once goes to the marked one", async () => {
   const w = world([ALPHA, BETA]);
   await rest();
-  expect(w.now()).toContain("> 1  Alpha");
+  expect(w.now()).toContain("> 1  Alpha  alpha"); // its id, which moss bot delete takes
   await w.type("\u001b[B");
   expect(w.now()).toContain("> 2  Beta");
   await w.type("\r");
