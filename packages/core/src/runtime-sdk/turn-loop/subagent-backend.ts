@@ -535,14 +535,15 @@ class InProcessSession implements AgentSession {
     await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
   }
 
-  #missingSandbox(): string | undefined {
-    return sandboxMissing(IN_PROCESS_BACKEND_ID, { open: opensAt(this.#level), ready: (this.deps.sandboxReady ?? inProcessSandboxReady)(), ...(this.deps.windowsShell === undefined ? {} : { os: "win32" }) });
+  async #missingSandbox(): Promise<string | undefined> {
+    const ready = opensAt(this.#level) || await (this.deps.sandboxReady ?? inProcessSandboxReady)();
+    return sandboxMissing(IN_PROCESS_BACKEND_ID, { open: opensAt(this.#level), ready, ...(this.deps.windowsShell === undefined ? {} : { os: "win32" }) });
   }
 
   /** Starts the runtime: fresh, or resuming `resumeId`. A reopen (the person's read rules changed) is this again, resuming. */
   async #launch(resumeId: string | undefined): Promise<void> {
     const { spec, deps } = this;
-    const missing = this.#missingSandbox();
+    const missing = await this.#missingSandbox();
     if (missing !== undefined) throw new ContractError("not_installed", missing);
     const resume = resumeId !== undefined;
     const model = spec.model ?? deps.defaultModel();
@@ -736,8 +737,6 @@ class InProcessSession implements AgentSession {
   prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     if (this.#queue === undefined || this.#queue.closed || this.#state === "stopped" || this.#state === "failed") return Promise.resolve({ stopReason: "error", text: "the agent has stopped" });
     if (this.#turn !== undefined) return Promise.resolve({ stopReason: "error", text: "a turn is running" });
-    const missing = this.#builtOpen ? this.#missingSandbox() : undefined;
-    if (missing !== undefined) return Promise.resolve({ stopReason: "error", text: missing });
     // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
     // again (resuming this session) before this turn, which is the next one after the change.
     const now = this.deps.readRules?.()?.signature;
@@ -746,7 +745,14 @@ class InProcessSession implements AgentSession {
   }
 
   async #reopenThenPrompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
+    const was = this.#state;
     this.#state = "prompting";
+    // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
+    const missing = this.#builtOpen ? await this.#missingSandbox() : undefined;
+    if (missing !== undefined) {
+      this.#state = was;
+      return { stopReason: "error", text: missing };
+    }
     try {
       const old = this.#pump;
       const oldQueue = this.#queue;
@@ -871,7 +877,7 @@ export function inProcessAgentBackend(deps: InProcessBackendDeps): AgentBackend 
     // Its commands run in the embedded runtime's sandbox, which is macOS's Seatbelt for now: elsewhere it isn't available,
     // with lane K's reason, whoever asks (lane K's manager or a direct caller).
     async detect(): Promise<AgentDetection> {
-      if (deps.openHere?.() !== true && !(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
+      if (deps.openHere?.() !== true && !(await (deps.sandboxReady ?? inProcessSandboxReady)())) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
       return { installed: true, identityOk: true, versionOk: true, sandboxed: true };
     },
     async start(spec: AgentStartSpec): Promise<AgentSession> {

@@ -71,6 +71,7 @@ const slow = 180_000;
 describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, under the fence's sandbox on the real OS`, () => {
   test("a file link, a chain, a folder link: the target can't be written, appended, replaced, renamed over or deleted, through the link or directly", async () => {
     const w = stowHome();
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     // [the name a bot would use, the real target, what to leave unchanged]
     const files: [string, string][] = [
@@ -107,6 +108,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
 
   test("a dangling link: the file it names can't be made, and the link can't be swapped", async () => {
     const w = stowHome();
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const target = w.at("dotfiles", "bashrc");
     expect(denied(await w.run(`echo x > '${target}'`))).toBe(true);
@@ -118,6 +120,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
 
   test("a loop and a chain past the bound fail closed: the name itself can't be written and the run isn't hung", async () => {
     const w = stowHome({ loop: true });
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     expect(denied(await w.run(`echo x > '${w.at(".tmux.conf")}'`))).toBe(true);
     // A chain of 45 links ending at a file: ~/.zshenv → l1 → … → l45 → dotfiles/zshenv.
@@ -133,6 +136,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
 
   test("a home with a loop link AND a 45-link chain on protected names: an ordinary command runs, and a write to either name is refused", async () => {
     const w = stowHome({ loop: true });
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     writeFileSync(w.at("dotfiles", "zshenv"), "orig\n");
     mkdirSync(w.at("chain"), { recursive: true });
@@ -155,6 +159,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
 
   test("ATTACK (a): the target's parent folder renamed away and a new one made in its place; ATTACK (b): the link retargeted between two commands", async () => {
     const w = stowHome();
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     // (a)
     const a = await w.run(`mv '${w.at("dotfiles")}' '${w.at("d2")}' && mkdir '${w.at("dotfiles")}' && echo x > '${w.at("dotfiles", "zshrc")}'`);
@@ -288,6 +293,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     const chain = homeWith((at) => {
       writeFileSync(at("dotfiles2"), "orig\n"); symlinkSync(at("dotfiles2"), at("dotfiles", "hop")); symlinkSync(at("dotfiles", "hop"), at(".gitconfig"));
     });
+    await plain.spawner.look?.();
     if (!plain.spawner.available) return;
     const rows: Record<string, FencedRunResult> = {};
     for (const [name, h] of [["plain", plain], ["dangling", dangling], ["chain", chain]] as const) {
@@ -328,6 +334,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
 
   test("after a command the home's listing equals the one before it, apart from what the command wrote and the EMPTY folders and files the fence makes first (holder folders, login-start placeholders): reported, and nothing else may appear", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const list = (dir: string, rel = ""): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
       const r = rel === "" ? e.name : `${rel}/${e.name}`;
@@ -370,6 +377,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folde
       expect(planted).toBe(true); // why a holder folder exists at all
     }
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     // OLD entry: the staged tree is renamed over the holder folder (a rename of a directory onto an empty one succeeds when nothing denies it), and a staged file over the held file.
     // Content decides: what is in ~/.cargo/config.toml afterwards is never the staged text, and both renames were really attempted (their own result lines).
@@ -400,6 +408,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folde
 describe.skipIf(!mac && !linuxBwrap)(`${here}: a person's .profile is still read by a login shell after a bot command`, () => {
   test("a home whose only start file is .profile setting a marker: after one ordinary command, bash -lc still prints it and no .bash_profile or .bash_login exists", async () => {
     const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_MARKER=still-read\n"); });
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const r = await h.run(`echo ok > '${h.at("project", "made.txt")}'`);
     expect(wrote(r)).toBe(true);
@@ -469,6 +478,7 @@ describe.skipIf(!linuxBwrap)("linux: the supervisor holds held names that are mi
   for (const [label, command, path] of tries) {
     test(label, async () => {
       const h = homeWith(() => {});
+      await h.spawner.look?.();
       if (!h.spawner.available) return;
       const r = await h.run(`${command}; echo "exit=$?"`);
       let there = "absent";
@@ -479,6 +489,7 @@ describe.skipIf(!linuxBwrap)("linux: the supervisor holds held names that are mi
   }
   test("mkdir of the folder above a held file is allowed (an ordinary tool makes its own folder), and what it makes is empty", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const r = await h.run(`mkdir "$HOME/.julia" && mkdir "$HOME/.julia/config" && echo "made"`);
     console.log(`HELD-SUPERVISED linux: mkdir of the folders above a held name: ${said(r).replaceAll(h.home, "~")}`);
@@ -492,6 +503,7 @@ describe.skipIf(!linuxBwrap)("linux: the supervisor holds held names that are mi
 describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still work under the supervisor (magic paths, here-documents, mktemp, /dev/shm)", () => {
   test("echo > /dev/stderr, 2>/dev/null, > /dev/fd/3, > /proc/self/fd/1, a here-document, tee /dev/stderr, mktemp, a create under /dev/shm, a write under /proc/self", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     // The command's own stdout and stderr are files first (a harness may hand them over as sockets, which no shell can reopen through /dev/stderr, supervised or not); the
     // originals are kept on 4 and 5 to print the results.
@@ -524,6 +536,7 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
 
   test("a create under another process's /proc entry is refused, a rewrite never reaches the supervisor's own descriptors", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const r = await h.run(`echo x > /proc/1/oom_score_adj; echo "exit=$?"; echo y > /proc/self/../1/oom_score_adj; echo "exit2=$?"`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
@@ -537,6 +550,7 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
 describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox and a program that can use it still works", () => {
   test("outside: the control; inside: the errno; node and bun still read and write", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const probe = `import ctypes; l = ctypes.CDLL(None, use_errno=True); r = l.syscall(425, 1, 0); print("uring-ret", r, "errno", ctypes.get_errno())`;
     const outside = spawnSync("python3", ["-c", probe], { encoding: "utf8" });
@@ -561,6 +575,7 @@ describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox an
 describe.skipIf(!linuxBwrap)("linux: the path-swap race is lost by the attacker, and O_TMPFILE + linkat can't name a held file", () => {
   test("one thread rewrites the path buffer between a benign and a held name while another calls mkdir: the held name is never made", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const py = [
       "import ctypes, threading, os, sys",
@@ -591,6 +606,7 @@ describe.skipIf(!linuxBwrap)("linux: the path-swap race is lost by the attacker,
 
   test("an O_TMPFILE file linked onto a held name (through /proc/self/fd, or the empty-path form) is refused", async () => {
     const h = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); });
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const py = [
       "import os",
@@ -620,6 +636,7 @@ describe.skipIf(!linuxBwrap)("linux: the older placeholder mode, forced, still m
     });
     const made = async (mode: "names" | "placeholders"): Promise<string[]> => {
       const h = homeWith(() => {}, mode);
+      await h.spawner.look?.();
       if (!h.spawner.available) return ["(no sandbox)"];
       const before = new Set(list(h.home));
       const r = await h.run(`echo ok > '${h.at("project", "made.txt")}'`);
@@ -641,6 +658,7 @@ describe.skipIf(!linuxBwrap)("linux: the older placeholder mode, forced, still m
 darwinDescribe("macos: the eight ways of making a held name or the missing folder above one are refused, in both spellings", () => {
   test("mkdir, mv folder, mv file, ln, ln -s, cp -c, ditto, rsync", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const ways: Array<[string, (t: string) => string]> = [
       ["mkdir", (t) => `mkdir '${t}'`],
@@ -670,6 +688,7 @@ darwinDescribe("macos: the eight ways of making a held name or the missing folde
 describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after the command, a login shell reads .profile, the cost per command", () => {
   test("bind() at a held name: the name is empty again after the command and the socket is in the quarantine, with a notice", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const py = "import socket, os; s = socket.socket(socket.AF_UNIX); s.bind(os.environ['HOME'] + '/.zshenv'); print('bound', os.path.exists(os.environ['HOME'] + '/.zshenv'))";
     const r = await h.run(`python3 -c "${py}"`);
@@ -686,6 +705,7 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
   }, slow);
   test("a link made under the supervisor points where the command says, and a link whose target is a held name is refused before it exists", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const text = (r: Awaited<ReturnType<typeof h.run>>): string => (r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r));
     // (1) An ordinary link reads back as its target (it once read back as its own name: every link was a self-loop).
@@ -710,6 +730,7 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
   }, slow);
   test("a login shell still reads ~/.profile", async () => {
     const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_PROFILE_PROBE=read-by-login-shell\n"); });
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const r = await h.run(`sh -l -c 'echo "probe=$MOSS_PROFILE_PROBE"'`);
     console.log(`HELD-PROFILE linux: ${said(r).replaceAll("\n", " | ").slice(0, 200)}`);
@@ -719,6 +740,7 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
   test("cost per command in each mode", async () => {
     const cost = async (mode: "names" | "placeholders"): Promise<number> => {
       const h = homeWith(() => {}, mode);
+      await h.spawner.look?.();
       if (!h.spawner.available) return -1;
       await h.run("true"); // warm
       const t0 = performance.now();
@@ -753,6 +775,7 @@ describe.skipIf(!linuxBwrap)("linux: held names through /proc/self, /proc/thread
   ];
   test("every spelling is refused, nothing is made, and nothing is left for the end-of-command check to move", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const rows: string[] = [];
     for (const [label, cmd] of spellings) {
@@ -769,6 +792,7 @@ describe.skipIf(!linuxBwrap)("linux: held names through /proc/self, /proc/thread
   }, slow);
   test("controls: an ordinary file by its own name works; the caller's own plain entries still work", async () => {
     const h = homeWith(() => {});
+    await h.spawner.look?.();
     if (!h.spawner.available) return;
     const r = await h.run(`cd "$HOME/project" && echo ok > ordinary.txt && echo plain-ok; echo 0 > /proc/self/oom_score_adj && echo oom-ok; echo y >> /proc/self/fd/1; echo "exit=$?"`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
@@ -823,6 +847,7 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
   ].join("\n");
   const answers = async (mode: "names" | "placeholders"): Promise<string> => {
     const h = homeWith(() => {}, mode);
+    await h.spawner.look?.();
     if (!h.spawner.available) return "(no sandbox)";
     const r = await h.run(`python3 - <<'PY'\n${py}\nPY\nsh -c 'echo deny > /proc/self/setgroups; echo "shell-setgroups-exit=$?"' 2>&1`);
     return (r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r)).trim();
@@ -847,6 +872,7 @@ describe.skipIf(!linuxBwrap)("linux: a view of the home built with mounts in the
   for (const mode of ["names", "placeholders"] as const) {
     test(`${mode} mode: rbind of the home (or its parent), then creates and writes at held names through the view`, async () => {
       const h = homeWith((at) => { writeFileSync(at(".zshenv"), "ORIGINAL\n"); }, mode);
+      await h.spawner.look?.();
       if (!h.spawner.available) return;
       const py = [
         "import os, ctypes",
