@@ -1471,7 +1471,7 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
-  test("with several providers the person picks; the pick goes to the engine and done lands in the default bot's conversation", async () => {
+  test("with several providers the person can change the suggestion before continuing; the pick goes to the engine and done lands in the default bot's conversation", async () => {
     const two = { ready: false, missing: ["model"] as ("provider" | "model")[], providers: ["anthropic", "openai"], recommended: { anthropic: { model: "anthropic/b", effort: "medium" }, openai: { model: "openai/a" } }, dismissed: false };
     const picked: string[] = [];
     const r = await withGuide(view({ setup: two }), {
@@ -1483,12 +1483,12 @@ describe("the setup guide (2026-11-20)", () => {
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-step=model]")).not.toBeNull();
     const summary = r.container.querySelector("[data-setup-model-picker]")!;
-    expect(summary.textContent).toBe("Choose a model");
+    expect(summary.getAttribute("data-setup-default")).toBe("anthropic/b");
     expect(r.container.querySelector("select")).toBeNull();
-    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(true);
+    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(false);
     fireEvent.click(summary);
     expect([...r.container.querySelectorAll("[data-guide-model]")].map(o => o.getAttribute("data-guide-model"))).toEqual(["anthropic/b", "openai/a"]);
-    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")).toBeNull();
+    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")?.getAttribute("data-guide-model")).toBe("anthropic/b");
     expect(picked).toEqual([]);
     fireEvent.click(r.container.querySelector('[data-guide-model="openai/a"]')!);
     expect(r.container.querySelector("[data-guide-model]")).toBeNull();
