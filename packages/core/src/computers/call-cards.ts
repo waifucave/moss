@@ -7,18 +7,20 @@
 // Every card is built only from the call (computer, method, params) and the strings here, so two computers on the same
 // tables build the same card. Each binds exactly its call (`binds`: the computer that runs it, the method, and SHA-256
 // over the call's canonical JSON; for `tree.transfer` both computers). Names and paths lose characters that hide or
-// reorder text (`plainOf`); a command, a file's text or a call's input shows each one as a visible escape.
-// Every code field (a command, a file's text, a link's target, a tool's input, Mirror's setup) also shows every character
-// that isn't ASCII as an escape (a Cyrillic `а` can't pass for a Latin `a`; a file may be a script that runs later), and
-// a long run of spaces or of blank lines as a marker saying how long it is, so nothing hides off to the side or below
-// (#368's review). A backslash shows doubled, and the markers use brackets that can't come from the text (they aren't
-// ASCII, and every character that isn't is escaped), so each display means exactly one text. What is too long for a sealed field isn't cut: the card says how long it is and that it isn't
-// shown; a long path goes whole into code, and a long name shows its beginning and its end with its length.
+// reorder text (`plainOf`).
+// What is written (a file's text, a link's target) is there to be read (`writtenText`): the characters it is, and as an escape only one
+// that can't be shown safely (it shows nothing, turns the text round, or passes for a Latin letter in a word with Latin ones: a file may be a
+// script that runs later), which the card then says. One too long for a card shows its beginning and its end and says how much lies between.
+// What runs (a command, a tool's input, Mirror's setup) shows every character that isn't ASCII as an escape, so a Cyrillic `а` can't pass for a
+// Latin `a`, and a backslash doubled; one too long isn't shown, and the card says how long it is.
+// In both a long run of spaces or of blank lines is a marker saying how long it is, so nothing hides off to the side or below (#368's
+// review), in brackets that can't come from the text. A long path goes whole into code, and a long name shows its beginning and its end with
+// its length.
 import {
-  TREE_TRANSFER, callBindingInput, canonicalJson,
+  TREE_TRANSFER, callBindingInput, canonicalJson, cutText, joinerInName,
   type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreeTransferParams,
 } from "@waifucave/moss-protocol";
-import { plainOf } from "../approvals/strings";
+import { hides, plainOf } from "../approvals/strings";
 import type { CallCardRenderer } from "../contracts/approval-broker";
 
 /** The longest code a card shows in one field (the sealed limit is 64,000; the rest is room for escapes). */
@@ -69,6 +71,83 @@ function codeOr(code: string, what: string): { command?: SealedValue; detail?: S
   return { detail: { type: "rows", rows: [{ label: what, value: `${code.length} characters, too long to show on this card` }] } };
 }
 
+/** The most a written text's display takes: the sealed limit, with room for the line between its two parts. */
+const TEXT_SHOWN_MAX = 63_000;
+/** Indentation up to this wide (a tab counts as four) stays as it is; a wider run could push what follows out of sight. */
+const INDENT_MAX = 32;
+const WORD = /[\p{L}\p{M}\p{N}_]/u;
+const LATIN = /\p{Script=Latin}/u;
+/** Letters that pass for Latin ones. */
+const LOOKS_LATIN = /[\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Cherokee}ΑΒΕΖΗΙΚΜΝΟΡΤΥΧανορυϲϳ]/u;
+
+/** The characters of a text that can't be shown safely as they are: one that shows nothing or turns the text round (unless it is a real part of an
+ *  emoji, of a name's character or of a joined word), a half of a pair, one with no meaning, a blank that isn't a space, the card's own brackets, and in a
+ *  word with Latin letters one that passes for them. */
+function unsafeIn(chars: readonly string[]): boolean[] {
+  const out = chars.map((c, i) => {
+    if (c === "\n" || c === "\t" || c === " " || c === "\u3000") return false;
+    if (c === "⟦" || c === "⟧" || /[\p{Cs}\p{Co}\p{Cn}\p{Zs}]/u.test(c)) return true;
+    if (!hides(c)) return false;
+    const before = chars[i - 1] ?? "", at = c.codePointAt(0)!;
+    if (at === 0xfe0e || at === 0xfe0f) return !/[\p{Extended_Pictographic}0-9#*]/u.test(before);
+    if ((at >= 0xfe00 && at <= 0xfe0d) || (at >= 0xe0100 && at <= 0xe01ef)) return !/\p{Script=Han}/u.test(before);
+    return !((at === 0x200c || at === 0x200d) && joinerInName(chars, i));
+  });
+  for (let from = 0; from < chars.length; from++) {
+    let to = from;
+    while (to < chars.length && WORD.test(chars[to]!)) to++;
+    const word = chars.slice(from, to);
+    if (word.some((c) => LATIN.test(c))) word.forEach((c, i) => { if (LOOKS_LATIN.test(c)) out[from + i] = true; });
+    from = to;
+  }
+  return out;
+}
+
+/** A text as its card shows it: the characters it is, those that can't be shown safely as `\u{…}`, and one display for one text but for its line ends,
+ *  which are told apart. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. */
+function readable(text: string): { shown: string; codes: number; crlf: number } {
+  const chars = [...text], unsafe = unsafeIn(chars);
+  let out = "", codes = 0, crlf = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i]!;
+    if (c === "\r" && chars[i + 1] === "\n") { crlf++; continue; }
+    if (c === "\\") {
+      let to = i;
+      while (chars[to] === "\\") to++;
+      const lone = chars[to] === "\r" && chars[to + 1] === "\n" ? false : unsafe[to] === true;
+      out += "\\".repeat((to - i) * (lone || (chars[to] === "u" && chars[to + 1] === "{") ? 2 : 1));
+      i = to - 1;
+    } else if (unsafe[i]) { codes++; out += `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}}`; }
+    else out += c;
+  }
+  out = out.replace(new RegExp(`[ \\t\\u3000]{${WHITESPACE_RUN},}`, "g"), (run, at: number, all: string) =>
+    (at === 0 || all[at - 1] === "\n") && run.length + 3 * (run.split("\t").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
+  out = out.replace(new RegExp(`\\n(?:[ \\t]*\\n){${BLANK_LINES},}`, "g"), (run) => `\n⟦${run.split("\n").length - 2} blank lines⟧\n`);
+  return { shown: out, codes, crlf };
+}
+
+/** What a write puts there, to be read before it is allowed: the whole text, or for one longer than a card holds its beginning and its end and how much
+ *  lies between. What the yes binds is the whole text either way (`bindingOf`). */
+function writtenText(text: string, what: string): { command: SealedValue; detail?: SealedValue } {
+  const rows: { label: string; value: string }[] = [];
+  let parts = [readable(text.length <= CALL_CARD_CODE_MAX ? text : "")], code = parts[0]!.shown;
+  if (text.length > CALL_CARD_CODE_MAX || code.length > TEXT_SHOWN_MAX) {
+    for (let half = Math.min(CALL_CARD_CODE_MAX, text.length) / 2; ; half /= 2) {
+      const head = cutText(text, Math.floor(half)).replace(/\r$/, ""), tail = text.slice(-Math.floor(half)).replace(/^[\uDC00-\uDFFF]/, "");
+      const between = text.length - head.length - tail.length;
+      parts = [readable(head), readable(tail)];
+      code = `${parts[0]!.shown}\n⟦${between} characters not shown⟧\n${parts[1]!.shown}`;
+      if (code.length > TEXT_SHOWN_MAX) continue;
+      rows.push({ label: what, value: `${text.length} characters. The first ${head.length} and the last ${tail.length} are shown; ${between} between them ${between === 1 ? "is" : "are"} not` });
+      break;
+    }
+  }
+  const codes = parts.reduce((n, p) => n + p.codes, 0), crlf = parts.reduce((n, p) => n + p.crlf, 0);
+  if (codes > 0) rows.push({ label: "Written as codes", value: `${codes} ${codes === 1 ? "character" : "characters"} that can't be seen or can pass for another, each as \\u{…}` });
+  if (crlf > 0) rows.push({ label: "Line ends", value: `${crlf} ${crlf === 1 ? "line ends" : "lines end"} the Windows way (CRLF)` });
+  return { command: { type: "code", code }, ...(rows.length === 0 ? {} : { detail: { type: "rows", rows } }) };
+}
+
 /** The text a file's bytes are, every character of it (a mark before the first word too); undefined for a file that is no text. */
 function textOf(bytes: Uint8Array): string | undefined {
   if (bytes.includes(0)) return undefined;
@@ -101,7 +180,7 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
       const bytes = data.encoding === "base64" && typeof data.data === "string" ? Buffer.from(data.data, "base64") : Buffer.alloc(0);
       const written = data.encoding === "utf8" && typeof data.text === "string" ? data.text : data.encoding === "base64" ? textOf(bytes) : undefined;
       const body = written !== undefined
-        ? codeOr(written, "Content")
+        ? writtenText(written, "Content")
         : { detail: { type: "rows" as const, rows: [{ label: "Content", value: `binary, ${bytes.length} bytes` }] } };
       return { kind: "tool", fields: { title: text("Write a file from another environment"), what: text("Write this file?"), computer: on, paths: pathsField([str(p.path)]), ...body } };
     }
@@ -127,7 +206,7 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
     case "tree.symlink":
       return { kind: "tool", fields: {
         title: text("Make a link from another environment"), what: text("Make this link?"), computer: on,
-        paths: pathsField([str(p.path)]), ...codeOr(str(p.target) ?? "", "Points to"),
+        paths: pathsField([str(p.path)]), ...writtenText(str(p.target) ?? "", "Points to"),
       } };
     case TREE_TRANSFER: {
       const move = p.operation === "move";
