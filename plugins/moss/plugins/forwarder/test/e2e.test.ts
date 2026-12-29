@@ -129,10 +129,18 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>,
   return { client, deliveries, states, answered: () => answered, story };
 }
 
+/**
+ * Waits for `predicate`, for `ms` of the time in which the Worker answers: it is asked an ordinary request at each look, and what that takes doesn't
+ * count. The local runtime stands still for seconds now and then (3.4 s seen for such a request, on an idle Windows runner); that is the machine's, while
+ * something that stays away though the Worker answers is what a row is about. The row's own limit bounds the whole.
+ */
 async function until(predicate: () => boolean | Promise<boolean>, what: string | (() => string), ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await predicate())) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}`);
+  let slowest = 0;
+  for (let left = ms; !(await predicate()); left -= 20) {
+    if (left <= 0) throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}\n  (the Worker answered ${ms / 20} ordinary requests meanwhile, the slowest in ${Math.round(slowest)} ms)`);
+    const at = performance.now();
+    await (await fetch(`${harness.url}/`)).text();
+    slowest = Math.max(slowest, performance.now() - at);
     await Bun.sleep(20);
   }
 }
@@ -193,8 +201,8 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     expect(fromUtf8(deliveries[0]!.request.body)).toBe("over real sockets");
     deliveries[0]!.ack();
     // Several keep-alives over the real socket, each answered by the auto-response, on the one connection made at the start. The client's time goes on
-    // only once an answer is there, from one keep-alive to the next (30 s, three times the wait for an answer): the local runtime stands still for
-    // seconds now and then (3.4 s for a plain request too, on an idle Windows runner), which is no silence of the connection's, and an answer that doesn't come is said by `until`.
+    // only once an answer is there, from one keep-alive to the next (30 s, three times the wait for an answer), so how fast the machine is doesn't
+    // matter; an answer that doesn't come is said by `until`.
     for (let i = 1; i <= 4; i++) {
       await clock.advance(30_000);
       await until(() => answered() >= i, () => `the answer to keep-alive ${i}\n  ${story()}`);
