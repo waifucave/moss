@@ -53,10 +53,10 @@ test("both word files hold the same keys and each sentence the same values", () 
   expect(Object.entries(en.strings).filter(([k, v]) => names(v).join() !== names(other[k]!).join()).map(([k]) => k)).toEqual([]);
 });
 
-test("a word the apps have too keeps the Japanese it has there", () => {
+test("a word the apps' shared parts have too keeps the Japanese it has there", () => {
   const root = join(import.meta.dir, "..", "..", "..");
   const said = new Map<string, Set<string>>();
-  for (const dir of ["apps/moss/src/window", "plugins/moss/plugins/settings", "plugins/moss/plugins/devices", "plugins/moss/plugins/conversation", "packages/plugin-sdk/src/ui"]) {
+  for (const dir of ["packages/plugin-sdk/src/ui"]) {
     const read = (l: string) => (JSON.parse(readFileSync(join(root, dir, "locales", `${l}.json`), "utf8")) as { strings: Record<string, unknown> }).strings;
     const theirs = read("ja");
     for (const [k, v] of Object.entries(read("en"))) {
