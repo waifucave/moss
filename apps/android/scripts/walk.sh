@@ -13,7 +13,7 @@ check() { # <label>: 1 when the app crashed or hung since the last check
   log=$( { adb logcat -b crash -d; adb logcat -d -s ActivityManager:E | grep -A12 "ANR in com.waifucave"; } 2>/dev/null )
   # (The crash buffer also holds what the emulator's own programs die of, its screen capture for one.)
   if grep -qE "(Process: |ANR in |>>> )com\.waifucave\.moss" <<<"$log"; then
-    { echo "FOUND [$1]"; head -70 <<<"$log"; } | tee -a "$findings"
+    { echo "FOUND [$1]"; grep -m1 -B3 -A60 -E "(Process: |ANR in |>>> )com\.waifucave\.moss" <<<"$log"; } | tee -a "$findings"
     adb logcat -b crash -c; adb logcat -c
     return 1
   fi
