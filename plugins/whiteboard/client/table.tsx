@@ -4,7 +4,7 @@ import type { EditProps } from "../../../vendor/craft/edit";
 import type { ViewProps } from "../../../vendor/craft/view";
 import { readFromPage } from "../../creative/client/large";
 import { base, CHANNEL, decode, extension, type PageProps } from "../shared/files";
-import { charts, comparisons, dataPage, emptyPage, fromText, numeric, query, refreshed, sources, type DataPage, type Source } from "../shared/data";
+import { charts, comparisons, dataPage, emptyPage, fromText, numeric, query, refreshed, sources, textOf, type DataPage, type Source } from "../shared/data";
 import { L } from "../locales/words";
 import { Open, Preview, usePage, type Props } from "./page";
 
@@ -34,7 +34,7 @@ function Editor(props: Props) {
   const load = async (path: string, name: string, bytes: Uint8Array, table?: string) => {
     const source: Source = { name, ...(!path.startsWith("grant:") ? { path } : {}) };
     let next: DataPage;
-    if (["json", "csv"].includes(extension(name))) next = fromText(source, new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (["json", "csv"].includes(extension(name))) next = fromText(source, textOf(bytes));
     else {
       await api.host.call("hello", {});
       const ch = await openChannel(api, CHANNEL, { kind: "table" });

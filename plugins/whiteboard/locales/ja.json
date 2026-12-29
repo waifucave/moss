@@ -123,6 +123,10 @@
     "whiteboard.error.header": "1行目に列名が必要です。",
     "whiteboard.error.records": "レコードのJSON配列か、列と行を含む表を使ってください。",
     "whiteboard.error.empty": "レコードに列がありません。",
+    "whiteboard.error.utf8": "このファイルはUTF-8のテキストではありません。UTF-8で保存し直してから選んでください。",
+    "whiteboard.error.json": "JSONの形式が正しくありません。",
+    "whiteboard.error.notSqlite": "SQLiteのファイルではありません。",
+    "whiteboard.error.sqlite": "このSQLiteファイルを読み込めません。壊れているか、途中で切れている可能性があります。",
     "whiteboard.error.image": "PNGかJPEGの画像を選んでください。"
   }
 }

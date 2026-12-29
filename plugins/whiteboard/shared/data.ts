@@ -74,8 +74,24 @@ export function records(input: unknown): Table {
   return { columns, rows: input.map(v => columns.map(k => !Object.hasOwn(v, k) ? null : cell(v[k]) ? v[k] : JSON.stringify(v[k]))) };
 }
 
+/** A text source's words. One saved in another way than UTF-8 is said: guessed at, its letters could be read as others. */
+export function textOf(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
+  }
+}
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error("This isn't valid JSON.");
+  }
+};
+
 export function fromText(source: Source, text: string): DataPage {
-  return fromTable(source.name.toLowerCase().endsWith(".csv") ? csv(text) : records(JSON.parse(text.replace(/^\uFEFF/, ""))), source);
+  return fromTable(source.name.toLowerCase().endsWith(".csv") ? csv(text) : records(parsed(text)), source);
 }
 
 export function fromTable(table: Table, source?: Source): DataPage {
