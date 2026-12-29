@@ -3,8 +3,8 @@
 
 /** How long the frame stays hidden: two of the embedder's frames were not enough on a runner. */
 export const REDRAW_HIDDEN_MS = 200;
-/** How long a page that is asked to look again has for its answer. */
-export const LOOK_AGAIN_MS = 500;
+/** How long a page that is asked to look again has for its answer: on busy macOS runners they took 245 to 503 ms. Over before the next mark. */
+export const LOOK_AGAIN_MS = 1_000;
 
 export interface RedrawPage {
   /** Nothing to do any more: the page said "visible" once, or its card is over. */
