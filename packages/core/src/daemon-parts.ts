@@ -974,7 +974,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   tasks: {
                     started: (id, label, source) => {
                       d.host.taskStarted(s.sessionId, id, {
-                        kind: "command", title: label, step: source.step, command: source.command,
+                        kind: "command", engine: true, title: label, step: source.step, command: source.command,
                         stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
                       });
                       d.host.tasks.outputAt(s.sessionId, id, source.log);
@@ -1083,6 +1083,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 },
                 retrying: (s, retry) => d.host.retrying(s, retry),
                 gone: (s) => d.host.tasksGone(s),
+                takeCut: (s) => d.host.takeCut(s),
               },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
               ...(windowsAgent ?? {}), openHere: () => opensAt(d.levelOf(here)),
