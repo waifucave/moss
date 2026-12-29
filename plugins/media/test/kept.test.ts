@@ -1,5 +1,6 @@
 // An unsaved video project has its copy (plugins/office/client/kept.ts): the project alone, its media read again from where they are.
 import { afterEach, expect, test } from "bun:test";
+import { motionWorld } from "./motion-world";
 import { clipsIn, live, projectFile, world } from "./world";
 
 afterEach(() => { for (const c of live.splice(0)) c.dispose(); });
@@ -77,4 +78,30 @@ test("the project opened in another tab asks, and Keep has the cut back", async 
   expect(x.ctl.view).toMatchObject({ dirty: true, missing: [], name: "Edit.fcproj" });
   expect(x.ctl.view.offer).toBeUndefined();
   expect(x.film.clips).toBe(2);
+});
+
+test("a motion project: its copy leaves it the project it is and unsaved, the editor's own Save after it is the panel's, and it comes back too", async () => {
+  const made = await motionWorld({});
+  const INTRO = "home/S/work/Intro.ecproj", first = made.fake.serialize();
+  made.ctl.dispose();
+  const w = await motionWorld({ [INTRO]: first }, {}, {}, { tab: "s1/m" });
+  await w.tool("MediaOpen", { path: INTRO });
+  const change = (name: string) => w.tool("MediaExecute", { command: "comp.new", params: { name } });
+  await change("One");
+  const at = w.fake.path;
+  await w.rest();
+  expect([w.fake.path, w.fake.dirty, w.fs.store.get(INTRO)]).toEqual([at, true, first]);
+  // The person's own Save, inside the editor.
+  await w.editor.refresh();
+  w.fake.dirty = false;
+  await w.editor.refresh();
+  await until(() => !w.ctl.view.dirty);
+  expect([new TextDecoder().decode(w.fs.store.get(INTRO)).includes("One"), w.ctl.view.kept]).toEqual([true, undefined]);
+  await change("Two");
+  await w.rest();
+  w.ctl.dispose();
+  const x = await motionWorld({}, {}, {}, { of: w, tab: "s1/m" });
+  await until(() => x.ctl.view.note !== undefined);
+  expect(x.ctl.view).toMatchObject({ name: "Intro.ecproj", target: { kind: "path", path: INTRO }, dirty: true });
+  expect(x.fake.items.map((i) => i.name)).toEqual(["Comp 1", "One", "Two"]);
 });

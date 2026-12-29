@@ -88,7 +88,7 @@ export class FakeVector extends FakeBase {
         return { closed: true };
       }
       if (command === "file.save") return { pending: "saveOptions" };
-      if (command === "file.saveAs") {
+      if (command === "file.saveAs" || command === "file.saveCopy") {
         const d = this.shown;
         if (d === undefined) throw new Error("no document open");
         if (this.askForOptions) return { pending: "saveOptions" };

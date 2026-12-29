@@ -536,6 +536,20 @@ export class EffectEditor implements EditorLike {
     return bytes;
   }
 
+  /** The project's bytes by the editor's own Save a Copy: storing it (`#stored`) makes the copy the project's file and calls the project saved, so that the
+   *  person's next save inside the editor couldn't be told. The editor hands the copy over as a download, which is taken here. */
+  async #aside(path: string): Promise<Uint8Array> {
+    const name = baseName(path), waiting = this.#hooks.expect((n) => n === name);
+    try {
+      await this.execute("file.saveCopy", { path }, E_CALL_MS * 3);
+      const got = await Promise.race([waiting.got, sleep(E_HAND_OVER_MS).then(() => undefined)]);
+      if (got === undefined || got.bytes.length === 0) throw new Error(`${this.app.title} gave no copy of the project`);
+      return got.bytes;
+    } finally {
+      waiting.cancel();
+    }
+  }
+
   save(): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       if (this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
@@ -547,12 +561,12 @@ export class EffectEditor implements EditorLike {
     });
   }
 
-  copy(name: string): Promise<{ name: string; bytes: Uint8Array }> {
+  copy(name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       if (this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
       if (this.#bound !== undefined) await this.#assertBound();
       const at = `/copies/${++this.#copies}-${baseName(name).replace(/[\\/]/g, "_")}`;
-      const bytes = await this.#stored(at);
+      const bytes = aside === true ? await this.#aside(at) : await this.#stored(at);
       await this.#ask((a) => a.removeStored(at), E_CALL_MS, "removeStored").catch(() => undefined);
       if (this.#bound !== undefined) await this.#assertBound();
       if (!looksLike("ecproj", bytes)) throw new Error("the editor's file isn't a .ecproj project, so nothing was written");

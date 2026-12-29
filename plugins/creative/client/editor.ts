@@ -525,14 +525,15 @@ export class VectorEditor extends BaseEditor {
     return { ...(threw !== undefined ? { threw } : {}), answer };
   }
 
-  /** `file.saveAs { path, svg: {} }` with captured downloads, then `readFile`: the answer's own byte count, the format and the
+  /** `file.saveAs { path, svg: {} }` (`file.saveCopy` for a copy: the document stays the one it is, and as unsaved as it is) with captured downloads, then `readFile`: the answer's own byte count, the format and the
    *  file's own beginning must agree, or nothing is handed over. */
-  protected async produce(format: string, _name: string, _own: boolean): Promise<Uint8Array> {
+  protected async produce(format: string, _name: string, own: boolean): Promise<Uint8Array> {
     if (format !== "svg") throw new Error(`${this.app.title} saves .svg only`);
     const api = this.#api();
     api.captureDownloads(true);
     const path = `moss-save-${++this.#n}.svg`;
-    const res = await this.within(api.execute("file.saveAs", { path, svg: {} }), 30_000, "file.saveAs") as { pending?: unknown; bytes?: unknown; format?: unknown; path?: unknown } | null;
+    const command = own ? "file.saveAs" : "file.saveCopy";
+    const res = await this.within(api.execute(command, { path, svg: {} }), 30_000, command) as { pending?: unknown; bytes?: unknown; format?: unknown; path?: unknown } | null;
     if (res !== null && typeof res === "object" && "pending" in res) throw new Error(`${this.app.title} asked for options instead of saving, so nothing was written`);
     if (res?.format !== undefined && res.format !== "svg") throw new Error(`${this.app.title} saved a ${String(res.format)} file, not an .svg, so nothing was written`);
     const got = toBytes(await this.within(api.readFile(typeof res?.path === "string" ? res.path : path), 15_000, "readFile"));
