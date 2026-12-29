@@ -29,7 +29,7 @@ export async function mossCall(
   let writer: ConnWriter | undefined;
   let late = false;
   const over = () => { for (const p of pending.values()) p.fail(new Error(late ? "MOSS did not answer in time" : "MOSS closed the connection")); pending.clear(); };
-  const socket = await Bun.connect({ unix: await engineEndpoint(endpoint), socket: {
+  const socket = await Bun.connect({ unix: await engineEndpoint(endpoint, { timeoutMs: Math.min(timeoutMs, 5_000) }), socket: {
     data(_s, chunk) {
       for (const line of decoder.push(chunk)) {
         const m = JSON.parse(line) as { id?: unknown; result?: unknown; error?: { code: number; message: string } };

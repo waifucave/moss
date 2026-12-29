@@ -113,7 +113,7 @@ export class MossClient {
     const client = new MossClient(opts.timeoutMs ?? 5000);
     client.watchError = opts.onWorkspaceWatchError;
     client.socket = await Bun.connect({
-      unix: await engineEndpoint(opts.socketPath),
+      unix: await engineEndpoint(opts.socketPath, { timeoutMs: client.timeoutMs }),
       socket: {
         data(_s, chunk) {
           for (const line of client.decoder.push(chunk)) {
