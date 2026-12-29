@@ -7,7 +7,7 @@
 export interface Box { minX: number; minY: number; maxX: number; maxY: number }
 
 /** The part of the figure the box shows, from the top: `show` of its height (0.56: to the waist), with `headroom` of its height above the head. */
-export interface Crop { show: number; headroom: number }
+export interface Crop { show: number; headroom: number; /** Head and shoulders, by where the eyes are; `show` where the model has none. */ bust?: true }
 
 /** What the runtime says about what it draws: which drawables are there, which are shown, and each one's box. */
 export interface DrawnRuntime {
@@ -33,7 +33,8 @@ export function drawnBounds(rt: DrawnRuntime): Box | null {
 export function readCrop(style: { getPropertyValue(name: string): string }): Crop | undefined {
   const num = (n: string): number => Number.parseFloat(style.getPropertyValue(n));
   const show = num("--moss-avatar-crop");
-  if (!(Number.isFinite(show) && show >= 0.2 && show <= 1)) return undefined;
+  // `--moss-avatar-framing: bust` alone: head and shoulders, as the 3D figure's.
+  if (!(Number.isFinite(show) && show >= 0.2 && show <= 1)) return style.getPropertyValue("--moss-avatar-framing").trim() === "bust" ? { show: 0.5, headroom: 0.02, bust: true } : undefined;
   const headroom = num("--moss-avatar-headroom");
   return { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03 };
 }
@@ -50,4 +51,50 @@ export function frameFor(drawn: Box, canvas: { left: number; right: number; bott
   const centreY = top - px.height / scale / 2;
   const centreX = (drawn.minX + drawn.maxX) / 2;
   return { zoom: scale / atFit, x: centreX - (canvas.left + canvas.right) / 2, y: centreY - (canvas.top + canvas.bottom) / 2 };
+}
+
+/** What reads where the eyes are: the evaluator of a model, set and read directly. The next step of the figure sets every value again. */
+export interface EyesRuntime {
+  instance: {
+    parameterValues: ArrayLike<number>;
+    drawableVertices: readonly ArrayLike<number>[];
+    parameterIndex(id: string): number;
+    setParameter(index: number, value: number): void;
+    evaluate(): void;
+  };
+}
+
+/** The box around both eyes: what moves when they shut (`ParamEyeLOpen`, `ParamEyeROpen`, the names every Cubism model gives them). A model's
+ *  proportions, its hair and what it holds say nothing about where its head is; its eyes do. Null for a model without them. */
+export function eyesBox({ instance: it }: EyesRuntime): Box | null {
+  const eyes = ["ParamEyeLOpen", "ParamEyeROpen"].map((id) => it.parameterIndex(id)).filter((i) => i >= 0);
+  if (eyes.length === 0) return null;
+  const was = eyes.map((i) => it.parameterValues[i]!);
+  const at = (v: number): Float32Array[] => { for (const i of eyes) it.setParameter(i, v); it.evaluate(); return it.drawableVertices.map((d) => Float32Array.from(d)); };
+  const open = at(1), shut = at(0);
+  eyes.forEach((i, n) => it.setParameter(i, was[n]!));
+  it.evaluate();
+  let out: Box | null = null;
+  for (let d = 0; d < open.length; d++) {
+    const a = open[d]!, b = shut[d]!;
+    for (let i = 0; i + 1 < a.length; i += 2) {
+      if (Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) < 1e-6) continue;
+      const x = a[i]!, y = a[i + 1]!;
+      out = out === null ? { minX: x, maxX: x, minY: y, maxY: y } : { minX: Math.min(out.minX, x), maxX: Math.max(out.maxX, x), minY: Math.min(out.minY, y), maxY: Math.max(out.maxY, y) };
+    }
+  }
+  return out !== null && out.maxX > out.minX ? out : null;
+}
+
+/** How high a bust stands, and how far its top is over the eyes, in widths of both eyes: a drawn head with its hair, then the neck and the shoulders. */
+export const BUST_HEIGHT = 3.7;
+export const BUST_TOP = 1.65;
+
+/** The view that shows head and shoulders around `eyes`, the head in the middle; hair and hands may go out at the sides. Never more above than what is drawn. */
+export function bustFor(eyes: Box, drawn: Box, canvas: { left: number; right: number; bottom: number; top: number }, px: { width: number; height: number }, atFit: number): { zoom: number; x: number; y: number } | null {
+  const w = eyes.maxX - eyes.minX;
+  if (!(w > 0 && px.width > 0 && px.height > 0 && atFit > 0)) return null;
+  const top = Math.min((eyes.minY + eyes.maxY) / 2 + w * BUST_TOP, drawn.maxY + w * 0.05);
+  const scale = px.height / (w * BUST_HEIGHT);
+  return { zoom: scale / atFit, x: (eyes.minX + eyes.maxX) / 2 - (canvas.left + canvas.right) / 2, y: top - (w * BUST_HEIGHT) / 2 - (canvas.top + canvas.bottom) / 2 };
 }

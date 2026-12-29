@@ -106,6 +106,8 @@ export function switchesOf(facts: ModelFacts, table: StageTable = {}): Switch[] 
   for (const [kind, map] of sections) {
     for (const [name, target] of Object.entries(map ?? {})) {
       if (!NAME_OK.test(name) || typeof target !== "string") continue;
+      // An outfit part may be any parameter the model has that goes from 0 to 1, whatever its id: the table says it is one.
+      if (kind === "outfit" && facts.params.has(target) && !out.some((s) => s.kind === kind && s.how.type === "param" && s.how.id === target)) out.push({ kind, how: { type: "param", id: target }, names: [] });
       const hit = out.find((s) => s.kind === kind && (s.how.type === "param" ? s.how.id === target : s.how.type === "expression" ? s.how.name === target : s.how.group === target));
       if (!hit) continue;
       for (const s of out) if (s.kind === kind) s.names = s.names.filter((n) => n !== name);
@@ -133,9 +135,12 @@ export class SwitchDriver {
   readonly #set: (id: string, value: number) => void;
   /** Seconds to go from 0 to 1. */
   readonly fade: number;
-  constructor(set: (id: string, value: number) => void, fade = 0.3) {
+  /** Where a parameter stands before anything was asked of it (a part that shows from the start is at 1). */
+  readonly #rest: (id: string) => number;
+  constructor(set: (id: string, value: number) => void, fade = 0.3, rest: (id: string) => number = () => 0) {
     this.#set = set;
     this.fade = fade;
+    this.#rest = rest;
   }
   /** Turns a parameter on (1) or off (0); `holdSeconds` turns it off again by itself after that long. */
   turn(id: string, on: boolean, holdSeconds?: number): void {
@@ -151,7 +156,7 @@ export class SwitchDriver {
         g.holdLeft -= dt;
         if (g.holdLeft <= 0) { g.to = 0; g.holdLeft = Number.POSITIVE_INFINITY; }
       }
-      const cur = this.#cur.get(id) ?? 0;
+      const cur = this.level(id);
       const step = dt / this.fade;
       const next = g.to > cur ? Math.min(g.to, cur + step) : Math.max(g.to, cur - step);
       if (next !== cur) { this.#cur.set(id, next); this.#set(id, next); }
@@ -159,9 +164,9 @@ export class SwitchDriver {
     }
   }
   get busy(): boolean { return this.#goal.size > 0; }
-  level(id: string): number { return this.#cur.get(id) ?? 0; }
-  /** Where a parameter is headed (0 or 1; 0 when nothing is asked of it). */
-  goal(id: string): number { return this.#goal.get(id)?.to ?? 0; }
+  level(id: string): number { return this.#cur.get(id) ?? this.#rest(id); }
+  /** Where a parameter is headed (0 or 1; where it stands when nothing is asked of it). */
+  goal(id: string): number { return this.#goal.get(id)?.to ?? (this.level(id) >= 0.5 ? 1 : 0); }
 }
 
 /** Reads the display info (`.cdi3.json`) of a model: parameter id to its name. */

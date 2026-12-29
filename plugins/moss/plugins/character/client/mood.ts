@@ -29,9 +29,14 @@ export const STATE_EXPRESSIONS: Readonly<Record<State, readonly string[]>> = {
   asleep: ["sleepy", "sleep", "neutral", "relaxed"],
 };
 
+/** The gesture each state plays once when its model has a motion by that name: a pack names it on purpose, so nothing else moves by a state. */
+export const STATE_MOTIONS: Readonly<Record<State, readonly string[]>> = {
+  idle: [], listening: ["listening"], thinking: ["thinking"], working: ["working"], asking: ["asking"], stuck: ["stuck"], done: ["done"], asleep: ["asleep"],
+};
+
 const CALM: ReadonlySet<State> = new Set(["idle", "asleep", "done", "listening"]);
 
-/** The cues a state asks of the figure, by what its model has: an expression it has (any case), and the pace. */
+/** The cues a state asks of the figure, by what its model has: an expression it has (any case), a gesture named for the state, and the pace. */
 export function cuesFor(state: State, names: FigureNames | undefined, canPace: boolean): FigureCue[] {
   const out: FigureCue[] = [];
   const have = names?.expressions ?? [];
@@ -42,6 +47,8 @@ export function cuesFor(state: State, names: FigureNames | undefined, canPace: b
       break;
     }
   }
+  const motion = STATE_MOTIONS[state].flatMap((want) => names?.motions.find((n) => n.toLowerCase() === want) ?? [])[0];
+  if (motion !== undefined) out.push({ type: "motion", name: motion });
   if (canPace) out.push({ type: "pace", calm: CALM.has(state) });
   return out;
 }

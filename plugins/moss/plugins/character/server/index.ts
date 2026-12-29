@@ -8,6 +8,7 @@
 //   start(api) / stop(reason)   the host half's lifecycle
 //   mcp.figure                  serves the `figure` server on one in-process transport
 //   ui.answered                 a figure's answer to one call
+//   ui.figureChoices            the figures a bot may have on the screen, for its setting
 //   ui.importModel, removeModel the person's own models, from a pick in its Settings section (import.ts)
 import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { ImportRefused, importModel, removeModelFiles, type ImportFormat, type OwnModel } from "./import";
@@ -20,12 +21,36 @@ export const TOOL_EVENT = "figure-tool";
 export const ANSWER_MS = 3_000;
 
 type Api = Pick<HostPluginApi, "ui">;
+type Kept = Pick<HostPluginApi, "settings" | "activity">;
 const waiting = new Map<string, (answer: unknown) => void>();
 let n = 0;
 
-export async function start(_a: Api): Promise<void> {}
+/** Whether anything may stand on the screen: the person's figure, or a bot's. The window on the screen is opened only then. */
+export async function screenUsed(a: Kept): Promise<boolean> {
+  if ((await a.settings.get("onScreen")) === true) return true;
+  for (const b of (await a.activity?.list("bots")) ?? []) {
+    const of = { bot: b.subject.id };
+    if (((await a.settings.get<string>("botFigure", of)) ?? "") !== "" && (await a.settings.get("botOnScreen", of)) !== false) return true;
+  }
+  return false;
+}
+let unwatch: (() => void) | undefined;
+let reads = Promise.resolve();
+function keepScreenUsed(a: Kept): void {
+  reads = reads.then(async () => {
+    const now = await screenUsed(a);
+    if ((await a.settings.get("screenUsed")) !== now) await a.settings.set("screenUsed", now);
+  }).catch((e: unknown) => console.error(`the avatar's window on the screen stays as it was: ${e instanceof Error ? e.message : String(e)}`));
+}
+
+export async function start(a: Api & Kept): Promise<void> {
+  unwatch = a.settings.watch(null, (key) => { if (key === "onScreen" || key === "botFigure" || key === "botOnScreen") keepScreenUsed(a); });
+  keepScreenUsed(a);
+}
 
 export async function stop(): Promise<void> {
+  unwatch?.();
+  unwatch = undefined;
   for (const done of waiting.values()) done(undefined);
   waiting.clear();
 }
@@ -63,7 +88,21 @@ const ownList = (raw: unknown): OwnModel[] => {
   }
 };
 
+const PACKS_POINT = "moss.character.packs";
+
 export const ui = {
+  /** The choices of a bot's `botFigure`: none, each pack's figure, each model of the person's own, each with the licence it names. */
+  figureChoices: async (_args: unknown, ctx: HandlerContext): Promise<{ value: string; title: string; help?: string }[]> => {
+    const packs = await ctx.api.points.entries<{ name?: unknown; file?: unknown; license?: unknown }>(PACKS_POINT);
+    const nameOf = (n: unknown): string | undefined => (typeof n === "string" ? n : typeof (n as { en?: unknown } | null)?.en === "string" ? (n as { en: string }).en : undefined);
+    const licence = (l: unknown) => (typeof l === "string" && l !== "" ? { help: l.slice(0, 300) } : {});
+    const own = ownList(await ctx.api.settings.get("ownModels"));
+    return [
+      { value: "", title: "None" },
+      ...packs.flatMap((e) => (typeof e.value?.file === "string" ? [{ value: `pack:${e.pluginId}#${e.entryId}`, title: nameOf(e.value.name) ?? e.entryId, ...licence(e.value.license) }] : [])),
+      ...own.map((m) => ({ value: `own:${m.format}:${m.file}`, title: m.name, ...licence(m.credit) })),
+    ].slice(0, 200);
+  },
   /** The person's pick (a token of the app's picker) copied in as one of their own models: its line, or why not. */
   importModel: async (args: unknown, ctx: HandlerContext): Promise<{ model: OwnModel } | { refused: string }> => {
     const { token, name } = (args ?? {}) as { token?: unknown; name?: unknown };

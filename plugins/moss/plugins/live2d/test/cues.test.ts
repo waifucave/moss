@@ -49,6 +49,12 @@ describe("a model's switches, by plain names", () => {
     expect(switchNamed(sw, "motion", "bow")?.how).toEqual({ type: "param", id: "Movement2" });
   });
 
+  test("the table makes an outfit part of any parameter the model has; one the model lacks is left out", () => {
+    const table = readTable({ outfit: { ribbon: "ParamRibbonShown", ghost: "ParamNowhere" } });
+    const sw = switchesOf({ expressions: [], motionGroups: [], params: new Map([["ParamRibbonShown", "Ribbon"]]) }, table);
+    expect(sw).toEqual([{ kind: "outfit", how: { type: "param", id: "ParamRibbonShown" }, names: ["ribbon"] }]);
+  });
+
   test("display info is read as ids to names", () => {
     expect(paramNames({ Parameters: [{ Id: "key1", Name: "1. x" }, { Id: 3 }, "no"] })).toEqual(new Map([["key1", "1. x"]]));
     expect(paramNames(null).size).toBe(0);
@@ -65,6 +71,28 @@ describe("the driver", () => {
     for (let i = 0; i < 30; i++) d.update(0.1);
     expect(d.level("a")).toBe(0);
     expect(d.busy).toBe(false);
+  });
+});
+
+describe("an outfit part that shows from the start", () => {
+  test("is on until it is switched off, and comes back", () => {
+    const sets: [string, number][] = [];
+    let said: FigureNames | undefined;
+    const model = { setParameter: (id: string, v: number) => (sets.push([id, v]), true), getParameterBase: () => 1 };
+    const b = new FigureCues({ control: { onCue: () => () => {}, setCatalogue: (n) => { said = n; }, setBox: () => {} }, model, switches: [{ kind: "outfit", how: { type: "param", id: "Ribbon" }, names: ["ribbon"] }] });
+    b.start();
+    expect(said!.outfits).toEqual([{ name: "ribbon", on: true }]);
+    b.driver.update(1);
+    expect(sets).toEqual([]);
+    b.cue({ type: "outfit", part: "ribbon", on: false });
+    expect(said!.outfits).toEqual([{ name: "ribbon", on: false }]);
+    b.driver.update(1);
+    b.driver.update(1);
+    expect(sets.at(-1)).toEqual(["Ribbon", 0]);
+    expect(b.names().outfits).toEqual([{ name: "ribbon", on: false }]);
+    b.cue({ type: "outfit", part: "ribbon", on: true });
+    b.driver.update(1);
+    expect(sets.at(-1)).toEqual(["Ribbon", 1]);
   });
 });
 

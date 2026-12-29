@@ -6,6 +6,8 @@
 // * A controller (a plugin with an entry in `moss.character.figure`) sends cues; each is judged here against what the
 //   renderer declared (`moss.character.formats`) and the names its model has, answered `{ result }`, and played when it
 //   can be. What the model has and where the figure stands go to the controllers as they change (`{ catalogue, box }`).
+// * On the screen the renderer is asked for the figure's shape too (`shape` among its props), and answers `{ mount, shape }`: the window
+//   lets clicks through wherever nothing is drawn (`screen.tsx`).
 // * The activity feed moves it (`mood.ts`): the session it is shown beside, or on the screen the most recent change
 //   among sessions (and bots, when the person lets it follow them).
 // * In a test or acceptance build its root carries which figure it shows (`data-figure`), what it follows (`data-activity`) and the last cue it sent.
@@ -13,7 +15,7 @@ import type { HostMessageCall, PointMessage } from "@waifucave/moss-plugin-sdk";
 import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
-import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport } from "./figure-cues";
+import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
 import { cuesFor, followed, merge, type ActivityView } from "./mood";
 import { S } from "./strings";
 
@@ -56,7 +58,7 @@ function useFraming(el: HTMLElement | null): FigureFraming | undefined {
 }
 
 /** The activity feed this figure follows: the kinds it reads, kept current. */
-function useActivity(bots: boolean): ActivityView[] {
+export function useActivity(bots: boolean): ActivityView[] {
   const api = usePluginApi();
   const [all, setAll] = useState<ActivityView[]>([]);
   useEffect(() => {
@@ -78,33 +80,42 @@ function useActivity(bots: boolean): ActivityView[] {
 export const TOOL_EVENT = "figure-tool";
 
 /** Whether a figure shown at `place` (beside `session`, for a panel) takes a tool call made by `call`'s session. */
-export function figureTakesCall(at: { place: "panel" | "screen"; session?: string; followBotsSetting: boolean }, call: HostMessageCall | undefined): boolean {
+export function figureTakesCall(at: { place: "panel" | "screen" | "head"; session?: string; followBotsSetting: boolean; bot?: string }, call: HostMessageCall | undefined): boolean {
   if (call === undefined) return false;
+  // A bot's own figure is that bot's to move.
+  if (at.bot !== undefined) return (call.kind === "bot" || call.kind === "side-thread") && call.bot === at.bot;
   // A bot's call (MOSS's conversations) moves the figure in MOSS Code only while the person lets it follow bots.
   if (call.kind === "bot" || call.kind === "side-thread") return at.followBotsSetting;
   // A coding session's: the panel beside that session, and the figure on the screen.
   return at.place === "screen" || (at.session !== undefined && call.session === at.session);
 }
 
+/** (A credit its licence asks for has no room there: the character's own licence stands beside its name where it is picked.)
+ *  The pictures a second of a small figure beside a conversation: enough for its size, and never under 10 while it moves. */
+const HEAD_FPS = { quiet: 30, typing: 20, calm: 15, speaking: 30 };
+
 /** How often, and how many times, the figure asks its renderer to say its names again before they arrive. */
 const ASK_EVERY_MS = 1_000;
 const ASK_TIMES = 15;
 
 /** The renderer drawing this mount: what it reported (its names and box), and how to send it a cue. */
-function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; cue(c: FigureCue): void } {
+function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; shape: FigureShape | undefined; cue(c: FigureCue): void } {
   const api = usePluginApi();
   const [names, setNames] = useState<FigureNames | undefined>(undefined);
   const [box, setBox] = useState<FigureBox | undefined>(undefined);
+  const [shape, setShape] = useState<FigureShape | undefined>(undefined);
   const renderer = format?.renderer;
   useEffect(() => {
     setNames(undefined);
     setBox(undefined);
+    setShape(undefined);
     if (renderer === undefined) return;
     return api.points.onMessage(RENDERER_SPOT, (m: PointMessage) => {
-      const v = m.value as { mount?: unknown; names?: unknown; box?: unknown } | null;
+      const v = m.value as { mount?: unknown; names?: unknown; box?: unknown; shape?: unknown } | null;
       if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount) return;
       if (v.names === null) setNames(undefined);
       else if (v.names !== undefined) { const n = cleanFigureNames(v.names); if (n !== undefined) setNames((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)); }
+      if (v.shape !== undefined) { const s = cleanFigureShape(v.shape); if (s !== undefined) setShape((was) => (was?.cells === s.cells && was.columns === s.columns ? was : s)); }
       if (v.box === null) setBox(undefined);
       else if (v.box !== undefined) { const b = cleanFigureBox(v.box); if (b !== undefined) setBox((was) => (JSON.stringify(was) === JSON.stringify(b) ? was : b)); }
     });
@@ -123,15 +134,24 @@ function useRendererLink(mount: string, format: FormatDecl | undefined): { repor
   const report = useMemo<FigureReport | undefined>(() => (format === undefined ? undefined : { format: format.format, renderer: format.renderer, capabilities: format.capabilities, ...(names !== undefined ? { names } : {}), ...(box !== undefined ? { box } : {}) }), [format, names, box]);
   return {
     report,
+    shape,
     cue: (c) => {
       if (renderer !== undefined) void api.points.send(RENDERER_SPOT, { mount, cue: c }, { to: renderer }).catch(() => undefined);
     },
   };
 }
 
-export function Figure({ place, session }: { place: "panel" | "screen"; session?: string }) {
+/** What its window on the screen (or the top of its bot's chat) hears of the figure, and does to it. */
+export interface OnScreen {
+  /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
+  bot?: string;
+  figure?: string;
+  heard(now: { id: string | undefined; name: string | undefined; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; play(cue: FigureCue): void }): void;
+}
+
+export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
   const api = usePluginApi();
-  const { shown, formats, ready } = useFigure();
+  const { shown, formats, ready } = useFigure(screen?.figure);
   const format = shown === undefined ? undefined : formats.find((f) => f.format === shown.format);
   const mount = useMemo(() => `${place}-${Math.random().toString(36).slice(2, 10)}`, [place]);
   const link = useRendererLink(mount, format);
@@ -169,8 +189,9 @@ export function Figure({ place, session }: { place: "panel" | "screen"; session?
   // This plugin's own tools (its host half's `figure` server): a coding session's call reaches the panel beside it and
   // the figure on the screen; a bot's, any figure, but only while the person lets it follow bots. The answer goes back to the host half, which tells the caller.
   const followBotsSetting = useSetting<boolean>("followBots") !== false;
-  const toolRef = useRef({ place, session, followBotsSetting });
-  toolRef.current = { place, session, followBotsSetting };
+  const bot = screen?.bot;
+  const toolRef = useRef({ place, session, followBotsSetting, bot });
+  toolRef.current = { place, session, followBotsSetting, bot };
   useEffect(() => api.host.on(TOOL_EVENT, (data, call) => {
     const v = data as { id?: unknown; cue?: unknown; status?: unknown } | null;
     if (typeof v?.id !== "string" || !figureTakesCall(toolRef.current, call)) return;
@@ -183,9 +204,9 @@ export function Figure({ place, session }: { place: "panel" | "screen"; session?
   }, [api, catalogue]);
 
   // The activity feed: the session beside it, or on the screen the latest change (bots too, when the person allows).
-  const followBots = useSetting<boolean>("followBots") !== false && place === "screen";
+  const followBots = (useSetting<boolean>("followBots") !== false || bot !== undefined) && place !== "panel";
   const activity = useActivity(followBots);
-  const now = followed(activity, place === "panel" ? session : undefined);
+  const now = bot !== undefined ? activity.find((a) => a.subject.kind === "bots" && a.subject.id === bot) : followed(activity, place === "panel" ? session : undefined);
   const state = now?.state;
   // Another turn's end is played too, though the state drawn before it was an end already.
   const end = state === "done" ? now?.ends : undefined;
@@ -203,13 +224,23 @@ export function Figure({ place, session }: { place: "panel" | "screen"; session?
     // A new state (or a model that loaded) plays its cues once.
   }, [state, end, names, canPace, formatName, hasFormat]);
 
+  // Its window on the screen fits itself around it and offers its parts.
+  const heard = useRef(screen?.heard);
+  heard.current = screen?.heard;
+  const { box, names: said } = link.report ?? {};
+  useEffect(() => {
+    heard.current?.({ id: shown?.id, name: shown?.name, box, shape: link.shape, names: said, play: (c) => { playRef.current(c); } });
+  }, [shown?.id, shown?.name, box, link.shape, said]);
+
   if (!ready) return null;
+  // A bot whose character is gone (its plugin removed) shows none, never another's.
+  if (screen?.figure !== undefined && screen.figure !== "" && shown?.id !== screen.figure) return null;
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
   return (
     <div ref={setEl} className="cl-figure" data-place={place} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
       {shown === undefined
         ? <p className="cl-figure__empty" role="status">{S.noFigure}</p>
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={figureProps(mount, shown, framing)} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never" } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
     </div>
   );
 }

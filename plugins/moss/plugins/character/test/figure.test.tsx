@@ -201,6 +201,13 @@ describe("what a state asks of the figure", () => {
     expect(cuesFor("working", { expressions: [], motions: [], outfits: [] }, false)).toEqual([]);
     expect(cuesFor("stuck", undefined, true)).toEqual([{ type: "pace", calm: false }]);
   });
+  test("a gesture its model has under the state's own name plays with it; any other motion is left alone", () => {
+    const names = { expressions: [], motions: ["wave", "Done", "asking"], outfits: [] };
+    expect(cuesFor("done", names, false)).toEqual([{ type: "motion", name: "Done" }]);
+    expect(cuesFor("asking", names, false)).toEqual([{ type: "motion", name: "asking" }]);
+    expect(cuesFor("idle", names, false)).toEqual([]);
+    expect(cuesFor("listening", names, false)).toEqual([]);
+  });
   test("beside a session it follows that one; on the screen, the most recent change", () => {
     const all = [{ subject: { kind: "sessions" as const, id: "a" }, state: "idle" as const, since: 1 }, { subject: { kind: "bots" as const, id: "alpha" }, state: "working" as const, since: 9 }];
     expect(followed(all, "a")?.state).toBe("idle");

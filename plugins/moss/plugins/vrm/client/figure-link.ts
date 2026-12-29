@@ -4,7 +4,7 @@
 //
 // * The figure's cues: the avatar plugin sends `{ mount, cue }`; the cues for this drawing (its `mount` prop) reach
 //   `control.onCue`. What the model has and where the figure stands go back as `{ mount, names?, box? }`: the names when
-//   they change, the box at most every BOX_MIN_MS and only when it moved more than BOX_MIN_DELTA pixels.
+//   they change, the box at most every BOX_MIN_MS and only when it moved more than BOX_MIN_DELTA pixels, the shape (`shape`) when it changes.
 // * The mouth: MOSS Voice sends `{ bot, frames, cut? }` (levels stamped in epoch milliseconds, ahead of the clock); the
 //   SDK's `TimedSpeech` keeps them by time as the speech feed the lip-sync reads. In a test or acceptance build the feed's
 //   counters show on the document's root (`data-figure-speech`).
@@ -28,6 +28,8 @@ export interface LinkControl {
   onCue(listener: (cue: never) => void): () => void;
   setCatalogue(names: Names | undefined): void;
   setBox(box: Box | undefined): void;
+  /** Which cells of its frame the figure is drawn in; only a drawing asked for it (the prop `shape`) says so. */
+  setShape(shape: { readonly columns: number; readonly rows: number; readonly cells: string }): void;
 }
 
 const near = (a: Box | undefined, b: Box | undefined): boolean => {
@@ -39,8 +41,8 @@ const near = (a: Box | undefined, b: Box | undefined): boolean => {
   return JSON.stringify(Object.keys(a.anchors ?? {})) === JSON.stringify(Object.keys(b.anchors ?? {}));
 };
 
-/** The speech feed from MOSS Voice's point, and whether it speaks now. */
-export function useVoiceSpeech(): { feed: TimedSpeech; speaking: boolean } {
+/** The speech feed from MOSS Voice's point, and whether it speaks now. A bot's own figure (`bot`) speaks with that bot's voice alone. */
+export function useVoiceSpeech(bot?: string): { feed: TimedSpeech; speaking: boolean } {
   const api = usePluginApi();
   const feed = useMemo(() => new TimedSpeech(), []);
   const [speaking, setSpeaking] = useState(false);
@@ -52,12 +54,14 @@ export function useVoiceSpeech(): { feed: TimedSpeech; speaking: boolean } {
     feed.reopen();
     const offSpeaking = feed.onSpeaking((now) => { setSpeaking(now); show(feed.stats); });
     const off = api.points.onMessage(SPEECH_POINT, (m) => {
+      const whose = (m.value as { bot?: unknown } | null)?.bot;
+      if (bot !== undefined && whose !== undefined && whose !== bot) return;
       // Keyed by the sender: a `cut` drops only its own levels.
       feed.accept(m.value, m.from);
       show(feed.stats);
     });
     return () => { off(); offSpeaking(); feed.close(); setSpeaking(false); };
-  }, [api, feed]);
+  }, [api, feed, bot]);
   return { feed, speaking };
 }
 
@@ -66,6 +70,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
   const api = usePluginApi();
   const listeners = useRef(new Set<(cue: never) => void>());
   const sentNames = useRef<string | undefined>(undefined);
+  const sentShape = useRef<string | undefined>(undefined);
   const box = useRef<{ want: Box | undefined; sent: Box | undefined; at: number; timer: ReturnType<typeof setTimeout> | undefined }>({ want: undefined, sent: undefined, at: -Infinity, timer: undefined });
   useEffect(() => {
     if (mount === undefined) return;
@@ -75,6 +80,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
       // The avatar plugin asks again what it may have missed (it starts listening after this drawing may have spoken).
       if (v.ask === "report") {
         if (sentNames.current !== undefined) void api.points.send(RENDERER_SPOT, { mount, names: JSON.parse(sentNames.current) as unknown }).catch(() => undefined);
+        sentShape.current = undefined;
         if (box.current.sent !== undefined) void api.points.send(RENDERER_SPOT, { mount, box: box.current.sent }).catch(() => undefined);
         return;
       }
@@ -88,6 +94,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
       if (box.current.timer !== undefined) clearTimeout(box.current.timer);
       box.current = { want: undefined, sent: undefined, at: -Infinity, timer: undefined };
       sentNames.current = undefined;
+      sentShape.current = undefined;
     };
   }, [api, mount]);
   return useMemo<LinkControl>(() => {
@@ -115,6 +122,12 @@ export function useFigureControl(mount: string | undefined): LinkControl {
         send({ names: names ?? null });
       },
       setBox: (b) => { box.current.want = b; flushBox(); },
+      setShape: (shape) => {
+        const text = `${shape.columns} ${shape.cells}`;
+        if (text === sentShape.current) return;
+        sentShape.current = text;
+        send({ shape });
+      },
     };
   }, [api, mount]);
 }

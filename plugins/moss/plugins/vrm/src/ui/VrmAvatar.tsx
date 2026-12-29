@@ -13,6 +13,7 @@
 // body streams in until it passes the cap, then stops.
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { drawnShape } from "@waifucave/moss-plugin-sdk/ui";
 import { LipSync, SpeechRing, frameSource, type SpeechFeed } from "../lipsync/sources";
 import { SHUT, type VisemeWeights } from "../lipsync/visemes";
 import { Blinker } from "../motion/blink";
@@ -73,6 +74,8 @@ export interface VrmAvatarProps {
   /** The app's avatar control (`useAvatarControl()`): the bot plugin's cues in (a mood expression, a look-at point, a
    *  pace), the model's names and the figure's box out. Without it the avatar only lives. */
   control?: FigureControl;
+  /** Asked to say which cells of its frame it draws in (on the person's screen, where the rest lets clicks through). */
+  shape?: boolean;
   /** Draws at most this many frames a second while quiet and while speech plays (the idle budget, OQ 33). */
   maxFps?: { quiet: number; speaking: number; calm?: number; typing?: number };
 }
@@ -82,6 +85,8 @@ type Status = { state: "loading" } | { state: "ready"; meta: VrmMeta } | { state
 /** Frames a second: while the user is about (`quiet`), while they type (`typing`), with no one about for a while (`calm`), while speech plays.
  *  None is under 30: below that the figure's breathing and sway read as a stutter (the owner's try 14g). Calm halves the cost, it doesn't freeze her. */
 export const AVATAR_FPS = { quiet: 60, typing: 30, calm: 30, speaking: 60 } as const;
+/** How often it says its shape, at most. */
+export const SHAPE_MS = 500;
 /** Seconds with no pointer input before the avatar goes calm, and how long a keystroke holds the typing rate. */
 export const CALM_AFTER_MS = 8000;
 export const TYPING_MS = 2500;
@@ -254,6 +259,15 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     if (!s?.loaded) return;
     const { pose, face } = moment(dt, frames.now());
     s.draw(pose, face, dt);
+    reportShape();
+  };
+  const shapeAt = useRef(Number.NEGATIVE_INFINITY);
+  const reportShape = () => {
+    const now = performance.now();
+    if (latest.current.shape !== true || !latest.current.control?.setShape || !canvas.current || !figure.current || now - shapeAt.current < SHAPE_MS) return;
+    shapeAt.current = now;
+    const shape = drawnShape(canvas.current, figure.current);
+    if (shape !== undefined) latest.current.control.setShape(shape);
   };
 
   // The scene lives as long as the component; the model loads again when the file changes.
@@ -327,7 +341,9 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     const el = figure.current;
     const doc = el?.ownerDocument;
     let onScreen = true;
-    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden");
+    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps.)
+    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && doc?.documentElement.hasAttribute("data-moss-paused") !== true);
+    update();
     let observer: IntersectionObserver | undefined;
     if (el && typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver((entries) => {
@@ -337,9 +353,11 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
       observer.observe(el);
     }
     doc?.addEventListener("visibilitychange", update);
+    doc?.addEventListener("moss:visibilitychange", update);
     return () => {
       observer?.disconnect();
       doc?.removeEventListener("visibilitychange", update);
+      doc?.removeEventListener("moss:visibilitychange", update);
     };
   }, []);
 

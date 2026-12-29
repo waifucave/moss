@@ -8,9 +8,9 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { MochiView, type ViewOptions } from "@waifucave/mochi2d";
-import { drawnBounds, frameFor, readCrop, type Box, type Crop, type DrawnRuntime } from "./framing";
+import { bustFor, drawnBounds, eyesBox, frameFor, readCrop, type Box, type Crop, type DrawnRuntime, type EyesRuntime } from "./framing";
 import { parseMotionSync, type MotionSyncSetting } from "@waifucave/mochi2d/headless";
-import { LipSync, SHUT, SpeechRing, frameSource, type SpeechFeed, type VisemeWeights } from "@waifucave/moss-plugin-sdk/ui";
+import { drawnShape, LipSync, SHUT, SpeechRing, frameSource, type SpeechFeed, type VisemeWeights } from "@waifucave/moss-plugin-sdk/ui";
 import { mouthPlan, type MouthPlan } from "../mouth";
 import { urlSource, zipSource, readCapped } from "../sources";
 import { t } from "../strings";
@@ -34,6 +34,8 @@ export const BROWSER_FRAMES: AvatarFrames = {
 /** Frames a second: at rest while the user is about (`quiet`), while they type (`typing`), with no one about for a while (`calm`), while speech plays.
  *  None is under 30: below that the figure's breathing and sway read as a stutter (the owner's try 14g). Calm halves the cost, it doesn't freeze her. */
 export const AVATAR_FPS = { quiet: 60, typing: 30, calm: 30, speaking: 60 } as const;
+/** How often it says its shape, at most. */
+export const SHAPE_MS = 500;
 /** How long after a keystroke she keeps the typing rate (the glance), before settling back to calm. */
 export const TYPING_MS = 2500;
 /** How long with no input in this document before the avatar goes calm. */
@@ -83,7 +85,7 @@ const mochiView: ViewFactory = (canvas, options) => {
   const v = new MochiView(canvas, options);
   const view = v as unknown as Live2dView;
   // What is drawn (the union of the shown drawables at rest, kept per model: a motion's swing never moves the frame) and how it is framed now.
-  let drawn: { model: unknown; box: Box } | undefined;
+  let drawn: { model: unknown; box: Box; eyes?: Box | null } | undefined;
   let framed = "";
   view.frame = (crop) => {
     const m = v.model;
@@ -91,7 +93,7 @@ const mochiView: ViewFactory = (canvas, options) => {
     if (drawn && drawn.model !== m) { drawn = undefined; framed = ""; }
     const el = canvas;
     const px = { width: el.clientWidth, height: el.clientHeight };
-    const key = crop ? `${crop.show}/${crop.headroom}/${px.width}x${px.height}` : "";
+    const key = crop ? `${crop.bust === true ? "bust/" : ""}${crop.show}/${crop.headroom}/${px.width}x${px.height}` : "";
     if (key === framed) return false;
     if (!crop) { v.resetView(); framed = key; return true; }
     // The view's own scale follows the canvas's size; ask it to have caught up before the frame is worked out from it.
@@ -102,7 +104,9 @@ const mochiView: ViewFactory = (canvas, options) => {
       drawn = { model: m, box: b };
     }
     const t = v.viewTransform;
-    const f = frameFor(drawn.box, m.canvas, crop, px, t.zoom > 0 ? t.pixelsPerUnit / t.zoom : 0);
+    const atFit = t.zoom > 0 ? t.pixelsPerUnit / t.zoom : 0;
+    if (crop.bust === true && drawn.eyes === undefined) drawn.eyes = eyesBox(m.runtime as unknown as EyesRuntime);
+    const f = (crop.bust === true && drawn.eyes ? bustFor(drawn.eyes, drawn.box, m.canvas, px, atFit) : null) ?? frameFor(drawn.box, m.canvas, crop, px, atFit);
     if (!f) return false;
     v.setView(f);
     framed = key;
@@ -139,6 +143,8 @@ export interface Live2dAvatarProps {
   /** The avatar plugin's link: its cues in, the model's names and the figure's box
    *  out. Without it the figure only lives (breath, idle, blink, the glance). */
   control?: FigureControl;
+  /** Asked to say which cells of its frame it draws in (on the person's screen, where the rest lets clicks through). */
+  shape?: boolean;
   paused?: boolean;
   reducedMotion?: boolean;
   still?: AvatarStill;
@@ -333,6 +339,14 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     if (!control) return;
     control.setBox(r ? boxFromRect(host, { x: r.left - host.left, y: r.top - host.top, width: r.right - r.left, height: r.bottom - r.top }) : { canvas: { width: Math.round(host.width), height: Math.round(host.height) } });
   };
+  const shapeAt = useRef(Number.NEGATIVE_INFINITY);
+  const reportShape = () => {
+    const now = performance.now();
+    if (latest.current.shape !== true || !latest.current.control?.setShape || !canvas.current || !figure.current || now - shapeAt.current < SHAPE_MS) return;
+    shapeAt.current = now;
+    const shape = drawnShape(canvas.current, figure.current);
+    if (shape !== undefined) latest.current.control.setShape(shape);
+  };
   useEffect(() => {
     if (status.state !== "ready") return;
     reportBox(true);
@@ -406,7 +420,9 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     const el = figure.current;
     const doc = el?.ownerDocument;
     let onScreen = true;
-    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden");
+    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps.)
+    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && doc?.documentElement.hasAttribute("data-moss-paused") !== true);
+    update();
     let observer: IntersectionObserver | undefined;
     if (el && typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver((entries) => {
@@ -416,9 +432,11 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
       observer.observe(el);
     }
     doc?.addEventListener("visibilitychange", update);
+    doc?.addEventListener("moss:visibilitychange", update);
     return () => {
       observer?.disconnect();
       doc?.removeEventListener("visibilitychange", update);
+      doc?.removeEventListener("moss:visibilitychange", update);
     };
   }, []);
 
@@ -439,6 +457,7 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
     reportBox();
     view.current.advance(dt);
     applyFrame();
+    reportShape();
   };
 
   const running = status.state === "ready" && visible && !paused && !still;

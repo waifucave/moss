@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Avatar",
-  "description": "MOSS Code's avatar: one figure beside your sessions and, when you turn it on, on your screen. It follows what your sessions are doing and moves its mouth when MOSS Voice speaks. Figures come from avatar packs.",
+  "description": "Characters for your bots: give a bot one on its look page in MOSS, and it stands on your screen and does what the bot does. In MOSS Code, one figure beside your sessions. Characters come from avatar packs.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -19,6 +19,8 @@
     "activity.read.sessions",
     "activity.read.bots",
     "overlay",
+    "tray",
+    "shell.control",
     "files"
   ],
   "settings": {
@@ -34,6 +36,58 @@
       "description": "The figure also stands on your screen, over other windows, while MOSS runs.",
       "default": false,
       "scope": "device"
+    },
+    "botFigure": {
+      "type": "string",
+      "title": { "en": "Character", "ja": "キャラクター" },
+      "description": { "en": "It does what the bot does, at the top of its chat and on your screen.", "ja": "チャットの上部と画面上で、ボットに合わせて動きます。" },
+      "choices": "figureChoices",
+      "default": "",
+      "scope": "bot",
+      "about": "look"
+    },
+    "botOnScreen": {
+      "type": "boolean",
+      "title": { "en": "On the screen", "ja": "画面上に表示" },
+      "description": { "en": "Wherever you drag it, also with MOSS's windows closed. Right-click it for its size and its chat, or to hide it. Not on Linux with Wayland.", "ja": "ドラッグした場所に表示します。MOSSのウィンドウを閉じても残ります。右クリックでサイズ変更、チャットの表示、非表示ができます。WaylandのLinuxでは使えません。" },
+      "default": true,
+      "scope": "bot",
+      "about": "look"
+    },
+    "botStays": {
+      "type": "boolean",
+      "title": { "en": "Always this bot's", "ja": "常にこのボットを表示" },
+      "description": { "en": "One character stands on the screen at a time: that of the bot last at work or in talk. On, this one stays.", "ja": "画面上のキャラクターは1体で、最後に作業や会話をしたボットのものです。オンにすると、このボットのものを表示し続けます。" },
+      "default": false,
+      "scope": "bot",
+      "about": "look"
+    },
+    "overFullScreen": {
+      "type": "boolean",
+      "title": { "en": "Over full-screen apps", "ja": "フルスクリーンのアプリの上にも表示" },
+      "description": { "en": "The figure on the screen also stands over an app in full screen.", "ja": "フルスクリーンのアプリの上にも、画面上のアバターを表示します。" },
+      "default": false,
+      "scope": "device"
+    },
+    "inPictures": {
+      "type": "boolean",
+      "title": { "en": "In screen pictures and recordings", "ja": "スクリーンショットと画面収録に含める" },
+      "description": { "en": "The figure on the screen also shows in pictures, recordings and shares of your screen.", "ja": "画面上のアバターを、スクリーンショット、画面収録、画面共有にも表示します。" },
+      "default": false,
+      "scope": "device"
+    },
+    "screenUsed": {
+      "type": "boolean",
+      "title": "Something stands on the screen",
+      "default": false,
+      "scope": "device",
+      "hidden": true
+    },
+    "parts": {
+      "type": "string",
+      "title": "Each figure's parts that are off or on",
+      "default": "",
+      "hidden": true
     },
     "followBots": {
       "type": "boolean",
@@ -84,11 +138,17 @@
                 },
                 "framing": {
                   "type": "object"
+                },
+                "shape": {
+                  "type": "boolean"
+                },
+                "bot": {
+                  "type": "string"
                 }
               }
             },
             "title": "Figure renderers",
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`. The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box? }` (`points.send`): what its model answers to and where the figure stands. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`, `shape?`, `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }
@@ -102,13 +162,16 @@
         "component": "FigureOnScreen",
         "when": {
           "setting": {
-            "onScreen": true
+            "screenUsed": true
           }
         },
         "window": {
           "type": "overlay",
           "alwaysOnTop": true,
           "transparent": true,
+          "focus": "never",
+          "moves": true,
+          "with": "apps",
           "placement": {
             "macos": "bottom-right",
             "windows": "bottom-right",
@@ -141,16 +204,28 @@
                 },
                 "framing": {
                   "type": "object"
+                },
+                "shape": {
+                  "type": "boolean"
+                },
+                "bot": {
+                  "type": "string"
                 }
               }
             },
             "title": "Figure renderers",
-            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`. The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box? }` (`points.send`): what its model answers to and where the figure stands. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
+            "doc": "Draws the figure, keyed by its model's format (`vrm`, `live2d`, or a renderer plugin's own, which it declares in `moss.character.formats`). Props: `mount` (this drawing's id), `src` (the model's entry file, as a URL), `format`, `name`, `portrait?`, `framing?`, `shape?`, `bot?` (whose figure it is: its mouth moves with that bot's voice alone). The avatar plugin sends the renderer `{ mount, cue }` as point messages (`points.onMessage(\"moss.character.renderer\")`), and the renderer sends back `{ mount, names?, box?, shape? }` (`points.send`): what its model answers to, where the figure stands and, where the prop `shape` asks for it, which cells of its own frame it draws in (`{ columns, rows, cells }`, at most 128 a side, `1` where something is drawn), twice a second at most: on the screen, clicks pass through everywhere else. Its mouth comes from MOSS Voice's `moss.voice.speech`, which a renderer fills itself.",
             "fills": {
               "ok": "it draws the figure the avatar plugin shows: it is handed the figure's model files and the avatar plugin's cues"
             }
           }
         }
+      },
+      {
+        "spot": "app.tray",
+        "id": "put-away",
+        "title": "Avatar",
+        "toggles": "on-screen"
       },
       {
         "spot": "settings.section",

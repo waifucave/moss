@@ -113,27 +113,28 @@ export function usePoint(point: string): PointEntry[] | undefined {
   return entries;
 }
 
-/** One of this plugin's own settings, read and followed. */
-export function useSetting<T>(key: string): T | undefined {
+/** One of this plugin's own settings, read and followed (a bot's own value, with `bot`). */
+export function useSetting<T>(key: string, bot?: string): T | undefined {
   const api = usePluginApi();
   const [value, setValue] = useState<T | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    const read = () => void api.settings.get<T>(key).then((v) => live && setValue(v), () => undefined);
+    const read = () => void api.settings.get<T>(key, bot === undefined ? undefined : { bot }).then((v) => live && setValue(v), () => undefined);
     // The watch says which key changed; the value is read again. Subscribe first, then read: a change between the first
     // read's answer and the subscription taking effect would be lost for good (the figure stayed on its old pick).
     const stop = api.settings.watch(key, read);
     read();
     return () => { live = false; stop(); };
-  }, [api, key]);
+  }, [api, key, bot]);
   return value;
 }
 
-/** What the figure is now: the choices, the renderers' formats, and the one that shows. */
-export function useFigure(): { choices: FigureChoice[]; formats: FormatDecl[]; shown: FigureChoice | undefined; pick: string; ready: boolean } {
+/** What the figure is now: the choices, the renderers' formats, and the one that shows (`own`: a bot's own pick, before the person's). */
+export function useFigure(own_?: string): { choices: FigureChoice[]; formats: FormatDecl[]; shown: FigureChoice | undefined; pick: string; ready: boolean } {
   const packs = usePoint(PACKS_POINT);
   const formatEntries = usePoint(FORMATS_POINT);
-  const pick = useSetting<string>("figure") ?? "";
+  const general = useSetting<string>("figure") ?? "";
+  const pick = own_ !== undefined && own_ !== "" ? own_ : general;
   const ownRaw = useSetting<string>("ownModels");
   // Made again only when what they come from changes: a new list at every render made everything keyed by them run again.
   const own = useMemo(() => ownModelsOf(ownRaw), [ownRaw]);

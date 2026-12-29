@@ -6,7 +6,7 @@
 //   declared it does (`moss.character.formats`' `capabilities`) and the names its model answers to, and answers the sender
 //   plainly (`{ result }`); one it can play goes on to the renderer.
 // * A renderer (an entry in the UI spot `moss.character.renderer`, named on its OK card) is sent `{ mount, cue }` and
-//   sends back `{ mount, names?, box? }`: what its model has and where the figure stands.
+//   sends back `{ mount, names?, box?, shape? }`: what its model has, where the figure stands and what it covers.
 // * Everything that crosses is read through the `clean*` functions here: a value that isn't one of these shapes is
 //   dropped, never passed on, and every list and string is capped.
 
@@ -151,6 +151,31 @@ export function cleanFigureBox(raw: unknown): FigureBox | undefined {
   const anchors: Partial<Record<FigureAnchorName, FigurePoint>> = {};
   if (a !== undefined && a !== null && typeof a === "object") for (const k of FIGURE_ANCHORS) { const p = cleanPoint(a[k]); if (p !== undefined) anchors[k] = p; }
   return { canvas, ...(figure !== undefined ? { figure } : {}), ...(Object.keys(anchors).length > 0 ? { anchors } : {}), ...(b.estimated === true ? { estimated: true } : {}) };
+}
+
+/** Which cells of its frame a figure is drawn in, row by row from the top left (`1`: something is there). */
+export interface FigureShape { readonly columns: number; readonly rows: number; readonly cells: string }
+export const SHAPE_SIDE_MAX = 128;
+
+/** A shape as it may cross, or undefined. */
+export function cleanFigureShape(raw: unknown): FigureShape | undefined {
+  const s = raw as Record<string, unknown> | null | undefined;
+  if (s === null || s === undefined || typeof s !== "object") return undefined;
+  const side = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= SHAPE_SIDE_MAX;
+  return side(s.columns) && side(s.rows) && typeof s.cells === "string" && s.cells.length === s.columns * s.rows && /^[01]+$/.test(s.cells) ? { columns: s.columns, rows: s.rows, cells: s.cells } : undefined;
+}
+
+/** The shape of a figure whose renderer says none: the rect it stands in. */
+export function shapeOfBox(box: FigureBox): FigureShape | undefined {
+  const f = box.figure;
+  if (f === undefined) return undefined;
+  const side = 32, at = (i: number, of: number) => ((i + 0.5) / side) * of;
+  let cells = "";
+  for (let r = 0; r < side; r++) for (let c = 0; c < side; c++) {
+    const x = at(c, box.canvas.width), y = at(r, box.canvas.height);
+    cells += x >= f.x && x < f.x + f.width && y >= f.y && y < f.y + f.height ? "1" : "0";
+  }
+  return { columns: side, rows: side, cells };
 }
 
 /** The capabilities as a declaration lists them: only the known ones, each once. */

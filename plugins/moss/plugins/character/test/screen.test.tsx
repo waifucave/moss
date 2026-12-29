@@ -1,0 +1,207 @@
+// The figure on the screen: whose it is, what it asks of its window, its menu, and when the window is there at all.
+import { type TestEntry as UiEntry, bridgeCalls, catalogSpot, fakeApi, fakeApprovals, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import type { PointEntry } from "@waifucave/moss-plugin-sdk";
+import type * as React from "react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { BotFigure, FigureOnScreen } from "../client";
+import { partsOf, SCREEN_SIZE, SCREEN_WIDEST, whoStands, windowSize } from "../client/screen";
+import { shapeOfBox, cleanFigureShape } from "../client/figure-cues";
+import type { ActivityView } from "../client/mood";
+import { screenUsed, ui } from "../server/index";
+
+afterEach(cleanup);
+
+const RENDERER = "moss.character.renderer";
+const bot = (id: string, state: ActivityView["state"], since: number): ActivityView => ({ subject: { kind: "bots", id }, state, since, name: id === "juniper" ? "Juniper" : "Kite" });
+const FOX = "pack:acme#fox", OWL = "pack:acme#owl";
+
+async function mount(o: { bots?: Record<string, Record<string, unknown>>; settings?: Record<string, unknown>; activity: ActivityView[]; pick?: string | null; part?: React.ReactElement }) {
+  const watchers: ((a: ActivityView) => void)[] = [];
+  const settingListeners = new Set<(key: string) => void>();
+  const own = new Map(Object.entries(o.bots ?? {}).map(([k, v]) => [k, { ...v }]));
+  const general = new Map(Object.entries(o.settings ?? {}));
+  const packs: PointEntry[] = ["fox", "owl"].map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm" } }));
+  const formats: PointEntry[] = [{ pluginId: "moss/vrm", entryId: "vrm", value: { id: "vrm", format: "vrm", name: "vrm", capabilities: ["expressions", "outfits"] } }];
+  const api = fakeApi({ pluginId: "moss/character", points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
+  const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "", botOnScreen: true, botStays: false, overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
+  (api as unknown as { settings: unknown }).settings = {
+    get: async (key: string, at?: { bot?: string }) => (at?.bot !== undefined ? own.get(at.bot)?.[key] : general.get(key)) ?? defaults[key],
+    set: async (key: string, value: unknown, at?: { bot?: string }) => { if (at?.bot !== undefined) own.set(at.bot, { ...own.get(at.bot), [key]: value }); else general.set(key, value); for (const l of [...settingListeners]) l(key); },
+    watch: (key: string | null, l: (k: string) => void) => { const f = (k: string) => { if (key === null || key === k) l(k); }; settingListeners.add(f); return () => settingListeners.delete(f); },
+  };
+  const Draw = ({ props }: { props: unknown }) => <div data-draw={JSON.stringify(props)} />;
+  const runtime = runtimeWith({
+    api: () => api, core: () => fakeCore({}), approvals: fakeApprovals(), entries: [{ pluginId: "moss/vrm", id: "vrm", spot: RENDERER, key: "vrm", component: "Draw" } as UiEntry],
+    spot: ((name: string) => (name === RENDERER ? { name, shape: "keyed", props: {}, declaredBy: "moss/character" } : catalogSpot(name))) as never,
+    component: (_p, name) => (name === "Draw" ? Draw as never : undefined), menu: () => o.pick ?? null,
+  });
+  render(<TestLayer runtime={runtime}>{o.part ?? <FigureOnScreen />}</TestLayer>);
+  await act(() => settle(12));
+  const drawn = () => { const el = document.querySelector("[data-draw]"); return el === null ? undefined : JSON.parse(el.getAttribute("data-draw")!) as { mount: string; src: string; bot?: string; shape?: boolean }; };
+  const asked = () => bridgeCalls("surface").map((c) => c.args[0] as Record<string, unknown>);
+  const last = (key: string) => asked().filter((r) => key in r).at(-1)?.[key];
+  const say = (value: Record<string, unknown>) => act(async () => { api.deliver(RENDERER, "moss/vrm", { mount: drawn()!.mount, ...value }); await settle(6); });
+  return { api, own, general, drawn, asked, last, say, set: (key: string, value: unknown, bot_?: string) => act(async () => { await (api.settings as unknown as { set(k: string, v: unknown, at?: object): Promise<void> }).set(key, value, bot_ === undefined ? undefined : { bot: bot_ }); await settle(8); }), activity: (a: ActivityView) => act(async () => { for (const w of watchers) w(a); await settle(6); }) };
+}
+
+describe("whose character stands on the screen", () => {
+  const bots = [{ id: "juniper", figure: FOX, stays: false }, { id: "kite", figure: OWL, stays: false }];
+  test("the bot last at work or in talk; one that only falls asleep takes nobody's place", () => {
+    expect(whoStands(bots, [bot("juniper", "done", 5), bot("kite", "listening", 9)], undefined)?.id).toBe("kite");
+    expect(whoStands(bots, [bot("juniper", "asleep", 20), bot("kite", "done", 9)], "kite")?.id).toBe("kite");
+    expect(whoStands(bots, [bot("juniper", "asleep", 20), bot("kite", "idle", 9)], "kite")?.id).toBe("kite");
+    expect(whoStands([], [bot("kite", "done", 9)], "kite")).toBeUndefined();
+  });
+  test("the one that always stays, whoever works", () => {
+    expect(whoStands([{ ...bots[0]!, stays: true }, bots[1]!], [bot("juniper", "asleep", 1), bot("kite", "working", 9)], "kite")?.id).toBe("juniper");
+  });
+
+  test("a bot with a character: its own figure, moved by that bot alone, and shown", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: OWL } }, activity: [bot("juniper", "idle", 1), bot("kite", "working", 9)] });
+    expect(m.drawn()).toMatchObject({ src: "/_t/owl.vrm", bot: "juniper", shape: true });
+    expect(m.last("visible")).toBe(true);
+    await m.say({ names: { expressions: ["thinking", "focused"], motions: [], outfits: [] } });
+    await m.activity(bot("juniper", "thinking", 10));
+    const cues = m.api.sent.filter((s) => s.point === RENDERER).map((s) => (s.value as { cue?: { name?: string } }).cue?.name).filter((n) => n !== undefined);
+    expect(cues).toEqual(["thinking"]);
+  });
+
+  test("no bot has one, or its place on the screen is off: nothing is shown", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: FOX, botOnScreen: false } }, activity: [bot("juniper", "idle", 1)] });
+    expect(m.drawn()).toBeUndefined();
+    expect(m.last("visible")).toBe(false);
+    await m.set("botOnScreen", true, "juniper");
+    expect(m.last("visible")).toBe(true);
+    expect(m.last("away")).toBe(false);
+  });
+
+  test("a character whose plugin is gone shows none, not another's", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: "pack:gone#x" } }, activity: [bot("juniper", "idle", 1)] });
+    expect(m.drawn()).toBeUndefined();
+  });
+
+  test("the person's own figure of Settings, with no bot's there", async () => {
+    const m = await mount({ settings: { onScreen: true }, activity: [bot("juniper", "idle", 1)] });
+    expect(m.drawn()).toMatchObject({ src: "/_t/fox.vrm" });
+    expect(m.drawn()!.bot).toBeUndefined();
+  });
+});
+
+describe("its window", () => {
+  test("takes no click until the figure's shape is known, then only in that shape", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
+    expect(m.last("mask")).toEqual({ columns: 1, rows: 1, cells: "0" });
+    await m.say({ shape: { columns: 2, rows: 2, cells: "0110" } });
+    expect(m.last("mask")).toEqual({ columns: 2, rows: 2, cells: "0110" });
+    await m.say({ shape: { columns: 2, rows: 2, cells: "01" } });
+    expect(m.last("mask")).toEqual({ columns: 2, rows: 2, cells: "0110" });
+  });
+  test("a renderer that says no shape: the rect its figure stands in", () => {
+    const s = shapeOfBox({ canvas: { width: 100, height: 100 }, figure: { x: 50, y: 0, width: 50, height: 100 } })!;
+    expect(cleanFigureShape(s)).toEqual(s);
+    expect([s.cells[0], s.cells[31]]).toEqual(["0", "1"]);
+  });
+  test("is as large as the figure's own proportions ask, within its widest", () => {
+    expect(windowSize(undefined)).toEqual({ ...SCREEN_SIZE });
+    const slim = windowSize({ canvas: { width: 260, height: 340 }, figure: { x: 0, y: 0, width: 100, height: 300 } });
+    expect(slim.height).toBe(SCREEN_SIZE.height);
+    expect(slim.width).toBeLessThan(140);
+    const wide = windowSize({ canvas: { width: 260, height: 340 }, figure: { x: 0, y: 0, width: 260, height: 130 } });
+    expect(wide.width).toBe(SCREEN_WIDEST);
+    expect(wide.width / wide.height).toBeCloseTo(1.96, 1);
+  });
+  test("a press of the main button on the figure moves it; the other opens its menu", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
+    const hold = document.querySelector(".cl-figure-screen__hold")!;
+    fireEvent.pointerDown(hold, { button: 2, isPrimary: true });
+    expect(m.last("move")).toBeUndefined();
+    fireEvent.pointerDown(hold, { button: 0, isPrimary: true });
+    expect(m.last("move")).toBe(true);
+  });
+  test("full screens and pictures of the screen: off until the person turns them on", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
+    expect([m.last("overFullScreen"), m.last("inPictures")]).toEqual([false, false]);
+    await m.set("overFullScreen", true);
+    expect(m.last("overFullScreen")).toBe(true);
+  });
+});
+
+describe("its menu", () => {
+  const open = async () => {
+    await act(async () => { fireEvent.contextMenu(document.querySelector(".cl-figure-screen__hold")!); await settle(6); });
+    return bridgeCalls("menu").at(-1)!.args[0] as { id?: string; label?: string; opens?: unknown; submenu?: { id: string; checked: boolean }[] }[];
+  };
+  const one = { bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] };
+  test("the bot's chat, its size, away until called back, and off the screen", async () => {
+    await mount(one);
+    const items = await open();
+    expect(items.map((i) => i.label).filter((l) => l !== undefined)).toEqual(["Open Juniper's chat", "Size", "Hide until I call it back", "Take it off the screen", "Call it back from MOSS's menu bar or tray icon"]);
+    expect(items[0]!.opens).toEqual({ kind: "bot", bot: "juniper" });
+    expect(items.find((i) => i.label === "Size")!.submenu!.filter((s) => s.checked).map((s) => s.id)).toEqual(["size:1"]);
+  });
+  test("a size, and hiding it, go to its window", async () => {
+    let m = await mount({ ...one, pick: "size:1.5" });
+    await open();
+    expect(m.last("zoom")).toBe(1.5);
+    cleanup();
+    m = await mount({ ...one, pick: "hide" });
+    await open();
+    expect(m.last("away")).toBe(true);
+  });
+  test("off the screen is the bot's own setting; its character stays its own", async () => {
+    const m = await mount({ ...one, pick: "off" });
+    await open();
+    await act(() => settle(8));
+    expect(m.own.get("juniper")).toEqual({ botFigure: FOX, botOnScreen: false });
+    expect(m.last("visible")).toBe(false);
+  });
+  test("a part switched there is kept for that figure, and put back when its model loads again", async () => {
+    const m = await mount({ ...one, pick: "part:hat" });
+    await m.say({ names: { expressions: [], motions: [], outfits: [{ name: "hat", on: true }] } });
+    await open();
+    expect(partsOf(m.general.get("parts"), FOX)).toEqual({ hat: false });
+    cleanup();
+    const again = await mount({ ...one, settings: { parts: JSON.stringify({ [FOX]: { hat: false } }) } });
+    await again.say({ names: { expressions: [], motions: [], outfits: [{ name: "hat", on: true }] } });
+    expect(again.api.sent.map((s) => (s.value as { cue?: unknown }).cue)).toContainEqual({ type: "outfit", part: "hat", on: false });
+    expect(partsOf("no", FOX)).toEqual({});
+  });
+});
+
+describe("at the top of its bot's chat", () => {
+  test("the bot's own, moved by that bot, small in pictures a second; it says when it stands and when it is taken away", async () => {
+    const said: boolean[] = [];
+    const m = await mount({ bots: { juniper: { botFigure: OWL } }, activity: [bot("juniper", "idle", 1), bot("kite", "working", 9)], part: <BotFigure bot="juniper" stands={(now) => said.push(now)} /> });
+    expect(m.drawn()).toMatchObject({ src: "/_t/owl.vrm", bot: "juniper", maxFps: { calm: 15 } });
+    expect(said).toEqual([]);
+    await m.say({ names: { expressions: ["thinking", "focused"], motions: [], outfits: [] } });
+    expect(said).toEqual([true]);
+    await m.activity(bot("juniper", "thinking", 10));
+    expect(m.api.sent.filter((s) => s.point === RENDERER).map((s) => (s.value as { cue?: { name?: string } }).cue?.name).filter((n) => n !== undefined)).toEqual(["thinking"]);
+    await m.set("botFigure", "", "juniper");
+    expect([said, m.drawn()]).toEqual([[true, false], undefined]);
+  });
+  test("a character whose plugin is gone never stands", async () => {
+    const said: boolean[] = [];
+    await mount({ bots: { juniper: { botFigure: "pack:gone#x" } }, activity: [], part: <BotFigure bot="juniper" stands={(now) => said.push(now)} /> });
+    expect(said).toEqual([]);
+  });
+});
+
+describe("when its window is there at all", () => {
+  const api = (general: Record<string, unknown>, bots: Record<string, Record<string, unknown>>) => ({
+    settings: { get: async (k: string, at?: { bot?: string }) => (at?.bot !== undefined ? bots[at.bot]?.[k] : general[k]) },
+    activity: { list: async () => Object.keys(bots).map((id) => bot(id, "idle", 1)) },
+  }) as never;
+  test("only while the person's figure or a bot's may stand on the screen", async () => {
+    expect(await screenUsed(api({}, { juniper: {}, kite: { botFigure: "" } }))).toBe(false);
+    expect(await screenUsed(api({ onScreen: true }, {}))).toBe(true);
+    expect(await screenUsed(api({}, { juniper: {}, kite: { botFigure: FOX } }))).toBe(true);
+    expect(await screenUsed(api({}, { kite: { botFigure: FOX, botOnScreen: false } }))).toBe(false);
+  });
+  test("a bot's choices: none, each pack's figure, the person's own models", async () => {
+    const ctx = { api: { points: { entries: async () => [{ pluginId: "acme", entryId: "fox", value: { name: { en: "Fox" }, file: "fox.vrm", license: "By Ada, CC BY" } }] }, settings: { get: async () => JSON.stringify([{ name: "Hero", format: "live2d", file: "own/h.model3.json" }]) } } };
+    expect(await ui.figureChoices({ bot: "juniper" }, ctx as never)).toEqual([{ value: "", title: "None" }, { value: FOX, title: "Fox", help: "By Ada, CC BY" }, { value: "own:live2d:own/h.model3.json", title: "Hero" }]);
+  });
+});

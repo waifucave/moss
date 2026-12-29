@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { drawnBounds, frameFor, readCrop, type DrawnRuntime } from "../src/ui/framing";
+import { BUST_HEIGHT, bustFor, drawnBounds, eyesBox, frameFor, readCrop, type DrawnRuntime, type EyesRuntime } from "../src/ui/framing";
 
 const rt = (boxes: Record<string, { minX: number; minY: number; maxX: number; maxY: number }>, visible: number[], opacity: number[]): DrawnRuntime => ({
   model: { meshes: { ids: Object.keys(boxes) } },
   instance: { drawableVisible: visible, drawableOpacity: opacity },
   drawableBounds: (id) => boxes[id] ?? null,
 });
+
+const style = (o: Record<string, string>) => ({ getPropertyValue: (n: string) => o[n] ?? "" });
 
 describe("what is drawn, not the canvas", () => {
   test("the drawn bounds are the union of the shown drawables; a hidden or clear one adds nothing", () => {
@@ -18,7 +20,6 @@ describe("what is drawn, not the canvas", () => {
   });
 
   test("a crop is read from the stage's CSS: waist with headroom, a plain bust without any, nothing out of range", () => {
-    const style = (o: Record<string, string>) => ({ getPropertyValue: (n: string) => o[n] ?? "" });
     expect(readCrop(style({ "--moss-avatar-crop": "0.56", "--moss-avatar-headroom": "0.12" }))).toEqual({ show: 0.56, headroom: 0.12 });
     expect(readCrop(style({ "--moss-avatar-crop": "0.56" }))).toEqual({ show: 0.56, headroom: 0.03 });
     expect(readCrop(style({ "--moss-avatar-crop": "0.56", "--moss-avatar-headroom": "0.9" }))).toEqual({ show: 0.56, headroom: 0.03 });
@@ -61,5 +62,42 @@ describe("the framing fixtures", () => {
     expect(placeholderMocData("tall").canvas).toMatchObject({ width: 2400, height: 3400 });
     expect(placeholderMocData("tall").artMeshes.ids).toContain("ArtMeshSkirt");
     expect(placeholderMocData("bust").canvas).toMatchObject({ width: 1024, height: 1024 });
+  });
+});
+
+describe("head and shoulders", () => {
+  /** Two eyes of one moving point each, and hair that no eye moves. */
+  const model = (ids: string[]): EyesRuntime & { sets: number } => {
+    const values = ids.map(() => 0.8);
+    const vertices = [Float32Array.from([-0.1, 0.5]), Float32Array.from([0.1, 0.5]), Float32Array.from([-2, 0, 2, 1])];
+    const it = {
+      sets: 0,
+      instance: {
+        parameterValues: values, drawableVertices: vertices, parameterIndex: (id: string) => ids.indexOf(id), setParameter: (i: number, v: number) => { values[i] = v; },
+        evaluate: () => { it.sets++; ids.forEach((_, i) => { vertices[i]![1] = 0.4 + 0.1 * values[i]!; }); },
+      },
+    };
+    return it;
+  };
+  test("where the eyes are is what moves when they shut, and the model is left as it was", () => {
+    const m = model(["ParamEyeLOpen", "ParamEyeROpen"]);
+    const b = eyesBox(m)!;
+    expect([b.minX, b.maxX, b.minY, b.maxY].map((n) => Math.round(n * 100) / 100)).toEqual([-0.1, 0.1, 0.5, 0.5]);
+    expect([...(m.instance.parameterValues as number[])]).toEqual([0.8, 0.8]);
+    expect(eyesBox(model([]))).toBeNull();
+  });
+  test("the head fills the box by the eyes, however wide the hair is", () => {
+    const eyes = { minX: -0.1, maxX: 0.1, minY: 0.45, maxY: 0.55 }, canvas = { left: -1, right: 1, bottom: -1, top: 1 };
+    const f = bustFor(eyes, { minX: -2, maxX: 2, minY: -3, maxY: 5 }, canvas, { width: 112, height: 68 }, 10)!;
+    expect(f.zoom * 10 * 0.2 * BUST_HEIGHT).toBeCloseTo(68, 6);
+    expect(f.x).toBeCloseTo(0, 6);
+    // Its top is over the eyes, and never far above what is drawn.
+    expect(f.y + (0.2 * BUST_HEIGHT) / 2).toBeCloseTo(0.83, 6);
+    expect(bustFor(eyes, { minX: -2, maxX: 2, minY: -3, maxY: 0.6 }, canvas, { width: 112, height: 68 }, 10)!.y + (0.2 * BUST_HEIGHT) / 2).toBeCloseTo(0.61, 6);
+  });
+  test("a theme's bust asks for it, and a crop of its own goes before it", () => {
+    expect(readCrop(style({ "--moss-avatar-framing": "bust" }))).toEqual({ show: 0.5, headroom: 0.02, bust: true });
+    expect(readCrop(style({ "--moss-avatar-framing": "bust", "--moss-avatar-crop": "0.56" }))).toEqual({ show: 0.56, headroom: 0.03 });
+    expect(readCrop(style({ "--moss-avatar-framing": "full" }))).toBeUndefined();
   });
 });
