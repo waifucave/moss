@@ -61,7 +61,6 @@ export function CreativePanel({ aside, save, app, documentId, usedLast, session,
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it.
   return (
     <div className="creative" data-creative-panel={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      <EditorLanguageNote started={ed.canvas?.lang} className="creative__held" quiet="creative__quiet" />
       {!started ? <DownloadCard app={app} view={view} ctl={ctl} /> : null}
       {view.sheet !== undefined ? (
         <div className="creative__sheet" role="dialog" aria-label={editorText("moss.kit.editor.saveAs")} data-creative-sheet="">
@@ -72,6 +71,7 @@ export function CreativePanel({ aside, save, app, documentId, usedLast, session,
       ) : null}
       {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">{editorText("moss.kit.editor.starting", { app: app.title })} {app.id === "vectorcraft" ? editorText("moss.kit.editor.first") : ""}</p> : null}
       {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="creative__held" quiet="creative__quiet" />
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <CreativeToolbar app={app} view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />

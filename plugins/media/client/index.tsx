@@ -53,7 +53,6 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      <EditorLanguageNote started={ed.canvas?.lang} className="media__held" quiet="media__quiet" />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>
@@ -78,6 +77,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
       ) : null}
       {view.editor === "loading" ? <p className="media__line" data-media-starting="">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
       {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="media__held" quiet="media__quiet" />
       <div className="media__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
