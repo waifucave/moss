@@ -100,3 +100,17 @@ describe("moss code on the v1 cli path", () => {
     expect([probes, tokens, sent]).toEqual([1, 1, ["cli:moss-task:a", "cli:moss-task:b", "cli:moss-task:c"]]);
   });
 });
+
+test("moss code names the agents there are, when none or an unknown one is given", async () => {
+  const err: string[] = [];
+  const call = async (method: string) => {
+    if (method === "agent.backends") return { backends: [{ id: "moss-code", userStartable: true }, { id: "inner", userStartable: false }] };
+    throw new Error("no agent backend named kodex");
+  };
+  const deps = { call, log() {}, error: (l: string) => { err.push(l); }, cwd: "/Users/me", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" } };
+  expect(await runCodeCommand([], deps)).toBe(1);
+  expect(await runCodeCommand(["--backend", "kodex"], deps)).toBe(1);
+  expect(err[0]).toContain("name the agent with --backend, like moss-code");
+  expect(err[0]).not.toContain("moss agents backends");
+  expect(err[1]).toBe("moss code: no agent backend named kodex. Choose one of moss-code");
+});

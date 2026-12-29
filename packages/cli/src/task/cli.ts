@@ -8,6 +8,7 @@
 // Every verb takes --json (one JSON object on stdout). Exit codes: 0 done (start: started), 1 failed, refused or
 // cancelled, 2 timed out (wait) or not finished yet (result).
 import { TASK_LEVELS, TERMINAL_STATES, TaskError, parseTaskId, cancelTask, editTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
+import { choices } from "../code-cli";
 
 export const TASK_USAGE = `usage:
   moss task start --bot <name|id> [--file <path in the folder tree>]... "<text>"
@@ -185,13 +186,8 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (verb === "start" && one("--agent") && /no agent backend named|not an agent a person opens/.test(message)) {
-      try {
-        const { backends } = await deps.call("agent.backends", {}) as { backends: { id: string; userStartable: boolean }[] };
-        const names = backends.filter(b => b.userStartable).map(b => b.id);
-        if (names.length) return fail(message + ". Choose one of " + names.join(", "), "unknown_agent");
-      } catch { /* Keep the original refusal if discovery is unavailable. */ }
-    }
+    const named = verb === "start" && one("--agent") ? await choices(message, deps.call) : "";
+    if (named !== "") return fail(message + named, "unknown_agent");
     return fail(message, err instanceof TaskError ? err.code : typeof (err as { code?: unknown }).code === "string" ? (err as { code: string }).code : "error");
   }
 }
