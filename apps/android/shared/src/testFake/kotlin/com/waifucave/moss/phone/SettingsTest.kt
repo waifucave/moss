@@ -8,8 +8,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -318,4 +320,35 @@ class SettingsUiTest {
         compose.onNodeWithContentDescription("About MOSS").performClick()
         compose.onNodeWithText("Version").assertIsDisplayed()
     }
+}
+
+/** The list of a setting that isn't all there is, with something typed: what was typed can be taken. */
+@RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class SettingsTypedChoiceUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun typed(name: String, dark: Boolean, font: Float = 1f) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val client = FakeEngineClient().apply { openLists += "models" }
+        val model = SettingsModel(client, "1", PhoneApp.moss)
+        compose.setContent { Themed(dark, font) { MossTheme(dark = dark) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } } }
+        compose.waitForIdle()
+        val entry = model.entry("keys.defaultModel")!!
+        compose.onNodeWithTag("settings-tab-${model.tabs.first { t -> t.entries.any { it.id == entry.id } }.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-choices-${entry.id}").performScrollTo().performClick()
+        compose.waitUntil(10_000) { model.choices(entry).isNotEmpty() }
+        compose.onNodeWithText("Search").performTextInput("gpt")
+        compose.waitForIdle()
+        val own = compose.onNodeWithTag("settings-choice-typed").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings-choice-typed-$name.png")
+        own.performClick()
+        compose.waitUntil(10_000) { model.entry(entry.id)?.value == SettingValue.Text("gpt") }
+        assertEquals(SettingValue.Text("gpt"), client.settingsSetCalls.last().value)
+    }
+
+    @Test fun light() = typed("light", dark = false)
+    @Test fun dark() = typed("dark", dark = true)
+    @Test fun largest() = typed("largest", dark = false, font = 2f)
 }
