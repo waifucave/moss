@@ -75,6 +75,7 @@ describe("words said in sessions", () => {
     const ids = async (q: string) => (await s.search(q, 5)).hits.map((h) => h.session);
     expect(await ids('"harbour map"')).toEqual(["a", "b"]);
     expect(await ids("“harbour map” drawn")).toEqual(["b"]);
+    expect(await ids("「harbour map」drawn")).toEqual(["b"]);
     // As it is typed: the closing one isn't there yet.
     expect(await ids('"harbour m')).toEqual(["a", "b"]);
     expect(await ids("harbour map")).toEqual(["a", "b", "c"]);
@@ -188,6 +189,7 @@ describe("words said in sessions", () => {
       expect([word, text.includes(word)]).toEqual([word, true]);
       expect(text.indexOf(word)).toBeLessThan(100);
     }
+    expect(snippetOf(`${"ｶﾞ".repeat(80)}灯台`, ["灯台"])).toBe("灯台");
   });
 
   test("1,000 sessions, long ones among them: the engine's own work goes on while they are read and searched", async () => {
