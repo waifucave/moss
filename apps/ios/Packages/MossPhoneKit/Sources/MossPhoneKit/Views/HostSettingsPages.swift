@@ -531,7 +531,7 @@ struct PrivateFilesTab: View {
     @Bindable var model: SettingsModel
     @State private var draft = ""
     private var host: HostSettingsModel { model.host }
-    private func add() { let typed = draft; Task { if await host.addPrivate(typed) { draft = "" } } }
+    private func add() { let typed = draft; Task { if await host.addPrivate(typed), draft == typed { draft = "" } } }
     var body: some View {
         Section {
             if host.rules.isEmpty { Text("No private files yet.").foregroundStyle(Theme.subtle) }

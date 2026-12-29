@@ -222,9 +222,7 @@ public final class HostSettingsModel {
     public func addPrivate(_ place: String) async -> Bool {
         let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return false }
-        let done = await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
-        if !done { notes["reads.add"] = "Type a folder or file, like ~/Private." }
-        return done
+        return await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
     }
     public func removePrivate(_ rule: ReadRule) async {
         await change("reads:" + rule.rule, "Private files") { rules = try await client.host(.allowRead(rule.rule)); return .applied }
