@@ -14,7 +14,8 @@
 //
 // All but /v1/vapid take the device's waifucave account token; DELETE /v1/account takes only the account service's erase
 // token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes. DELETE /v1/devices/:id also takes the
-// account service's revoke token for that device: it tells this service itself when the person removes one.
+// account service's revoke token for that device: it tells this service itself when the person removes one on the account's list, whose id is
+// then refused from there on. No phone is on that list: a computer's own call removes it, for 24 h 10 min.
 
 import { bearerToken } from "../../shared/account-token";
 import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
@@ -158,7 +159,7 @@ async function toldOfRevoke(token: string, env: Env, id: string): Promise<Respon
   const identity = await verifyRevokeTokenFrom(token, env, env.PUSH_AUDIENCE, id);
   if (!identity) return null;
   const stub = await accountObject(env, identity.account);
-  const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))), device: identity.device }, id);
+  const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))) }, id);
   return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
 }
 
