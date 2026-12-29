@@ -524,7 +524,7 @@ export class AcpAgentSession implements AgentSession {
       const q = this.#quirks.sessions;
       const honestResume = !opts.importHistory && q.resume.supported && !q.resume.replays && caps.resume;
       const load = q.load.supported && caps.loadSession;
-      if (!honestResume && !load) throw new ContractError("refused", "this agent can't reattach to a session");
+      if (!honestResume && !load) throw new ContractError("refused", "this agent can't reattach to a session", { reopens: false });
       this.#agentSessionId = opts.reattach.agentSessionId;
       this.reattachedWith = honestResume ? "resume" : "load";
       this.#import = opts.importHistory;

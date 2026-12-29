@@ -2,6 +2,7 @@
 // message goes on with what was said here, however the agent words its refusal. A model it doesn't take is no such thing.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { waitFor } from "./world";
+import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MEMORY_GONE, NOT_OPENED_AGAIN } from "../heard";
 import { oddWorld, type OddWorld } from "./odd-agent";
 
@@ -38,4 +39,38 @@ on["session/set_config_option"] = () => { if (first("taken")) return { configOpt
   for (const [n, text] of [[2, "two"], [3, "three"]] as const) { await o.send(text); await o.ended(n); }
   expect(o.asked("session/new")).toHaveLength(1);
   expect(o.told()).not.toContain(NOT_OPENED_AGAIN);
+});
+
+const CANT = { load: { supported: false, replays: false }, resume: { supported: false, replays: false } };
+for (const [what, body, odd_] of [
+  ["its plugin says so", "", { sessions: { ...WELL_BEHAVED_QUIRKS.sessions, ...CANT } }],
+  ["its installed version says so", `on.initialize = () => ({ protocolVersion: 1, agentCapabilities: {} });`, {}],
+] as const) {
+  test(`an agent that opens no session again (${what}): the next message goes on from the conversation at once`, async () => {
+    const o = (odd = await oddWorld(`${ENDS} ${body}`, { odd: odd_ }));
+    await again(o);
+    await o.send("two");
+    await o.ended(2);
+    expect(o.ends()[1]).toMatchObject({ reason: "end_turn", text: "the first answer" });
+    expect(o.told()).toEqual([MEMORY_GONE]);
+    const read = JSON.stringify(o.asked("session/prompt").at(-1));
+    for (const part of ["User: one", "You: the first answer", "two"]) expect(read).toContain(part);
+    await o.send("three");
+    await o.ended(3);
+    expect(JSON.stringify(o.asked("session/prompt").at(-1))).not.toContain("User: one");
+  });
+}
+
+test("a level only its start can say, on an agent that opens no session again: the next message is answered at the new level", async () => {
+  const o = (odd = await oddWorld(`note({ level: process.env.ODD_LEVEL ?? "none" });`, {
+    level: "ask", odd: { sessions: { ...WELL_BEHAVED_QUIRKS.sessions, ...CANT } }, backend: { levelModes: { start: { automatic: { env: { ODD_LEVEL: "all" } } } } },
+  }));
+  await o.send("one");
+  await o.ended(1);
+  await o.world.manager.setLevel(o.id, "automatic");
+  await o.send("two");
+  await o.ended(2);
+  expect(o.ends()[1]).toMatchObject({ reason: "end_turn", text: "done" });
+  expect(o.told()).toEqual([MEMORY_GONE]);
+  expect(o.noted("level").at(-1)).toBe("all");
 });
