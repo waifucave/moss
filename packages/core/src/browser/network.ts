@@ -261,7 +261,20 @@ function reply(socket: Socket, code: number): void {
 }
 
 const MAX_FAILURES = 100;
-const failureKey = (host: string, port: number): string => `${host.replace(/^\[|\]$/g, "").toLowerCase()}:${port}`;
+/** A host and port as one word, an IPv6 address in one spelling: Chromium asks for it in another than a page's address has it. */
+const failureKey = (host: string, port: number): string => {
+  const plain = host.replace(/^\[|\]$/g, "").toLowerCase();
+  return `${(isIP(plain) === 6 ? v6Groups(plain)?.map((g) => g.toString(16)).join(":") : undefined) ?? plain}:${port}`;
+};
+/** The host and port an address goes to, as the filter names it; undefined for what is no address. */
+export function placeOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return failureKey(u.hostname, Number(u.port) || (u.protocol === "https:" || u.protocol === "wss:" ? 443 : 80));
+  } catch {
+    return undefined;
+  }
+}
 /** A connection's error in Chromium's words. No route at all, or a proxy that can't be used, is the proxy setting's. */
 function failureWord(code: string | undefined): string {
   switch (code) {
@@ -295,9 +308,10 @@ export class NetworkFilter {
   private round = 0;
   /** The connections still being made on the routes of now: told at once when those change, however long the old way would have taken. */
   private readonly making = new Set<() => void>();
-  /** The open connections whose way the proxy setting decides (those to public addresses), and those of them made on the routes of before. */
-  private readonly routed = new Set<Socket>();
-  private readonly old = new Set<Socket>();
+  /** The open connections whose way the proxy setting decides (those to public addresses), and those of them made on the routes of before; each with the
+   *  place it goes to (`placeOf`). */
+  private readonly routed = new Map<Socket, string>();
+  private readonly old = new Map<Socket, string>();
   /** The bots let on the local network, each with listeners of its own: one switched off ends what it holds there, and no other's. */
   private readonly lan = new Map<string, Reach & { on: boolean }>();
   private closed = false;
@@ -316,28 +330,28 @@ export class NetworkFilter {
     this.upstream = routes;
     this.round++;
     for (const moved of [...this.making]) moved();
-    for (const client of this.routed) this.old.add(client);
+    for (const [client, place] of this.routed) this.old.set(client, place);
     this.routed.clear();
   }
 
-  /** Ends the connections made on the routes of before, so a page that was there asks its next thing over the new way too (a kept connection
+  /** Ends the connections made on the routes of before, except those to a place that is `busy`, and says which places it kept some to: so a page that was there asks its next thing over the new way too (a kept connection
    *  would otherwise go the old way for as long as the page stands). Chromium sends a request that waits on one of them again: whoever calls this
-   *  knows that none under way may be sent twice. */
-  endOld(): void {
-    for (const client of [...this.old]) client.destroy();
-    this.old.clear();
+   *  says where one is under way that may not be sent twice. */
+  endOld(busy: (place: string) => boolean = () => false): ReadonlySet<string> {
+    const kept = new Set<string>();
+    for (const [client, place] of [...this.old]) {
+      if (kept.has(place) || busy(place)) { kept.add(place); continue; }
+      this.old.delete(client);
+      client.destroy();
+    }
+    return kept;
   }
 
   /** Why a page didn't load. Chromium's own word (`ERR_…`), unless that is only about its proxy, which is this filter: then what the filter knows of the page's
    *  host (no such name, nobody answers there, not allowed), in Chromium's words for the same thing. */
   reasonFor(url: string, said: string): string {
     if (!/^ERR_(?:SOCKS|PROXY|TUNNEL)_/.test(said)) return said;
-    try {
-      const u = new URL(url);
-      return this.failures.get(failureKey(u.hostname, Number(u.port) || (u.protocol === "https:" ? 443 : 80))) ?? said;
-    } catch {
-      return said;
-    }
+    return this.failures.get(placeOf(url) ?? "") ?? said;
   }
 
   private noteFailure(host: string, port: number, why: string): void {
@@ -578,7 +592,7 @@ export class NetworkFilter {
             upstream.destroy();
             return this.join(client, host, port, rest, reach, scheme);
           }
-          this.routed.add(client);
+          this.routed.set(client, failureKey(host, port));
           client.on("close", () => { this.routed.delete(client); this.old.delete(client); });
         }
         this.sockets.add(upstream);

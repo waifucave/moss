@@ -110,13 +110,13 @@ async function main(): Promise<void> {
   // What lane E's guards would see: whether each webContents is the browser's, at the moment it is made.
   const created: { id: number; tab: boolean; contents: boolean }[] = [];
   app.on("web-contents-created", (_e, wc) => { created.push({ id: wc.id, tab: isBrowserTab(wc), contents: isBrowserContents(wc) }); });
-  /** The posts that came, over plain http and over HTTP/2: each is answered after a while. */
+  /** The posts that came, over plain http and over HTTP/2: each is answered after a while, one to `/hang` never. */
   const posts: string[] = [];
   const paid = (req: { url?: string | undefined; method?: string | undefined; resume(): unknown }, res: { end(body: string): unknown }): boolean => {
     if (req.method !== "POST") return false;
     posts.push(req.url ?? "");
     req.resume();
-    setTimeout(() => res.end("paid"), 2_000);
+    if (!req.url?.startsWith("/hang")) setTimeout(() => res.end("paid"), 2_000);
     return true;
   };
   // What a page holds open with a device: a WebSocket (`/socket?<name>`) and an event stream (`/events?<name>`). Each says something ten times a second.
@@ -573,6 +573,8 @@ async function main(): Promise<void> {
         client.pipe(up);
       });
       up.on("error", () => client.destroy());
+      // A tunnel ended on the page's side, however hard, ends on the other: a proxy holds none open alone.
+      client.on("close", () => up.destroy());
     });
   });
   await new Promise<void>((r) => proxyServer.listen(0, "127.0.0.1", () => r()));
@@ -584,7 +586,8 @@ async function main(): Promise<void> {
     ...hostOpts, newId: () => `tab_p${++n}`, screenReader: { override: false },
     network: {
       log: netLog,
-      lookup: async (h: string) => (h === "proxied.test" ? [PUBLIC] : h === "nas.test" ? [LAN] : h === "localhost" ? ["127.0.0.1"] : []),
+      writeWaitMs: 4_000,
+      lookup: async (h: string) => (h === "proxied.test" || h === "other.test" ? [PUBLIC] : h === "nas.test" ? [LAN] : h === "localhost" ? ["127.0.0.1"] : []),
       dial: (p: number, ip: string) => {
         if (ip === PUBLIC) {
           direct.push(`${ip}:${p}`);
@@ -708,6 +711,45 @@ async function main(): Promise<void> {
       await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
       direct.length = 0;
       return { ok: there && sent.length === 1 && next === "answered 200" && (!toProxy || (said === "paid" && wentDirect && asked.length === askedBefore)), detail: { there, sent, said, next, wentDirect, askedMore: asked.length - askedBefore, protocol } };
+    });
+  }
+  for (const over of ["http", "https"] as const) {
+    await step(`a post that is never answered holds its own old connection for a while only, and no other page's: it fails, once sent (${over})`, async () => {
+      if (gamma === undefined) return { ok: false, detail: "no tab" };
+      if (over === "https" && secure === undefined) return { ok: false, detail: "no openssl here to make a certificate" };
+      const at = over === "http" ? port : await secure!.port;
+      const s = session.fromPartition(gamma.partition);
+      s.setCertificateVerifyProc((_request, answer) => answer(0));
+      await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+      const there = await go(gamma.id, `${over}://proxied.test:${at}/page?hang`, 20_000);
+      const other = await proxied.open({ id: `tab_p_other_${over}`, owner: { kind: "bot", bot: "other" }, url: `http://other.test:${port}/page`, place: "headless" });
+      const otherThere = await loadedP(other.id, 20_000);
+      const name = `ws_other_${over}`;
+      await evalIn(proxied, other.id, HOLDS["a WebSocket"](`other.test:${port}`, name));
+      await until(async () => (await got(other.id, name)).got > 2 || undefined);
+      const evaluate = (code: string) => evalIn(proxied, gamma!.id, code);
+      await evaluate(`fetch("/page?warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
+      posts.length = 0;
+      publicAnswers = true;
+      await evaluate(`window.__hung = undefined; fetch("/hang", { method: "POST", body: "order=1" }).then((r) => r.text(), (e) => "failed: " + e.message).then((t) => { window.__hung = t; }); 0`);
+      await until(() => posts.length > 0 || undefined);
+      const t0 = Date.now(), [before, askedBefore] = [direct.length, asked.length];
+      await proxied.configure({ proxy: { mode: "off" }, lanBots: ["gamma"] });
+      await sleep(300);
+      const others = { page: (await got(other.id, name)).over, server: !held.get(name)!.open }, otherEnded = others.page && others.server, stillOnItsWay = (await evaluate("window.__hung")) === undefined;
+      const said = await until(() => evaluate("window.__hung"), 12_000), took = Date.now() - t0;
+      await sleep(1_500);
+      const next = String(await evaluate(`fetch("/page?next", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
+      // Nothing has been asked of the proxy since the change, and what came after it went directly.
+      const [directly, proxiedStill] = [direct.slice(before), asked.slice(askedBefore)], wentDirect = directly.includes(`${PUBLIC}:${at}`) && proxiedStill.length === 0;
+      const sent = [...posts];
+      publicAnswers = false;
+      s.setCertificateVerifyProc(null);
+      await proxied.command(other.id, { kind: "close" });
+      await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+      direct.length = 0;
+      const ok = there && otherThere && otherEnded && stillOnItsWay && String(said).startsWith("failed") && took >= 3_500 && took < 8_000 && sent.length === 1 && next === "answered 200" && wentDirect;
+      return { ok, detail: { there, otherThere, others, stillOnItsWay, said, took, sent, next, directly, proxiedStill } };
     });
   }
   secure?.close();

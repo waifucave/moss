@@ -65,45 +65,60 @@ describe("a page the network filter never answered", () => {
 });
 
 describe("a request that must go out only once, as the pages' connections change", () => {
-  const start = (waitMs = 10_000) => {
-    const writes = new Writes(waitMs), done: string[] = [];
-    return { writes, done, after: () => writes.after(() => done.push("ended"), () => done.push("late")) };
+  /** Old connections to these places; what ended is said in order, and what was given up. */
+  const start = (places: string[], waitMs = 10_000, goneMs = 20) => {
+    const writes = new Writes(), old = new Set(places), said: string[] = [];
+    return {
+      writes, said, old: () => [...old],
+      began: (id: number, url: string, method = "POST", ends = true) => writes.began(id, method, url, () => { said.push(`given up ${id}`); if (ends) queueMicrotask(() => writes.over(id)); }),
+      change: () => writes.settle((busy) => { for (const p of old) if (!busy(p)) { old.delete(p); said.push(`ended ${p}`); } return new Set(old); }, waitMs, goneMs),
+    };
   };
-  test("with none under way the old connections end at once; a page's reads don't hold them", () => {
-    const t = start();
-    t.writes.began(1, "GET");
-    t.writes.began(2, "HEAD");
-    t.after();
-    expect(t.done).toEqual(["ended"]);
-  });
-  test("they end once the last one is over, whether it was answered, failed, or was sent on to a page that only reads", () => {
-    const t = start();
-    for (const [id, method] of [[1, "POST"], [2, "PUT"], [3, "DELETE"]] as const) t.writes.began(id, method);
-    t.after();
+  const [SHOP, CHAT] = ["shop.test:443", "chat.test:443"];
+
+  test("only the connections to where one is on its way are kept; all others end at once, and a page's reads keep none", () => {
+    const t = start([SHOP, CHAT]);
+    t.began(1, "https://shop.test/pay");
+    t.began(2, "https://chat.test/", "GET");
+    t.change();
+    expect(t.said).toEqual([`ended ${CHAT}`]);
+    // One that begins after the change, to a place that is free, holds nothing.
+    t.began(3, "https://chat.test/say");
     t.writes.answered(1);
+    expect(t.old()).toEqual([SHOP]);
     t.writes.over(1);
-    t.writes.over(2);
-    expect(t.done).toEqual([]);
-    t.writes.began(3, "GET");
-    expect(t.done).toEqual(["ended"]);
+    expect(t.said).toEqual([`ended ${CHAT}`, `ended ${SHOP}`]);
   });
-  test("after a while a long answer isn't waited for; one with no answer still is, and is said late once", async () => {
-    const answered = start(20), silent = start(20);
-    for (const t of [answered, silent]) { t.writes.began(1, "POST"); t.after(); }
-    answered.writes.answered(1);
-    expect(answered.done).toEqual([]);
-    await Bun.sleep(60);
-    expect([answered.done, silent.done]).toEqual([["ended"], ["late"]]);
-    silent.writes.answered(1);
-    expect(silent.done).toEqual(["late", "ended"]);
+  test("they end once it is over there: answered, failed, or sent on to a page that only reads or to another place", () => {
+    const t = start([SHOP, CHAT]);
+    t.began(1, "https://shop.test/pay");
+    t.began(2, "https://shop.test/pay", "PUT");
+    t.began(3, "https://chat.test/say", "DELETE");
+    t.change();
+    t.writes.over(1);
+    expect(t.said).toEqual([]);
+    t.began(2, "https://shop.test/thanks", "GET");
+    expect(t.said).toEqual([`ended ${SHOP}`]);
+    t.began(3, "https://elsewhere.test/say", "DELETE");
+    expect(t.said).toEqual([`ended ${SHOP}`, `ended ${CHAT}`]);
   });
-  test("one whose page is gone is waited for only that while", async () => {
-    const t = start(20);
-    t.writes.began(1, "POST", () => false);
-    t.after();
-    expect(t.done).toEqual([]);
+  test("after a while one with no answer is given up, before its connection ends; a long answer isn't waited for any more; one elsewhere is left alone", async () => {
+    const t = start([SHOP, CHAT], 20);
+    t.began(1, "https://shop.test/pay");
+    t.began(2, "https://chat.test/say");
+    t.began(3, "http://localhost:3000/build");
+    t.change();
+    t.writes.answered(2);
+    expect(t.said).toEqual([]);
     await Bun.sleep(60);
-    expect(t.done).toEqual(["ended"]);
+    expect(t.said).toEqual(["given up 1", `ended ${CHAT}`, `ended ${SHOP}`]);
+  });
+  test("one that can't be given up holds its connection no longer either", async () => {
+    const t = start([SHOP], 20);
+    t.began(1, "https://shop.test/pay", "POST", false);
+    t.change();
+    await Bun.sleep(80);
+    expect(t.said).toEqual(["given up 1", `ended ${SHOP}`]);
   });
 });
 

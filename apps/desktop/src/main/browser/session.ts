@@ -37,8 +37,7 @@ export function watchRequests(contents: WebContents, blocked: readonly string[])
 const tabSessions = new WeakSet<Session>();
 /** Each tab session's proxy: the rules it was set to, and whether that has finished. */
 const proxies = new WeakMap<Session, { rules: string; ready: Promise<void>; done: boolean }>();
-/** The tabs' sessions whose traffic goes through the filter, and what their pages have under way (`writes.ts`). */
-const filtered = new Set<Session>();
+/** What the tabs' pages have under way (`writes.ts`). */
 const writes = new Writes();
 const viewportFiles = new Set<string>();
 let viewportSession: Session | undefined;
@@ -60,7 +59,12 @@ export function hardenSession(session: Session, publicPage?: readonly string[]):
     const blocked = publicPage ?? watched.get(details.webContentsId ?? -1);
     const cancel = !isBrowserUrlAllowed(details.url) || (!!blocked && !pageRequestAllowed(details.url, details.resourceType, blocked));
     const page = details.webContentsId;
-    if (!cancel) writes.began(details.id, details.method, () => page === undefined || webContents.fromId(page) !== undefined);
+    if (!cancel) writes.began(details.id, details.method, details.url, () => {
+      // Its page stops what it is loading. One with no page any more, or a worker's, can only be ended with its connection, where it shares one (HTTP/2).
+      const contents = page === undefined ? undefined : webContents.fromId(page);
+      if (contents !== undefined && !contents.isDestroyed()) contents.stop();
+      else void session.closeAllConnections().catch(() => undefined);
+    });
     callback({ cancel });
   });
   session.webRequest.onResponseStarted((details) => writes.answered(details.id));
@@ -99,7 +103,6 @@ export async function prepareTabSession(partition: string, proxy: string, public
       // Connections made before (another filter's) go: every new one takes the path just set.
       await session.closeAllConnections();
       entry.done = true;
-      filtered.add(session);
     })();
     entry.ready.catch(() => { if (proxies.get(session) === entry) proxies.delete(session); });
     proxies.set(session, entry);
@@ -109,10 +112,10 @@ export async function prepareTabSession(partition: string, proxy: string, public
   return session;
 }
 
-/** Calls `end`, which ends the pages' old connections, once no request that must go out only once is under way. One that has no answer after a
- *  while is given up where it shares its connection with others (HTTP/2): Chromium says it failed, and never sends it again. */
-export function afterWrites(end: () => void): void {
-  writes.after(end, () => { for (const session of filtered) void session.closeAllConnections().catch(() => undefined); });
+/** Ends the pages' old connections (`NetworkFilter.endOld`): at once, but where a request that must go out only once is on its way, when that is over, and
+ *  after a while in any case. */
+export function endOldConnections(end: (busy: (place: string) => boolean) => ReadonlySet<string>, waitMs?: number): void {
+  writes.settle(end, waitMs);
 }
 
 /** The session's proxy is set: a page made in it now (a window a page opens) takes the filter's path. */

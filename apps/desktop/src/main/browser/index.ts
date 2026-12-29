@@ -22,7 +22,7 @@ import { NetworkFilter, policyFor, type AddressPolicy, type NetworkFilterOptions
 import { checkProxySetting, DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./proxy";
 import { appProxyRoutes, resetPacSession, runCommand } from "./system-proxy";
 import { PeerOwner } from "./peer-owner";
-import { afterWrites, guardPage, isSessionReady, prepareTabSession, resetViewportSession, watchRequests } from "./session";
+import { endOldConnections, guardPage, isSessionReady, prepareTabSession, resetViewportSession, watchRequests } from "./session";
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
 import { Viewport, type ViewportAssets } from "./viewport";
@@ -80,6 +80,8 @@ export interface BrowserHostOptions {
   network?: {
     policyFor?(owner: TabOwner, lanBots: ReadonlySet<string>): AddressPolicy;
     routes?(setting: BrowserProxySetting): UpstreamRoutes | undefined;
+    /** For tests: how long an old connection is kept for a form or an order on its way (`writes.ts`). */
+    writeWaitMs?: number;
   } & Pick<NetworkFilterOptions, "lookup" | "dial" | "log" | "acceptPeer">;
   /** The network settings to start with (the core sends them again with `configure` as soon as it connects). */
   config?: BrowserNetworkConfig;
@@ -260,7 +262,7 @@ export class BrowserHost {
     // This ends the open connections to public addresses, so only for a proxy that changed.
     if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) {
       this.network.setUpstream(this.opts.network?.routes !== undefined ? this.opts.network.routes(proxy) : appProxyRoutes(proxy, this.opts.network?.log));
-      afterWrites(() => this.network.endOld());
+      endOldConnections((busy) => this.network.endOld(busy), this.opts.network?.writeWaitMs);
     }
     this.proxy = proxy;
     const before = this.lanBots;

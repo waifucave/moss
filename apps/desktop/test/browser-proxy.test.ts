@@ -371,7 +371,9 @@ describe("the filter, chained to a proxy", () => {
     open.push({ close: () => new Promise((r) => other.server.close(r)) });
     filter.setUpstream(proxyRoutes({ mode: "explicit", url: `http://127.0.0.1:${other.port}` }));
     expect(await far.ask()).toBe(true);
-    filter.endOld();
+    expect([...filter.endOld((place) => place === "example.test:80")]).toEqual(["example.test:80"]);
+    expect(await far.ask()).toBe(true);
+    expect([...filter.endOld()]).toEqual([]);
     expect(await far.gone()).toBe(true);
     expect(await near.ask()).toBe(true);
     expect(await get(await filter.listenerFor(SESSION_POLICY, "http"), "example.test", 80, "/again")).toEqual({ status: 200, body: "echo /again" });
