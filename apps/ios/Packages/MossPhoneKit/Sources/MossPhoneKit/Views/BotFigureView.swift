@@ -70,7 +70,7 @@ struct BotHead: View {
                 else { BotFaceView(name: bot.name, face: bot.face, mood: mood, size: size, tracksScroll: false).prepared(pose) }
             }
             if let figure, let web = figure.web {
-                InCircle(size: size) { FigureWeb(web: web) }.opacity(stands ? 1 : 0).allowsHitTesting(false).id(ObjectIdentifier(web))
+                InCircle(size: size) { FigureWeb(web: web) }.opacity(stands ? 1 : 0.01).allowsHitTesting(false).id(ObjectIdentifier(web))
             }
         }
         .frame(width: size, height: size)

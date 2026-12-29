@@ -7,6 +7,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +18,7 @@ import android.util.Log
 import android.util.LruCache
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -130,6 +132,8 @@ internal fun rememberCharacter(bot: Bot, model: ConversationModel): BotFigureMod
         onDispose { context.unregisterComponentCallbacks(low); figure.close() }
     }
     LaunchedEffect(figure, bot.portrait) { figure.open() }
+    val state = figure.state
+    LaunchedEffect(state::class) { step("now: ${state::class.simpleName}") }
     return figure
 }
 
@@ -162,7 +166,8 @@ internal fun BotHead(bot: Bot, mood: FaceMood, size: Dp, figure: BotFigureModel,
         // One that can't be drawn here leaves her still picture or the bot's face, never an empty place.
         if (!stands) { if (showsPortrait(bot, figure)) BotPicture(bot, size = size) else BotFace(bot.name, bot.face, mood, size, face) }
         (figure.page as? WebFigurePage)?.let { page ->
-            InCircle(size, Modifier.alpha(if (stands) 1f else 0f).testTag("bot-character")) {
+            // (Never quite clear before she stands: a web view that isn't drawn gets no frames, and what waits for one never begins.)
+            InCircle(size, Modifier.alpha(if (stands) 1f else 0.01f).testTag("bot-character")) {
                 key(page) { AndroidView(factory = { FrameLayout(it).also { at -> (page.web.parent as? ViewGroup)?.removeView(page.web); at.addView(page.web) } }, onRelease = { it.removeAllViews() }, modifier = Modifier.fillMaxSize()) }
             }
         } ?: if (stands) Box(Modifier.size(size).testTag("bot-character")) else Unit
@@ -203,7 +208,15 @@ internal class WebFigurePage(context: Context, private val server: FigureServer,
             javaScriptCanOpenWindowsAutomatically = false; setSupportMultipleWindows(false); mediaPlaybackRequiresUserGesture = true
         }
         CookieManager.getInstance().setAcceptCookie(false)
-        webChromeClient = object : WebChromeClient() { override fun onPermissionRequest(request: PermissionRequest) = request.deny() }
+        webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                // (What a page says is for a test build's log alone.)
+                val tests = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) step("the page has an error" + if (tests) ": ${m.message().take(200)} (${m.lineNumber()})" else "")
+                return true
+            }
+        }
         webViewClient = object : WebViewClient() {
             // Not on the main thread: it reads nothing that changes.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -229,6 +242,7 @@ internal class WebFigurePage(context: Context, private val server: FigureServer,
         if (port != null || closed) return
         val (mine, theirs) = web.createWebMessageChannel()
         port = mine
+        step("the page is up")
         mine.setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
             override fun onMessage(port: WebMessagePort, message: WebMessage) { if (!closed) message.data?.let(says.heard) }
         })

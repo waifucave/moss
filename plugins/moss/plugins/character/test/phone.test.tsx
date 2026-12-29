@@ -41,6 +41,8 @@ describe("the phones' page", () => {
     const p = page();
     await p.tell(START);
     expect(p.seen.props.at(-1)).toMatchObject({ src: "/c/fox.model3.json", format: "live2d", bot: "juniper", credit: "never", textureBudget: 64 });
+    // (Her still picture is drawn by a computer: a phone draws no second one beside her.)
+    expect(p.seen.props.some((x) => x.picture !== undefined) || new Set(p.seen.props.map((x) => x.mount)).size > 1).toBe(false);
     expect(p.said).toEqual([{ type: "stands", stands: true }]);
   });
   test("frames her face where her pack says it is", async () => {

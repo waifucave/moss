@@ -257,7 +257,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           # (What the phone says is also kept as it comes, and nothing waits for an emulator that has gone.)
-          script: (adb logcat -s MossE2E:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+          script: (adb logcat -s MossE2E:V MossCharacter:V TestRunner:V AndroidRuntime:E MediaCodec:I CCodec:I DEBUG:V '*:F' > "$RUNNER_TEMP/logcat-live.txt" 2>&1 &) ; gradle --no-daemon --stacktrace --continue $VERIFY_ARGS ${{ inputs.only == 'screen' && '-Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.screen.ScreenOnEngineTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest' || ':moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest' }} ; status=$? ; timeout 60 adb logcat -d -s MossE2E:V MossCharacter:V CodeE2E:V MossPage:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
       - name: Both apps watched and drove the runner's screen
         if: ${{ !cancelled() }}
         run: |
@@ -352,7 +352,7 @@ jobs:
             adb reverse tcp:8794 tcp:8794
             adb shell df -h /data
             adb shell dumpsys webviewupdate
-            gradle --no-daemon --stacktrace --continue $VERIFY_ARGS -PphoneBrowserSuite=true -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.browser.PhoneBrowserTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' >> "$RUNNER_TEMP/logcat.txt" ; exit $status
+            gradle --no-daemon --stacktrace --continue $VERIFY_ARGS -PphoneBrowserSuite=true -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.browser.PhoneBrowserTest :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V MossCharacter:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' >> "$RUNNER_TEMP/logcat.txt" ; exit $status
       - name: Both packages ran the browser's rows
         if: ${{ inputs.only != 'screen' }}
         working-directory: apps/android
