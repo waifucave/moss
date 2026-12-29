@@ -171,18 +171,16 @@ describe("effectiveDefault", () => {
   test("one provider and nothing named: its recommended model, computed", () => {
     expect(effectiveDefault(undefined, new Set(["anthropic"]), rec)).toEqual({ model: recM("anthropic")!, source: "computed", effort: "medium" });
   });
-  test("several providers use the first recommendation in setup order, regardless of probe order", () => {
+  test("several providers and nothing named: none, the person picks", () => {
     const a = effectiveDefault(undefined, two, rec);
-    expect(a).toEqual({ ...rec("anthropic")!, source: "computed" });
-    expect(effectiveDefault(undefined, new Set(["openai", "anthropic"]), rec)).toEqual(a);
-    expect(effectiveDefault(undefined, new Set(["openrouter", "anthropic"]), rec)).toEqual(a);
-    expect(setupMissing(two, a)).toEqual([]);
+    expect(a).toEqual({});
+    expect(setupMissing(two, a)).toEqual(["model"]);
   });
   test("a named model whose provider the person has is kept, whatever else is added", () => {
     expect(effectiveDefault("openai/gpt-4.1", two, rec)).toEqual({ model: "openai/gpt-4.1", source: "chosen" });
   });
   test("an older build's written default with no credential for its provider counts as none", () => {
-    expect(effectiveDefault("codex-oauth/gpt-5.6-sol", two, rec)).toEqual({ ...rec("anthropic")!, source: "computed" });
+    expect(effectiveDefault("codex-oauth/gpt-5.6-sol", two, rec)).toEqual({});
     expect(effectiveDefault("codex-oauth/gpt-5.6-sol", new Set(["anthropic"]), rec)).toEqual({ model: recM("anthropic")!, source: "computed", effort: "medium" });
   });
   test("an aggregator alone recommends nothing: the person picks", () => {
@@ -214,7 +212,7 @@ describe("effectiveDefault", () => {
     expect(settledDefault(LEGACY_DEFAULT_MODEL, { present: new Set(["codex-oauth", "anthropic"]), complete: true }, rec)).toBeUndefined();
     expect(settledDefault("openai/gpt-4.1", one, rec)).toBeUndefined();
     expect(settledDefault("openai/gpt-4.1", one, rec, new Set(["openai"]))).toEqual({ kind: "write", model: recM("anthropic")!, effort: "medium" });
-    expect(settledDefault("openai/gpt-4.1", { present: new Set(["anthropic", "google"]), complete: true }, rec, new Set(["openai"]))).toEqual({ kind: "write", ...rec("anthropic")! });
+    expect(settledDefault("openai/gpt-4.1", { present: new Set(["anthropic", "google"]), complete: true }, rec, new Set(["openai"]))).toEqual({ kind: "clear" });
     expect(settledDefault("openai/gpt-4.1", { present: new Set(["anthropic"]), complete: false }, rec, new Set(["openai"]))).toBeUndefined();
   });
   test("the harness's test doubles need no provider", () => {

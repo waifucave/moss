@@ -66,10 +66,10 @@ describe("SetupService", () => {
     expect(s.events.at(-1)).toEqual(st);
   });
 
-  test("two providers and nothing chosen: the recommendation can be changed; the pick is kept, and a provider outside the set is refused", async () => {
+  test("two providers and nothing chosen: the person picks; the pick is kept, and a provider outside the set is refused", async () => {
     const { s, service } = world({ present: ["anthropic", "openai"] });
     const st = await service.refresh();
-    expect(st).toMatchObject({ ready: true, missing: [], default: { model: recommendedModel(catalog, "anthropic")! } });
+    expect(st).toMatchObject({ ready: false, missing: ["model"] });
     expect(st.recommended?.anthropic).toEqual({ model: recommendedModel(catalog, "anthropic")!, effort: "medium" });
     await expect(service.setDefault("google/gemini-2.5-pro")).rejects.toThrow(/add google first/);
     const picked = await service.setDefault("openai/gpt-4.1");
@@ -199,7 +199,7 @@ describe("SetupService", () => {
     expect(fresh.s.writes).toEqual([recommendedModel(catalog, "anthropic")!]);
   });
 
-  test("(iii) the person removes the default's provider: the remaining providers recommend the new default", async () => {
+  test("(iii) the person removes the default's provider: the one left recommends the new default; with several, none", async () => {
     const { s, service } = world({ stored: "openai/gpt-4.1", present: ["openai", "anthropic"] });
     await service.refresh();
     s.present.delete("openai");
@@ -211,9 +211,9 @@ describe("SetupService", () => {
     await two.service.refresh();
     two.s.present.delete("openai");
     const st = await two.service.providerRemoved("openai");
-    expect(two.s.stored).toBe(recommendedModel(catalog, "anthropic")!);
-    expect(two.s.clears).toBe(0);
-    expect(st).toMatchObject({ ready: true, missing: [], default: { model: recommendedModel(catalog, "anthropic")! } });
+    expect(two.s.stored).toBeUndefined();
+    expect(two.s.clears).toBe(1);
+    expect(st).toMatchObject({ ready: false, missing: ["model"] });
   });
 
   test("a removal seen while the read isn't complete waits for the complete read", async () => {
@@ -226,7 +226,7 @@ describe("SetupService", () => {
   });
 
   test("overlapping refreshes: one read at a time, one more read for those asked meanwhile, and an old read never settles", async () => {
-    // A home with no default: one provider read (old) would write its recommendation; the newer read sees a different first recommendation.
+    // A home with no default: one provider read (old) would write its recommendation; two (new) mean the person picks.
     const reads: { resolve: (r: { present: Set<string>; complete: boolean }) => void }[] = [];
     const writes: string[] = [];
     let stored: string | undefined;
@@ -246,17 +246,17 @@ describe("SetupService", () => {
     await tick();
     expect(reads.length).toBe(1);
     // The old read (one provider) resolves: a newer refresh was asked, so it doesn't settle.
-    reads[0]!.resolve({ present: new Set(["openai"]), complete: true });
+    reads[0]!.resolve({ present: new Set(["anthropic"]), complete: true });
     await tick();
     expect(writes).toEqual([]);
-    // ONE more read, for both waiters; it sees both providers and writes the first recommendation.
+    // ONE more read, for both waiters; it sees both providers and writes nothing (the person picks).
     expect(reads.length).toBe(2);
     reads[1]!.resolve({ present: new Set(["anthropic", "openai"]), complete: true });
     const states = await Promise.all([first, second, third]);
     expect(reads.length).toBe(2);
-    expect(writes).toEqual([recommendedModel(catalog, "anthropic")!]);
-    expect(states.at(-1)).toMatchObject({ ready: true, missing: [], providers: ["anthropic", "openai"] });
-    // A later refresh preserves the settled default.
+    expect(writes).toEqual([]);
+    expect(states.at(-1)).toMatchObject({ ready: false, missing: ["model"], providers: ["anthropic", "openai"] });
+    // A lone refresh with nothing newer asked does settle.
     const lone = service.refresh();
     await tick();
     reads[2]!.resolve({ present: new Set(["anthropic"]), complete: true });
