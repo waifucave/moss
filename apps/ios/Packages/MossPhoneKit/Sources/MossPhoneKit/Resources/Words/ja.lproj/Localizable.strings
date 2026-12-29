@@ -3638,6 +3638,7 @@
 "the new name" = "新しい名前";
 "the view is back" = "映像が戻りました。";
 "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "このWindows（Nエディション）にはH.264動画エンコーダーがありません。Media Feature Packを入れると映像が滑らかになります。";
+"this computer is locked or showing a Windows security prompt; the view comes back when it closes" = "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。";
 "this environment" = "この環境";
 "this environment is locked or showing a Windows security prompt; the view comes back when it closes" = "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。";
 "ticked" = "選択済み";
@@ -3649,6 +3650,7 @@
 "use %lld%@, whatever it is given" = "渡される内容にかかわらず%1$lld%2$@を使う";
 "use %lld%lld, whatever it is given" = "渡される内容にかかわらず%1$lld%2$lldを使う";
 "waiting" = "待機中";
+"waiting for someone at the computer to allow it" = "その環境で許可されるのを待っています。";
 "waiting for someone at the environment to allow it" = "その環境で許可されるのを待っています。";
 "was stopped" = "停止しました";
 "what it should do" = "してほしいこと";
