@@ -74,7 +74,8 @@
         "0009-page-save-receipts.patch": "3ab819296400638e09239189b37aa1a6e773b2b3d901f8a310842cbcc5378909",
         "0010-preserve-pending-write.patch": "3903f7f076368fb11156f900987a73ade859bfbd10e68b986c54e8cb6e973263",
         "0011-explicit-command.patch": "f452ee360235a4541eccf810b7ee36e7f97f748b33db63b13c96845612814075",
-        "0012-japanese-cell-face.patch": "d66a3dcbe72b6aa620fa80ad348d4571ca356079791121ad4017c32f98083bd5"
+        "0012-japanese-cell-face.patch": "d66a3dcbe72b6aa620fa80ad348d4571ca356079791121ad4017c32f98083bd5",
+        "0013-japanese-in-pdfs.patch": "8d61664f24a1c6e883ea351cbd64ec2b8b05734d550daa2f59efcbdeeaaf3fe7"
       },
       "assets": {
         "repo": "google/fonts",
@@ -317,7 +318,8 @@
         "0005-japanese-panel.patch": "1c85f40d485d3c61ebf4f27c225ad63a6cc52f740f59237a12fcbf75271b6ec2",
         "0006-japanese-slide-prompts.patch": "078be93c54904a17884804359bfbb32943b6ec892167bd227723dfbf7ec79aa5",
         "0007-web-emoji.patch": "90fc77189de294822ed4c2f4a28721193bef306f9afcc837ba4e77c08b69c710",
-        "0010-program-names-out.patch": "a0e53adc7d7c934c73867b662ec6a7320af895274b0e923f1d53399705b9ab50"
+        "0010-program-names-out.patch": "a0e53adc7d7c934c73867b662ec6a7320af895274b0e923f1d53399705b9ab50",
+        "0011-program-emoji-face.patch": "9c7f5f72ed30be92f49dd606b0c77d5ad62f2c85f8e7a37f37dee06bbcbd9974"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",

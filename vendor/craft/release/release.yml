@@ -358,8 +358,19 @@ jobs:
           cmp original.xlsx 台帳.xlsx
       - name: What MOSS ships of it
         run: bun scripts/craft/stage-cli.ts --editor "$EDITOR_ID" --target "${{ matrix.target }}" --src ".craft-work/$EDITOR_ID" --out "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      # Sheets draws its pages as a PDF: Poppler turns one into a picture.
+      - name: Poppler
+        if: matrix.editor == 'gridcraft' && runner.os == 'Linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends poppler-utils
       - name: It does what MOSS's bots ask of it
-        run: bun scripts/craft/program-check.ts --editor "$EDITOR_ID" --dir "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+        run: bun scripts/craft/program-check.ts --editor "$EDITOR_ID" --dir "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}" --pictures "$RUNNER_TEMP/program-pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.target == 'linux-x64'
+        with:
+          name: pictures-program-${{ env.EDITOR_ID }}
+          path: ${{ runner.temp }}/program-pictures
+          retention-days: 7
+          if-no-files-found: error
       - name: Third-party notices (every crate compiled in; a licence not accepted fails the build)
         run: |
           set -euo pipefail

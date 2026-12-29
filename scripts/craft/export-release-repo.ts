@@ -37,6 +37,8 @@ export const SAME_PATHS = [
   "scripts/craft/digests.ts",
   "scripts/craft/editor-pictures.mjs",
   "scripts/craft/panel-walk.mjs",
+  "scripts/ci/apt-retry.sh",
+  "scripts/ci/apt-ubuntu-sources.sh",
   "scripts/craft/panel-files.mjs",
   "scripts/craft/japanese.test.ts",
   "scripts/craft/package-release.ts",

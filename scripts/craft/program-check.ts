@@ -1,8 +1,8 @@
 // A staged command-line program (stage-cli.ts) does what MOSS's bots ask of it, on the system it was built for: the calls are
 // the ones plugins/office/host/headless.ts and plugins/creative/host/photo.ts make, on files made here. Runs on the build's runner.
 //
-//   bun scripts/craft/program-check.ts --editor <id> --dir <staged folder>
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+//   bun scripts/craft/program-check.ts --editor <id> --dir <staged folder> [--pictures <folder>]
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -45,15 +45,23 @@ export const CALLS: Readonly<Record<string, readonly Call[]>> = {
   ],
 };
 
-/** Japanese as each program draws it: the calls that put one text on a page or a picture and end with it in `out.png`. */
-export const DRAWS: Readonly<Record<string, (text: string) => string[][]>> = {
-  wordcraft: (text) => [["run", "--cmd", cmd("edit.pasteText", { text }), "--save", "one.docx"], ["render", "one.docx", "out.png", "--strict"]],
-  deckcraft: (text) => [["run", "--cmd", cmd("slide.new", { layout: "titleOnly", title: text }), "--export", "out.png"]],
-  photocraft: (text) => [["run", "--new", JSON.stringify({ width: 96, height: 96 }), "--cmd", "type.create", "--params", JSON.stringify({ text, x: 16, y: 64, size: 48 }), "--out", "out.png"]],
+/** One text on a page or a picture as each program draws it, ending with it in `out.png`: the program's own calls, or another
+ *  program's (Sheets draws only a PDF, so the runner's `pdftoppm` makes the picture; it is asked on Linux alone). */
+export const DRAWS: Readonly<Record<string, (text: string) => { with?: string; args: string[] }[]>> = {
+  gridcraft: (text) => [{ args: ["run", "--cmd", cmd("cell.set", { cell: "A1", input: text }), "--out", "one.xlsx"] }, { args: ["convert", "one.xlsx", "one.pdf"] },
+    { with: "pdftoppm", args: ["-png", "-singlefile", "-r", "144", "-W", "1100", "-H", "260", "one.pdf", "out"] }],
+  wordcraft: (text) => [{ args: ["run", "--cmd", cmd("edit.pasteText", { text }), "--save", "one.docx"] }, { args: ["render", "one.docx", "out.png"] }],
+  deckcraft: (text) => [{ args: ["run", "--cmd", cmd("slide.new", { layout: "titleOnly", title: text }), "--export", "out.png"] }],
+  photocraft: (text) => [{ args: ["run", "--new", JSON.stringify({ width: 1000, height: 160 }), "--cmd", "type.create", "--params", JSON.stringify({ text, x: 30, y: 96, size: 48 }), "--out", "out.png"] }],
 };
 
 /** Kanji, hiragana and katakana, and a space for a page with nothing on it. */
 export const JAPANESE = [..."見積春東あのカタ "];
+/** Emoji, for the programs that carry a face for them. */
+export const EMOJI = [..."😀🎉🚀🐱🍎 "];
+export const DRAWS_EMOJI: readonly string[] = ["deckcraft"];
+/** What the picture kept of each program says. */
+export const SAMPLE = "見積書　春の予定　カタカナ　😀🎉🚀";
 
 /** A PNG's picture without what is written beside it (its IDAT chunks). */
 export function pixelsOf(png: Uint8Array): string {
@@ -70,29 +78,38 @@ export function alike(drawn: ReadonlyMap<string, string>): string[] {
   return [...by.values()].filter((l) => l.length > 1).map((l) => l.map((t) => (t === " " ? "nothing" : t)).join(" = "));
 }
 
-/** Draws every character of JAPANESE with the program; throws when two come out the same, or one comes out as nothing. */
-export function checkJapanese(editor: string, exe: string, log: (line: string) => void = console.log): void {
-  const draw = DRAWS[editor];
-  if (draw === undefined) return;
-  const dir = mkdtempSync(join(tmpdir(), "moss-japanese-")), drawn = new Map<string, string>();
+/** Draws every character of JAPANESE with the program (and of EMOJI); throws when two come out the same, or one as nothing.
+ *  With `pictures`, SAMPLE is kept there as `<editor>.png` for a person to look at. */
+export function checkDrawing(editor: string, exe: string, log: (line: string) => void = console.log, o: { pictures?: string; platform?: NodeJS.Platform } = {}): void {
+  const draw = DRAWS[editor], linux = (o.platform ?? process.platform) === "linux";
+  if (draw === undefined || (!linux && draw("").some((c) => c.with !== undefined))) return;
+  const dir = mkdtempSync(join(tmpdir(), "moss-drawing-"));
+  const drawn = (text: string): Uint8Array => {
+    for (const c of draw(text)) {
+      const r = Bun.spawnSync([c.with ?? exe, ...c.args], { cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      if (r.exitCode !== 0) throw new Error(`${c.args.join(" ")} ended with ${r.exitCode}: ${(r.stderr.toString() || r.stdout.toString()).trim().slice(0, 600)}`);
+    }
+    const png = readFileSync(join(dir, "out.png"));
+    rmSync(join(dir, "out.png"));
+    return png;
+  };
+  const same = (texts: readonly string[]): string[] => alike(new Map(texts.map((t) => [t, pixelsOf(drawn(t))])));
   try {
-    for (const text of JAPANESE) {
-      for (const args of draw(text)) {
-        const r = Bun.spawnSync([exe, ...args], { cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-        if (r.exitCode !== 0) throw new Error(`${args.join(" ")} ended with ${r.exitCode}: ${(r.stderr.toString() || r.stdout.toString()).trim().slice(0, 600)}`);
-      }
-      drawn.set(text, pixelsOf(readFileSync(join(dir, "out.png"))));
-      rmSync(join(dir, "out.png"));
+    // On a computer with no such font of its own (the Linux runners), what is drawn comes from the program's own faces.
+    const own = (of: string): string => (linux ? Bun.spawnSync(["fc-list", of, "family"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim().replaceAll("\n", ", ") || "none" : "not asked");
+    log(`[check] this computer's own Japanese fonts: ${own(":lang=ja")}; emoji fonts: ${own(":charset=1f600")}`);
+    for (const [what, texts, must] of [["Japanese", JAPANESE, true], ["emoji", EMOJI, DRAWS_EMOJI.includes(editor)]] as const) {
+      const found = same(texts);
+      if (found.length > 0 && must) throw new Error(`${what} isn't drawn: ${found.join("; ")} are the same picture`);
+      log(found.length > 0 ? `[check] ${editor} has no face for ${what}: ${found.join("; ")}` : `[check] ${editor} draws ${texts.filter((t) => t !== " ").join(" ")}, each its own picture`);
+    }
+    if (o.pictures !== undefined) {
+      mkdirSync(o.pictures, { recursive: true });
+      writeFileSync(join(o.pictures, `${editor}.png`), drawn(SAMPLE));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  // On a computer with no Japanese font (the Linux runners), what is drawn comes from the program's own faces.
-  const own = process.platform === "linux" ? Bun.spawnSync(["fc-list", ":lang=ja", "family"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim() : "not asked";
-  log(`[check] this computer's own Japanese fonts: ${own.replaceAll("\n", ", ") || "none"}`);
-  const same = alike(drawn);
-  if (same.length > 0) throw new Error(`Japanese isn't drawn: ${same.join("; ")} are the same picture`);
-  log(`[check] ${editor} draws ${JAPANESE.filter((t) => t !== " ").join(" ")}, each its own picture`);
 }
 
 /** Makes every call of `editor` with the program at `exe`, in a folder of its own; throws at the first that isn't as it must be. */
@@ -126,7 +143,7 @@ if (import.meta.main) {
   try {
     const exe = resolve(dir, `${editor}-cli${process.platform === "win32" ? ".exe" : ""}`);
     check(editor, exe);
-    checkJapanese(editor, exe);
+    checkDrawing(editor, exe, console.log, process.argv.includes("--pictures") ? { pictures: resolve(flag("--pictures")) } : {});
     console.log(`[check] ${editor}'s program does what MOSS asks of it`);
   } catch (e) {
     console.error(`[check] ${e instanceof Error ? e.message : String(e)}`);

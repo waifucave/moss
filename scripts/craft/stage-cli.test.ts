@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FontRow } from "./prepare";
-import { alike, CALLS, check, checkJapanese, DRAWS, JAPANESE, pixelsOf } from "./program-check";
+import { alike, CALLS, check, checkDrawing, DRAWS, EMOJI, JAPANESE, pixelsOf } from "./program-check";
 import { programEditors, programFaces } from "./stage-cli";
 
 const face = (family: string): FontRow => ({ family, style: "Regular", file: "f.ttf", scripts: "Latn", licence: "OFL-1.1", licenceFile: "fonts/f/OFL.txt", sha256: "0".repeat(64) });
@@ -54,8 +54,8 @@ esac`;
     withProgram(works.replace("printf 8BPS", "printf nope"), (exe) => expect(() => check("photocraft", exe, () => undefined)).toThrow("made no .psd file"));
   });
 
-  test("Documents, Slides and Photo each draw every Japanese character; two that come out alike are named", () => {
-    expect(Object.keys(DRAWS).sort()).toEqual(["deckcraft", "photocraft", "wordcraft"]);
+  test("every program draws every Japanese character, and Slides every emoji; two that come out alike are named", () => {
+    expect(Object.keys(DRAWS).sort()).toEqual(programEditors().sort());
     const png = (pixels: string, note = "") => {
       const chunk = (type: string, data: Buffer) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length); b.write(type, 4, "latin1"); data.copy(b, 8); return b; };
       return Buffer.concat([Buffer.from("\u0089PNG\r\n\u001a\n", "latin1"), chunk("tEXt", Buffer.from(note)), chunk("IDAT", Buffer.from(pixels)), chunk("IEND", Buffer.alloc(0))]);
@@ -64,7 +64,9 @@ esac`;
     expect(pixelsOf(png("box"))).not.toBe(pixelsOf(png("ink")));
     expect(alike(new Map([["見", "a"], ["積", "b"], [" ", "c"]]))).toEqual([]);
     expect(alike(new Map([["見", "a"], ["積", "a"], ["あ", "c"], [" ", "c"]]))).toEqual(["見 = 積", "あ = nothing"]);
-    withProgram(`for last; do :; done; printf '\\211PNG' > "$last"`, (exe) => expect(() => checkJapanese("photocraft", exe, () => undefined)).toThrow("are the same picture"));
-    expect(JAPANESE).toContain(" ");
+    withProgram(`for last; do :; done; printf '\\211PNG' > "$last"`, (exe) => expect(() => checkDrawing("photocraft", exe, () => undefined)).toThrow("Japanese isn't drawn: 見 = 積"));
+    // Sheets' pages are drawn from a PDF, on Linux alone.
+    expect(() => checkDrawing("gridcraft", "/nowhere", () => undefined, { platform: "darwin" })).not.toThrow();
+    expect([JAPANESE.at(-1), EMOJI.at(-1)]).toEqual([" ", " "]);
   });
 });

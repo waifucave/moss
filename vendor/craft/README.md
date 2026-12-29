@@ -632,11 +632,17 @@ The web build keeps only what the page needs: the glue module, the wasm, `index.
 The command-line programs of Sheets, Documents, Slides and Photo (`"program": true` in `pins.json`) ship for macOS on Apple silicon,
 Windows on x64 and Linux on x64 and arm64. MOSS's bots work with them while the editor's panel is closed.
 `scripts/craft/stage-cli.ts` puts the program beside the same licence and notice files, with the licence of every face built into
-it: Sheets has its own four faces of Carlito and two of Inter, Documents and Slides every face of their craft-fonts manifests as the
+it: Sheets has its own four faces of Carlito, two of Inter and Noto Sans JP, Documents and Slides every face of their craft-fonts manifests as the
 makers' native builds do, Photo its interface's and Noto Sans JP. `scripts/craft/program-check.ts` asks each what MOSS asks of it, and
-has Documents, Slides and Photo draw Japanese characters one at a time: a character with no face would be the same empty box each time.
+has each draw Japanese characters one at a time (Sheets in a PDF, on Linux), and Slides emoji: a character with no face would be the
+same empty box each time. The run keeps a picture of each as `pictures-program-<editor>`.
 Photo's is built without its graphics card renderer (`--no-default-features`), which MOSS never asks for. What changes in their sources:
 
+- `gridcraft/patches/0013-japanese-in-pdfs.patch` (`crates/pdf/src`): a PDF names no font of the reader's computer for Japanese. The
+  characters are drawn from the panel's Noto Sans JP, at their weight, as a subset font on the page with their text; a run with a
+  character that face lacks (Chinese, Korean) stays as upstream sets it. The panel's PDFs do the same, and the file is in its build once.
+- `deckcraft/patches/0011-program-emoji-face.patch` (`crates/fonts`): the emoji face its page has (0007) is in the program too, for a
+  computer without a colour one.
 - `photocraft/patches/0021-program-japanese-face.patch` (`crates/text/build.rs`): the Japanese face its page has (0013) is in the program too.
 - `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
   `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and
