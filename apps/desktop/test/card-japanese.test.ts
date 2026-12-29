@@ -150,6 +150,8 @@ for (const [app, pages] of [["MOSS", moss], ["MOSS Code", code]] as const) {
     }
     // The level's words are the level's alone, and a switch has only its two.
     expect(drawn({ Setting: "Weather", ID: "opensky:app.weather", To: "automatic" })).toEqual(["Weather", "opensky:app.weather", "automatic"]);
+    expect(drawn({ "Wanted by": "The routine Morning" })).toEqual(["ルーチン「Morning」"]);
+    expect(drawn({ "Wanted by": "Morning" })).toEqual(["Morning"]);
     expect(drawn({ Setting: "Memory", Now: "Off", To: "automatic" })).toEqual(["Memory", "オフ", "automatic"]);
   });
 

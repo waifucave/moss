@@ -79,6 +79,8 @@ const ON_OFF: ReadonlySet<string> = new Set(["On", "Off", "None"]), LEVEL = "com
  *  None of a switch, the approval level, and when a tool can be used are the engine's own words, and only those are said in Japanese. */
 export function cardRow(row: { label: string; value: string }, rows: readonly { label: string; value: string }[], language?: string): { label: string; value: string } {
   if (!isJapanese(language)) return { label: row.label, value: row.value };
+  // Who wanted it is said by the engine ("The routine Morning"), with the name as it is.
+  if (row.label === "Wanted by") return { label: cardWord(row.label, language), value: cardSentence(row.value, language) };
   const of = (label: string): string | undefined => rows.find((r) => r.label === label)?.value;
   const changed = row.label === "Now" || row.label === "To", setting = of("Setting"), times = row.label === "When" && of("Tools of") !== undefined;
   const known = times ? true
