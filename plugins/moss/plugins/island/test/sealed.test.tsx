@@ -12,6 +12,7 @@ import type { CSSProperties, ReactElement } from "react";
 import { resolveTokens } from "@waifucave/moss-plugin-sdk";
 import { sealedProblems } from "@waifucave/moss-plugin-sdk/ui/testing";
 import * as client from "../client/index";
+import { FLUID } from "../src/model/fluid";
 import { cardGeometry } from "../src/model/geometry";
 import { NEEDS_YOU, tabState } from "../src/model/tabs";
 import { Island, type IslandTimers } from "../src/ui/Island";
@@ -161,6 +162,21 @@ describe("sealed parts stay visible at rest", () => {
       ),
     );
     expect(sealedProblems(container, ISLAND_CSS).length).toBeGreaterThan(0);
+  });
+
+  test("they show once as the card comes in, and never go again while it settles (the shape swings past its size and back)", () => {
+    for (const shape of [NOTCH, NO_NOTCH]) for (const height of [120, 295, 430]) {
+      const came = cardGeometry(shape, { width: 400, height }, { rounded: true });
+      const { container, rerender, unmount } = render(withKit(<LiquidCard geometry={came} seconds={0}><SealedCardContent card={APPROVAL} /></LiquidCard>));
+      const shows: number[] = [], gone: number[] = [];
+      for (let ms = 0; ms <= FLUID.settle * 1000 + 100; ms += 10) {
+        rerender(withKit(<LiquidCard geometry={came} seconds={ms / 1000}><SealedCardContent card={APPROVAL} /></LiquidCard>));
+        if (sealedProblems(container, ISLAND_CSS).length === 0) shows.push(ms); else if (shows.length > 0) gone.push(ms);
+      }
+      expect(gone).toEqual([]);
+      expect(shows[0]).toBe(FLUID.contentIn.to * 1000);
+      unmount();
+    }
   });
 
   test("in the open island's Needs you, with and without a housing", () => {
