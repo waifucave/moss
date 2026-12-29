@@ -2,19 +2,14 @@
 // In each of them MOSS's plugins run, held as anywhere else: a `bun` a plugin starts takes MOSS's own config and its load guard, whoever
 // starts it. (A person called Jo Smith had no plugin at all: Bun's options, which carry both, were taken for unable to hold a space.)
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
-import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
-import { FileSecretStore } from "../src/auth/secret-store";
-import { Drivers } from "../src/bots/tests/fixtures";
 import { launcherText } from "../src/browser/own-browser";
 import { linkPath, placeLink } from "../src/cli-path/link";
-import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
-import { startDaemon, type RunningDaemon } from "../src/daemon";
-import { MemoryNetwork } from "../src/links/memory-wire";
 import { HookRunner } from "../src/plugins/hook-runner";
 import { bunOptions, ensurePluginRunFiles, guardedPluginEnv, pluginBunFlags } from "../src/registry/plugin-run";
 
@@ -23,10 +18,11 @@ const win = process.platform === "win32";
 const NAMES = ["jo", "Jo Smith", "Zoë Müller", "山田 太郎", "Conor O'Brien", "Team [A] (1)", "R&D 100% x"];
 
 const made: string[] = [];
-let daemon: RunningDaemon | undefined;
+let engine: Bun.Subprocess<"pipe", "pipe", "inherit"> | undefined;
 afterEach(async () => {
-  await daemon?.stop();
-  daemon = undefined;
+  engine?.stdin.end();
+  await engine?.exited;
+  engine = undefined;
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 function person(name: string): { user: string; home: string } {
@@ -90,7 +86,8 @@ describe.each(NAMES)("a person called %s", (name) => {
     mkdirSync(join(home, "bin", "daemon"), { recursive: true });
     writeFileSync(script, "console.log(JSON.stringify([process.env.OPENSKY_BROWSER_SOCKET, process.argv.slice(2)]));\n");
     writeFileSync(launcher, launcherText({ bun: process.execPath, script, socket }, process.platform), { mode: 0o755 });
-    const run = (file: string, args: string[]) => Bun.spawnSync(win ? [process.env.ComSpec ?? "cmd.exe", "/d", "/c", file, ...args] : [file, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+    // As a browser and a terminal start a .cmd: the whole line in quotes of its own (`/s`), so an "&" in the path is the path's.
+    const run = (file: string, args: string[]) => (win ? spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `""${file}" ${args.map((a) => `"${a}"`).join(" ")}"`], { windowsHide: true, windowsVerbatimArguments: true }) : spawnSync(file, args));
     const r = run(launcher, ["chrome-extension://abc/"]);
     expect([r.stdout.toString().trim(), r.stderr.toString()]).toEqual([JSON.stringify([socket, ["chrome-extension://abc/"]]), ""]);
     if (!win) return; // a symbolic link elsewhere
@@ -103,9 +100,10 @@ describe.each(NAMES)("a person called %s", (name) => {
 
 /** A connection to the engine: requests by id. */
 async function rpc(path: string) {
-  const decoder = new LineDecoder();
   const pending = new Map<number, (m: Record<string, unknown>) => void>();
+  const decoder = new LineDecoder();
   let next = 1;
+  const over = () => { for (const [id, answer] of pending) { pending.delete(id); answer({ error: { message: "the connection closed" } }); } };
   const socket = await Bun.connect({ unix: path, socket: {
     data(_s, chunk) {
       for (const l of decoder.push(chunk)) {
@@ -113,14 +111,16 @@ async function rpc(path: string) {
         if (typeof m["id"] === "number") { pending.get(m["id"])?.(m); pending.delete(m["id"]); }
       }
     },
+    close: over, error: over,
     drain() { writer.onDrain(); },
   } });
   const writer = new ConnWriter(socket as unknown as WritableSocket);
   return {
     request(method: string, params?: unknown): Promise<Record<string, unknown>> {
       const id = next++;
+      const answer = new Promise<Record<string, unknown>>((r) => pending.set(id, r));
       writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
-      return new Promise((r) => pending.set(id, r));
+      return answer;
     },
     close() { socket.end(); },
   };
@@ -133,30 +133,28 @@ test.each(NAMES)("an engine whose home is %s's: a plugin starts in it and answer
   writeFileSync(join(folder, "moss.json"), JSON.stringify({ manifest: 1, id: "tarot", name: "Tarot", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.js" }, capabilities: [] }));
   writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module" }));
   writeFileSync(join(folder, "host", "index.js"), "export const ui = { draw: async (args) => `the ${args.card}` };\n");
-  const net = new MemoryNetwork();
-  daemon = await startDaemon({
-    home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
-    links: {
-      wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null,
-      mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: win ? "windows" : process.platform === "linux" ? "linux" : "macos" },
-    },
-    parts: {
-      userHome: user,
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-      agents: false,
-    },
-  });
-  await daemon.mossParts.ready;
-  const app = await rpc(daemon.socketPath);
-  expect((await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: ["app.quit"] }))["error"]).toBeUndefined();
+  engine = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "preload.ts"), join(import.meta.dir, "helpers", "home-engine.ts"), home, user], { cwd: join(import.meta.dir, ".."), stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true });
+  let said = "", at = "";
+  for await (const chunk of engine.stdout) {
+    said += Buffer.from(chunk).toString();
+    const line = /^listening (".*")$/m.exec(said);
+    if (line !== null) { at = JSON.parse(line[1]!) as string; break; }
+  }
+  expect([at === "", said.slice(at === "" ? -2_000 : said.length)]).toEqual([false, ""]);
+  // Windows names a pipe's client a moment after it connects, and asks one it can't tell to come again.
+  let app = await rpc(at), hello: Record<string, unknown> = {};
+  for (let i = 0; i < 9; i++) {
+    hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: ["app.quit"] });
+    if (!win || hello["error"] === undefined) break;
+    app.close();
+    await Bun.sleep(500);
+    app = await rpc(at);
+  }
+  expect(hello["error"]).toBeUndefined();
   const pluginNow = async () => ((await app.request("plugin.get", { id: "tarot" }))["result"] as { plugin: { state: string } } | undefined)?.plugin;
-  const until = async (what: () => boolean | Promise<boolean>) => { const t0 = Date.now(); while (!(await what()) && Date.now() - t0 < 60_000) await Bun.sleep(20); };
+  const until = async (what: () => Promise<boolean>) => { const t0 = Date.now(); while (!(await what()) && Date.now() - t0 < 60_000) await Bun.sleep(20); };
   await until(async () => (await pluginNow()) !== undefined);
-  const switched = (await app.request("plugin.setEnabled", { id: "tarot", enabled: true }))["result"] as { card: string };
-  const broker = daemon.mossParts.broker()!;
-  await until(() => broker.cards().some((c) => c.id === switched.card));
-  const card = broker.cards().find((c) => c.id === switched.card)!;
-  expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
+  expect((await app.request("plugin.setEnabled", { id: "tarot", enabled: true }))["error"]).toBeUndefined();
   await until(async () => ["running", "error", "crashed", "failed"].includes((await pluginNow())?.state ?? ""));
   expect(await pluginNow()).toMatchObject({ state: "running" });
   const drawn = await app.request("plugin.layer.api", { pluginId: "tarot", call: "host.call", args: ["draw", { card: "sun" }] });
