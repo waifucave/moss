@@ -104,7 +104,7 @@
 // A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
-import { AnyPluginId, BotId, ComputerName, Ok, ViewerRelayed, Whose } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, SessionId, ViewerRelayed, Whose } from "./common";
 import { LinkPath } from "./devices";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -329,6 +329,67 @@ export const ScreenBot = z.object({
 });
 export type ScreenBot = z.infer<typeof ScreenBot>;
 
+/** Whose work it is: a bot, or a coding session. Exactly one of the two is named. */
+const Worker = { bot: BotId.optional(), session: SessionId.optional() };
+const oneWorker = (w: { bot?: string; session?: string }): boolean => (w.bot === undefined) !== (w.session === undefined);
+const ONE_WORKER = { message: "name a bot or a session, one of them" };
+
+/** Of the person's devices: how one is named where it has taken a screen over. */
+export const SCREEN_TAKEN_NAME_MAX = 200;
+
+/**
+ * A computer in use: what a bot or a coding session does there now. It is there from the first act until the turn is over, the person stops it, or nothing was
+ * done there for a minute; while one of the person's devices has it, until it is given back. The card in the chat is drawn from it alone.
+ *
+ * The words of the card are the client's: "<who> is using <computer>"; "your computer" for `computer` only in a window of the environment itself (`here`, and
+ * never on a phone); "<who> is using a browser" for `on: "browser"`; with `taken`, "You have control of <computer>" (`mine`) or "Your <by> has control of <computer>".
+ */
+export const ScreenWork = z.object({
+  ...Worker,
+  /** The environment it is on, by its name: often another one than the bot's or the session's own. It is what `screen.work`, `screen.watch`, `screen.take` and
+   *  `screen.giveBack` take as `computer`. */
+  computer: ComputerName,
+  /** That environment is the one asked, or the one that told of it. */
+  here: z.literal(true).optional(),
+  /** `app`: one app's window. `screen`: the whole screen, or a part of it. `browser`: MOSS's built-in browser, a page of its own that isn't on that screen. */
+  on: z.enum(["app", "screen", "browser"]),
+  /** The app, by its name; left out where none is known. */
+  app: utf16(80, 1).optional(),
+  /** What it does, in the words the agent gave its step. */
+  doing: utf16(80, 1).optional(),
+  /** The newest picture's number, which only grows; left out while there is none: the card is its bar alone. */
+  picture: z.number().int().min(1).optional(),
+  /** The agent's own pointer in that picture, as parts of its width and height. */
+  pointer: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
+  /** `browser` alone: the tab, as `browser.stream` and `browser.take` name it with `computer`. A browser is taken over through those, not through `screen.take`. */
+  tab: utf16(128, 1).optional(),
+  /** One of the person's devices has it, and the agent waits. `mine`: the device this is said to. `by`: that device's name; left out where it isn't known. */
+  taken: z.object({ mine: z.literal(true).optional(), by: utf16(SCREEN_TAKEN_NAME_MAX, 1).optional() }).optional(),
+});
+export type ScreenWork = z.infer<typeof ScreenWork>;
+
+const ScreenPicture = z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) });
+
+export const SCREEN_WORK_METHODS = {
+  screenWorks: defineMethod({
+    name: "screen.works", owner: "L", roles: ["app", "remote"], noSessions: true, userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({}),
+    /** Everything the environment asked knows of, its own and what the person's other environments told it. The newest use first. One bot or session may be at work on
+     *  two environments at once: show the one that is shown until it ends, then the next. An environment whose MOSS is older tells of nothing. */
+    result: z.object({ list: z.array(ScreenWork).max(256) }),
+    doc: "Every bot and coding session that uses a computer now, on any of the person's environments. Without the pictures.",
+  }),
+  screenWork: defineMethod({
+    name: "screen.work", owner: "L", roles: ["app", "remote", "peer"], noSessions: true, userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ ...Worker, /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }).refine(oneWorker, ONE_WORKER),
+    /** `now` null: it uses nothing on that environment now. */
+    result: z.object({ now: ScreenWork.nullable(), image: ScreenPicture.optional() }),
+    doc: "What a bot or a coding session does on this environment, or on another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
+  }),
+} as const;
+
 export const SCREEN_BOT_METHODS = {
   screenBot: defineMethod({
     name: "screen.bot", owner: "L", roles: ["app", "remote", "peer"], noSessions: true, userOnly: true,
@@ -337,21 +398,21 @@ export const SCREEN_BOT_METHODS = {
     result: z.object({
       /** Null: the bot uses nothing on that environment's screen now. */
       now: ScreenBot.nullable(),
-      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      image: ScreenPicture.optional(),
     }),
     doc: "What a bot does on the screen of this environment, or of another one (`computer`), with the newest picture it took itself. Nothing is captured for this call.",
   }),
   screenTake: defineMethod({
     /** `stream` is the caller's own `screen.watch`. While it holds the screen the bot's acts there are refused; the hold ends with `screen.giveBack` or a moment
      *  after the watch ended, unless the same device took over again by then (another display). */
-    name: "screen.take", owner: "L", roles: ["remote", "peer"], noSessions: true,
-    params: z.object({ bot: BotId, stream: utf16(128, 1), ...Whose }), result: Ok,
-    doc: "The person takes the screen over from a bot, through the screen they are watching: the bot stops there and is told.",
+    name: "screen.take", owner: "L", roles: ["app", "remote", "peer"], noSessions: true,
+    params: z.object({ ...Worker, stream: utf16(128, 1), ...Whose }).refine(oneWorker, ONE_WORKER), result: Ok,
+    doc: "The person takes the screen over from a bot or a coding session, through the screen they are watching: it stops there and is told.",
   }),
   screenGiveBack: defineMethod({
-    name: "screen.giveBack", owner: "L", roles: ["remote", "peer"], noSessions: true,
-    params: z.object({ bot: BotId, ...Whose }), result: Ok,
-    doc: "Gives the screen back to the bot it was taken from, which goes on.",
+    name: "screen.giveBack", owner: "L", roles: ["app", "remote", "peer"], noSessions: true,
+    params: z.object({ ...Worker, ...Whose }).refine(oneWorker, ONE_WORKER), result: Ok,
+    doc: "Gives the screen back to the bot or the coding session it was taken from, which goes on.",
   }),
 } as const;
 
@@ -418,6 +479,8 @@ export const SCREEN_REMOTE_METHODS = {
       viewer: utf16(128, 1),
       /** This engine's own id for the session: what the app's view attaches its streams to, and stops. */
       session: RemoteSession,
+      /** The other computer's own id for it, which `screen.take` takes (with `computer`) for the bot or the session whose screen it is. */
+      stream: utf16(128, 1).optional(),
       computer: RemoteComputer,
       display: ScreenDisplayId,
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
@@ -493,7 +556,16 @@ export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1
 /** What a bot does on this environment's screen changed; `now` null: it is done there. The picture itself is asked for (`screen.bot`). */
 export const ScreenBotChangedEvent = coreEvent("screen_bot_changed", { bot: BotId, now: ScreenBot.nullable() });
 
+/** A computer in use changed (`ScreenWork`), on the environment that says so or on another one it is linked to; `now` null: it is over there. */
+export const ScreenWorkChangedEvent = coreEvent("screen_work_changed", { ...Worker, computer: ComputerName, now: ScreenWork.nullable() });
+
 export const SCREEN_EVENTS = {
+  screenWorkChanged: defineEvent({
+    /** `taken.mine` is said to each connection for itself. `screen_bot_changed` goes on beside it, for clients that know only that one. */
+    type: "screen_work_changed", owner: "L", roles: ["app", "remote"], schema: ScreenWorkChangedEvent, transient: true,
+    fixture: { type: "screen_work_changed", ts: 1781270000000, session: "s_alpha", computer: "Studio", now: { session: "s_alpha", computer: "Studio", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, taken: { by: "Travel iPad" } } },
+    doc: "What a bot or a coding session does on one of the person's environments changed, it has a new picture, or it is over.",
+  }),
   screenBotChanged: defineEvent({
     type: "screen_bot_changed", owner: "L", roles: ["app", "remote"], schema: ScreenBotChangedEvent, transient: true,
     fixture: { type: "screen_bot_changed", ts: 1781270000000, bot: "alpha", now: { bot: "alpha", on: "app", app: "Notes", doing: "Write the packing list", picture: 3, pointer: { x: 0.4, y: 0.25 } } },
@@ -508,5 +580,5 @@ export const SCREEN_EVENTS = {
   }),
 } as const;
 
-/** The area's methods: the three another device calls on this computer, the three about a bot at work there, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
-export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_BOT_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;
+/** The area's methods: the three another device calls on this computer, the five about a bot or a session at work there, the three the app calls on its own engine to watch another computer, the two it calls for the grants, and the stream doors. */
+export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_BOT_METHODS, ...SCREEN_WORK_METHODS, ...SCREEN_REMOTE_METHODS, ...SCREEN_PERMISSION_METHODS, ...STREAM_DOOR_METHODS } as const;

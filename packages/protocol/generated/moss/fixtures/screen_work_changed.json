@@ -1,0 +1,17 @@
+{
+  "type": "screen_work_changed",
+  "ts": 1781270000000,
+  "session": "s_alpha",
+  "computer": "Studio",
+  "now": {
+    "session": "s_alpha",
+    "computer": "Studio",
+    "on": "app",
+    "app": "Notes",
+    "doing": "Write the packing list",
+    "picture": 3,
+    "taken": {
+      "by": "Travel iPad"
+    }
+  }
+}
