@@ -734,7 +734,7 @@ class FakeEngineClient(
         }
         return p
     }
-    override suspend fun cancelPairing(proposal: PairingProposal) { pairingAnswer?.complete(false) }
+    override suspend fun cancelPairing(proposal: PairingProposal) { pairingAnswer?.complete(false); kotlinx.coroutines.yield() }
 
     // Bots
 
