@@ -103,6 +103,9 @@ export const LIMITS = {
   revokeAnswerMs: 2_000,
   /** When a service that didn't confirm a revoke is told again: past the call's own time limit, then as a deletion's steps are. */
   revokeFirstRetryMs: 15_000,
+  /** How often a service is told of one removed device before it is given up (`accounts: … never confirmed`, in the log): with the waits between, the 30 days
+   *  the device's own row is kept. By then no token of it has been good for a month, and every other device has long heard of it. */
+  revokeTries: 124,
   /** Calls about removed devices made at a time; the rest follow at once. */
   revokeCallsAtOnce: 30,
 } as const;
@@ -125,8 +128,8 @@ export interface AccountDevice {
 export const DELETION_STEPS = ["hooks", "push", "handshake", "cloud", "sign-in"] as const;
 export type DeletionStep = (typeof DELETION_STEPS)[number];
 
-/** The services told of a device the person removed (PROTOCOL.md, "Revocation"), each where it runs (`revokeStepsOf`). MOSS Cloud keeps nothing of a device. */
-export const REVOKE_STEPS = ["hooks", "push", "handshake"] as const;
+/** The services told of a device the person removed (PROTOCOL.md, "Revocation"), each where it runs (`revokeStepsOf`). */
+export const REVOKE_STEPS = ["hooks", "push", "handshake", "cloud"] as const;
 export type RevokeStep = (typeof REVOKE_STEPS)[number];
 
 export interface DeletionView {
