@@ -341,6 +341,28 @@ describe("the session column", () => {
     expect(on("Keep awake")).toBe("true");
   });
 
+  test("a refused keep-awake, connector switch or unpin says why under its own rows, and the next one that goes takes the line away", async () => {
+    let off = true;
+    const no = (why: string) => () => { if (off) throw new Error(why); return { ok: true }; };
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, [{ ...SESSIONS[0]!, pins: 1 }], {
+      "session.connectors": () => ({ total: 1, needSignIn: 0, items: [{ plugin: "acme/Issues", name: "Issues", needSignIn: false }] }),
+      "session.pins": () => ({ pins: [{ seq: 4, at: 1, text: "Oak, from the north." }] }),
+      "session.setPlugin": no("That connector can't be turned off now."), "session.keepAwake": no("Studio can't be kept awake now."), "session.pin": no("That answer is still pinned."),
+    });
+    await act(() => settle());
+    const lines = () => screen.queryAllByRole("alert").map((e) => [e.closest("[data-section]")?.getAttribute("data-section") ?? e.parentElement?.getAttribute("aria-label"), e.textContent]);
+    const press = async (role: "switch" | "button", name: string) => { fireEvent.click(screen.getByRole(role, { name })); await act(() => settle()); };
+    await press("switch", "Keep awake");
+    expect(lines().map((l) => l[1])).toEqual(["Studio can't be kept awake now."]);
+    await press("switch", "Use Issues in this session");
+    expect(lines().map((l) => l[1])).toEqual(["That connector can't be turned off now."]);
+    await press("button", "Unpin: Oak, from the north.");
+    expect(lines().map((l) => l[1])).toEqual(["That answer is still pinned."]);
+    off = false;
+    await press("switch", "Keep awake");
+    expect(lines()).toEqual([]);
+  });
+
   const now = Date.now();
   // The clock stands still, so "1m 15s" is that on a slow machine too.
   beforeEach(() => { setSystemTime(now); });
@@ -450,6 +472,17 @@ describe("the session column", () => {
     list.splice(1, 1);
     await say({ ...CODE, waiting: { tasks: 0, children: 1 } });
     expect([of("session.tasks").length, texts().length]).toEqual([asked + 1, 1]);
+  });
+
+  test("a task that can't be stopped, all of them, or finished ones that can't be cleared: the panel says why", async () => {
+    const no = (why: string) => () => { throw new Error(why); };
+    mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: LIST(), running: 2, finished: 1 }), "session.stopTask": no("Studio isn't connected."), "session.clearTasks": no("They can't be cleared now.") });
+    await act(() => settle());
+    for (const [name, why] of [["Stop Dev server", "Studio isn't connected."], ["Stop all tasks", "Studio isn't connected."], ["Clear finished", "They can't be cleared now."]] as const) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toBe(why);
+    }
   });
 
   test("the one a step's \"View live output\" asks for is unfolded, whether the list stands already or not, each ask once; one that is over by then too", async () => {

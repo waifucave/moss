@@ -221,11 +221,13 @@ export function SessionView(props: SessionViewProps) {
             </li>
           )}
         </ul>
+        {environment.awake?.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{environment.awake.problem}</p>}
       </Section>
     ),
     agents: agents && agents.length > 0 && !openTasks && (
       <Section key="agents" id="agents" title={S.agents}>
         <ul className="cl-session__list">{agents.map(task)}</ul>
+        {props.stopProblem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{props.stopProblem}</p>}
       </Section>
     ),
     connectors: connectors && (connectors.total > 0 || (connectors.items?.length ?? 0) > 0) && (connectors.items && connectors.items.length > 0 ? (
@@ -249,6 +251,7 @@ export function SessionView(props: SessionViewProps) {
           </li>
         )} />
         {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}
+        {connectors.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{connectors.problem}</p>}
       </Section>
     ) : (
       <Section key="connectors" id="connectors" title={S.connectors} summary={
@@ -333,6 +336,7 @@ export function SessionView(props: SessionViewProps) {
             </li>
           ))}
         </ul>
+        {props.pins.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{props.pins.problem}</p>}
       </Section>
     ),
     tasks: agents && openTasks && (agents.length > 0 || (props.finishedTasks ?? 0) > 0) && (
@@ -340,6 +344,7 @@ export function SessionView(props: SessionViewProps) {
         <ul className="cl-session__list">
           {agents.slice(0, FEW_TASKS).map(task)}
         </ul>
+        {props.stopProblem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{props.stopProblem}</p>}
         {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore}</button>}
         {(props.finishedTasks ?? 0) > 0 && (
           <button type="button" className="cl-session__row" onClick={openTasks}>
