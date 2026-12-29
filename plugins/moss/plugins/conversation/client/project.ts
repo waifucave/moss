@@ -708,6 +708,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && latestFailure(failedNote) && !turn.running) {
     if (failureCode === "malformed_request" || failureCode === "context_overflow") failedNote.shorten = true;
+    // A coding session's own: the same message can only fail again on these (`Send fewer`, `in a new chat`, `before sending another`).
+    else if (options.coding) { if (failureCode !== "image_limit" && failureCode !== "history_still_invalid" && failureCode !== "retry_still_failed") failedNote.retry = true; }
     else if (failureCode === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(failureCode)) failedNote.retry = true;
   }
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
