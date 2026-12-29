@@ -318,18 +318,21 @@ export class UsageLedger {
     if (q.groupBy === "day") {
       // A day's bounds move with daylight saving, so dates are worked out here, per quarter hour of rows (every time
       // zone's offset is a whole number of quarter hours).
-      const quarters = this.#db.query(`SELECT (at / 900000) AS h, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
+      const quarters = this.#db.query(`SELECT (at / 900000) AS h, ${READ_ANEW} AS i, SUM(output) AS o, SUM(cost_usd) AS c, COUNT(*) - COUNT(cost_usd) AS u FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null; u: number }[];
       const zone = q.timeZone ?? this.#timeZone;
       try { ownDay(q.from, zone); } catch { throw new ContractError("invalid", "timeZone is no time zone's name"); }
-      const days = new Map<string, { k: string; i: number; o: number; c: number | null }>();
+      const days = new Map<string, { k: string; i: number; o: number; c: number | null; u: number }>();
       for (const h of quarters) {
         const k = ownDay(h.h * 900_000, zone);
-        const d = days.get(k) ?? { k, i: 0, o: 0, c: null };
+        const d = days.get(k) ?? { k, i: 0, o: 0, c: null, u: 0 };
         d.i += h.i;
         d.o += h.o;
+        d.u += h.u;
         if (h.c !== null) d.c = (d.c ?? 0) + h.c;
         days.set(k, d);
       }
+      // (The same rule over the whole day: a free morning doesn't make its unpriced evening free.)
+      for (const d of days.values()) if (d.c === 0 && d.u > 0) d.c = null;
       return out([...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)));
     }
     const key = {

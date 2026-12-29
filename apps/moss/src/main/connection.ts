@@ -23,8 +23,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { MOSS_ERR, MOSS_PROTOCOL_VERSION, ReleaseRefusal, SurfaceRefusal, type MossHelloParams, type MossHelloResult } from "@waifucave/moss-protocol";
 import { dial as dialSocket, RpcCallError, type DaemonClient, type RequestHandler } from "./client";
-import { windowText } from "../shared/window-words";
 import { START_COMMAND_TIMEOUT_MS, startOutcome } from "@waifucave/moss-app-release/engine-launch";
+import { windowText } from "../shared/window-words";
 
 export type ConnectionState =
   | { kind: "connecting" }
@@ -298,7 +298,7 @@ export class EngineConnection {
       if (this.stopped) return;
       const now = this.now();
       if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
-        this.setState({ kind: "unavailable", reason: windowText("moss.bots.connection.why.notStarted") });
+        this.setState({ kind: "unavailable", reason: windowText("moss.bots.connection.notStarted") });
       }
       if (this.answered) quietSince = undefined;
       else quietSince ??= now;

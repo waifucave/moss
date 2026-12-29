@@ -218,6 +218,11 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   if (afterClick.isError || !/hello was clicked/.test(afterClick.text)) fail(`the first click did not reach the button: the page reads ${afterClick.text.slice(0, 300)}; the click said: ${first.text.slice(0, 200)}; the fixture's last requests: ${fixture.seen.slice(-6).map((r) => r.path).join(" ")}`);
   const again = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write("clicked again");`);
   if (again.isError || again.cards.length > 0) fail(`the next click on the same site: ${again.cards.length} card(s) (${again.cards.join("; ")}), ${again.text.slice(0, 200)}`);
+  // The number still means that button, and a text sent to it is refused in OpenSky's own words, which reach the session as they are.
+  const words = await jsCall(`nodeRepl.write("SAME NUMBER:" + (await fixtureTab.snapshot()).includes('[${ref}] button "Say hello"')); try { await fixtureTab.typeText(${ref}, "words"); nodeRepl.write("TYPED"); } catch (e) { nodeRepl.write("SAID:" + e.message); }`);
+  if (!words.text.includes("SAME NUMBER:true")) fail(`the button's number was another one after the clicks: ${words.text.slice(0, 300)}`);
+  if (!/SAID:.*is no field that takes text/.test(words.text)) fail(`a text for a button's number wasn't refused in words: ${words.text.slice(0, 300)}`);
+  lines.push("a button keeps its number, and a text for it is refused in words");
   const otherRef = await buttonRef(fixture.otherUrl);
   // Answered once, not Always allow: another site asks again, and its kept answer is not saved here
   // (the island clause below clicks this site again and expects its card).

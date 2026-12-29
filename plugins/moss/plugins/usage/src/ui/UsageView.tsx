@@ -97,14 +97,14 @@ export function UsageView(props: UsageViewProps): ReactElement {
       const at = now();
       const timeZone = props.timeZone ?? ownTimeZone();
       const period = rangeOf(range, at);
-      const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), a.plans()]);
+      const [days, groups, models, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), by === "model" ? undefined : a.summary({ ...period, groupBy: "model" }), a.plans()]);
       // How much of each bot's was its own doing (its looks and what came of them), for the bots shown.
       const own = new Map<string, UsageGroup>();
       if (by === "bot") await Promise.all(groups.filter((g) => g.key !== "-").slice(0, 20).map(async (g) => {
         const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key }).catch(() => [])).find((k) => k.key === "own");
         if (mine !== undefined) own.set(g.key, mine);
       }));
-      return { days, groups, plans, period, at, timeZone, own };
+      return { days, groups, models: models ?? groups, plans, period, at, timeZone, own };
     },
     `${range}:${by}`,
   );
@@ -126,8 +126,9 @@ export function UsageView(props: UsageViewProps): ReactElement {
     );
   }
 
-  const { days, groups, plans, period, at, timeZone, own } = state.data;
-  const sum = totals(groups);
+  const { days, groups, models, plans, period, at, timeZone, own } = state.data;
+  // By model, whatever the table is by: a model has a price or none, so only these say whether the sum is all of it.
+  const sum = totals(models);
   // Where all of it was free the cost draws an empty chart and shares of 0: how much was used says something.
   const drawn: Metric = metric === "cost" && sum.costUsd === 0 ? "tokens" : metric;
   const bars = dayBars(days, period.from, period.to, drawn, timeZone);

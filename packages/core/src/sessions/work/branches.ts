@@ -2,10 +2,11 @@
 // does in their terminal, without any option that throws work away: what isn't committed comes along, and where it can't,
 // git changes nothing and the refusal says why in plain words. A file git ignores counts as work too (`--no-overwrite-ignore`), and so
 // do commits made on no branch: git would switch and leave them behind, so they are given a branch first.
-import { noRepository } from "../../platform/git-program";
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { ContractError } from "../../contracts/common";
 import { personGit, readGit } from "./git";
-import { branchesOf, repoOf } from "./repo";
+import { branchesOf, repoOf, whyNoRepo } from "./repo";
 
 const refuse = (why: string) => new ContractError("refused", why);
 
@@ -37,27 +38,36 @@ const stateOf = async (dir: string): Promise<string | undefined> => {
   return r === undefined || r.cut ? undefined : r.out;
 };
 
+/** What a repository keeps while a step of more than one commit is under way: git switches to nothing then, not to a new branch either. (While bisecting it does.) */
+const UNDER_WAY = ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "MERGE_HEAD"];
+
 /** Switches `dir` to `branch`, or makes it from where the folder is. Resolves with the branch it is on. */
 export async function switchBranch(dir: string, branch: string, create = false): Promise<{ branch: string }> {
   const repo = await repoOf(dir);
-  if (repo === undefined) throw refuse(noRepository("This session's folder isn't a git repository."));
+  if (repo === undefined) throw refuse(await whyNoRepo(dir) ?? "This session's folder isn't a git repository.");
+  if (!create && branch === repo.branch) return { branch };
+  for (const step of UNDER_WAY) if (await lstat(join(repo.gitDir, step)).then(() => true, () => false)) throw refuse(switchRefusal(`cannot switch branch while ${step === "MERGE_HEAD" ? "merging" : "rebasing"}`, branch));
   const listed = branchesOf(repo).find((b) => b.name === branch);
+  const local = repo.refs.filter((r) => r.remote === undefined).map((r) => r.branch);
+  // git keeps a branch as a file, and its name up to a slash as a folder.
+  const beside = local.find((b) => branch.startsWith(`${b}/`) || b.startsWith(`${branch}/`));
   let args: string[];
   if (create) {
-    const local = repo.refs.filter((r) => r.remote === undefined).map((r) => r.branch);
     if (listed !== undefined || local.includes(branch)) throw refuse(`There is already a branch called ${branch}.`);
-    // git keeps a branch as a file, and its name up to a slash as a folder.
-    const beside = local.find((b) => branch.startsWith(`${b}/`) || b.startsWith(`${branch}/`));
     if (beside !== undefined) throw refuse(`There is a branch called ${beside}, and git can't keep ${branch} beside it. Choose another name.`);
     if (branch.startsWith("-") || (await readGit(dir, ["check-ref-format", "--branch", branch])) === undefined) throw refuse("git doesn't take that as a branch name.");
     args = ["-c", branch];
   } else {
-    if (branch === repo.branch) return { branch };
-    if (listed === undefined) throw refuse(`${branch} isn't there any more.`);
-    if (listed.elsewhere) throw refuse(switchRefusal("already used by", branch));
-    if (repo.branch === undefined && repo.head !== undefined && (await readGit(dir, ["rev-list", "--max-count=1", repo.head, "--not", "--branches", "--tags", "--remotes"]))?.out.trim()) {
-      throw refuse("The commits made here are on no branch: to keep them, make a new branch here first, then switch.");
+    if (repo.branch === undefined && repo.head !== undefined) {
+      // (Not a stash: it is let go once its changes are taken out, and its commits with it.)
+      const alone = await readGit(dir, ["rev-list", "--max-count=1", repo.head, "--not", "--exclude=HEAD", "--exclude=refs/stash", "--all"]);
+      if (alone === undefined) throw refuse("git couldn't say whether a branch holds the commits made here, so the folder stays where it is. Make a new branch here first, then switch.");
+      if (alone.out.trim() !== "") throw refuse("The commits made here are on no branch: to keep them, make a new branch here first, then switch.");
     }
+    if (listed === undefined) throw refuse(repo.unread ? "git couldn't read this repository's branches: one of them is broken, perhaps. Nothing changed. git fsck there says which." : `${branch} isn't there any more.`);
+    if (listed.elsewhere) throw refuse(switchRefusal("already used by", branch));
+    // git writes the files first and finds only then that it can't make the branch.
+    if (listed.remote && beside !== undefined) throw refuse(`There is a branch called ${beside} here, and git can't keep ${branch} beside it. Nothing changed. Rename or remove ${beside} first.`);
     const remote = listed.remote ? repo.refs.find((r) => r.remote !== undefined && r.branch === branch) : undefined;
     args = remote === undefined ? ["--no-guess", branch] : ["--track", "-c", branch, remote.name];
   }
@@ -67,8 +77,11 @@ export async function switchBranch(dir: string, branch: string, create = false):
     // A program the repository runs after a switch may fail or never end: git has switched by then.
     if ((await repoOf(dir))?.branch === branch) return { branch };
     const why = switchRefusal(done.err, branch);
-    // Every other reason is one git finds before it touches a file.
-    if (why === unknown(branch) && (before === undefined || await stateOf(dir) !== before)) throw refuse(`git stopped on the way to ${branch}, which it didn't reach. Look at this folder's changes before you go on.`);
+    // What it was before isn't known: then neither is whether it is still so.
+    if (before === undefined) throw refuse(`${why.replace(" Nothing changed.", "")} The folder couldn't be read before, so look at its changes before you go on.`);
+    if (await stateOf(dir) !== before) {
+      throw refuse(`git stopped on the way to ${branch}: the folder is still ${repo.branch === undefined ? "where it was" : `on ${repo.branch}`}, and files of ${branch} may be among its changes. git stash -u there puts all changes aside, where nothing is lost.`);
+    }
     throw refuse(why);
   }
   return { branch };

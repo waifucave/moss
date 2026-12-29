@@ -105,6 +105,11 @@
   "common": [
     "notStarted",
     "notReopened",
-    "not_sent"
+    "not_sent",
+    "local_memory",
+    "local_start",
+    "local_stopped",
+    "local_moved",
+    "local_long"
   ]
 }

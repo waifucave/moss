@@ -203,6 +203,12 @@ export class UsageDb {
     const v = this.schemaVersion();
     if (v > USAGE_DB_SCHEMA_VERSION) throw new Error(`usage.db is schema ${v}, newer than this MOSS (${USAGE_DB_SCHEMA_VERSION})`);
     if (v === USAGE_DB_SCHEMA_VERSION) { this.ensureAlarmsTable(); return; }
+    // All of the steps or none: one that fails leaves the file as the MOSS from before the update reads it. (Each step's own transaction is a
+    // savepoint in this one.)
+    this.db.transaction(() => this.migrateFrom(v)).immediate();
+  }
+
+  private migrateFrom(v: number): void {
     if (v < 1) this.migrateTo1();
     if (v < 2) {
       this.db.transaction(() => {

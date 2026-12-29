@@ -147,7 +147,7 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     console.log(`[opensky evidence] js listApps over the fake helper socket: helper saw ${JSON.stringify([...new Set(seen)])}`);
   }, 60_000);
 
-  row("listing its tools never reaches the helper; a missing grant is answered in words at the first call: MOSS asks the person, macOS is never made to, and nothing else is sent", async () => {
+  row("listing its tools never reaches the helper; a missing grant is answered in words at the first call: MOSS asks the person, macOS is never made to, and no act is sent", async () => {
     const socket = join(temp, "g.sock");
     const dataDir = join(temp, "data-grants");
     mkdirSync(dataDir, { recursive: true });
@@ -169,10 +169,10 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
       expect(w).toContain("MOSS Screen does not have Screen Recording yet. MOSS asks the person for it in a window of its own");
       expect(w).not.toContain("Accessibility");
     }
-    // Every request only looked; no action reached the helper.
+    // Every request only looked; no act reached the helper. What only cleans up at the end of a call needs no permission and always goes.
     expect(seen.prompts.length).toBeGreaterThanOrEqual(2);
     expect(seen.prompts.filter((p) => p)).toEqual([]);
-    expect(seen.filter((c) => c !== "ping")).toEqual([]);
+    expect(seen.filter((c) => c !== "ping" && c !== "release_keys")).toEqual([]);
   }, 60_000);
 
   row("as shipped (browser files in the runtime), MOSS mode starts and a js call answers; without them it still starts and only the browser attach fails", async () => {

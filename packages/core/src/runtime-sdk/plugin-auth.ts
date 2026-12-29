@@ -90,6 +90,12 @@ function coveredBy(record: Pick<PluginRecord, "manifest">, n: NumberedEntry): st
   return [...new Set(models.map((m) => m.provider).filter((p): p is string => typeof p === "string" && p !== ""))];
 }
 
+/** Whether a plugin's sign-in of that number covers a model provider. */
+export function modelsCovered(record: Pick<PluginRecord, "manifest">, index: number): boolean {
+  const n = authEntriesOf(record)[index];
+  return n !== undefined && coveredBy(record, n).length > 0;
+}
+
 /** An error's class for a reason the user sees (`TypeError`, `Error`): never its message, which could carry a
  *  provider's text or a token. */
 function errorClass(err: unknown): string {

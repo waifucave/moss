@@ -45,6 +45,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// The bot has the screen again that this phone took over (`ScreenWatching.takeFrom`), and goes on.
     func giveBackScreen(bot: String, on: String?) async throws
     func botMoods() async -> [String: String]
+    /// Activity already received before the session tabs subscribed.
+    func sessionActivity() async -> [PhoneActivity]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
@@ -72,6 +74,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    /// Writes a file read through `files` back, while it is still as `was`; without `was`, over whatever is there (the person chose it).
+    func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved
     func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
     func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
@@ -167,6 +171,12 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func watchableTabs(on: String?) async throws -> [ViewableTab]
     /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
     func watchTab(id: String, on: String?) async throws -> TabWatching
+    /// The parts of a page the phone watches, with the picture they are chosen in (`browser.point`). It only reads.
+    func pointAt(tab: String, on: String?) async throws -> PageReading
+    /// What the chosen part or area of that reading says.
+    func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords
+    /// The page this phone watches as `stream`, as a phone's or a tablet's; nil as it was (`browser.device`).
+    func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws
 
     /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
     /// it is. Throws `ScreenNotOffered` when the computer's engine doesn't offer it.
@@ -327,6 +337,7 @@ public extension EngineClient {
     func act(session: String, _ act: BoxAct) async throws -> String? { throw MessageBoxNotOffered() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
+    func sessionActivity() async -> [PhoneActivity] { [] }
     func botOrder() async throws -> BotOrder? { nil }
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
@@ -335,6 +346,7 @@ public extension EngineClient {
     func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved { throw SessionPanelUnavailable() }
     func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
     func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
@@ -374,6 +386,9 @@ public extension EngineClient {
     func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// Of the environment this phone is connected to.
     func watchableTabs() async throws -> [ViewableTab] { try await watchableTabs(on: nil) }
+    func pointAt(tab: String, on: String?) async throws -> PageReading { throw SessionPanelUnavailable() }
+    func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords { throw SessionPanelUnavailable() }
+    func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws { throw SessionPanelUnavailable() }
     func watchTab(id: String) async throws -> TabWatching { try await watchTab(id: id, on: nil) }
     func computerDisplays() async throws -> ComputerDisplays { try await computerDisplays(on: nil) }
     func watchScreen(display: UInt32) async throws -> ScreenWatching { try await watchScreen(display: display, on: nil) }

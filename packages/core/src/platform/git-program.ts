@@ -34,16 +34,6 @@ export function gitProgram(): string {
   return found.program;
 }
 
-/** Whether there is a git to run at all. */
-export function gitIsHere(program: string = gitProgram()): boolean {
-  return isAbsolute(program) ? here().runs(program) : Bun.which(program, { PATH: process.env.PATH ?? "" }) !== null;
-}
-
-/** What to say where a folder has no repository MOSS could read: `said`, unless it is git that isn't here (then nothing is known of the folder). */
-export function noRepository(said: string, there: boolean = gitIsHere()): string {
-  return there ? said : "Git isn't installed on this environment. Install it from git-scm.com, then try again.";
-}
-
 /** The same git for the questions the agent runtime asks git itself (where a session's instruction files end, its git status, worktrees), as its option.
  *  Empty where none was found by its place: the runtime then runs the PATH's, as ever. An agent's own `git` in a command is the PATH's either way. */
 export function runtimeGit(program: string = gitProgram()): { gitProgram?: string } {

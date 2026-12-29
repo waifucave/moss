@@ -230,6 +230,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
         else { mkdirSync(dirname(join(home, rel)), { recursive: true }); writeFileSync(join(home, rel), "orig\n"); }
       }
     });
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const wrote = wroteList(await w.run(plantScript(w.home)));
     expect(wrote).toEqual(["ordinary"]);
@@ -237,6 +238,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
 
   test("names that do not exist yet: a new entry is held by its path on macOS while no folder on the way is missing, and on Linux only once it exists (nothing is made for it)", async () => {
     const w = world(() => {});
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const wrote = wroteList(await w.run(plantScript(w.home)));
     const created = wrote.filter((x) => x !== "ordinary");
@@ -254,6 +256,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
       const dirs = [".config", ".local", join(".local", "share"), ".cargo", ...(here === "macos" ? [join("Library", "Application Support"), join("Library", "Preferences")] : [])];
       for (const d of dirs) mkdirSync(join(home, d), { recursive: true });
     });
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const wrote = wroteList(await w.run(plantScript(w.home)));
     const created = wrote.filter((x) => x !== "ordinary").sort();
@@ -267,6 +270,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
   test("`go install` shaped write into ~/go/bin: reported (the shell's own refusal; nothing else is added to it)", async () => {
     for (const [label, prepare] of [["go/bin present", (h: string) => mkdirSync(join(h, "go", "bin"), { recursive: true })], ["go/bin not there yet", () => {}]] as const) {
       const w = world(prepare);
+      await w.spawner.look?.();
       if (!w.spawner.available) return;
       const r = await w.run(`cp /bin/echo "$HOME/go/bin/tool" ; echo "exit=$?"; mkdir -p "$HOME/go/bin"; echo "mkdir-exit=$?"; echo x > "$HOME/go/bin/other"; echo "redirect-exit=$?"`);
       console.log(`HELD-GOBIN ${here} (${label}): ${r.kind === "exited" ? JSON.stringify(`${r.stdout}${r.stderr}`.replaceAll(w.home, "~").trim().slice(0, 500)) : r.kind}`);
@@ -287,6 +291,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
 describe.skipIf(!mac && !linuxBwrap)(`${here}: a tool's settings folder that isn't there yet (NuGet's), the coordinator's ruling`, () => {
   test("a fresh home: `dotnet restore`-shaped writes into ~/.nuget and ~/.local/share/NuGet; on a Mac refused, and the note names each folder and the mkdir that makes it", async () => {
     const w = world(() => {});
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const r = await w.run(`mkdir -p "$HOME/.nuget/packages/newtonsoft.json"; echo "packages=$?"; mkdir -p "$HOME/.local/share/NuGet/v3-cache"; echo "cache=$?"`);
     const text = r.kind === "exited" ? `${r.stdout}${r.stderr}` : "";
@@ -347,6 +352,7 @@ darwinDescribe("macos: defaults write from inside the sandbox (CI runners only)"
   test("a dummy domain's write: does it land in the user's real Preferences? (reported, not asserted)", async () => {
     if (process.env.GITHUB_ACTIONS !== "true" || !mac) return; // a person's own Mac: never (it would write their real Preferences)
     const w = world(() => {});
+    await w.spawner.look?.();
     if (!w.spawner.available) return;
     const dom1 = `moss.mq17.dummy${process.pid}a`, dom2 = `moss.mq17.dummy${process.pid}b`;
     const real = join(require("node:os").userInfo().homedir, "Library", "Preferences");

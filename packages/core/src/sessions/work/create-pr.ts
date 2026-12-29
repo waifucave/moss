@@ -1,13 +1,12 @@
 // Making a pull request from a session's branch (`session.createPr`), on the person's press only: the branch is pushed with
 // their own git, and the GitHub CLI makes it with their own sign-in. Nothing here is written by MOSS: the title and the text
 // are the caller's, or the branch's own commits.
-import { noRepository } from "../../platform/git-program";
 import { ContractError } from "../../contracts/common";
 import type { SessionPullRequest } from "@waifucave/moss-protocol";
 import { personGit, readGit } from "./git";
 import { type BranchAsk, type GhRunner } from "./github";
 import type { PullRequests } from "./pulls";
-import { comparisonOf, githubRemotesOf, repoOf, LAST_COMMIT, type Repo } from "./repo";
+import { githubRemotesOf, repoOf, whyNoRepo, type Repo } from "./repo";
 
 const refuse = (why: string) => new ContractError("refused", why);
 
@@ -28,16 +27,16 @@ export async function couldCreatePr(dir: string, repo: Repo): Promise<boolean> {
   return repo.branch !== undefined && repo.trunk !== undefined && repo.branch !== repo.trunk.branch && githubRemotesOf(repo).length > 0 && (await commitsOf(dir, repo)).length > 0;
 }
 
-/** The branch's own commits, oldest first, by their first lines. */
+/** The branch's own commits since `base` as the remote has it (the trunk where none is named), oldest first, by their first lines. */
 async function commitsOf(dir: string, repo: Repo, base?: string): Promise<string[]> {
-  const c = await comparisonOf(dir, repo, { target: LAST_COMMIT, ...(base === undefined ? (repo.trunk === undefined ? {} : { base: repo.trunk.branch }) : { base }) });
-  if (c?.to === undefined || c.from === c.to) return [];
-  return (await readGit(dir, ["log", "--reverse", "--max-count=100", "--format=%s", `${c.from}..${c.to}`]))?.out.split("\n").map((l) => l.trim()).filter((l) => l !== "") ?? [];
+  const from = base === undefined ? repo.trunk : repo.refs.find((r) => r.remote !== undefined && r.branch === base);
+  if (from === undefined || repo.head === undefined) return [];
+  return (await readGit(dir, ["log", "--reverse", "--max-count=100", "--format=%s", `${from.sha}..${repo.head}`]))?.out.split("\n").map((l) => l.trim()).filter((l) => l !== "") ?? [];
 }
 
 export async function createPr(dir: string, o: { title?: string; body?: string; base?: string; draft?: boolean; sessionTitle?: string }, x: { gh: GhRunner; pulls: PullRequests }): Promise<SessionPullRequest> {
   const repo = await repoOf(dir);
-  if (repo === undefined) throw refuse(noRepository("This session's folder isn't a git repository."));
+  if (repo === undefined) throw refuse(await whyNoRepo(dir) ?? "This session's folder isn't a git repository.");
   const remotes = githubRemotesOf(repo);
   const home = remotes[0];
   if (home === undefined) throw refuse("This repository isn't on GitHub.");

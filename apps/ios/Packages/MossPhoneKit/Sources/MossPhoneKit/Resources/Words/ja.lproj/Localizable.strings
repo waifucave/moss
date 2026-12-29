@@ -72,6 +72,7 @@
 "7 days" = "7日間";
 "A bot" = "ボット";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
+"A coding routine runs every five minutes at most." = "コーディングのルーチンは最短でも5分ごとの実行です。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
 "A copy of another routine" = "他のルーチンのコピー";
@@ -190,6 +191,7 @@
 "Allow once" = "今回のみ許可";
 "Allow the camera in Settings to scan the code, or paste it below." = "設定でカメラを許可してコードを読み取るか、下に貼り付けてください。";
 "Allow the camera in Settings to scan the code." = "設定でカメラを許可してコードを読み取ってください。";
+"Allow the camera in Settings to take a picture." = "写真を撮るには、設定でカメラを許可してください。";
 "Allowed" = "許可済み";
 "Allow…" = "許可…";
 "Already answered on another device." = "他のデバイスで回答済みです。";
@@ -447,7 +449,6 @@
 "Change applied." = "変更しました。";
 "Change files?" = "複数のファイルを変更しますか？";
 "Change folder" = "フォルダを変更";
-"Change icon" = "アイコンを変更";
 "Change image" = "画像を変更";
 "Change where Claude runs." = "Claude の実行場所を変更してください。";
 "Change working folder" = "作業フォルダを変更";
@@ -506,11 +507,11 @@
 "Choose a part of the page, or drag over an area. It goes into your message." = "ページの一部を選ぶか、ドラッグして範囲を指定してください。メッセージに追加されます。";
 "Choose a recent folder or enter a path relative to your home folder." = "最近のフォルダを選ぶか、ホームフォルダからの相対パスを入力してください。";
 "Choose a session" = "セッションを選択";
-"Choose an icon" = "アイコンを選択";
 "Choose another" = "他を選ぶ";
 "Choose another bot" = "別のボットを選択";
 "Choose another session" = "別のセッションを選択";
 "Choose date" = "日付を選択";
+"Choose how much effort to use" = "どのくらい深く考えるかを選択";
 "Choose icon" = "アイコンを選択";
 "Choose image" = "画像を選択";
 "Choose local video" = "端末の動画を選択";
@@ -627,6 +628,9 @@
 "Continue" = "続ける";
 "Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
+"Control" = "Control";
+"Control is allowed on that Mac now." = "そのMacで操作が許可されました。";
+"Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works." = "そのMacでは操作がまだ許可されていません。そのMacのMOSSの設定で「デバイス」を開き、「画面共有」の横の「許可…」を押してください。表示はできます。";
 "Controls when MOSS asks for your approval before running commands." = "コマンドを実行する前にMOSSが承認を求めるタイミングを設定します。";
 "Conversation" = "会話";
 "Conversation header" = "会話のヘッダー";
@@ -637,6 +641,7 @@
 "Copied." = "コピーしました。";
 "Copy" = "コピー";
 "Copy ID" = "IDをコピー";
+"Copy and paste work only inside that environment." = "コピーと貼り付けはその環境の中でのみ使えます。";
 "Copy answer" = "回答をコピー";
 "Copy branch" = "ブランチをコピー";
 "Copy code" = "コードをコピー";
@@ -657,6 +662,7 @@
 "Couldn't load choices." = "選択肢を読み込めませんでした。";
 "Couldn't read them. Try again." = "読み込めませんでした。もう一度お試しください。";
 "Couldn't read this routine." = "このルーチンを読み込めませんでした。";
+"Couldn't remove this environment. Try again." = "この環境を削除できませんでした。もう一度お試しください。";
 "Couldn't send the request." = "リクエストを送信できませんでした。";
 "Couldn't send the task to the new session" = "新しいセッションにタスクを送信できませんでした";
 "Couldn't start a session" = "セッションを開始できませんでした";
@@ -664,7 +670,6 @@
 "Couldn’t answer. Try again." = "回答できませんでした。もう一度お試しください。";
 "Couldn’t archive this session" = "このセッションをアーカイブできませんでした";
 "Couldn’t change mode." = "モードを変更できませんでした。";
-"Couldn’t change the icon" = "アイコンを変更できませんでした";
 "Couldn’t change the icon." = "アイコンを変更できませんでした。";
 "Couldn’t change this" = "変更できませんでした";
 "Couldn’t change this session’s project." = "このセッションのプロジェクトを変更できませんでした。";
@@ -750,7 +755,6 @@
 "Couldn’t save the file." = "ファイルを保存できませんでした。";
 "Couldn’t save the section order." = "セクションの順序を保存できませんでした。";
 "Couldn’t save the shard. Try again." = "シャードを保存できませんでした。もう一度お試しください。";
-"Couldn’t save this icon." = "このアイコンを保存できませんでした。";
 "Couldn’t save. Check the environment, folder, agent and schedule." = "保存できませんでした。環境、フォルダ、エージェント、スケジュールを確認してください。";
 "Couldn’t save. Your previous look is back." = "保存できなかったため前の外観に戻しました。";
 "Couldn’t send input to the simulator." = "シミュレータに操作を送信できませんでした。";
@@ -810,7 +814,7 @@
 "Dashed" = "破線";
 "Data page" = "データページ";
 "Date" = "日付";
-"Day" = "日";
+"Day" = "曜日";
 "Day and time" = "曜日と時刻";
 "Days" = "日";
 "Declined" = "拒否済み";
@@ -879,11 +883,21 @@
 "Down" = "下";
 "Down arrow" = "下矢印";
 "Download" = "ダウンロード";
+"Download again" = "もう一度ダウンロード";
+"Download now" = "今すぐダウンロード";
 "Download the local model ({0}) on {1}?" = "{1}にローカルモデル（{0}）をダウンロードしますか？";
 "Download the local model (%@) on %@?" = "%2$@にローカルモデル（%1$@）をダウンロードしますか？";
 "Download the local model (%@) on %lld?" = "%2$lldにローカルモデル（%1$@）をダウンロードしますか？";
 "Download the local model (%lld) on %@?" = "%2$@にローカルモデル（%1$lld）をダウンロードしますか？";
 "Download the local model (%lld) on %lld?" = "%2$lldにローカルモデル（%1$lld）をダウンロードしますか？";
+"Download, {0}" = "ダウンロード（{0}）";
+"Download, %@" = "ダウンロード（%1$@）";
+"Download, %lld" = "ダウンロード（%1$lld）";
+"Downloading, {0}% of {1}" = "ダウンロード中（{1}の{0}%）";
+"Downloading, %@%% of %@" = "ダウンロード中（%2$@の%1$@%%）";
+"Downloading, %@%% of %lld" = "ダウンロード中（%2$lldの%1$@%%）";
+"Downloading, %lld%% of %@" = "ダウンロード中（%2$@の%1$lld%%）";
+"Downloading, %lld%% of %lld" = "ダウンロード中（%2$lldの%1$lld%%）";
 "Downloads aren't saved from a tab on this phone." = "この端末ではタブからダウンロードしたファイルは保存されません。";
 "Draft" = "下書き";
 "Drag a block to move it" = "ブロックをドラッグして移動";
@@ -1027,6 +1041,7 @@
 "File: %lld, %lld" = "ファイル：%1$lld、%2$lld";
 "Files" = "ファイル";
 "Files and pictures" = "ファイルと画像";
+"Files aren't copied between the two screens." = "2つの画面の間でファイルはコピーされません。";
 "Files can't be added here." = "ここにはファイルを追加できません。";
 "Files in your working folders will stay." = "作業フォルダ内のファイルは残ります。";
 "Fill in {0} first: the steps on {1}'s page say where it comes from." = "先に{0}を入力してください。取得方法は{1}のページの手順にあります。";
@@ -1140,6 +1155,7 @@
 "Getting ready to move to %lld" = "%1$lldへの移動を準備中";
 "Getting your language ready" = "言語を準備中";
 "GitHub" = "GitHub";
+"GitHub can't be reached now. MOSS tries again by itself." = "現在GitHubに接続できません。自動で再試行します。";
 "GitHub repositories" = "GitHubリポジトリ";
 "Give back" = "操作を返す";
 "Give this session another name" = "セッションの名前を変更";
@@ -1159,6 +1175,11 @@
 "Go to the question" = "質問に移動";
 "Goal" = "目標";
 "Goes along with the folder" = "フォルダと一緒に移動";
+"Goes on by itself, {0}% of {1}" = "自動で再開します（{1}の{0}%）";
+"Goes on by itself, %@%% of %@" = "自動で再開します（%2$@の%1$@%%）";
+"Goes on by itself, %@%% of %lld" = "自動で再開します（%2$lldの%1$@%%）";
+"Goes on by itself, %lld%% of %@" = "自動で再開します（%2$@の%1$lld%%）";
+"Goes on by itself, %lld%% of %lld" = "自動で再開します（%2$lldの%1$lld%%）";
 "Goes on with" = "続行時の設定";
 "Gold" = "ゴールド";
 "Good afternoon" = "こんにちは";
@@ -1180,6 +1201,7 @@
 "HTTPS index address" = "索引のHTTPSアドレス";
 "Happy" = "うれしい";
 "Has access" = "アクセス可";
+"Has hidden characters" = "不可視文字あり";
 "Header" = "ヘッダー";
 "Heading" = "見出し";
 "Heart" = "ハート";
@@ -1280,6 +1302,9 @@
 "It came without any answers." = "回答の選択肢がありません。";
 "It can be compacted when this turn ends." = "このターンが終わると要約できます。";
 "It can be sent when this turn ends." = "このターンが終わると送信できます。";
+"It can't be saved in {0}. See whether that disk works and MOSS may write there." = "{0}に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。";
+"It can't be saved in %@. See whether that disk works and MOSS may write there." = "%1$@に保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。";
+"It can't be saved in %lld. See whether that disk works and MOSS may write there." = "%1$lldに保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。";
 "It can’t be read right now." = "現在読み取れません。";
 "It could not be sent. Try again." = "送信できませんでした。もう一度お試しください。";
 "It couldn’t be opened. It may have been moved, or your environment can’t be reached." = "開けませんでした。移動されたか、環境に接続できない可能性があります。";
@@ -1295,8 +1320,13 @@
 "It is on %lld now." = "%1$lldに移動しました。";
 "It keeps its own tools and is asked to hand out the work." = "独自のツールを使い、指示に応じて作業を割り振ります。";
 "It may have been moved, or your environment can’t be reached." = "移動されたか、環境に接続できない可能性があります。";
+"It needs 3 GB of free space, and there is {0}." = "3 GBの空き容量が必要ですが、残りは{0}です。";
+"It needs 3 GB of free space, and there is %@." = "3 GBの空き容量が必要ですが、残りは%1$@です。";
+"It needs 3 GB of free space, and there is %lld." = "3 GBの空き容量が必要ですが、残りは%1$lldです。";
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
+"It waits for a connection that isn't paid by the amount." = "従量制ではない接続になるまで待っています。";
+"It was allowed there." = "その環境で許可されました。";
 "It wasn't deleted. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't removed. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't saved. Try again." = "保存できませんでした。もう一度お試しください。";
@@ -1463,6 +1493,7 @@
 "MOSS Code isn’t on this iPad" = "このiPadにMOSS Codeがありません";
 "MOSS Code isn’t on this phone" = "このスマートフォンにMOSS Codeがありません";
 "MOSS Code settings" = "MOSS Codeの設定";
+"MOSS can't read when this should run." = "実行日時を読み取れませんでした。";
 "MOSS can't use a proxy with a name and password. Type an address without them." = "ユーザー名とパスワードが必要なプロキシは使えません。それらを含まないアドレスを入力してください。";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "このフォルダの制限を解除できませんでした。moss device folders で一覧を確認してください。";
 "MOSS couldn't read or save this chat. Check available space and folder access." = "チャットを読み込めないか、保存できませんでした。空き容量とフォルダのアクセス権を確認してください。";
@@ -1579,6 +1610,7 @@
 "Move right" = "右に移動";
 "Move session" = "セッションを移動";
 "Move to " = "移動先：";
+"Move to another environment" = "別の環境に移動";
 "Move to project" = "プロジェクトに移動";
 "Move to top level" = "最上位に移動";
 "Move to {0}" = "{0}に移動";
@@ -1673,6 +1705,7 @@
 "No answer came yet: this save may still wait for yours. Your changes are still here." = "まだ回答がありません。この保存はあなたの回答を待っている可能性があります。変更内容はここに残っています。";
 "No answer to copy." = "コピーできる回答はありません。";
 "No app can open this file." = "このファイルを開けるアプリがありません。";
+"No app on this phone takes pictures." = "この端末には写真を撮れるアプリがありません。";
 "No apps yet" = "アプリはまだありません";
 "No archived sessions" = "アーカイブ済みセッションはありません";
 "No background tasks" = "バックグラウンドタスクはありません";
@@ -1788,10 +1821,13 @@
 "Not available in this build yet" = "このバージョンではまだ使えません";
 "Not configured" = "未設定";
 "Not connected" = "未接続";
+"Not copied: that is more than 256 KB, the most through a relay." = "中継接続の上限の256 KBを超えるためコピーしませんでした。";
+"Not copied: that is more than 8 MB." = "8 MBを超えるためコピーしませんでした。";
 "Not delivered" = "未配信";
 "Not moved." = "移動しませんでした。";
 "Not now" = "今はしない";
 "Not offered" = "提供なし";
+"Not on this environment" = "この環境にはありません";
 "Not paired" = "未ペアリング";
 "Not priced" = "料金不明";
 "Not reachable now" = "現在接続できません";
@@ -1832,6 +1868,11 @@
 "Observation unavailable" = "観測データがありません";
 "Off" = "オフ";
 "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start." = "「オフ」はツールを隠して呼び出しを拒否します。「必要時」ではボットが必要に応じて探せます。「常時オン」では最初から提供します。";
+"Off, with {0}% of {1} downloaded" = "オフ（{1}の{0}%をダウンロード済み）";
+"Off, with %@%% of %@ downloaded" = "オフ（%2$@の%1$@%%をダウンロード済み）";
+"Off, with %@%% of %lld downloaded" = "オフ（%2$lldの%1$@%%をダウンロード済み）";
+"Off, with %lld%% of %@ downloaded" = "オフ（%2$@の%1$lld%%をダウンロード済み）";
+"Off, with %lld%% of %lld downloaded" = "オフ（%2$lldの%1$lld%%をダウンロード済み）";
 "Offer" = "提供";
 "Offered" = "提供方法";
 "Offered to bots and agents" = "ボットとエージェントに提供";
@@ -1861,6 +1902,9 @@
 "On the side, knows the chat" = "別の場所で、チャットの内容も踏まえて";
 "On the side, starts fresh" = "別の場所で、まっさらな状態から";
 "On this environment" = "この環境";
+"On this environment, {0}" = "この環境にあります（{0}）";
+"On this environment, %@" = "この環境にあります（%1$@）";
+"On this environment, %lld" = "この環境にあります（%1$lld）";
 "On this phone" = "このスマートフォン";
 "On {0}" = "{0}上";
 "On %@" = "%1$@上";
@@ -1998,6 +2042,7 @@
 "Opt out on {0}" = "{0}で無効にする";
 "Opt out on %@" = "%1$@で無効にする";
 "Opt out on %lld" = "%1$lldで無効にする";
+"Option" = "Option";
 "Optional. You can change it later in its settings." = "任意です。後から設定で変更できます。";
 "Options" = "オプション";
 "Options for {0}" = "{0}のオプション";
@@ -2075,6 +2120,11 @@
 "Pause" = "一時停止";
 "Pause schedule" = "スケジュールを一時停止";
 "Paused" = "一時停止中";
+"Paused, {0}% of {1}" = "一時停止中（{1}の{0}%）";
+"Paused, %@%% of %@" = "一時停止中（%2$@の%1$@%%）";
+"Paused, %@%% of %lld" = "一時停止中（%2$lldの%1$@%%）";
+"Paused, %lld%% of %@" = "一時停止中（%2$@の%1$lld%%）";
+"Paused, %lld%% of %lld" = "一時停止中（%2$lldの%1$lld%%）";
 "Peak" = "山";
 "Pebble" = "小石";
 "Pending" = "保留中";
@@ -2096,6 +2146,7 @@
 "Picture: %lld, from %@" = "画像：%1$lld（送信元：%2$@）";
 "Picture: %lld, from %lld" = "画像：%1$lld（送信元：%2$lld）";
 "Pictures" = "画像";
+"Pictures aren't copied while the connection goes through a relay." = "中継接続中は画像をコピーできません。";
 "Pictures only: this phone can't play the video" = "この端末では動画を再生できないため静止画のみです";
 "Pieces" = "ピース数";
 "Pill" = "カプセル";
@@ -2112,6 +2163,7 @@
 "Plain" = "シンプル";
 "Plan" = "計画";
 "Plan approved" = "計画を承認しました";
+"Plan before making changes" = "変更の前に計画を立てる";
 "Plan usage" = "プランの使用状況";
 "Plan usage, " = "プランの使用状況、";
 "Plans" = "プラン";
@@ -2395,7 +2447,6 @@
 "Save changes" = "変更を保存";
 "Save directly to your environment’s keychain. The value stays out of chat and the model never sees it." = "環境のキーチェーンに直接保存します。値はチャットにもモデルにも送信されません。";
 "Save file?" = "ファイルを保存しますか？";
-"Save icon" = "アイコンを保存";
 "Save instructions" = "指示を保存";
 "Save it again" = "もう一度保存";
 "Save label" = "ラベルを保存";
@@ -2461,8 +2512,10 @@
 "Section" = "セクション";
 "Section order" = "セクションの順序";
 "Sections" = "セクション";
+"See agents and their work" = "エージェントとその作業を見る";
 "See and use an environment’s screen from here." = "ここから環境の画面を表示して操作できます。";
 "See apps while this Mac is locked" = "このMacのロック中もアプリを表示";
+"See what fills the context" = "コンテキストの内訳を見る";
 "Seen" = "確認済み";
 "Sees only what you send it" = "送信した内容だけを読み取ります";
 "Select" = "選択";
@@ -2495,7 +2548,6 @@
 "Session actions" = "セッションの操作";
 "Session controls" = "セッションの設定";
 "Session files" = "セッションのファイル";
-"Session icon" = "セッションのアイコン";
 "Session is {0}" = "セッションの状態：{0}";
 "Session is %@" = "セッションの状態：%1$@";
 "Session is %lld" = "セッションの状態：%1$lld";
@@ -2670,6 +2722,7 @@
 "Star" = "星";
 "Start" = "開始";
 "Start " = "開始：";
+"Start a new conversation" = "新しい会話を始める";
 "Start a session first, then open the file again." = "先にセッションを開始してからファイルを開き直してください。";
 "Start and send" = "開始して送信";
 "Start from" = "開始位置";
@@ -2690,6 +2743,7 @@
 "Starts as a copy of your conversation. {0} tells you only what matters." = "会話のコピーから始めます。大事なことだけ{0}が伝えます。";
 "Starts as a copy of your conversation. %@ tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$@が伝えます。";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$lldが伝えます。";
+"Starts by itself in a few minutes" = "数分後に自動で始まります";
 "Starts things by itself" = "自分で作業を始める";
 "Starts with the words above alone. {0} tells you only what matters." = "上の内容だけで始めます。大事なことだけ{0}が伝えます。";
 "Starts with the words above alone. %@ tells you only what matters." = "上の内容だけで始めます。大事なことだけ%1$@が伝えます。";
@@ -2810,9 +2864,9 @@
 "That didn’t work. Try again." = "うまくいきませんでした。もう一度お試しください。";
 "That environment is busy" = "環境が混み合っています";
 "That environment isn't paired with this phone any more." = "この環境はこのスマートフォンとのペアリングを解除しました。";
-"That file is empty." = "このファイルは空です。";
 "That file couldn't be added." = "ファイルを追加できませんでした。";
 "That file couldn't be read." = "ファイルを読み込めませんでした。";
+"That file is empty." = "このファイルは空です。";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "このフォルダは使用できません。環境のMOSSディレクトリの外にあるフォルダを選んでください。";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "MOSSのペアリングコードではありません。環境に表示されたコードを読み取ってください。";
 "That may not have been saved. Close this and look before you try again." = "保存できていない可能性があります。画面を閉じて結果を確認してから、もう一度お試しください。";
@@ -2825,6 +2879,7 @@
 "That question changed while you answered. Read it again." = "回答中に質問が変わりました。もう一度確認してください。";
 "That question was answered or skipped on another device." = "他のデバイスで回答またはスキップされた質問です。";
 "That session isn't there any more." = "セッションはもうありません。";
+"That was too much for the local model at once. Send less, or choose another model." = "一度に送る内容がローカルモデルには多すぎました。内容を減らすか、別のモデルを選んでください。";
 "That’s too much to paste at once." = "一度に貼り付けられる量を超えています。";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "Markdownファイルにはメッセージ、手順のタイトル、添付ファイル名を含めます。推論、コマンド出力、ファイル本体は含めません。";
 "The agent couldn't start; your next message tries once more." = "エージェントを起動できませんでした。次のメッセージで起動を試みます。";
@@ -2837,6 +2892,7 @@
 "The approval lapsed; the command didn't run." = "承認の期限が切れたため、コマンドは実行されませんでした。";
 "The apps your bots ask to use show up here." = "ボットが使用を求めたアプリがここに表示されます。";
 "The bar holds 4 sessions. Remove one to add another." = "バーに置けるセッションは4件までです。追加するには1件外してください。";
+"The battery is low. It waits for the charger." = "バッテリー残量が少ないため、充電器の接続を待っています。";
 "The bot is made on {0} and its conversation opens here." = "{0}でボットを作成し、ここで会話を開きます。";
 "The bot is made on %@ and its conversation opens here." = "%1$@でボットを作成し、ここで会話を開きます。";
 "The bot is made on %lld and its conversation opens here." = "%1$lldでボットを作成し、ここで会話を開きます。";
@@ -2868,6 +2924,7 @@
 "The environment didn’t confirm the save. Your changes are still here." = "保存を確認できませんでした。変更内容はここに残っています。";
 "The environment didn’t confirm the start. Check Projects before trying again." = "環境から開始の確認が届きませんでした。再度試す前にプロジェクトを確認してください。";
 "The environment doesn’t go to sleep until you archive this session or turn this off." = "セッションをアーカイブするかこの設定をオフにするまで、環境はスリープしません。";
+"The environment in use changed, so nothing was removed." = "使用中の環境が変わったため、何も削除していません。";
 "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first." = "起動中にボットを実行する環境です。「デバイス」で変更できます。先にカードで確認します。";
 "The file didn’t download." = "ファイルをダウンロードできませんでした。";
 "The files in this chat are as they are now, with what was changed after this message." = "このチャットのファイルには、このメッセージ以降の変更も含まれます。";
@@ -2883,12 +2940,14 @@
 "The four words: {0}" = "照合する4単語：{0}";
 "The four words: %@" = "照合する4単語：%1$@";
 "The four words: %lld" = "照合する4単語：%1$lld";
-"The icon wasn't changed." = "アイコンを変更できませんでした。";
 "The key wasn't taken." = "キーを受け付けませんでした。";
 "The last turn failed." = "前のターンに失敗しました。";
 "The library can't be read now" = "現在ライブラリを読み込めません";
 "The lines of this change weren’t kept." = "この変更の内容は保存されていません。";
 "The link ended. This tab will close when you leave." = "接続が切れました。この画面を離れるとタブが閉じます。";
+"The local model couldn't start on this environment. Try again, or choose another model." = "この環境でローカルモデルを起動できませんでした。もう一度試すか、別のモデルを選んでください。";
+"The local model stopped while it was answering. Try again, or choose another model." = "ローカルモデルが回答の途中で停止しました。もう一度試すか、別のモデルを選んでください。";
+"The local model's files were moved or deleted. MOSS is looking for them: try again in a moment." = "ローカルモデルのファイルが移動または削除されています。確認しているので、少し待ってからもう一度お試しください。";
 "The main agent stops. Every session stays and goes on by itself." = "メインエージェントは停止します。各セッションはそのまま個別に続きます。";
 "The main environment" = "メインの環境";
 "The matching line is no longer in this file." = "検索結果の行はこのファイルにもうありません。";
@@ -2935,6 +2994,7 @@
 "The tab was closed." = "タブを閉じました。";
 "The terminal connection ended. Open the tab again to read its latest output." = "ターミナルが切断されました。タブを開き直すと最新の出力を読めます。";
 "The terminal isn’t available on this connection." = "この接続ではターミナルを使えません。";
+"The terminal keeps Tab. F6 leaves it." = "Tabはターミナル内で使います。F6で外に移動します。";
 "The theme's" = "テーマに合わせる";
 "The tool" = "ツール";
 "The tools" = "ツール";
@@ -2950,7 +3010,13 @@
 "The %lld reads and changes the files in them. Removing one leaves the folder as it is." = "%1$lldがフォルダ内のファイルを読み書きします。一覧から外してもフォルダは残ります。";
 "Theme" = "テーマ";
 "Themes" = "テーマ";
+"There is a routine named {0} on {1} already." = "{1}には「{0}」という名前のルーチンがすでにあります。";
+"There is a routine named %@ on %@ already." = "%2$@には「%1$@」という名前のルーチンがすでにあります。";
+"There is a routine named %@ on %lld already." = "%2$lldには「%1$@」という名前のルーチンがすでにあります。";
+"There is a routine named %lld on %@ already." = "%2$@には「%1$lld」という名前のルーチンがすでにあります。";
+"There is a routine named %lld on %lld already." = "%2$lldには「%1$lld」という名前のルーチンがすでにあります。";
 "There is no other environment to move it to." = "移動先にできる環境がありません。";
+"There isn't enough free memory for the local model right now. Close something, then try again." = "現在、ローカルモデルに使える空きメモリが足りません。使っていないアプリを閉じてから、もう一度お試しください。";
 "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide." = "返信に使うモデルがまだありません。設定またはセットアップガイドで、モデルのプロバイダーを追加するか（キーまたはログイン）、既定のモデルのプロバイダーにもう一度ログインするか、既定のモデルを選んでください。";
 "They weren't saved. Try again." = "保存できませんでした。もう一度お試しください。";
 "Thinking" = "思考中";
@@ -3007,6 +3073,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。";
 "This page couldn't load." = "ページを読み込めませんでした。";
+"This part couldn't be added to your message. Try again." = "この部分をメッセージに追加できませんでした。もう一度お試しください。";
 "This part couldn't be read. Choose it again." = "この部分を読み取れませんでした。もう一度選んでください。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
@@ -3047,6 +3114,7 @@
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";
+"This session’s agent takes no pictures or files." = "このセッションのエージェントは画像やファイルを受け取りません。";
 "This source couldn’t be read." = "ソースを読み取れませんでした。";
 "This system's proxy" = "このシステムのプロキシ";
 "This tab can't be taken over right now." = "現在、このタブを引き継げません。";
@@ -3106,6 +3174,7 @@
 "Two of its boxes are one and the same." = "重複したチェックボックスがあります。";
 "Type" = "種類";
 "Type / for commands" = "/ でコマンドを表示";
+"Type a folder or file, like ~/Private" = "~/Privateのようにフォルダやファイルを入力してください";
 "Type a folder or file, like ~/Private." = "~/Privateのようにフォルダやファイルを入力してください。";
 "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080." = "プロキシのアドレスを入力してください。例：http://192.168.1.5:3128、socks5://proxy.example:1080。";
 "Type in simulator" = "シミュレータに入力";
@@ -3221,7 +3290,6 @@
 "Use the agent’s helpers" = "エージェントのヘルパーを使う";
 "Use the bot’s sign-in" = "ボットのログインを使う";
 "Use the bot’s sign-in (bot)" = "ボットのログインを使う（bot）";
-"Use the default icon" = "既定のアイコンを使う";
 "Use the icon that comes with each update." = "更新ごとの標準アイコンを使う。";
 "Use the key saved for Google Vertex AI" = "Google Vertex AI用に保存済みのキーを使う";
 "Use the plugin’s default" = "プラグインの既定値を使う";
@@ -3312,6 +3380,7 @@
 "What" = "内容";
 "What Always would keep" = "「常に許可」で保存するルール";
 "What a bot or a session with no model of its own runs on." = "モデルを個別に指定していないボットやセッションが使います。";
+"What arrived isn't the right file, so it was thrown away." = "届いたファイルが正しくなかったため、削除しました。";
 "What bots and agents on this environment may do without asking you." = "この環境のボットとエージェントが確認なしでできる操作です。";
 "What each tool may do" = "ツールごとの権限";
 "What it did" = "実行履歴";
@@ -3337,6 +3406,8 @@
 "What the bot does" = "ボットの役割";
 "What the page says.txt" = "ページの内容.txt";
 "What this session changed in its folder" = "このセッションがフォルダ内で変更した内容";
+"What you copied isn't here yet. If macOS asks about it on that screen, allow it." = "コピーした内容はまだ届いていません。その画面でmacOSに確認されたら、許可してください。";
+"What you copied there couldn't be put on this environment's clipboard." = "コピーした内容をこの環境のクリップボードに入れられませんでした。";
 "What you copied there couldn't be put on this phone's clipboard." = "コピーした内容をこの端末のクリップボードに保存できませんでした。";
 "What your bots and agents make shows here" = "ボットやエージェントの作成物がここに表示されます";
 "What your bots and agents make, and what you send them, shows up here." = "ボットやエージェントが作ったもの、あなたが送ったものがここに表示されます。";
@@ -3492,6 +3563,7 @@
 "change %lld%lld" = "%1$lld%2$lldを変更";
 "chat" = "チャット";
 "chats and " = "チャットや";
+"control isn't offered on this desktop" = "このデスクトップでは操作はできません。";
 "current commit" = "現在のコミット";
 "day" = "日";
 "done" = "完了";
@@ -3517,10 +3589,16 @@
 "in {0} minutes" = "{0}分後";
 "in %@ minutes" = "%1$@分後";
 "in %lld minutes" = "%1$lld分後";
+"install libopenh264-6 for smooth video" = "libopenh264-6をインストールすると映像が滑らかになります。";
+"install libopenh264-7 for smooth video" = "libopenh264-7をインストールすると映像が滑らかになります。";
+"install libopenh264-8 for smooth video" = "libopenh264-8をインストールすると映像が滑らかになります。";
+"install openh264 for smooth video" = "openh264をインストールすると映像が滑らかになります。";
+"install your system's openh264 package for smooth video" = "お使いのシステムのopenh264パッケージをインストールすると映像が滑らかになります。";
 "just now" = "たった今";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "{0}でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "%1$@でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "%1$lldでmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
+"macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." = "そのMacではMOSS Screenがクリップボードを読み取れません。そのMacのシステム設定の「プライバシーとセキュリティ」で許可できます。";
 "model" = "モデル";
 "n0's public relays" = "n0の公開中継";
 "needs-you" = "確認待ち";
@@ -3553,8 +3631,15 @@
 "start %lld%lld" = "%1$lld%2$lldを開始";
 "starting" = "開始中";
 "teal" = "青緑";
+"that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" = "管理者として実行中のウィンドウか、Windowsのセキュリティ画面のため、ここからは操作できません。";
+"the H.264 video encoder could not start, so the screen is sent as still pictures" = "H.264動画エンコーダーを開始できなかったため、画面を静止画で送っています。";
 "the bot" = "ボット";
+"the display changed size and the video encoder could not follow it, so the screen is sent as still pictures" = "ディスプレイのサイズが変わり、動画エンコーダーが対応できなかったため、画面を静止画で送っています。";
+"the new name" = "新しい名前";
+"the view is back" = "映像が戻りました。";
+"this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "このWindows（Nエディション）にはH.264動画エンコーダーがありません。Media Feature Packを入れると映像が滑らかになります。";
 "this environment" = "この環境";
+"this environment is locked or showing a Windows security prompt; the view comes back when it closes" = "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。";
 "ticked" = "選択済み";
 "to queue" = "でキューに追加";
 "unknown" = "不明";
@@ -3564,7 +3649,9 @@
 "use %lld%@, whatever it is given" = "渡される内容にかかわらず%1$lld%2$@を使う";
 "use %lld%lld, whatever it is given" = "渡される内容にかかわらず%1$lld%2$lldを使う";
 "waiting" = "待機中";
+"waiting for someone at the environment to allow it" = "その環境で許可されるのを待っています。";
 "was stopped" = "停止しました";
+"what it should do" = "してほしいこと";
 "y · {0} to {1}" = "y・{0}～{1}";
 "y · %@ to %@" = "y・%1$@～%2$@";
 "y · %@ to %lld" = "y・%1$@～%2$lld";
@@ -3572,6 +3659,7 @@
 "y · %lld to %lld" = "y・%1$lld～%2$lld";
 "yellow" = "黄";
 "your environment" = "自分の環境";
+"your question" = "質問";
 "{0} (Offline)" = "{0}（オフライン）";
 "%@ (Offline)" = "%1$@（オフライン）";
 "%lld (Offline)" = "%1$lld（オフライン）";
@@ -3638,6 +3726,12 @@
 "%@ can't be reached. Whether it has the %lld is known when it is back." = "%1$@に接続できません。再接続すると%2$lldが移動したか確認できます。";
 "%lld can't be reached. Whether it has the %@ is known when it is back." = "%1$lldに接続できません。再接続すると%2$@が移動したか確認できます。";
 "%lld can't be reached. Whether it has the %lld is known when it is back." = "%1$lldに接続できません。再接続すると%2$lldが移動したか確認できます。";
+"{0} can't copy its conversation, so a new session can't go on from here." = "{0}は会話をコピーできないため、ここから新しいセッションで続けることはできません。";
+"%@ can't copy its conversation, so a new session can't go on from here." = "%1$@は会話をコピーできないため、ここから新しいセッションで続けることはできません。";
+"%lld can't copy its conversation, so a new session can't go on from here." = "%1$lldは会話をコピーできないため、ここから新しいセッションで続けることはできません。";
+"{0} can't hold a side chat yet." = "{0}はまだサイドチャットに対応していません。";
+"%@ can't hold a side chat yet." = "%1$@はまだサイドチャットに対応していません。";
+"%lld can't hold a side chat yet." = "%1$lldはまだサイドチャットに対応していません。";
 "{0} can’t be reached now. You can answer once it is back." = "現在{0}に接続できません。再接続すると回答できます。";
 "%@ can’t be reached now. You can answer once it is back." = "現在%1$@に接続できません。再接続すると回答できます。";
 "%lld can’t be reached now. You can answer once it is back." = "現在%1$lldに接続できません。再接続すると回答できます。";
@@ -3668,6 +3762,9 @@
 "{0} didn't answer. Check that it is running, then try again." = "{0}から応答がありません。起動しているか確認して、もう一度お試しください。";
 "%@ didn't answer. Check that it is running, then try again." = "%1$@から応答がありません。起動しているか確認して、もう一度お試しください。";
 "%lld didn't answer. Check that it is running, then try again." = "%1$lldから応答がありません。起動しているか確認して、もう一度お試しください。";
+"{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0}はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
+"%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
+"%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lldはどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
 "{0} earlier steps" = "前の{0}ステップ";
 "%@ earlier steps" = "前の%1$@ステップ";
 "%lld earlier steps" = "前の%1$lldステップ";
@@ -3941,6 +4038,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} wasn't changed. Try again." = "{0}を変更できませんでした。もう一度お試しください。";
+"%@ wasn't changed. Try again." = "%1$@を変更できませんでした。もう一度お試しください。";
+"%lld wasn't changed. Try again." = "%1$lldを変更できませんでした。もう一度お試しください。";
 "{0} working" = "作業中{0}件";
 "%@ working" = "作業中%1$@件";
 "%lld working" = "作業中%1$lld件";

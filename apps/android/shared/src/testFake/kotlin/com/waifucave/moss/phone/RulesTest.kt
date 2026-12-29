@@ -60,6 +60,7 @@ class RulesTest {
     @Test fun bidiAndControlShowAsEscapes() {
         assertEquals("a\\u{202E}b", Sealed.visible("a‮b"))
         assertEquals("x\\u{0}y", Sealed.visible("x\u0000y"))
+        assertEquals("a\\u{2800}b", Sealed.visible("a\u2800b"))
         assertEquals("line\nbreak", Sealed.visible("line\nbreak"))
     }
 

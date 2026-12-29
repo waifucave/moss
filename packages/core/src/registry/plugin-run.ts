@@ -234,7 +234,7 @@ export const PLUGIN_GUARD_SOURCE = fill(GUARD_TEMPLATE, {
 export function pluginHostGuardSource(files: Pick<PluginRunFiles, "guard" | "bunfig">): string {
   return fill(GUARD_TEMPLATE, {
     __MOSS_GUARD_KIND__: "plugin-host process", __MOSS_HOST_MODE__: "true",
-    __MOSS_WORKER_BUN_OPTIONS__: JSON.stringify(pluginBunFlags(files).join(" ")), __MOSS_WORKER_GUARD__: JSON.stringify(files.guard),
+    __MOSS_WORKER_BUN_OPTIONS__: JSON.stringify(bunOptions(pluginBunFlags(files))), __MOSS_WORKER_GUARD__: JSON.stringify(files.guard),
   });
 }
 
@@ -540,8 +540,7 @@ function lockFolderToUser(folder: string): void {
  *  the run files, which find the folder locked. Refuses (rejects) as they would, and for one that didn't end in time. Off Windows nothing. */
 export function lockPluginRunFolder(dir: string, o: { platform?: NodeJS.Platform; sid?: string; run?: typeof runHelper; look?: typeof lockedNow } = {}): Promise<void> {
   const folder = join(dir, "plugin-run");
-  // A path with a space in it is `ensurePluginRunFiles`'s to refuse.
-  if ((o.platform ?? process.platform) !== "win32" || lockedFolders.has(folder) || /\s/.test(folder)) return Promise.resolve();
+  if ((o.platform ?? process.platform) !== "win32" || lockedFolders.has(folder)) return Promise.resolve();
   const under = locking.get(folder);
   if (under !== undefined) return under;
   const mine = (async () => {
@@ -707,12 +706,10 @@ export async function verifyPluginBun(files: PluginRunFiles, o: { options?: Plug
  *  On Windows it checks the plugin Bun and places `bin\\bun.exe` before it returns, throwing on a refusal; `verifyAtLaunch`
  *  leaves the whole-file part to `verifyPluginBun`, and only a caller that waits for that verify before every start of the
  *  plugin Bun may pass it (the plugin host, a supervised host, a client build). `bunOps`: the link calls (tests).
- *  `BUN_OPTIONS` splits on spaces and takes no quotes (measured on Bun 1.4.4), so the run folder's path may have none:
- *  a MOSS home whose path has a space starts no plugin process, and says why. Never a folder in the shared temp
- *  folder, where one plugin's process could rewrite the guard the others load (#345's review). */
+ *  The home's path may be any (a person called Jo Smith has a space in theirs): `bunOptions` writes the flags so. Never a
+ *  folder in the shared temp folder, where one plugin's process could rewrite the guard the others load (#345's review). */
 export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyAtLaunch?: boolean; bunOps?: { symlink: typeof symlinkSync; link: typeof linkSync } }): PluginRunFiles {
   const folder = join(dir, "plugin-run");
-  if (/\s/.test(folder)) throw new Error(`plugin processes can't start: the MOSS home's run folder (${folder}) has a space in its path, which Bun's options can't carry`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   // The guard is only as good as its file: the folder must be a real one of this user's that no one else can write.
   const st = lstatSync(folder);
@@ -789,6 +786,14 @@ export function pluginRunFileChecks(files: PluginRunFiles, o: { host?: boolean }
 /** The Bun flags every plugin process runs with. */
 export function pluginBunFlags(files: Pick<PluginRunFiles, "bunfig" | "guard">): string[] {
   return [`--config=${files.bunfig}`, "--no-env-file", "--no-macros", `--preload=${files.guard}`];
+}
+
+/** Flags as `BUN_OPTIONS` carries them. Bun splits it on spaces, and what holds a space is one option only when the quotes are around the
+ *  whole of it: `"--config=/Users/Jo Smith/x"`, a backslash before a quote or a backslash inside. Then every flag is quoted, since a bare one
+ *  takes a quoted one after it for its value: `--no-macros "--preload=..."` starts without the guard, and says nothing (Bun 1.4.4). */
+export function bunOptions(flags: readonly string[]): string {
+  if (!flags.some((f) => /\s/.test(f))) return flags.join(" ");
+  return flags.map((f) => `"${f.replace(/["\\]/g, "\\$&")}"`).join(" ");
 }
 
 /** The plugin host process's flags: the plugin flags with the host's guard in place of the plugin guard. */
@@ -920,7 +925,7 @@ export function envWithoutDropped(base: Readonly<Record<string, string | undefin
  *  guard reads. `pluginRoot` is the plugin's top-level folder. */
 export function guardedPluginEnv(base: Readonly<Record<string, string | undefined>>, o: { pluginRoot: string; files: PluginRunFiles; shared?: readonly string[] }): Record<string, string> {
   const env = envWithoutDropped(base);
-  env.BUN_OPTIONS = pluginBunFlags(o.files).join(" ");
+  env.BUN_OPTIONS = bunOptions(pluginBunFlags(o.files));
   let root: string;
   try {
     root = realpathSync(o.pluginRoot);

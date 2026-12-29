@@ -9,14 +9,13 @@
 // Known residual: the repository's own `filter.<name>.clean` (its `.git/config` with a `.gitattributes` naming it) still
 // runs when git compares a changed file with HEAD. The fence keeps an agent from writing `.git/config`; a folder the user
 // cloned with such a filter runs it here as it would in their own `git diff`.
-import { noRepository } from "../platform/git-program";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DIFF_LINES_MAX, type SessionDiff, type SessionDiffFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { convertsLineEnds, readGit as git } from "./work/git";
-import { comparisonOf, repoOf, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
+import { comparisonOf, repoOf, whyNoRepo, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
 
 export const DIFF_FILES_MAX = 300;
 export const DIFF_FILE_MAX_LINES = 2_000;
@@ -60,8 +59,12 @@ function unquoted(name: string): string {
   return name.slice(1, -1).replace(/\\(?:([0-7]{3})|(.))/g, (_all, octal: string | undefined, c: string) => (octal === undefined ? as[c] ?? c : String.fromCharCode(Number.parseInt(octal, 8))));
 }
 
-/** The file a heading `diff --git a/<name> b/<name>` is about; a rename's own lines say its new name. */
-const headed = (line: string): string => { const both = line.slice("diff --git ".length); return unquoted(both.slice((both.length + 1) / 2)).slice(2); };
+/** The file a heading `diff --git a/<name> b/<name>` is about; undefined where the two differ: a rename's own lines say its new name. */
+function headed(line: string): string | undefined {
+  const both = line.slice("diff --git ".length), half = (both.length - 1) / 2;
+  const [a, b] = [unquoted(both.slice(0, half)).slice(2), unquoted(both.slice(half + 1)).slice(2)];
+  return a === b ? a : undefined;
+}
 
 /** The patch's files by their names, never by their places: a file that became a link has two headings there and one line of counts, and one
  *  with a conflict the other way round. */
@@ -74,11 +77,11 @@ function parsePatch(out: string): Map<string, Section> {
   let newNo = 0;
   for (const line of out.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const path = headed(line), had = sections.get(path);
+      const path = headed(line), had = path === undefined ? undefined : sections.get(path);
       // Away and new again under the same name, as another kind of file: one change.
       cur = had ?? { status: undefined, binary: false, hunks: [], bytes: 0, lines: 0 };
       again = had !== undefined;
-      sections.set(path, cur);
+      if (path !== undefined) sections.set(path, cur);
       hunk = undefined;
       continue;
     }
@@ -249,7 +252,7 @@ export async function folderDiffLines(dir: string, o: { path: string; base?: str
 export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>, asked: { base?: string; target?: string } = {}): Promise<SessionDiff> {
   const empty = (notice: string, base = ""): SessionDiff => ({ base, target: WORKING_TREE, targets: [], files: [], notice });
   const repo = await repoOf(dir);
-  if (repo === undefined) return empty(noRepository("This folder isn't a git repository, so there are no changes to compare."));
+  if (repo === undefined) return empty(await whyNoRepo(dir) ?? "This folder isn't a git repository, so there are no changes to compare.");
   const c = await comparisonOf(dir, repo, asked);
   if (c === undefined) return folderDiff(dir, allowed).then((d) => ({ ...d, notice: [`${asked.base ?? asked.target} isn't there to compare with now, so this is the usual comparison.`, d.notice].filter(Boolean).join(" ") }));
   const label = c.base;
