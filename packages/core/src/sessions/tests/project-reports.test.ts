@@ -73,6 +73,56 @@ test("a report names the files shown since the one before, each with the library
   } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
+test("a report waits while the lead is archived and arrives once when restored", async () => {
+  const home = mkdtempSync(join(tmpdir(), "project-archive-"));
+  const host = new DurableSessionHost({ home, clock: new FakeClock() });
+  try {
+    const d = new FakeSessionDriver();
+    host.open({ ...base, id: "lead" }, new FakeSessionDriver());
+    host.open(member("api"), d);
+    await host.deliver("api", { from: "session", session: "lead", text: "Check" });
+    host.organize("lead", { archived: true });
+    d.end({ text: "Catalog ready." });
+    await host.settled("api");
+    await flush();
+    const reports = () => host.history("lead").filter((r) => r.type === "input" && r.input.from === "task-notification");
+    expect(reports()).toHaveLength(0);
+    await expect(host.deliver("lead", { from: "session", session: "api", text: "Hello" })).rejects.toThrow(/archived/);
+    host.organize("lead", { archived: false });
+    await flush();
+    expect(host.projectReport("lead", "api")?.text).toBe("Catalog ready.");
+    host.organize("lead", { archived: true });
+    host.organize("lead", { archived: false });
+    await flush();
+    expect(reports()).toHaveLength(1);
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("notices and command completions wait through archive and restart, with no duplicate delivery", async () => {
+  const home = mkdtempSync(join(tmpdir(), "archive-tasks-")), clock = new FakeClock();
+  let host = new DurableSessionHost({ home, clock });
+  try {
+    const meta = { ...base, id: "lead" };
+    host.open(meta, new FakeSessionDriver());
+    host.organize("lead", { archived: true });
+    const answer = { from: "task" as const, task: "build", status: "completed" as const, text: "Ready", deliveryId: "build-done" };
+    await host.deliver("lead", answer);
+    await host.deliver("lead", answer);
+    await host.deliver("lead", { from: "notice", label: "Connection", text: "Connected" });
+    await host.close();
+    host = new DurableSessionHost({ home, clock });
+    host.open(meta, new FakeSessionDriver());
+    await flush();
+    const heard = () => host.history("lead").flatMap((r) => r.type === "input" ? [r.input.from] : []);
+    expect(heard()).toEqual([]);
+    host.organize("lead", { archived: false });
+    await flush();
+    expect(heard()).toEqual(["task", "notice"]);
+    await host.deliver("lead", answer);
+    expect(heard()).toEqual(["task", "notice"]);
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("a stopped lead keeps a member working and receives its report once after a restart and an explicit resume", async () => {
   const home = mkdtempSync(join(tmpdir(), "project-resume-"));
   const clock = new FakeClock();

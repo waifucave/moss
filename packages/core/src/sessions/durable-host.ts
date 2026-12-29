@@ -1765,6 +1765,20 @@ export class DurableSessionHost implements SessionHost {
       if (seen !== undefined) return this.#answered(known, seen);
     }
     if (known.meta.handing !== undefined) throw handingRefusal(known.meta.handing);
+    // A child keeps its own report owed. Completions coming directly from a driver or
+    // another environment have no such local sender, so keep them on the receiving log.
+    if (known.meta.archived && !known.copy && !this.#elsewhere(known) &&
+        (input.from === "task" || input.from === "notice" || input.from === "task-notification")) {
+      const key = input.deliveryId ?? `${ENGINE_DELIVERY_PREFIX}held:${this.#logOf(known).length}`;
+      if (!known.owed.has(key)) {
+        const held = { ...structuredClone(input), deliveryId: key };
+        this.#record(known, { type: "driver", event: { type: OWED_EVENT, to: id, input: held } }, true);
+        known.owed.set(key, { to: id, input: held });
+        if (isEnded(known.view.status)) this.#markEnded(known);
+      }
+      await this.#kept(known);
+      return { disposition: "queued", seq: 0 };
+    }
     refuseArchived(known);
     // A message after a stop starts the agent's next turn in its saved conversation (the stop means "stop now", not "ended for good").
     if (this.#resumable(known)) {
@@ -2248,7 +2262,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** A session is open again, here or where it is kept: what waited for it goes to it. */
   #settleTo(id: string): void {
-    for (const s of this.#sessions.values()) if (s.meta.id !== id && [...s.owed.values()].some((o) => o.to === id)) this.#settleOwed(s);
+    for (const s of this.#sessions.values()) if ([...s.owed.values()].some((o) => o.to === id)) this.#settleOwed(s);
   }
 
   /** Whether a message to this stopped session would start it again (ListAgents says "resumable"). */
@@ -2719,6 +2733,7 @@ export class DurableSessionHost implements SessionHost {
     const said = "title" in edit ? { name: next.title! } : "pinned" in edit ? { pinned: edit.pinned } : undefined;
     if (next.project?.id === id && said !== undefined) this.#aboutProject(() => this.projects.edit(id, said, this.#clock.now()));
     this.#emitView(s);
+    if ("archived" in edit && !edit.archived) this.#settleTo(id);
     // Its side chats go into the archive and come back with it.
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
   }
@@ -3397,8 +3412,10 @@ export class DurableSessionHost implements SessionHost {
     if (t.inputHint && newerHint(s, t.inputHint)) patch.inputHint = t.inputHint;
     if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, planning: t.settings.planning, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
+    const restored = s.meta.archived && "archived" in patch && !patch.archived;
     this.#writeMeta(s, patch);
     this.#emitView(s);
+    if (restored) this.#settleTo(id);
   }
 
   handing(id: string): SessionHanding | undefined { return this.#sessions.get(id)?.meta.handing; }
@@ -4392,6 +4409,9 @@ export class DurableSessionHost implements SessionHost {
         // A stopped lead waits for an explicit message, as does a session that started this one. Its members stay live and keep
         // their original delivery ids on disk, including across restart, until it resumes.
         const lead = this.#sessions.get(owed.to);
+        // Restoration, including one received from another environment, wakes these
+        // deliveries. A stopped session still waits for an explicit resume.
+        if (lead?.meta.archived || (lead === s && (s.stopping || isEnded(s.view.status)))) continue;
         if (lead !== undefined && (s.meta.project !== undefined ? s.meta.project.id === owed.to && lead.meta.project?.id === owed.to : s.meta.reports === true) &&
           (lead.stopping || this.#viewOf(lead).status === "stopped")) continue;
         if (owed.input.from === "notice" && id.startsWith(`${ENGINE_DELIVERY_PREFIX}approval:`) &&
