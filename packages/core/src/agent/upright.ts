@@ -13,7 +13,7 @@ export async function upright(bytes: Uint8Array): Promise<Uint8Array> {
     try {
       // (The engine's own decoder turns by the tag, and writes none.)
       for (const quality of [92, 80, 60]) {
-        const out = await new Bun.Image(bytes).jpeg({ quality }).bytes();
+        const out = await new Bun.Image(bytes, { maxPixels: 100_000_000 }).jpeg({ quality }).bytes();
         if (out.length <= STAGE_IMAGE_MAX_BYTES) return out;
       }
     } catch { /* not a picture it reads */ }
