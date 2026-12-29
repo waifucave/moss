@@ -151,4 +151,30 @@ final class ComposerNamesTests: XCTestCase {
         let wrapped = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 3).environment(\.dynamicTypeSize, .accessibility3), width: 180, height: 400)
         XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "only the last visible line fades when the name wraps")
     }
+
+    func testArabicNameInAnEnglishWindowFadesOnTheLeft() async throws {
+        let words = String(repeating: "مرحبا بالعالم ", count: 10)
+        let view = Text(verbatim: words).font(.body).foregroundStyle(.black).fadesWhenLong().environment(\.layoutDirection, .leftToRight)
+        let ink = try await render(view, width: 180, height: 40, label: "Arabic name")
+        XCTAssertLessThan(strongest(ink, columns: 0..<8), 0.45)
+        XCTAssertGreaterThan(strongest(ink, columns: 156..<180), 0.65)
+    }
+
+    func testAtLargestSizeOnlyTheLastWrappedLineFades() async throws {
+        for word in ["MMMM", "مرحبا"] {
+            func sample(_ lines: Int) async throws -> Ink {
+                let text = Array(repeating: word, count: lines).joined(separator: "\n")
+                let view = Text(verbatim: text).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 2)
+                    .environment(\.dynamicTypeSize, .accessibility5).environment(\.layoutDirection, .leftToRight)
+                return try await render(view, width: 300, height: 240)
+            }
+            let whole = try await sample(2), cut = try await sample(3)
+            let dimmed = whole.dark.indices.filter { whole.dark[$0] - cut.dark[$0] > 0.2 }
+            XCTAssertGreaterThan(dimmed.count, 10)
+            let columns = whole.dark.indices.filter { whole.dark[$0] > 0.4 }.map { $0 % whole.width }
+            let edge = try XCTUnwrap(word == "MMMM" ? columns.max() : columns.min())
+            XCTAssertTrue(dimmed.allSatisfy { abs(($0 % whole.width) - edge) <= 32 })
+            XCTAssertTrue(dimmed.allSatisfy { $0 / whole.width >= whole.height / 2 })
+        }
+    }
 }

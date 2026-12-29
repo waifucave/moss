@@ -910,6 +910,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS names-home-largest -screen home -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  if [ "$LABEL" = after ]; then
+    shoot $AP code $CODE arabic-title -screen session -scenario longNames -open ln-ar -scrollTop
+    shoot $AP code $CODE arabic-title-largest -screen session -scenario longNames -open ln-ar -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
   shoot $AP code $CODE names-sessions-largest -screen sessions -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
   shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1

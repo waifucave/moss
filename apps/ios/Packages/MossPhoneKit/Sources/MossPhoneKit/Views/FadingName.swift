@@ -5,6 +5,8 @@ import SwiftUI
 /// name wraps and fades on its last visible line. VoiceOver still reads the whole name (the text is not cut, only clipped).
 struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
+    @State private var reading: LayoutDirection? = nil
     /// Use nil for a scrolling page where the row can grow with the text.
     var wrapLines: Int? = 3
     /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
@@ -21,12 +23,18 @@ struct FadingName: ViewModifier {
         } else if typeSize.isAccessibilitySize && !alwaysFade {
             content.lineLimit(nil)
         } else {
-            FadeFit(keepsEnd: keepsEnd) {
+            // Layout mirrors the positions for the window. Reverse both the
+            // crop and gradient when the shaped text reads the other way.
+            let trailing = keepsEnd != ((reading ?? direction) != direction)
+            FadeFit(keepsEnd: trailing) {
                 content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 // Erases what is under it (this strip only has any width when the name overflows).
-                LinearGradient(colors: [.black.opacity(0), .black], startPoint: keepsEnd ? .trailing : .leading, endPoint: keepsEnd ? .leading : .trailing)
+                LinearGradient(colors: [.black.opacity(0), .black], startPoint: trailing ? .trailing : .leading, endPoint: trailing ? .leading : .trailing)
                     .blendMode(.destinationOut)
                     .accessibilityHidden(true)
+            }
+            .onPreferenceChange(Text.LayoutKey.self) { layouts in
+                reading = layouts.first?.layout.first?.first?.layoutDirection
             }
             .compositingGroup()
             .clipped()
@@ -70,14 +78,14 @@ struct FadingLines: ViewModifier {
         content.lineLimit(lines, reservesSpace: reservesSpace).fixedSize(horizontal: false, vertical: true).hidden()
             .overlay(alignment: .topLeading) {
                 content.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-                    .textRenderer(TitleLines(lines: lines, rtl: direction == .rightToLeft))
+                    .textRenderer(TitleLines(lines: lines, fallback: direction))
             }
             .clipped()
     }
 
     private struct TitleLines: TextRenderer {
         let lines: Int
-        let rtl: Bool
+        let fallback: LayoutDirection
         func draw(layout: Text.Layout, in context: inout GraphicsContext) {
             for (index, line) in layout.prefix(lines).enumerated() {
                 guard index == lines - 1, layout.count > lines else { context.draw(line); continue }
@@ -85,6 +93,7 @@ struct FadingLines: ViewModifier {
                 let rect = line.typographicBounds.rect
                 let width = min(FadingName.fadeWidth, rect.width / 2)
                 guard width > 0 else { context.draw(line); continue }
+                let rtl = (line.first?.layoutDirection ?? fallback) == .rightToLeft
                 let end = rtl ? rect.minX : rect.maxX
                 context.drawLayer { layer in
                     layer.draw(line)

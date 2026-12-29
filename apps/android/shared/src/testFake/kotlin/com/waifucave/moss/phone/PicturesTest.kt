@@ -471,6 +471,8 @@ val PICTURES = listOf(
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
     code("fade-list-largest", FakeLaunch.of(Screen.search, scenario = Scenario.longNames), fontScale = 2f),
     code("30-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
+    code("arabic-title", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln-ar")),
+    code("arabic-title-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln-ar"), fontScale = 2f),
     code("31-long-name-session", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1")),
     moss("58-host-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     code("47-session-panel", FakeLaunch.of(Screen.search, scenario = Scenario.multiHost)),

@@ -29,7 +29,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -55,6 +57,14 @@ import androidx.compose.ui.unit.dp
  */
 object NameFade {
     val WIDTH: Dp = 28.dp
+
+    /** With wrapping off Compose lays out a paragraph at its full width.
+     * Keep its reading start inside the viewport before clipping it. */
+    internal fun offset(line: Rect, width: Float, rtl: Boolean): Float = when {
+        line.width <= width -> 0f
+        rtl -> width - line.right
+        else -> -line.left
+    }
 }
 
 @Composable
@@ -97,7 +107,8 @@ fun FadingText(
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
 ) {
     var end by remember(text, maxLines, softWrap) { mutableStateOf<Pair<Rect, Boolean>?>(null) }
-    Text(text, style = style, color = color, maxLines = maxLines, softWrap = softWrap, textAlign = textAlign, overflow = TextOverflow.Clip,
+    Text(text, style = style, color = color, maxLines = maxLines, softWrap = softWrap, textAlign = textAlign,
+        overflow = if (softWrap) TextOverflow.Clip else TextOverflow.Visible,
         onTextLayout = { layout ->
             end = if (!layout.hasVisualOverflow || layout.lineCount == 0) null else {
                 val last = layout.lineCount - 1
@@ -105,11 +116,12 @@ fun FadingText(
                 bounds to (layout.getParagraphDirection(layout.getLineStart(last)) == ResolvedTextDirection.Rtl)
             }
         },
-        modifier = if (end == null) modifier else modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
-            drawContent()
-            val (line, rtl) = end ?: return@drawWithContent
-            val left = line.left.coerceIn(0f, size.width)
-            val right = line.right.coerceIn(0f, size.width)
+        modifier = if (end == null) modifier else modifier.clipToBounds().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+            val (line, rtl) = end ?: return@drawWithContent drawContent()
+            val offset = if (softWrap) 0f else NameFade.offset(line, size.width, rtl)
+            translate(left = offset) { this@drawWithContent.drawContent() }
+            val left = (line.left + offset).coerceIn(0f, size.width)
+            val right = (line.right + offset).coerceIn(0f, size.width)
             val w = minOf(NameFade.WIDTH.toPx(), (right - left) / 2)
             if (w <= 0f) return@drawWithContent
             val x = if (rtl) left else right - w
