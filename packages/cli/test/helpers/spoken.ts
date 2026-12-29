@@ -1,5 +1,16 @@
 // What each command group says, by the functions that say it, over made-up answers. Run as a program of its own (words-groups.test.ts):
 // the language is a run's, picked once. It prints one JSON object, group to text.
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { callerDoctorLine, diagnoseRuntimeState, formatMigrationDoctorLines, livePutAways, sandboxBindModeLine, toolCallsDoctorLine } from "@waifucave/moss-core";
+import { ERASE_KEEPS } from "../../../core/src/deletion/erase-home";
+import { cardSay } from "../../../core/src/approvals/card-words";
+import { quarantineDoctorLines, recordPutAway, restorePutAway } from "../../../core/src/fence/quarantine-log";
+import { sdkHomeDoctorLines } from "../../../core/src/migration/sdk-home-doctor";
+import en from "../../src/locales/en.json" with { type: "json" };
+import { engineWords } from "../../src/engine-words";
+import { runSettings } from "../../src/settings-list-cli";
 import { formatAgentsSnapshot, emptyAgentsState, applySessionList, runAgentVerb } from "../../src/agents-cli";
 import { runCodeCommand } from "../../src/code-cli";
 import { failureText, NO_ANSWER, NOT_RUNNING, TOKEN_UNREADABLE } from "../../src/command-failure";
@@ -91,4 +102,40 @@ await tell("mcp", (say) => {
 });
 await tell("migrate", (say) => runMigrateProjectCommand({ argv: ["/nowhere/at/all"], cwd: "/", home: "/nowhere/home", log: say, error: say, confirm: async () => false }));
 await tell("server", (say) => { say(profileNote("/a", "/b") ?? ""); say(SERVER_USAGE); });
+// The erase question as text only: nothing here runs an erase. (engine-words.test.ts holds these sentences against the engine's.)
+await tell("erase", (say) => {
+  for (const l of [en.strings["cli.core.erase.ask"].replace("{path}", "/home/x/.moss"), "It doesn't remove:", ...ERASE_KEEPS.map((k) => `  - ${k}`), "Type ERASE to erase, anything else to stop:", "Nothing was erased."]) say(engineWords(l));
+});
+// A bot named like another: the question names the one that goes, by its name and its id.
+await tell("delete a bot", (say) => runDelete(["bot", "delete", "luna"], { request: answering({ "bot.records": { bots: [{ id: "luna", name: "Moon" }, { id: "b2", name: "Luna" }] }, "bot.archived": { bots: [] } }), interactive: true, readLine: async () => "no", out: say, err: say }));
+await tell("settings", async (say) => {
+  const entry = { id: "ui.appearance", section: "appearance", title: "Appearance", apps: ["moss"], kind: "choice", belongs: "computer", change: "yes", asOf: 1, value: "dark", choices: [{ value: "dark", title: "Dark" }, { value: "light", title: "Light" }] };
+  const own = { ...entry, id: "plugin:someone/weather.look", section: "plugins", title: "Appearance" };
+  const call = async (method: string) => (method === "settings.set" ? { applied: true, entry: { ...entry, value: "light" } } : { computers: [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, asOf: 1, entries: [entry, own] }] });
+  const io = { ask: async () => false, readKey: async () => "" };
+  say(await runSettings([], call, io));
+  // The engine's own English title is still taken for the value.
+  say(await runSettings(["set", "ui.appearance", "Light"], call, io));
+});
+{
+  const user = mkdtempSync(join(tmpdir(), "moss-spoken-user-")), home = join(user, ".moss");
+  for (const d of ["run", "logs", "quarantine"]) mkdirSync(join(home, d), { recursive: true });
+  writeFileSync(join(home, "settings.json"), "{}");
+  const kept = join(home, "quarantine", "x"), original = join(user, ".zshrc");
+  writeFileSync(kept, "x");
+  const id = recordPutAway(home, { at: "2026-01-01T00:00:00.000Z", home: user, original, kept, kind: "quarantine", type: "file", mode: 0o600, bytes: 1, by: "Luna", place: "your login shell runs this file at every start", ident: null });
+  await tell("quarantine", (say) => {
+    for (const l of quarantineDoctorLines(home)) say(engineWords(l).replaceAll(id, "ID"));
+    for (const e of livePutAways(home)) say(engineWords(restorePutAway(home, e.id, "wrong").line));
+    say(engineWords(restorePutAway(home, "none").line));
+  });
+  await tell("doctor", async (say) => {
+    for (const l of [...sdkHomeDoctorLines(home), toolCallsDoctorLine(home), callerDoctorLine(home, "darwin") ?? "", sandboxBindModeLine("descriptor"),
+      ...formatMigrationDoctorLines({ status: "absent", legacyHomePresent: false, legacyKeychainRemaining: 0 } as never), ...(await diagnoseRuntimeState(home)).map((f) => f.detail)]) say(engineWords(l));
+  });
+}
+await tell("cards of the chat", (say) => {
+  const card = (effect: string, computers: string[], fields: object = {}) => cardShown({ id: "c1", say: cardSay({ card: { kind: "tool", fields: fields as never, options: [] }, effect: effect as never, bot: "luna", name: "Luna", computers }) })!;
+  for (const c of [card("execute", ["Beta"], { command: { type: "code", code: "ls" } }), card("edit", [], { paths: { type: "list", items: ["/a"] } }), card("think", [])]) { say(c.title); say(c.line); }
+});
 process.stdout.write(JSON.stringify(said));

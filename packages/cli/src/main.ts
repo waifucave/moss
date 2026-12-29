@@ -9,6 +9,7 @@ import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
 import { basename, dirname, join, resolve } from "node:path";
+import { engineWords } from "./engine-words";
 import { t, usage, usageOfCore } from "./words";
 import { homedir, tmpdir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
@@ -3287,7 +3288,7 @@ if (import.meta.main) {
     process.exit(await runErase({
       home, interactive: process.stdin.isTTY === true,
       readLine: async () => { const n = await lines.next(); return n.done ? null : String(n.value); },
-      out: (l) => console.log(l), err: (l) => console.error(l),
+      out: (l) => console.log(engineWords(l)), err: (l) => console.error(engineWords(l)),
       openSecrets: () => openMossSecretStore({ home, service, interactive: true }),
       dropOsItems: dropMossOsItems(service),
       forgetUnlock: () => forgetUnlockPassword(home, (io) => startUnlockHelper(io, { mossHome: home })),
@@ -3302,21 +3303,21 @@ if (import.meta.main) {
     const home = resolveMossHome();
     const rest = process.argv.slice(4);
     if (sub !== "list" && process.stdin.isTTY !== true) { console.error(t("cli.quarantine.terminal")); process.exit(2); }
-    if (sub === "list") { for (const l of quarantineDoctorLines(home)) console.log(l); process.exit(0); }
+    if (sub === "list") { for (const l of quarantineDoctorLines(home)) console.log(engineWords(l)); process.exit(0); }
     if (sub === "restore" && rest.length === 1) {
       const e = livePutAways(home).find((x) => x.id === rest[0]);
-      if (e === undefined) { console.error(restorePutAway(home, rest[0]!).line); process.exit(1); }
+      if (e === undefined) { console.error(engineWords(restorePutAway(home, rest[0]!).line)); process.exit(1); }
       const name = basename(e.original);
-      console.log(`${quoted(e.original)}\n  ${t("cli.quarantine.madeBy", { by: quoted(e.by) })}\n  ${e.place}\n  ${t("cli.quarantine.at", { time: e.at })}`);
+      console.log(`${quoted(e.original)}\n  ${t("cli.quarantine.madeBy", { by: quoted(e.by) })}\n  ${engineWords(e.place)}\n  ${t("cli.quarantine.at", { time: e.at })}`);
       process.stdout.write(t("cli.quarantine.type", { name: quoted(name) }));
       const typed = await (async () => { for await (const l of console) return String(l).trim(); return ""; })();
-      const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
+      const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(engineWords(r.line)); process.exit(r.ok ? 0 : 1);
     }
     if (sub === "empty") {
       const asked = parseEmptyArgs(rest);
       if (asked === undefined) { console.error(usageOfCore(QUARANTINE_USAGE)); process.exit(2); }
       const r = emptyPutAways(home, asked.days, new Date(), asked.dryRun);
-      for (const l of r.lines) console.log(l);
+      for (const l of r.lines) console.log(engineWords(l));
       console.log(t(asked.dryRun ? "cli.quarantine.wouldRemove" : "cli.quarantine.removed", { removed: r.removed.length, kept: r.kept.length }));
       process.exit(0);
     }
@@ -3708,25 +3709,25 @@ if (import.meta.main) {
       try {
         const { openMossSecretStore, secretStoreWarning, keychainService, resolveMossProfile: profileOf } = await import("@waifucave/moss-core");
         const st = (await openMossSecretStore({ home, service: keychainService(profileOf(), home) })).status();
-        console.log(`${AQUA}secrets${RESET} ${DIM}${st.backend}${"keySource" in st && st.keySource ? ` (${st.keySource}${"tpm" in st && st.tpm ? ", TPM" : ""})` : ""}${RESET}`);
+        console.log(`${AQUA}${t("cli.doctor.secrets")}${RESET} ${DIM}${st.backend}${"keySource" in st && st.keySource ? ` (${st.keySource}${"tpm" in st && st.tpm ? ", TPM" : ""})` : ""}${RESET}`);
         const warning = secretStoreWarning(st);
-        if (warning) console.log(`  ${YELLOW}warning:${RESET} ${warning}`);
-      } catch (err) { console.log(`${AQUA}secrets${RESET} ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`); }
-      console.log(`${AQUA}runtimes${RESET}`);
+        if (warning) console.log(`  ${YELLOW}${t("cli.doctor.warning")}${RESET} ${engineWords(warning)}`);
+      } catch (err) { console.log(`${AQUA}${t("cli.doctor.secrets")}${RESET} ${DIM}${t("cli.doctor.unavailable", { reason: err instanceof Error ? err.message : t("cli.doctor.unknownError") })}${RESET}`); }
+      console.log(`${AQUA}${t("cli.doctor.runtimes")}${RESET}`);
       let report: Awaited<ReturnType<typeof diagnoseRuntimes>>;
       try {
         report = await diagnoseRuntimes({ execPath: process.execPath, home, env: process.env, settings });
       } catch (err) {
-        console.log(`  ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`);
+        console.log(`  ${DIM}${t("cli.doctor.unavailable", { reason: err instanceof Error ? err.message : t("cli.doctor.unknownError") })}${RESET}`);
         return;
       }
       // WS-23: the `winter` executable only — the official `claude` ladder is gone with the leg. A-M1: sessions run
       // embedded in moss-core, so that executable is reported as the coding agent no session runs.
-      console.log(`  ${AQUA}sessions:${RESET} ${DIM}embedded in moss-core (one worker per session)${RESET}`);
+      console.log(`  ${AQUA}${t("cli.doctor.sessions")}${RESET} ${DIM}${t("cli.doctor.embedded")}${RESET}`);
       if (report.moss.resolved) {
-        console.log(`  ${AQUA}coding agent:${RESET} ${report.moss.resolved.path} ${DIM}(${report.moss.resolved.source}; no session runs it)${RESET}`);
+        console.log(`  ${AQUA}${t("cli.doctor.agent")}${RESET} ${report.moss.resolved.path} ${DIM}${t("cli.doctor.agentFrom", { source: report.moss.resolved.source })}${RESET}`);
       } else {
-        console.log(`  ${AQUA}coding agent:${RESET} ${DIM}${report.moss.error ?? "unresolved"} (no session runs it)${RESET}`);
+        console.log(`  ${AQUA}${t("cli.doctor.agent")}${RESET} ${DIM}${report.moss.error ?? t("cli.doctor.unresolved")} ${t("cli.doctor.unused")}${RESET}`);
       }
       if (report.bundle?.versions) {
         const v = report.bundle.versions;
@@ -3747,20 +3748,20 @@ if (import.meta.main) {
         // C0 (review S2): this home's own Migration B record only. No legacy home is looked at and no legacy
         // Keychain item is probed: only an explicit `moss migrate --from` reads a legacy home.
         const report = await diagnoseMigration({ home });
-        for (const line of formatMigrationDoctorLines(report)) console.log(`${AQUA}${line}${RESET}`);
+        for (const line of formatMigrationDoctorLines(report)) console.log(`${AQUA}${engineWords(line)}${RESET}`);
       } catch (err) {
-        console.log(`${AQUA}migration:${RESET} ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`);
+        console.log(`${AQUA}${t("cli.doctor.migration")}${RESET} ${DIM}${t("cli.doctor.unavailable", { reason: err instanceof Error ? err.message : t("cli.doctor.unknownError") })}${RESET}`);
       }
       // A3: legacy top-level files an earlier migration copied that nothing reads — the same one line
       // the daemon logs at boot. Named, never touched.
       const legacyLine = legacyFilesDoctorLine(home);
-      if (legacyLine !== undefined) console.log(`${AQUA}${legacyLine}${RESET}`);
+      if (legacyLine !== undefined) console.log(`${AQUA}${engineWords(legacyLine)}${RESET}`);
       // The deletion lane: a damaged record of what was deleted here (sync is refused until it is fixed).
       const deletedProblem = (() => { try { return tombstoneProblem(home); } catch { return undefined; } })();
-      if (deletedProblem !== undefined) console.log(`${AQUA}${deletedProblem}${RESET}`);
+      if (deletedProblem !== undefined) console.log(`${AQUA}${engineWords(deletedProblem)}${RESET}`);
       // WS-21 (spec §8): the shared runtime home — Migration C, the settings split, quarantined roots,
       // untranslated rules, leftover approved-rules entries, the last run-folder sweep.
-      for (const line of sdkHomeDoctorSection(home)) console.log(`${AQUA}${line}${RESET}`);
+      for (const line of sdkHomeDoctorSection(home)) console.log(`${AQUA}${engineWords(line)}${RESET}`);
       // The fence's look at the shell start files and `~/.ssh/config` is capped: when a cap was hit, which file and how many names were not looked for.
       try {
         const { runLaterNotes } = await import("@waifucave/moss-core");
@@ -3769,10 +3770,10 @@ if (import.meta.main) {
         if (os === "linux") {
           const { probeSandboxMode } = await import("@waifucave/moss-core");
           const m = probeSandboxMode();
-          console.log(`${AQUA}fence:${RESET} sandbox mode: ${m.mode === "names" ? "names (nothing is made in your home; the supervisor holds every protected name; a command's own Unix sockets work inside its own scratch and temp folders and nowhere else)" : "placeholders (the older mode: empty folders and files are made first; every Unix socket a command tries to make is refused, so a browser cannot start in the sandbox)"}: ${m.why}`);
+          console.log(`${AQUA}${t("cli.doctor.fence")}${RESET} ${t("cli.doctor.mode", { mode: m.mode, what: t(m.mode === "names" ? "cli.doctor.modeNames" : "cli.doctor.modePlaceholders"), reason: engineWords(m.why) })}`);
         }
-        { const { quarantineDoctorLines } = await import("@waifucave/moss-core"); for (const l of quarantineDoctorLines(home)) console.log(`${AQUA}fence:${RESET} ${l}`); }
-        for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);
+        { const { quarantineDoctorLines } = await import("@waifucave/moss-core"); for (const l of quarantineDoctorLines(home)) console.log(`${AQUA}${t("cli.doctor.fence")}${RESET} ${engineWords(l)}`); }
+        for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}${t("cli.doctor.fence")}${RESET} ${t("cli.doctor.later", { note: engineWords(note) })}`);
       } catch { /* the diagnostic never fails on this */ }
     };
     // The engine's own count of promises rejected with nothing to handle them, when an engine is already answering (the doctor
@@ -3784,7 +3785,7 @@ if (import.meta.main) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           const s = await Promise.race([door.daemonStatus(), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), 3000); })]);
-          if (s?.unhandledErrors !== undefined) console.log(`${AQUA}Unhandled errors since start:${RESET} ${s.unhandledErrors}`);
+          if (s?.unhandledErrors !== undefined) console.log(`${AQUA}${t("cli.doctor.unhandled")}${RESET} ${s.unhandledErrors}`);
         } finally {
           if (timer) clearTimeout(timer);
           door.close();
@@ -3796,27 +3797,27 @@ if (import.meta.main) {
     if (repair === undefined) {
       const findings = await diagnoseRuntimeState(home);
       if (findings.length === 0) {
-        console.log(`${AQUA}no findings${RESET} ${DIM}(${home})${RESET}`);
+        console.log(`${AQUA}${t("cli.doctor.none")}${RESET} ${DIM}(${home})${RESET}`);
       } else {
         for (const f of findings) {
           const where = f.winterSessionId ? ` ${f.winterSessionId}` : "";
           const fix = f.repairable.length ? ` ${DIM}[--repair ${f.repairable.join(" | ")}]${RESET}` : "";
-          console.log(`${AQUA}${f.kind}${RESET}${where} — ${f.detail}${fix}`);
+          console.log(`${AQUA}${f.kind}${RESET}${where} — ${engineWords(f.detail)}${fix}`);
         }
       }
       await printRuntimesSection();
       await printMigrationSection();
       const caller = callerDoctorLine(home);
-      if (caller !== undefined) console.log(`${AQUA}${caller}${RESET}`);
-      console.log(toolCallsDoctorLine(home));
+      if (caller !== undefined) console.log(`${AQUA}${engineWords(caller)}${RESET}`);
+      console.log(engineWords(toolCallsDoctorLine(home)));
 
       // How this machine's sandbox binds an allowed folder inside a denied one (agent runtime 0.0.97).
       try {
         const { sandboxBindModeLine } = await import("@waifucave/moss-core");
-        console.log(`${AQUA}sandbox allow binding:${RESET} ${sandboxBindModeLine()}`);
+        console.log(`${AQUA}${t("cli.doctor.binding")}${RESET} ${engineWords(sandboxBindModeLine())}`);
       } catch { /* doctor never crashes on a diagnostic */ }
       try { console.log(await readStatus(v1CliCall("cli-doctor"))); }
-      catch (error) { console.log(`MOSS status unavailable: ${error instanceof Error ? error.message : "start MOSS and try again"}`); }
+      catch (error) { console.log(t("cli.doctor.status", { reason: error instanceof Error ? error.message : t("cli.doctor.startMoss") })); }
       await printUnhandledSection();
       break;
     }
@@ -3843,11 +3844,11 @@ if (import.meta.main) {
     // The op is validated BEFORE the lock is probed (review r1, minor 8): a malformed invocation
     // should say so, not blame a running daemon for it.
     if (isDaemonLockHeld(home)) {
-      console.error(DAEMON_RUNNING_REFUSAL);
+      console.error(engineWords(DAEMON_RUNNING_REFUSAL));
       process.exit(1);
     }
     const result = await repairRuntimeState(home, op);
-    console.log(result.detail);
+    console.log(engineWords(result.detail));
     if (!result.applied) process.exit(1);
     break;
   }

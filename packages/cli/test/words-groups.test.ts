@@ -18,7 +18,19 @@ test("each command group speaks Japanese under MOSS_LANG=ja, and English otherwi
   // The one group with Japanese titles of its own.
   expect(Object.keys(en).filter((g) => g !== "agents" && JAPANESE.test(en[g]!))).toEqual([]);
   // What a person types to confirm is the same in both, and named in both.
-  for (const said of [ja, en]) expect(said.delete).toContain("DELETE");
+  for (const said of [ja, en]) {
+    expect(said.delete).toContain("DELETE");
+    expect(said.erase).toContain("ERASE");
+    expect(said.erase).toContain("/home/x/.moss");
+    // The one that goes, by name and id; the one that doesn't, too.
+    expect(said["delete a bot"]).toMatch(/Moon[^\n]*luna[^\n]*\n[^\n]*Luna[^\n]*b2/);
+  }
+  // Every line of what the engine's code says is Japanese, a line that only names files aside.
+  for (const g of ["erase", "quarantine", "doctor", "cards of the chat"]) expect([g, ja[g]!.split("\n").filter((l) => /[a-z]{3}/i.test(l) && !JAPANESE.test(l))]).toEqual([g, []]);
+  expect(ja.settings).toContain("外観");
+  // A plugin's own title is shown as it wrote it, and a value typed by its English title is taken.
+  expect(ja.settings).toContain("plugin:someone/weather.look  Appearance:");
+  expect(ja.settings).toContain("(light)");
   // A column starts at the same place under a full-width title and a plain one.
   for (const said of [ja, en]) {
     const rows = said.agents!.split("\n").filter((l) => /^active /.test(l));

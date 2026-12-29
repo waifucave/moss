@@ -54,7 +54,7 @@ export function readByPrograms(argv: readonly string[], terminal: boolean): bool
   if (command === "mcp" && sub === "serve") return true;
   if (argv.includes("--json")) return true;
   if (!terminal && ["-p", "init", "resume"].includes(command ?? "")) return true;
-  return ["autostart", "daemon", "engine", "sandbox", "supervise"].includes(command ?? "") && !argv.includes("--help") && !argv.includes("-h");
+  return ["autostart", "bridge", "code-agent", "daemon", "engine", "hook-shim", "sandbox", "supervise"].includes(command ?? "") && !argv.includes("--help") && !argv.includes("-h");
 }
 
 let chosen: Lang | undefined;

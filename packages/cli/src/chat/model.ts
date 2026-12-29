@@ -3,6 +3,7 @@
 // line here is read from its events.
 import { stripVTControlCharacters } from "node:util";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
+import { cardQuestion, engineWords } from "../engine-words";
 import { t } from "../words";
 
 export type Event = Record<string, unknown>;
@@ -125,7 +126,7 @@ export function cardShown(card: Event): CardShown | undefined {
   const say = (card.say ?? {}) as { title?: string; line?: string; ask?: string; acts?: string[] }, fields = (card.fields ?? {}) as Record<string, Value>;
   const line = say.line ?? say.ask ?? valueText(fields.title);
   const all = (say.acts ?? ["command", "paths"]).flatMap((name) => plain(valueText(fields[name])).split("\n")).filter((l) => l.trim() !== "").map((l) => (l.length > ACT_LINE ? `${l.slice(0, ACT_LINE)} ${t("cli.chat.rest")}` : l));
-  return { id, title: plain(say.title ?? t("cli.chat.needsOk")), line: plain(line), acts: all.length > ACT_LINES ? [...all.slice(0, ACT_LINES), t("cli.chat.moreLines", { count: all.length - ACT_LINES })] : all };
+  return { id, title: plain(say.title === undefined ? t("cli.chat.needsOk") : cardQuestion(say.title)), line: plain(engineWords(line)), acts: all.length > ACT_LINES ? [...all.slice(0, ACT_LINES), t("cli.chat.moreLines", { count: all.length - ACT_LINES })] : all };
 }
 
 /** What the person typed under a question: its numbers as the choices they stand for, anything else as their own words. */

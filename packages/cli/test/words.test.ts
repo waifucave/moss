@@ -30,7 +30,7 @@ test("the language: MOSS_LANG, then the apps' own setting, then the system's loc
 });
 
 test("a run other programs read is English; one a person reads is not", () => {
-  for (const c of ["task status agent:s1 --json", "autostart status", "autostart start", "daemon start", "engine prepare --app x", "sandbox status", "supervise", "mcp serve", "__fetch-probe"]) expect(readByPrograms(c.split(" "), true)).toBe(true);
+  for (const c of ["task status agent:s1 --json", "autostart status", "autostart start", "daemon start", "engine prepare --app x", "sandbox status", "supervise", "mcp serve", "bridge", "hook-shim --timeout 1 -- x", "code-agent", "__fetch-probe"]) expect(readByPrograms(c.split(" "), true)).toBe(true);
   for (const c of ["status", "task status agent:s1", "autostart --help", "daemon -h", "mcp list", "sessions", ""]) expect(readByPrograms(c.split(" "), false)).toBe(false);
   // A headless turn: read by whoever started it, unless a person watches it in a terminal.
   expect(readByPrograms(["-p", "hello"], false)).toBe(true);
