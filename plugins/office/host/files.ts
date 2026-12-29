@@ -6,6 +6,7 @@ import { checkedBytes } from "../../../vendor/craft/edit";
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { extOf, OPEN_MAX, READ_PIECE } from "../shared/apps";
 import { buildManifest, checkSave, FALLBACK_NOTE, keptNote, openNotes, scanOpen, TOO_BIG_NOTE, UNREADABLE_NOTE, type Manifest, type Refused } from "../shared/save-guard";
+import { GONE_LINE } from "../shared/save";
 
 export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd" | "move">;
 
@@ -57,6 +58,7 @@ export const lastWrite = (): WriteRecord | undefined => last;
 export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL, was?: string): Promise<WriteRecord> {
   try {
     await writeLarge(files, path, was === undefined ? bytes : checkedBytes(bytes, async () => {
+      if ((await files.stat(path)) === null) throw new Error(GONE_LINE);
       if (hashOf(await readWhole(files, path)) !== was) throw new Error("The file changed while saving. Save a copy to keep both versions.");
     }));
   } catch (e) {
@@ -310,6 +312,7 @@ async function originalOf(files: FileCalls, path: string): Promise<{ manifest: M
  *  (the host half started after it opened, or the baseline was let go) is compared with the file as it is on disk: never
  *  written unchecked. */
 export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: string, bytes: Uint8Array, key = path, by: string = IN_A_PANEL, was?: string): Promise<Written> {
+  if (was !== undefined && (await files.stat(path)) === null) return { written: false, refused: { kinds: "", how: "gone" } };
   if (!GUARDED.includes(extOf(path))) {
     await writeDocument(files, path, bytes, by, was);
     return { written: true };
