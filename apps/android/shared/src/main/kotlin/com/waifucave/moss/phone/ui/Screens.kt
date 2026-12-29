@@ -160,7 +160,8 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary)
+    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
 
 @Composable
