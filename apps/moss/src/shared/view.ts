@@ -82,7 +82,7 @@ export interface MossView {
   checkpoint?: string;
   sharedSetup?: boolean;
   /** `why`: the engine that answers isn't one MOSS can use yet; the start page says the reason then. */
-  connection: { kind: ConnectionKind; reason?: string; why?: "no-token" | "unproven"; /** A release notice's title, for the start page's card; `asks`: the person has something to do. */ title?: string; asks?: true };
+  connection: { kind: ConnectionKind; reason?: string; /** A release notice's title, for the start page's card; `asks`: the person has something to do. */ title?: string; asks?: true };
   /** An update that waits for the person's press alone, because they went back from it: its line and its button. No `text`: the connection's
    *  own line says it. */
   update?: { text?: string; button?: string };
@@ -476,6 +476,7 @@ export interface ToolRow {
 }
 
 export interface PluginRow {
+  labels?: string[] | undefined;
   id: string;
   name: string;
   enabled: boolean;
@@ -664,6 +665,7 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  editorCatalogue?(): Promise<import("./editors").EditorCatalogue>;
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
@@ -736,7 +738,7 @@ export interface MossBridge {
   appIcon(): Promise<string>;
   /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
   setAppIcon(choice: string): Promise<boolean>;
-  /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
+  /** The notifier's own switches (the desktop notifier's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
@@ -882,7 +884,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
-  editorOpen: "none", editorClose: "none",
+  editorCatalogue: "none", editorOpen: "none", editorClose: "none",
   fileLook: "none",
   libraryPage: "none",
   libraryPreview: "none",

@@ -298,17 +298,21 @@ describe("plugin.auth", () => {
     await expect(w.auth.signIn(GROQ.id, 3, "x")).rejects.toThrow(/no sign-in 3/);
   });
 
-  test("oauth-pkce: the URL comes back at once, the tokens land in the slot on the redirect, and the event says so", async () => {
+  test("oauth-pkce: the URL comes back at once, a second press gets the same page again, the tokens land in the slot on the redirect, and the event says so", async () => {
     let finish!: () => void;
+    let started = 0;
     const w = world({
       oauth: () => ({
-        authorizeUrl: Promise.resolve("https://auth.example/authorize?x=1"),
+        authorizeUrl: Promise.resolve(`https://auth.example/authorize?x=${++started}`),
         tokens: new Promise((res) => { finish = () => res({ accessToken: "at", refreshToken: "rt", idToken: null, accountId: "acct", expiresAt: 9e12 }); }),
       }),
     });
     expect(await w.auth.signIn(CODEX.id, 0)).toEqual({ state: "refreshing", authorizeUrl: "https://auth.example/authorize?x=1" });
     expect((await w.auth.list(CODEX.id))[0]!.state).toBe("refreshing");
-    await expect(w.auth.signIn(CODEX.id, 0)).rejects.toThrow(/already running/);
+    // The person closed the page and presses Sign in again: the same page, and still one sign-in.
+    expect(await w.auth.signIn(CODEX.id, 0)).toEqual({ state: "refreshing", authorizeUrl: "https://auth.example/authorize?x=1" });
+    expect(started).toBe(1);
+    await expect(w.auth.signIn(CODEX.id, 0, "x")).rejects.toThrow(/takes no key/);
     finish();
     await settle(); await settle(); await settle();
     expect(await readCredentialMaterial(w.secrets, modelPluginSlotFor("codex-oauth").account)).toMatchObject({ kind: "oauth", accessToken: "at", refreshToken: "rt", accountId: "acct" });

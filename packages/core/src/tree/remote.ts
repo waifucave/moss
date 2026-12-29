@@ -5,7 +5,7 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry } from "@waifucave/moss-protocol";
+import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry, type TreeWas } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
@@ -245,8 +245,8 @@ export class RemoteHolder implements Holder {
     return data as TreeData;
   }
 
-  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
-    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "files", (call.noCard ? undefined : askContextOf(call)));
+  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void> {
+    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }), ...(call.was === undefined ? {} : { was: call.was }) }, "files", (call.noCard ? undefined : askContextOf(call)));
   }
 
   // Tree 1.2, for a mount (`mount.ts`): a peer on 1.1 or older is never sent these (`unsupported`, `peerTakesTreeCall`).

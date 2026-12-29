@@ -925,6 +925,14 @@ export const SCENES: readonly Scene[] = [
     await new Promise((r) => setTimeout(r, 1200));
   })()` })),
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
+  { name: "ma2-plugins-labels", go: { page: "plugins", strip: false }, run: `(async () => {
+    for (let i = 0; i < 80; i++) {
+      const row = document.querySelector('[data-plugin="fish-audio"] [data-labels]');
+      if (row) { row.scrollIntoView({ block: "center" }); return; }
+      await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error("Missing voice label");
+  })()` },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
@@ -1733,7 +1741,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
         { name: "notes", ...releaseBanner({ kind: "cannot", needs: release, way: "notes", folder: "/home/sam/.moss", why: "EACCES: permission denied" }) },
         { name: "back", ...releaseBanner({ kind: "cannot", needs: release, way: "back", from: release }), update: updateLine({ kind: "cannot", needs: release, way: "back" }, { kind: "none" }, undefined, undefined) },
         { name: "offered", kind: "connected" as const, reason: updateLine(undefined, { kind: "ready", back: true }, release, release)!.text!, update: updateLine(undefined, { kind: "ready", back: true }, release, release) },
-        { name: "no-token", kind: "unavailable" as const, reason: windowText("moss.bots.connection.noToken") }, { name: "unproven", kind: "unavailable" as const, reason: windowText("moss.bots.connection.unproven") }];
+        { name: "no-token", kind: "unavailable" as const, reason: windowText("moss.bots.connection.why.starting") }, { name: "unproven", kind: "unavailable" as const, reason: windowText("moss.bots.connection.why.unverified") }];
       scriptFailed ||= !(await opened());
       const pages = join(o.dir, "pages");
       // (The class from the window at hand: tests without Electron read this file.)

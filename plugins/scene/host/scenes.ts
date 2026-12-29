@@ -55,7 +55,7 @@ export class Scenes {
       const saved = await this.store.save(scope, result.doc);
       if (!saved.ok) return { ok: false as const, error: saved.error };
       await this.announce(scope, result.doc);
-      return { ok: true as const, doc: result.doc, ...(result.id === undefined ? {} : { id: result.id }), ...(result.note === undefined ? {} : { note: result.note }), ...(saved.dropped === undefined ? {} : { dropped: saved.dropped }) };
+      return { ok: true as const, doc: result.doc, ...(result.id === undefined ? {} : { id: result.id }), ...(result.note === undefined ? {} : { note: result.note }) };
     });
   }
 
@@ -128,6 +128,7 @@ export class Scenes {
   }
 
   stop(): void {
+    this.store.stop();
     this.uploads.dropAll();
     this.requests.clear();
   }

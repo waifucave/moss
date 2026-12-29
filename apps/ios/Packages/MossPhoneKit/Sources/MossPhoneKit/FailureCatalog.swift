@@ -6,6 +6,7 @@ enum FailureCatalog {
         "server": ["{0} is busy or not working right now. Try again in a moment."],
         "auth": ["{0} didn't accept your key or sign-in. Check it in Settings, then try again.", "MOSS has no working key or sign-in for {0}. Add one in Settings, then try again."],
         "billing": ["Your account with {0} has no credit left or has reached its spending limit. Add credit there, or choose another model."],
+        "no_default_model": ["There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide.", "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider."],
         "model_not_found": ["{0} couldn't find this model. Choose an available model."],
         "access_denied": ["{0} denied access. Check which models your account can use."],
         "context_overflow": ["This chat is too long for the model. Shorten it to make room."],

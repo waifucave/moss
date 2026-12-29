@@ -179,7 +179,7 @@ test("a MOSS that is newer than its engine says at the start what it waits for, 
 });
 
 test("an engine MOSS can't use yet: the start page says why in the person's words, not in English alone", async () => {
-  const r = await draw(view({ bots: [], connection: { kind: "unavailable", why: "unproven", reason: "エンジンを確認できないため、接続していません。" } }), { waiting: true });
+  const r = await draw(view({ bots: [], connection: { kind: "unavailable", reason: "エンジンを確認できないため、接続していません。" } }), { waiting: true });
   expect(document.querySelector(".start-page, #moss-start")?.parentElement?.textContent).toContain("エンジンを確認できないため、接続していません。");
   r.unmount();
 });

@@ -54,7 +54,7 @@ export async function updatePages(dir: string, language: "en" | "ja"): Promise<v
     "start-code-empty-safe": { product: "MOSS Code", say: { title: t("root.empty-title"), line: t("root.empty-safe") } },
     "start-code-failed": { product: "MOSS Code", say: { title: t("root.failed-title"), line: t("root.failed", { error: "the layer's address is spent" }) } },
     "start-code-stopped": { product: "MOSS Code", say: { title: t("root.stopped-title"), line: t("root.stopped"), action: { label: t("root.reload") } } },
-    "start-moss": { product: "MOSS", fail: {} }, "start-moss-unproven": { product: "MOSS", fail: { reason: windowText("moss.bots.connection.unproven") } }, "start-moss-no-token": { product: "MOSS", fail: { reason: windowText("moss.bots.connection.noToken") } },
+    "start-moss": { product: "MOSS", fail: {} }, "start-moss-unproven": { product: "MOSS", fail: { reason: windowText("moss.bots.connection.why.unverified") } }, "start-moss-no-token": { product: "MOSS", fail: { reason: windowText("moss.bots.connection.why.starting") } },
   };
   for (const [name, n] of Object.entries(NOTICES)) {
     const { text, action } = releaseWords(n, t);
