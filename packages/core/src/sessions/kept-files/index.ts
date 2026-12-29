@@ -8,7 +8,7 @@
 // * A file that can't be fetched waits, longer each time, and holds up no other. Where it lies it is looked at then: a content that isn't what
 //   its record says is damaged, is said to be, and isn't offered again.
 // * An environment whose MOSS doesn't know this is passed over: its files are shown from their path, as before.
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { z } from "zod";
 import { KeptFileId, LIBRARY_LINK, type LibraryLinkCall, type ReplyFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
@@ -57,6 +57,16 @@ export interface KeptFilesDeps {
 }
 
 const same = (a: string | undefined, b: string | undefined): boolean => a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
+
+/** A successful write can still leave part of the piece unwritten. */
+export async function writeFilePiece(file: FileHandle, bytes: Uint8Array, at: number): Promise<void> {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const { bytesWritten } = await file.write(bytes, offset, bytes.length - offset, at + offset);
+    if (bytesWritten === 0) throw new Error("The file couldn't be written.");
+    offset += bytesWritten;
+  }
+}
 
 export class KeptFiles {
   readonly #store: KeptStore;
@@ -324,7 +334,7 @@ export class KeptFiles {
       while (at < f.size && !this.#closed) {
         const { bytes } = Piece.parse(await this.o.ask(from, "read", { id: f.id, offset: at, max: PIECE }));
         if (bytes.length === 0) throw new ContractError("failed", "a file ended early");
-        await h.write(bytes, 0, bytes.length, at);
+        await writeFilePiece(h, bytes, at);
         at += bytes.length;
       }
     } finally { await h.close(); }
