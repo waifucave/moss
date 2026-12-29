@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
-import { replaceJsonFile } from "./sessions/atomic-file";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
 import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
@@ -14,6 +13,7 @@ import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk
 import { choicesOn } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
 import { consoleProfileCredentialFile } from "./runtime-sdk/anthropic-paths";
+import { replaceJsonFile } from "./sessions/atomic-file";
 import { canonicalModelTag, facingNameToTag, isModelTag, splitTag, UNSTATED_TAG, MOSS_TEST_PREFIX, type ModelTag } from "./runtime-sdk/model-tag";
 // The ONE catalog-row-by-tag lookup (WS-20) — imported rather than re-written here so a role write
 // and a session's own model resolution agree on what "this model exists" means, by construction.
