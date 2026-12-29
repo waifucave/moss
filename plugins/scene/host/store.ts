@@ -56,8 +56,9 @@ export type Saved = { ok: true } | { ok: false; error: string; /** Another scene
 
 /** How often each environment changed a scene, by the environment's id. */
 type Counts = Record<string, number>;
-/** `at`, `by`: when and on which environment it was last changed. `over`: the versions this one was put over, by their ids. */
-interface Version { vv: Counts; at: number; by: string; id: string; over?: string[] }
+/** `at`, `by`: when and on which environment it was last changed. `over`: the versions this one was put over, by their ids. `rev`: in the
+ *  index, the document's own count of changes. */
+interface Version { vv: Counts; at: number; by: string; id: string; over?: string[]; rev?: number }
 /** `seen`: a kept copy the person has been told of here. */
 interface Kept extends Version { doc: Record<string, unknown>; seen?: boolean }
 interface Index { all: Record<string, Version>; /** Scenes changed before this may have gone from the index. */ cut: number }
@@ -85,7 +86,7 @@ const metaOf = ({ vv, at, by, id, over }: Version): Version => ({ vv, at, by, id
 function version(v: unknown): Version | undefined {
   if (!isObject(v) || !isObject(v.vv) || typeof v.id !== "string") return undefined;
   const vv = Object.fromEntries(Object.entries(v.vv).filter((e): e is [string, number] => typeof e[1] === "number"));
-  return { vv, at: count(v.at), by: typeof v.by === "string" ? v.by : "", id: v.id, ...(Array.isArray(v.over) ? { over: v.over.filter((x): x is string => typeof x === "string") } : {}) };
+  return { vv, at: count(v.at), by: typeof v.by === "string" ? v.by : "", id: v.id, ...(typeof v.rev === "number" ? { rev: v.rev } : {}), ...(Array.isArray(v.over) ? { over: v.over.filter((x): x is string => typeof x === "string") } : {}) };
 }
 /** A scene no build with the index has written: all that is known is how often it was changed. */
 const unnamed = (doc: Record<string, unknown>, vv: Counts, at: number): Kept => ({ vv: { ...vv, [UNNAMED]: Math.max(1, count(doc.rev)) }, at, by: "", id: contentId(doc), doc });
@@ -167,8 +168,9 @@ export class SceneStore {
 
   /** Where a scene is that shows empty here: changed on another environment, and gone from the full store before it got here. */
   async elsewhere(scope: Scope): Promise<Elsewhere | undefined> {
-    const key = storeKey(scope), v = this.#folder === undefined ? undefined : (await this.#index()).all[key];
-    if (v === undefined || (await this.#synced.get(key).catch(() => undefined)) !== undefined) return undefined;
+    if (this.#folder === undefined) return undefined;
+    const key = storeKey(scope), index = await this.#index(), v = index.all[key];
+    if (v === undefined || (await this.#carried(key, index).catch(() => undefined)) !== undefined) return undefined;
     const mine = await this.#read(key).catch(() => undefined);
     return mine === undefined || compare(v, mine) === "newer" || compare(v, mine) === "apart" ? { by: v.by, at: v.at } : undefined;
   }
@@ -341,6 +343,8 @@ export class SceneStore {
     const doc = await this.#synced.get(key), known = index.all[key];
     if (!isObject(doc)) return undefined;
     if (known?.id === contentId(doc)) return { ...known, doc };
+    // An older copy than the index tells of: what it says isn't in the store.
+    if (known?.rev !== undefined && count(doc.rev) <= known.rev) return undefined;
     const touched = await this.#synced.get(TOUCHED_KEY).catch(() => undefined);
     return unnamed(doc, known?.vv ?? {}, isObject(touched) ? count(touched[key]) : 0);
   }
@@ -405,7 +409,7 @@ export class SceneStore {
    *  each kept in its file here; where that isn't enough, its line alone says where it is. */
   async #carry(key: string, v: Kept): Promise<void> {
     const index = await this.#index();
-    index.all[key] = metaOf(v);
+    index.all[key] = { ...metaOf(v), rev: count(v.doc.rev) };
     const keys = Object.keys(index.all);
     if (keys.length > INDEX_MAX) {
       for (const k of keys.sort((a, b) => index.all[a]!.at - index.all[b]!.at).slice(0, keys.length - INDEX_KEEPS)) {
@@ -427,13 +431,15 @@ export class SceneStore {
     for (const other of others) {
       try {
         const kept = await this.#settle(other, index, false);
-        if (kept !== undefined) index.all[other] = metaOf(kept);
+        if (kept !== undefined) index.all[other] = { ...metaOf(kept), rev: count(kept.doc.rev) };
         await this.#synced.delete?.(other);
         return await set();
       } catch {
         continue;
       }
     }
+    // An older copy of it must not stand for it.
+    await this.#synced.delete?.(key);
     await this.#synced.set(INDEX_KEY, index);
   }
 
