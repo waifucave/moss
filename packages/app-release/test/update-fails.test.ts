@@ -4,8 +4,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRelease, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/release";
-import { checkAndDownload, InstallAttempts, IDLE_POLL_MS, InstallGate, INSTALL_QUIT_MS, PRESSED_POLL_MS, isOfflineError, runsFromImage, StallWatch, verifyingExecutor } from "../src/updater";
+import { unnoted } from "../src/install-attempts";
+import { BRING_AGAIN_MOST_MS, BRING_AGAIN_MS, BringWatch, CATCH_UP_HELD_MS, createRelease, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/release";
+import { checkAndDownload, InstallAttempts, IDLE_POLL_MS, InstallGate, INSTALL_QUIT_MS, PRESSED_POLL_MS, isOfflineError, runsFromImage, StallWatch, updateNotice, verifyingExecutor, WentBack } from "../src/updater";
 
 const homes: string[] = [];
 const home = (): string => { const h = mkdtempSync(join(tmpdir(), "update-fails-")); homes.push(h); return h; };
@@ -60,12 +61,28 @@ describe("an install that came to nothing", () => {
     expect(did).toEqual([]);
     await g.press();
     expect(did).toEqual(["apply", "install"]);
-    // An app behind its engine says the disk is full, and goes on looking.
-    const notices: (ReleaseNotice | undefined)[] = [];
-    new ReleaseCatchUp({ check: async () => ({ kind: "ready", version: "1.1.0" }), install: () => { did.push("catch-up"); return true; }, began: (v) => attempts.began(v), notice: (n) => notices.push(n), after: () => {}, log: () => {} }).start("1.1.0");
+    // An app behind its engine says why, asks nothing about unsaved work for an install that can't begin, and looks again after ten minutes.
+    const notices: (ReleaseNotice | undefined)[] = [], waits: number[] = [];
+    let asked = 0;
+    new ReleaseCatchUp({
+      check: async () => ({ kind: "ready", version: "1.1.0" }), install: () => { did.push("catch-up"); return true; }, began: (v) => attempts.began(v), whyNot: () => attempts.whyNot,
+      mayInstall: async () => { asked++; return true; }, notice: (n) => notices.push(n), after: (ms) => { waits.push(ms); }, log: () => {},
+    }).start("1.1.0");
     await settle();
     expect(did).not.toContain("catch-up");
-    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "1.1.0", way: "room" });
+    expect([asked, waits]).toEqual([0, [CATCH_UP_HELD_MS]]);
+    expect(notices.at(-1)).toMatchObject({ kind: "cannot", needs: "1.1.0", way: "notes", folder: full, why: expect.stringMatching(/^E[A-Z]+: [^,]+$/) });
+  });
+  test("only a full disk is called one", () => {
+    expect(unnoted(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }), "/h")).toEqual({ room: true });
+    expect(unnoted(Object.assign(new Error("EACCES: permission denied, open '/h/update-attempt-moss.tmp'"), { code: "EACCES" }), "/h")).toEqual({ room: false, folder: "/h", why: "EACCES: permission denied" });
+  });
+  test("a no to the question about unsaved work leaves no try behind", async () => {
+    const attempts = new InstallAttempts(home(), "code", "1.0.0");
+    const c = new ReleaseCatchUp({ check: async () => ({ kind: "ready", version: "1.1.0" }), install: () => { throw new Error("must not run"); }, began: (v) => attempts.began(v), withdrawn: () => attempts.withdrawn(), mayInstall: async () => false, notice: () => {}, after: () => {}, log: () => {} });
+    c.start("1.1.0");
+    await settle();
+    expect(attempts.failed("1.1.0")).toBe(0);
   });
   test("called off before anything stopped isn't counted; a record that makes no sense is none", async () => {
     const h = home(), attempts = new InstallAttempts(h, "moss", "1.0.0");
@@ -119,6 +136,143 @@ describe("an install that came to nothing", () => {
     expect(installs).toBe(2);
     expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "1.1.0", way: "download" });
   });
+});
+
+describe("going back to an earlier copy", () => {
+  /** An app of version `v` started on `h`, with its gate and what it did. */
+  function start(h: string, program: "moss" | "code", v: string) {
+    const back = new WentBack(h, program, v), did: string[] = [];
+    back.runs();
+    const gate = new InstallGate({
+      status: async () => ({ idle: true, busy: [] }), apply: async () => "now", exiting: async () => true, stopApp: () => {}, daemonGone: async () => true,
+      install: () => { did.push(`install ${gate.ready}`); return true; }, recover: () => {}, after: () => {}, every: () => () => {}, log: () => {}, heldBack: (x) => back.holds(x),
+    });
+    return { back, gate, did };
+  }
+  for (const program of ["moss", "code"] as const) test(`${program}: the version they went back from stays offered, for a press only; the next newer one installs as usual`, async () => {
+    const h = home();
+    const usual = start(h, program, "1.0.0");
+    await usual.gate.downloaded("1.2.0");
+    expect([usual.back.from, usual.did]).toEqual([undefined, ["install 1.2.0"]]);
+    start(h, program, "1.2.0");
+    // The earlier copy is put in its place; it remembers at every later start too.
+    for (const again of [1, 2]) {
+      const old = start(h, program, "1.0.0");
+      for (const v of ["1.1.0", "1.2.0"]) await old.gate.downloaded(v);
+      expect([again, old.back.from, old.did, old.gate.stand]).toEqual([again, "1.2.0", [], { kind: "ready", back: true }]);
+      expect(await old.gate.quitting()).toBe(false);
+    }
+    const newer = start(h, program, "1.0.0");
+    await newer.gate.downloaded("1.2.1");
+    expect(newer.did).toEqual(["install 1.2.1"]);
+    const pressed = start(h, program, "1.0.0");
+    await pressed.gate.downloaded("1.2.0");
+    await pressed.gate.press();
+    expect(pressed.did).toEqual(["install 1.2.0"]);
+    // On the newer one again, nothing is held back.
+    expect(start(h, program, "1.2.0").back.from).toBeUndefined();
+    expect(start(h, program, "1.2.0").back.holds("1.2.0")).toBe(false);
+  });
+  test("a second copy that meets the one that runs, and leaves, says nothing of what ran: nobody went back", () => {
+    const h = home();
+    start(h, "moss", "1.1.0");
+    // A freshly downloaded 1.2.0 is opened while 1.1.0 runs: it never comes to `runs`.
+    new WentBack(h, "moss", "1.2.0");
+    expect(start(h, "moss", "1.1.0").back.from).toBeUndefined();
+  });
+  test("an install of it that came to nothing is told; that it is ready isn't, at each start", () => {
+    expect([updateNotice(true, true), updateNotice(false, true), updateNotice(true, false), updateNotice(false, false)]).toEqual(["failed", undefined, "failed", "ready"]);
+  });
+  test("one app's going back says nothing of the other's", () => {
+    const h = home();
+    start(h, "moss", "1.2.0");
+    expect(start(h, "code", "1.0.0").back.from).toBeUndefined();
+  });
+  test("while it is behind its engine it says so and installs at the press", async () => {
+    const h = home(), notices: (ReleaseNotice | undefined)[] = [];
+    start(h, "code", "1.2.0");
+    const { back } = start(h, "code", "1.0.0");
+    let installs = 0;
+    const c = new ReleaseCatchUp({ check: async () => ({ kind: "ready", version: "1.2.0" }), install: () => { installs++; return true; }, heldBack: (v) => back.holds(v) ? back.from : undefined, notice: (n) => notices.push(n), after: () => {}, resetCommand: () => "R", log: () => {} });
+    c.start("1.2.0");
+    await settle();
+    expect(installs).toBe(0);
+    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "1.2.0", way: "back", from: "1.2.0", command: "R" });
+    c.press();
+    await settle();
+    expect(installs).toBe(1);
+  });
+  test("a press while the app looks again installs as that look ends; until then the button stays", async () => {
+    const notices: (ReleaseNotice | undefined)[] = [], waits: (() => void)[] = [];
+    let looks = 0, installs = 0, answer: (r: UpdateOutcome) => void = () => {};
+    const c = new ReleaseCatchUp({
+      check: () => ++looks === 1 ? Promise.resolve({ kind: "ready", version: "1.2.0" }) : new Promise((resolve) => { answer = resolve; }),
+      install: () => { installs++; return true; }, heldBack: () => "1.2.0", notice: (n) => notices.push(n), after: (_ms, fn) => { waits.push(fn); }, log: () => {},
+    });
+    c.press();
+    c.start("1.2.0");
+    await settle();
+    waits.shift()!();
+    await settle();
+    expect([looks, notices.at(-1)]).toMatchObject([2, { kind: "cannot", way: "back" }]);
+    c.press();
+    expect(notices.at(-1)).toMatchObject({ kind: "updating", phase: "checking" });
+    expect(installs).toBe(0);
+    answer({ kind: "ready", version: "1.2.0" });
+    await settle();
+    expect([installs, notices.at(-1)]).toMatchObject([1, { kind: "updating", phase: "installing" }]);
+  });
+});
+
+test("a refused bring is asked again, later each time, until the engine takes it; then it says it waits", async () => {
+  const timers: { ms: number; fn: () => void; live: boolean }[] = [], notices: (ReleaseNotice | undefined)[] = [];
+  let refuse = true, asks = 0;
+  const w = new BringWatch({
+    bring: async () => { asks++; if (refuse) throw new Error("no room"); return { state: "waiting" }; }, notice: (n) => notices.push(n), log: () => {},
+    after: (ms, fn) => { const t = { ms, fn, live: true }; timers.push(t); return () => { t.live = false; }; },
+  });
+  const live = () => timers.filter((t) => t.live), fire = async () => { const [t] = live(); t!.live = false; t!.fn(); await settle(); };
+  await w.start("2.0.0", "/x");
+  expect(live().map((t) => t.ms)).toEqual([BRING_AGAIN_MS]);
+  for (let i = 0; i < 5; i++) await fire();
+  expect([asks, live().map((t) => t.ms)]).toEqual([6, [BRING_AGAIN_MOST_MS]]);
+  expect(notices.at(-1)).toMatchObject({ kind: "cannot", needs: "2.0.0" });
+  refuse = false;
+  await fire();
+  expect(notices.at(-1)).toEqual({ kind: "waiting", incoming: "2.0.0", turns: 0, agents: 0 });
+  expect(live()).toEqual([]);
+  // A new connection, or the app's release in place: an earlier wait is over.
+  refuse = true;
+  await w.start("2.0.0", "/x");
+  w.done();
+  expect(live()).toEqual([]);
+});
+
+test("a switch that failed is asked again, later each time, where the engine says nothing was stopped; else the person is told what to do", async () => {
+  const timers: { ms: number; fn: () => void; live: boolean }[] = [], notices: (ReleaseNotice | undefined)[] = [];
+  let asks = 0;
+  const w = new BringWatch({
+    bring: async () => { asks++; return { state: "waiting" }; }, notice: (n) => notices.push(n), log: () => {}, resetCommand: () => "R",
+    after: (ms, fn) => { const t = { ms, fn, live: true }; timers.push(t); return () => { t.live = false; }; },
+  });
+  const live = () => timers.filter((t) => t.live);
+  await w.start("2.0.0", "/x");
+  for (const ms of [BRING_AGAIN_MS, 2 * BRING_AGAIN_MS]) {
+    w.event({ state: "switching" });
+    w.event({ state: "current", nothingStopped: true });
+    expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "2.0.0", way: "engine", command: "R" });
+    expect(live().map((t) => t.ms)).toEqual([ms]);
+    const [t] = live();
+    t!.live = false;
+    t!.fn();
+    await settle();
+  }
+  expect([asks, notices.at(-1)?.kind]).toEqual([3, "waiting"]);
+  // An engine that had stopped something for it, or an older one that doesn't say.
+  w.event({ state: "switching" });
+  w.event({ state: "current" });
+  expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "2.0.0", way: "engine-stuck", command: "R" });
+  expect(live()).toEqual([]);
 });
 
 describe("an engine that doesn't start", () => {
@@ -176,6 +330,21 @@ describe("an engine that doesn't start", () => {
     for (let i = 0; i < 5; i++) { ticks.get(PRESSED_POLL_MS)?.(); await settle(); }
     expect(did).toEqual(["held again"]);
     expect(g.stand).toEqual({ kind: "waiting", busy: ["turns:1"] });
+  });
+  test("that crashes at every start and is just alive after the yes: the yes stands, and it isn't asked again", async () => {
+    // Up for one look with the app's own count of unsaved work, as a new connection reports it; then gone again.
+    let looks = 0, asks = 0;
+    const did: string[] = [], ticks = new Map<number, () => void>(), alive = () => asks > 0 && looks === 1;
+    const g = new InstallGate({
+      status: async () => { if (asks > 0) looks++; return alive() ? { idle: false, busy: ["unsaved:1"] } : undefined; }, apply: async () => { did.push("apply"); return undefined; }, exiting: async () => true,
+      stopApp: () => {}, daemonGone: async () => true, install: () => { did.push("install"); return true; }, recover: () => {}, after: () => {}, log: () => {},
+      every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; },
+      engineDown: async () => !alive(), unsavedHere: () => true, unsavedMayGo: async (saidYes) => { if (!saidYes) asks++; return true; }, unsavedHeldAgain: () => { did.push("held again"); },
+    });
+    await g.downloaded("1.1.0");
+    await g.press();
+    for (let i = 0; i < 14; i++) { ticks.get(PRESSED_POLL_MS)?.(); await settle(); }
+    expect([asks, did]).toEqual([1, ["install"]]);
   });
   test("one that runs and only doesn't answer is never installed over", async () => {
     const h = gate(() => false);

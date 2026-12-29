@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
@@ -121,7 +121,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
               tryAgain(item.shorten ? "shorten" : undefined).then(
                 () => setAgain({ state: item.shorten ? "shortened" : "idle" }),
                 (err: unknown) => {
-                  const why = err instanceof Error && err.message.trim() !== "" ? err.message.slice(0, 200) : undefined;
+                  const why = err instanceof Error && err.message !== "" ? errorWords(err).slice(0, 200) : undefined;
                   setAgain({ state: "refused", why: item.shorten ? S.shortenFailed : why ?? S.tryAgainRefused });
                 },
               );

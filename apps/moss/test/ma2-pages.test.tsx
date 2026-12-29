@@ -97,7 +97,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     settings: () => engine.settings(), settingsCall: (m, p) => engine.settingsCall(m, settingsParams(m, p)), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
-    retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
+    retryEngine: async () => {}, installUpdate: async () => true, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
     setBotLan: (bot, on) => engine.setBotLan(bot, on),
     setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
@@ -604,7 +604,7 @@ describe("Settings", () => {
     const { e, engine } = await setup();
     const draw = () => h(SettingsPage, { bots: [], section: "notifications", settingsRev: engine.view().settingsRev ?? 0, devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
-    const sw = () => r.container.querySelector("[role=switch][aria-label='Bot replies on your phone']");
+    const sw = () => r.container.querySelector("[role=switch][aria-label='Messages from bots and agents on your phone']");
     await until(() => sw()?.getAttribute("aria-checked") === "true");
     // As MOSS's own tool changes it: the engine's call, with no press in this window.
     await engine.settingsCall("settings.set", { computer: "Studio", id: "push.message", value: false });

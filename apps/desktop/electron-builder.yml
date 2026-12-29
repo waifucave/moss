@@ -112,6 +112,9 @@ mac:
   extraResources:
     - from: out/daemon/preview
       to: preview
+    # macOS's question about the microphone in Japanese, beside Electron's own file for that language. Laid out before the app is signed.
+    - from: build/ja.lproj
+      to: ja.lproj
   # The dmg to install, and the zip electron-updater updates from. Apple silicon only (spec §3.1).
   target:
     - target: dmg
@@ -142,6 +145,7 @@ mac:
   extendInfo:
     LSUIElement: true
     # What macOS shows when it asks for the microphone, the first time it is used. The host helper's Info.plist is made from this one.
+    # Its Japanese is build/ja.lproj/InfoPlist.strings.
     NSMicrophoneUsageDescription: Writes down what you say when you use the microphone button.
     CFBundleDocumentTypes:
       # Any file can go into a message ("Open with", a drop on the Dock's icon). Alternate: never the program a file opens with by itself.
@@ -210,9 +214,11 @@ deb:
     desktopActions:
       New:
         Name: New session
+        Name[ja]: 新しいセッション
         Exec: /opt/moss-code/moss-code --new-session
       Quit:
         Name: Quit MOSS Code
+        Name[ja]: MOSS Codeを終了
         Exec: /opt/moss-code/moss-code --quit
   afterInstall: ../../packaging/linux/after-install.sh
   afterRemove: ../../packaging/linux/after-remove.sh
@@ -258,9 +264,11 @@ rpm:
     desktopActions:
       New:
         Name: New session
+        Name[ja]: 新しいセッション
         Exec: /opt/moss-code/moss-code --new-session
       Quit:
         Name: Quit MOSS Code
+        Name[ja]: MOSS Codeを終了
         Exec: /opt/moss-code/moss-code --quit
   afterInstall: ../../packaging/linux/after-install.sh
   afterRemove: ../../packaging/linux/after-remove.sh

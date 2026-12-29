@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { said as inWords, windowText } from "./window-text";
 // Another of the person's computers' screens, watched and driven: the ONE view of MOSS Code's Screen panel (`ScreenPanel`, a plugin's part) and of
 // MOSS's Screen tab (`apps/moss`, `EnvironmentScreen`). The app gives it its way to the engine (`ScreenSources`); everything a person sees is here.
@@ -119,7 +120,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
     opening.current = false;
     setStarting(false);
     if (hold !== undefined && (!r.ok || "displays" in r)) { if (!gone.current) hold.gone("refused"); return; }
-    if (!r.ok) { setSaid(r.why.startsWith(name) ? r.why : `${name} — ${r.why}`); return; }
+    if (!r.ok) { setSaid(r.why.startsWith(name) ? saidWords(r.why) : `${name} — ${saidWords(r.why)}`); return; }
     if (r.away !== undefined) setAway(r.away);
     if ("displays" in r) {
       setDisplays(r.displays);

@@ -3,7 +3,7 @@
 // (`agent.start` from the part, the person's press) and opens its tab.
 import { useEffect, useRef, useState } from "react";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
-import { MossIcon, AgentMark } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, MossIcon, AgentMark } from "@waifucave/moss-plugin-sdk/ui";
 import { agentChoices, effortsFor, modelName, pickAgent, pickFolder, pickModel, startParams, type AgentChoice, type AgentOptions, type BackendRow, type FolderToken, type ModelPick, type RecentStart } from "./preselect";
 import { byPerson } from "./Block";
 import { S } from "./strings";
@@ -105,7 +105,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
     // Inside the press: `agent.start` is the person's.
     void p.starter.start(startParams(agent!, folder!, pick!)).then(
       (session) => { if (session !== undefined) p.onStarted(session); },
-      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+      (err: unknown) => setError(errorWords(err)),
     ).finally(() => {
       creating.current = false;
       setBusy(false);
@@ -118,7 +118,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
       if (f === undefined) return;
       setFolders((list) => [f, ...list.filter((x) => x.token !== f.token)]);
       setFolder(f);
-    }, (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+    }, (err: unknown) => setError(errorWords(err)));
   };
 
   return (

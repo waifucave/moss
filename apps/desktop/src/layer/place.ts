@@ -1,9 +1,9 @@
 // What a part's place says while the part itself isn't in it: that it is being prepared (MOSS builds a plugin's page once, after its OK, and the document
 // loads again by itself when that is done), or that it couldn't start. A place for a button or a line has no room for a sentence and stays empty meanwhile.
+import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
 import { tokenStyle } from "@waifucave/moss-plugin-sdk/ui";
 import type { MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
-export const PREPARING = "This part is being prepared…";
 /** The spots where a part is a button, a line or a figure of its own. */
 const NO_ROOM: ReadonlySet<string> = new Set(["composer.action", "conversation.message.extra", "page.bar", "session.corner", "status", "app.surface", "app.background"]);
 
@@ -33,5 +33,5 @@ export function sayInPlace(root: HTMLElement, text: string | undefined, o: { inf
 
 /** The place of a part whose page is still being built. */
 export function sayPreparing(root: HTMLElement, info: Pick<MountInfo, "spot" | "tokens">, reportSize: (height: number) => void): void {
-  sayInPlace(root, NO_ROOM.has(info.spot) ? undefined : PREPARING, { info, reportSize });
+  sayInPlace(root, NO_ROOM.has(info.spot) ? undefined : kitText("moss.kit.part.preparing"), { info, reportSize });
 }

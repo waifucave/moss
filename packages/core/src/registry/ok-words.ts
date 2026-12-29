@@ -34,7 +34,7 @@ export interface OkWords {
 export const CONNECTOR_ROW = "connector:";
 
 /** What a plugin adds, as a person would call it. A point another plugin declares goes by its own name. */
-const ADDS: Readonly<Record<string, string>> = {
+export const ADDS: Readonly<Record<string, string>> = {
   bot: "a bot", models: "models", mcpServers: "tools", skills: "skills", agents: "agents your bots can start", agentBackends: "coding agents", hooks: "steps of its own in your bots' turns",
   commands: "commands", triggers: "ways to start a routine", turns: "turns other plugins can take", computerProviders: "a cloud computer service", computer: "a cloud computer",
   relays: "a relay between your devices", notifiers: "notifications", companions: "a way in from other devices", themes: "looks", "app.root": "a window of its own in place of MOSS's",
