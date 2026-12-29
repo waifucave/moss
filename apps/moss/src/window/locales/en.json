@@ -570,11 +570,27 @@
     "moss.bots.named.deviceScreen": "{name}'s screen",
     "moss.bots.named.keyRemoval": "Look for the card to confirm removing the key.",
     "moss.bots.named.signOut": "Look for the card to confirm signing out.",
+    "moss.bots.key.justNow": "just now",
+    "moss.bots.key.addedOn": "Added on {on} · {when}",
+    "moss.bots.key.renewsOffHere": "Renews on {on}, which is off. ",
+    "moss.bots.key.renewsOr": ", or ",
+    "moss.bots.key.renewsEnd": ".",
+    "moss.bots.key.renewsOff": "Renews on {on}, which is off: turn it on, or ",
+    "moss.bots.key.renewsOn": "Renews on {on}",
+    "moss.bots.key.renewed": "Renewed. This environment renews it from now on.",
+    "moss.bots.key.renewEnded": "That sign-in has ended. Sign in here to go on.",
+    "moss.bots.key.renewFailed": "It wasn't renewed. Try again, or sign in here.",
+    "moss.bots.key.todayUp": "Used up for today.",
+    "moss.bots.key.todayUpNew": "Used up for today; new at {time}.",
+    "moss.bots.key.todayLeft": "{left}% of today is left.",
+    "moss.bots.key.todayLeftNew": "{left}% of today is left; new at {time}.",
+    "moss.bots.key.todaySmaller": "Today’s share is smaller because many people use MOSS Cloud.",
     "moss.bots.named.serviceKey": "{name}'s key",
     "moss.bots.named.librarySpace": "{size} kept on {on}",
     "moss.bots.named.pendingFiles": "{waiting} files are",
     "moss.bots.named.backAgain": "{name} is back.",
     "moss.bots.find.nameAll": "All",
+    "moss.bots.find.missed": "What was said with {names} couldn't be read.",
     "moss.bots.find.hintAll": "Search bots and what was said",
     "moss.bots.find.nameChats": "Chats",
     "moss.bots.find.hintChats": "Search what was said",
@@ -966,31 +982,6 @@
     "moss.bots.failure.sendAgainFailed": "MOSS couldn't send that again. Check the chat before continuing.",
     "moss.bots.failure.lost": "MOSS lost the connection. Check the chat before continuing.",
     "moss.bots.failure.unknown": "Something went wrong.",
-    "moss.bots.model.notSignedIn": "(not signed in)",
-    "moss.bots.origin.justNow": "just now",
-    "moss.bots.origin.added": "Added on {computer} · {when}",
-    "moss.bots.origin.renewsOffHere": "Renews on {computer}, which is off. ",
-    "moss.bots.origin.renewsOffOr": ", or ",
-    "moss.bots.origin.renewsOffEnd": ".",
-    "moss.bots.origin.renewsOff": "Renews on {computer}, which is off: turn it on, or ",
-    "moss.bots.origin.renews": "Renews on {computer}",
-    "moss.bots.origin.renewed": "Renewed. This environment renews it from now on.",
-    "moss.bots.origin.ended": "That sign-in has ended. Sign in here to go on.",
-    "moss.bots.origin.notRenewed": "It wasn't renewed. Try again, or sign in here.",
-    "moss.bots.origin.usedUp": "Used up for today",
-    "moss.bots.origin.left": "{left}% of today is left",
-    "moss.bots.origin.newAt": "; new at {time}",
-    "moss.bots.origin.minutes": {
-      "one": "{count} minute ago",
-      "other": "{count} minutes ago"
-    },
-    "moss.bots.origin.hours": {
-      "one": "{count} hour ago",
-      "other": "{count} hours ago"
-    },
-    "moss.bots.origin.days": {
-      "one": "{count} day ago",
-      "other": "{count} days ago"
-    }
+    "moss.bots.model.notSignedIn": "(not signed in)"
   }
 }

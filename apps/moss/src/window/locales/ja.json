@@ -567,11 +567,27 @@
     "moss.bots.named.deviceScreen": "{name}の画面",
     "moss.bots.named.keyRemoval": "カードでキーの削除を確認してください。",
     "moss.bots.named.signOut": "カードでログアウトを確認してください。",
+    "moss.bots.key.justNow": "たった今",
+    "moss.bots.key.addedOn": "{on}で追加 · {when}",
+    "moss.bots.key.renewsOffHere": "更新する{on}がオフです。",
+    "moss.bots.key.renewsOr": "、または",
+    "moss.bots.key.renewsEnd": "。",
+    "moss.bots.key.renewsOff": "更新する{on}がオフです。オンにするか、",
+    "moss.bots.key.renewsOn": "{on}で更新",
+    "moss.bots.key.renewed": "更新しました。今後はこの環境で更新します。",
+    "moss.bots.key.renewEnded": "このログインは終了しています。続けるにはここでログインしてください。",
+    "moss.bots.key.renewFailed": "更新できませんでした。もう一度試すか、ここでログインしてください。",
+    "moss.bots.key.todayUp": "今日の分は使い切りました。",
+    "moss.bots.key.todayUpNew": "今日の分は使い切りました。{time}に新しくなります。",
+    "moss.bots.key.todayLeft": "今日の残りは{left}%です。",
+    "moss.bots.key.todayLeftNew": "今日の残りは{left}%です。{time}に新しくなります。",
+    "moss.bots.key.todaySmaller": "MOSS Cloudの利用者が多いため、今日の割り当ては少なくなっています。",
     "moss.bots.named.serviceKey": "{name}のキー",
-    "moss.bots.named.librarySpace": "{on}に{size}を保存中",
+    "moss.bots.named.librarySpace": "{on}での使用容量：{size}",
     "moss.bots.named.pendingFiles": "ファイル{waiting}件を",
     "moss.bots.named.backAgain": "{name}が戻りました。",
     "moss.bots.find.nameAll": "すべて",
+    "moss.bots.find.missed": "{names}との会話を読み込めませんでした。",
     "moss.bots.find.hintAll": "ボットと会話を検索",
     "moss.bots.find.nameChats": "チャット",
     "moss.bots.find.hintChats": "会話を検索",
@@ -961,28 +977,6 @@
     "moss.bots.failure.sendAgainFailed": "再送信できませんでした。続ける前にチャットを確認してください。",
     "moss.bots.failure.lost": "接続が切れました。続ける前にチャットを確認してください。",
     "moss.bots.failure.unknown": "エラーが発生しました。",
-    "moss.bots.model.notSignedIn": "（未ログイン）",
-    "moss.bots.origin.justNow": "たった今",
-    "moss.bots.origin.added": "{computer}で追加 · {when}",
-    "moss.bots.origin.renewsOffHere": "更新は{computer}で行われますが、現在オフラインです。",
-    "moss.bots.origin.renewsOffOr": "、または",
-    "moss.bots.origin.renewsOffEnd": "。",
-    "moss.bots.origin.renewsOff": "更新は{computer}で行われますが、現在オフラインです。{computer}を起動するか、次の操作をしてください：",
-    "moss.bots.origin.renews": "更新は{computer}で行われます",
-    "moss.bots.origin.renewed": "更新しました。今後はこの環境で更新します。",
-    "moss.bots.origin.ended": "このログインは期限切れです。続けるにはここでログインしてください。",
-    "moss.bots.origin.notRenewed": "更新できませんでした。もう一度試すか、ここでログインしてください。",
-    "moss.bots.origin.usedUp": "本日分は使い切りました",
-    "moss.bots.origin.left": "本日分の残り：{left}%",
-    "moss.bots.origin.newAt": "（{time}にリセット）",
-    "moss.bots.origin.minutes": {
-      "other": "{count}分前"
-    },
-    "moss.bots.origin.hours": {
-      "other": "{count}時間前"
-    },
-    "moss.bots.origin.days": {
-      "other": "{count}日前"
-    }
+    "moss.bots.model.notSignedIn": "（未ログイン）"
   }
 }

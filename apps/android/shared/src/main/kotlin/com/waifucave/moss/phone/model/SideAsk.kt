@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.model
 
+import com.waifucave.moss.phone.ui.phoneText
+
 /** The first question of a side chat, in the desktop's words and with its quote (`beside.ts`). The iPhone's `SideAsk`, line for line. */
 object SideAsk {
     const val MENU = "Side chats"
@@ -7,7 +9,7 @@ object SideAsk {
     const val PLACEHOLDER = "Ask beside this session"
     const val EARLIER = "Earlier side chats"
     const val HINT = "Ask something beside this session. Its agent works on, and nothing from here reaches it."
-    fun off(agent: String) = "$agent can't hold a side chat yet."
+    fun off(agent: String) = phoneText("{0} can't hold a side chat yet.", agent)
 
     /** The most of an answer a question quotes: the side chat remembers the conversation, so its beginning says which one is meant. */
     const val QUOTED = 280

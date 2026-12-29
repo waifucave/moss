@@ -1,5 +1,5 @@
 // The branch a session's folder is on, and its menu, which unfolds under it in the column: its name to copy, the branches
-// to switch to, and a new one from here. Each is one press; a switch git can't make says why and changes nothing.
+// to switch to, and a new one from here. A folder on a commit alone has no name to copy, and the rest. Each is one press; a switch git can't make says why and changes nothing.
 import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { IconBranch, IconCopy } from "./icons";
@@ -9,7 +9,7 @@ import type { BranchMenuProps } from "./types";
 /** The branches drawn at once: the field finds the others. */
 const SHOWN = 30;
 
-export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch: string } & BranchMenuProps) {
+export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch?: string } & BranchMenuProps) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState<Awaited<ReturnType<BranchMenuProps["read"]>>>([]);
   const [find, setFind] = useState("");
@@ -34,16 +34,18 @@ export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch: string 
   const fresh = word !== "" && !/\s/.test(word) && !all.some((b) => b.name === word);
   return (
     <>
-      <button type="button" className="cl-session__row" aria-expanded={open} aria-label={S.branch(branch)} onClick={toggle}>
+      <button type="button" className="cl-session__row" aria-expanded={open} aria-label={branch === undefined ? S.noBranch : S.branch(branch)} onClick={toggle}>
         <IconBranch />
-        <span className="cl-session__name">{branch}</span>
+        <span className="cl-session__name">{branch ?? S.noBranch}</span>
       </button>
       {open && (
         <div className="cl-session__branches">
-          <button type="button" className="cl-session__row" onClick={() => { onCopy(); setCopied(true); }}>
-            <IconCopy />
-            <span className="cl-session__name">{copied ? S.copied : S.copyBranch}</span>
-          </button>
+          {branch !== undefined && (
+            <button type="button" className="cl-session__row" onClick={() => { onCopy(); setCopied(true); }}>
+              <IconCopy />
+              <span className="cl-session__name">{copied ? S.copied : S.copyBranch}</span>
+            </button>
+          )}
           <input
             className="cl-session__find" type="text" value={find} placeholder={S.findBranch} aria-label={S.findBranch} spellCheck={false}
             onChange={(e) => setFind(e.target.value)}

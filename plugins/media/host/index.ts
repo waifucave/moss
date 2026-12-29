@@ -18,7 +18,7 @@ import { hashOf } from "../../office/shared/last-saved";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
-import { runTool, TOOLS } from "./tools";
+import { OWN_WORDS, runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
 let accepting: ChannelAcceptHandle | undefined;
@@ -129,6 +129,7 @@ export const mcp = {
       name: "media",
       version: "1.0.0",
       tools: TOOLS,
+      own: OWN_WORDS,
       call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, ...(a.tools !== undefined ? { caller: async () => (await a.tools!.currentCaller()).sessionId } : {}) }, name, args),
     }),
 };

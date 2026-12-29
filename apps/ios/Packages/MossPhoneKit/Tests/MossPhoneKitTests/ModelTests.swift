@@ -59,6 +59,7 @@ final class SealedTests: XCTestCase {
     func testBidiAndControlShowAsEscapes() {
         XCTAssertEqual(Sealed.visible("a\u{202E}b"), "a\\u{202E}b")
         XCTAssertEqual(Sealed.visible("x\u{0}y"), "x\\u{0}y")
+        XCTAssertEqual(Sealed.visible("a\u{2800}b"), "a\\u{2800}b")
         XCTAssertEqual(Sealed.visible("line\nbreak"), "line\nbreak")
     }
     func testLongFieldIsCutOpenly() {

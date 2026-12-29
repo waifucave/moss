@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Caller, SessionView } from "@waifucave/moss-protocol";
+import { plainWords } from "@waifucave/moss-plugin-sdk/plain";
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
 
@@ -25,7 +26,7 @@ export function folderSearch() {
       : pages.get(q.cursor);
     if (!search || search.key !== key) throw expired();
     if (q.cursor) pages.delete(q.cursor);
-    const hits: Hit[] = [], needle = q.query.toLowerCase(), limit = q.limit ?? 30;
+    const hits: Hit[] = [], needle = q.query.toLowerCase(), named = plainWords(q.query), limit = q.limit ?? 30;
     const stack = search.stack;
     let read = 0, examined = 0;
     const started = Date.now();
@@ -53,7 +54,7 @@ export function folderSearch() {
       const resume = current.line;
       current.at++; current.line = 0;
       if (path.length > 4096) { search.cut = true; continue; }
-      if (!resume && q.mode !== "content" && child.name.toLowerCase().includes(needle) && await folder.allowed(path)) {
+      if (!resume && q.mode !== "content" && plainWords(child.name).includes(named) && await folder.allowed(path)) {
         hits.push({ path, folder: child.folder });
       }
       if (child.folder) {

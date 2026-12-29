@@ -15,6 +15,7 @@ import { MESSAGE_CHANGED_EVENT, MESSAGE_TAKEN_BACK_EVENT } from "../bots/message
 import { open, stat } from "node:fs/promises";
 import type { SessionKind } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
+import { placeInText, plainWords, searchWords } from "@waifucave/moss-plugin-sdk/plain";
 import { projectRecords } from "./wire";
 
 const PIECE = 256 * 1024;
@@ -44,21 +45,21 @@ interface Held { path: string; ino: number; size: number; offset: number; said: 
 const SPOKEN: Readonly<Record<string, SaidHit["by"]>> = { user_message: "person", assistant_message: "agent", agent_message: "agent", session_message: "agent", bot_message: "agent" };
 const MARKS = ['"type":"input"', `"${MESSAGE_CHANGED_EVENT}"`, `"${MESSAGE_TAKEN_BACK_EVENT}"`, '"assistant_message"', '"agent_text"', '"agent_text_end"'].map((m) => Buffer.from(m));
 
-/** Words as they are compared: small letters, accents off, so "Cafe" finds "café". */
-export const plainWords = (text: string): string => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
-export const wordsOf = (query: string): string[] => plainWords(query).split(/\s+/).filter((w) => w !== "").slice(0, 12);
-
+const unstarred = (text: string): string => text.replace(/\*\*|`+/g, "");
 /** A message as a line reads: a heading's, list's and quote's marks, the stars and the backticks off. */
-const unmarked = (text: string): string => text.replace(/^[ \t]*(?:#{1,6}|[-*+]|>|\d+[.)])[ \t]+/gm, "").replace(/\*\*|`+/g, "");
+const unmarked = (text: string): string => unstarred(text.replace(/^[ \t]*(?:#{1,6}|[-*+]|>|\d+[.)])[ \t]+/gm, ""));
+
+/** What was said, and the words looked for in it, as they are compared: without the stars and the backticks, so a phrase is found across them. */
+export const saidWords = (text: string): string => plainWords(unstarred(text));
+export const wordsOf = (query: string): string[] => searchWords(unstarred(query)).slice(0, 12);
 
 /** The part of a message a row shows: from a little before the words where they stand together, else before the first found one, on one line. */
 export function snippetOf(text: string, words: readonly string[]): string {
   const line = unmarked(text).replace(/\s+/g, " ").trim();
   const low = plainWords(line);
-  // Accents taken off may shorten the text: then the place is near enough.
   const found = words.map((w) => low.indexOf(w)).filter((i) => i >= 0);
   const together = low.indexOf(words.join(" "));
-  const at = together >= 0 ? together : found.length === 0 ? 0 : Math.min(...found);
+  const at = placeInText(line, together >= 0 ? together : found.length === 0 ? 0 : Math.min(...found));
   let from = at <= LEAD ? 0 : line.lastIndexOf(" ", at - LEAD / 2) + 1;
   if (at - from > LEAD * 2) from = at;
   // Never half of a pair (an emoji).
@@ -220,7 +221,7 @@ export class SaidWords {
       const at = h.said.findIndex((x) => x.seq === e["of"]);
       if (at < 0) return;
       const more = (text?.length ?? 0) - h.said[at]!.text.length;
-      if (text === undefined) h.said.splice(at, 1); else h.said[at] = { ...h.said[at]!, text, low: plainWords(text) };
+      if (text === undefined) h.said.splice(at, 1); else h.said[at] = { ...h.said[at]!, text, low: saidWords(text) };
       h.chars += more;
       this.#chars += more;
       return;
@@ -229,7 +230,7 @@ export class SaidWords {
       const by = Object.hasOwn(SPOKEN, e.type) ? SPOKEN[e.type]! : undefined;
       const text = e["text"];
       if (by === undefined || typeof text !== "string" || text.trim() === "") continue;
-      const low = plainWords(text);
+      const low = saidWords(text);
       h.said.push({ seq: e.seq, at: record.ts, by, text, low });
       h.chars += text.length;
       this.#chars += text.length;

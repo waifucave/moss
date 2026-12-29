@@ -212,7 +212,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     ...(repositories.length > 0 ? { repositories } : {}),
     ...(own && props.navigate ? { onInstructions: () => codingAt("coding.instructions"), onMemory: () => codingAt("coding.memory") } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
-    ...(s.branch && core && kind === "coding"
+    // (A row with a repository and no branch stands on a commit alone: a branch is made from there.)
+    ...((s.branch || s.repository) && core && kind === "coding"
       ? {
           branches: {
             read: () => core.call("session.branches", { id: s.id }).then((b: { branches: { name: string; remote?: boolean; elsewhere?: boolean }[] }) => b.branches),
