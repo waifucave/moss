@@ -208,7 +208,8 @@ export class MossClient {
     // (today's only params-less caller) so the whole class is closed for every future one.
     this.writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params: params ?? {} }));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      // An install stays pending for the person's answer, like the plugin OK itself.
+      const timer = method === METHODS.pluginInstall ? undefined : setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(NO_ANSWER));
       }, ASKS_MCP_SERVERS.has(method) ? Math.max(this.timeoutMs, MCP_WAIT_MS) : this.timeoutMs);
       this.pending.set(id, {

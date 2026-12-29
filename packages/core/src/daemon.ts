@@ -5265,6 +5265,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // explicitly, not `opts.supervisor`'s presence as a proxy for it. `contrib` is always available.
     registry: sharedRegistry ?? undefined,
     supervisor: pluginSupervisor,
+    pluginApprovals: pluginsBroker,
     contrib: pluginContrib,
     // Phase 4f Task 2: the SAME HookRegistry instance the engine's `cfg.hooks` facade (above,
     // inside the agentProvider gate) reads from — lets plugin.enable/disable/remove/setConsent

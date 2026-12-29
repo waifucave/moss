@@ -4305,6 +4305,8 @@ if (import.meta.main) {
       const specOrPath = positionals[0];
       if (!specOrPath) { console.error("usage: moss plugin claude install <plugin>[@<marketplace>] [--scope user|project|local]"); process.exit(1); }
       const door = await openPluginDaemonDoor();
+      if (door) console.error(Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+        ? "MOSS でインストールを確認してください。" : "Confirm the installation in MOSS.");
       const outcome = await runPluginInstallRoute({ cwd: process.cwd(), mossHome: home, door }, specOrPath, scopeRaw, process.cwd());
       console.log(renderPluginInstallOutcome(outcome));
       door?.close();
