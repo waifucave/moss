@@ -8,6 +8,10 @@ interface SettingsClient {
 type Fields = { settings: { key: string; set?: boolean; value?: unknown }[] };
 
 export async function notifierOf(client: SettingsClient) {
+  const active = await client.request<{ points: { point: string; active?: { pluginId: string } }[] }>("point.active.list", {})
+    .then(r => r.points?.find(p => p.point === "desktop.notifier")?.active?.pluginId, () => undefined);
+  if (active) return active;
+  // Older engines only have the manifest and the summary.
   const { plugins } = await client.request<{ plugins: Parameters<typeof desktopNotifier>[0] }>("plugin.list", {});
   return desktopNotifier(plugins, async id => (await client.request<{ plugin: { manifest: unknown } }>("plugin.get", { id })).plugin.manifest);
 }

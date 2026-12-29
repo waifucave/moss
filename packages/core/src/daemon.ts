@@ -4725,14 +4725,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   talks.watch((open, ended) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on, ...(ended !== undefined ? { ended } : {}) }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
-  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () =>
-    phoneSpeakers(pluginHostForProxy()?.registry.list() ?? [])));
+  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () => {
+    const registry = pluginHostForProxy()?.registry;
+    return registry ? phoneSpeakers(registry) : [];
+  }));
   Object.assign(mossLaneHandlers, phoneSimulatorMethods((id) => {
     const plugin = pluginHostForProxy();
     const view = daemonParts?.bots?.host.get(id);
     if (process.platform !== "darwin" || !plugin ||
         view?.kind !== "coding" || view.computer !== daemonParts?.node?.registry.self().name) return undefined;
-    const offer = simulatorOffer(plugin.registry.list());
+    const offer = simulatorOffer(plugin.registry);
     if (!offer) return undefined;
     const { pluginId, handlers } = offer;
     const call = (handler: string, args: Record<string, unknown>) =>

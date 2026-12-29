@@ -163,12 +163,10 @@ export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefi
     if (current?.talk.id !== id) throw over();
     return current;
   };
-  // Discover the authorised talk provider from its registered microphone endpoint.
-  // Never pick an arbitrary third-party listener or silently choose between two providers.
+  // Settings orders the declared providers, with the bundled one first by default.
   const available = (hub?: StreamHub): string | undefined => {
     if (!hub || !talks.on) return undefined;
-    const matches = candidates().filter((pluginId) => talks.mayUse(pluginId) && hub.accepts({ pluginId, side: "ui" }, MIC));
-    return matches.length === 1 ? matches[0] : undefined;
+    return candidates().find(pluginId => talks.mayUse(pluginId) && hub.accepts({ pluginId, side: "ui" }, MIC));
   };
   return {
     [M.phoneReady.name]: (c, raw) => handler(M.phoneReady, () => {

@@ -6,6 +6,9 @@ test("the desktop notifier owns the switches, never an unrelated or disabled plu
   const rows = [{ id: "mail", enabled: true, labels: ["Notifier"] }, { id: "banner", enabled: true, labels: ["Notifier"] }];
   const read = async (id: string) => ({ contributes: { notifiers: [{ id: id === "banner" ? "desktop" : "mail" }] } });
   expect(await desktopNotifier(rows, read)).toBe("banner");
+  const pair = [rows[1]!, { id: "shipped", enabled: true, source: "bundled", labels: ["Notifier"] }];
+  expect(await desktopNotifier(pair, () => read("banner"))).toBe("shipped");
+  expect(await desktopNotifier(pair, () => read("banner"), "banner")).toBe("banner");
   expect(await desktopNotifier([{ ...rows[1]!, enabled: false }, rows[0]!], read)).toBeUndefined();
 });
 
@@ -16,6 +19,7 @@ test("saved notification choices move once, defaults stay unset and a failed tra
   const client = {
     async request<T>(method: string, { id, key, value }: Record<string, unknown>): Promise<T> {
       const legacy = id === "moss/settings";
+      if (method === "point.active.list") return { points: [] } as T;
       if (method === "plugin.list") return { plugins: [{ id: "banner", enabled: true, labels: ["Notifier"] }] } as T;
       if (method === "plugin.get") return { plugin: { manifest: { contributes: { notifiers: [{ id: "desktop" }] } } } } as T;
       if (!legacy) expect(id).toBe("banner");

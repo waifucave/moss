@@ -429,7 +429,9 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     // The switches edit the notifier's own fields, just like the Plugins page.
     notifier.current = undefined;
     const notices = section !== "notifications" ? undefined : loading?.then(async ({ plugins }) => {
-      const id = await desktopNotifier(plugins, async id => (await core!.call("plugin.get", { id })).plugin.manifest);
+      const active = await core!.call("point.active.list", {})
+        .then(r => r.points.find((p: OneAtATimeView) => p.point === "desktop.notifier")?.active?.pluginId, () => undefined);
+      const id = active ?? await desktopNotifier(plugins, async id => (await core!.call("plugin.get", { id })).plugin.manifest);
       if (!live) return [];
       notifier.current = id;
       return id ? (await core!.call("plugin.settings.get", { id })).settings : [];
@@ -719,7 +721,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: toolsView(toolsRaw, (bot) => bots.find((b) => b.id === bot)?.name ?? botNameOf(bot)) } : {})}
       {...(core ? { onSetAvailability: (server: string, tool: string | undefined, availability: ToolAvailability) => toolsCall("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }), onSetTool: (server: string, tool: string | readonly string[] | undefined, permission: ToolPermission) => toolsCall("tool.setPermission", toolChange(server, tool, permission)), onTakeBackRule: (server: string, tool: string, bot: string | undefined) => toolsCall("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }) } : {})}
-      {...(oneRaw !== undefined ? { oneAtATime: oneRaw.points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en })) } : {})}
+      {...(oneRaw !== undefined ? { oneAtATime: oneRaw.points.map((p) => ({ ...p, title: fieldText(p.title) ?? p.point })) } : {})}
       {...(core ? { onPickActive: (point: string, entry: { pluginId: string; entryId: string }) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("point.active.set", { point, entry }).then(() => setOneRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.plugins))) } : {})}
     />
   );

@@ -11,6 +11,7 @@ import { PLUGINS_METHODS, type Caller, type CommandView, type OneAtATimeView, ty
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import { CORE_SPOTS } from "../contracts/plugin-registry";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
+import { serviceNames } from "../plugin-host/offers";
 import { checkChoice, fillerName, oneAtATimePoints, refOf as activeRefOf, type ActiveRegistry } from "../registry/active-one";
 import type { ApiHandlers } from "../plugin-host/api/router";
 import { mayRunCommand, registryCommand, runCommand } from "../registry/commands";
@@ -125,7 +126,12 @@ export function oneAtATimeViews(registry: ActiveRegistry): OneAtATimeView[] {
     point: one.point.name,
     title: one.title,
     declaredBy: one.point.declaredBy === "core" ? "core" : one.point.declaredBy.pluginId,
-    fillers: one.fillers.map((c) => ({ ...activeRefOf(c), name: fillerName(registry, c) })),
+    fillers: one.fillers.map(c => {
+      const owner = registry.get?.(c.pluginId)?.name;
+      const name = serviceNames.some(n => n === one.point.name)
+        ? (typeof owner === "string" ? owner : owner?.en) ?? c.pluginId : fillerName(registry, c);
+      return { ...activeRefOf(c), name: name.slice(0, 200) };
+    }),
     ...(one.active !== undefined ? { active: activeRefOf(one.active) } : {}),
     ...(one.chosen !== undefined ? { chosen: one.chosen } : {}),
   }));

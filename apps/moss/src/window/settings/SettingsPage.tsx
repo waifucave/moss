@@ -1,3 +1,4 @@
+import { fieldText } from "../../../../../plugins/moss/plugins/settings/client/local";
 import { voiceSettings } from "../../shared/voice-settings";
 import { listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
@@ -553,7 +554,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
       }));
       if (mine === turn.current) setVoiceOwner(owners.find(Boolean));
     }, () => undefined);
-    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en }))); }, () => undefined);
+    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: fieldText(p.title) ?? p.point }))); }, () => undefined);
     void readTools().catch(() => undefined);
     await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); },
       () => { if (mine === turn.current) setEnvironments(previous => previous ?? []); });
