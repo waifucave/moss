@@ -143,7 +143,7 @@ export class MossDesktop implements DesktopApi {
     const out = new Uint8Array(size);
     for (let at = 0; at < size; at += READ_PART) {
       const part = await this.o.files.readBytes(path, { offset: at, length: Math.min(READ_PART, size - at) });
-      if (part.length !== Math.min(READ_PART, size - at)) throw new Error(`${baseName(path)} changed while it was read. Try again.`);
+      if (part.length !== Math.min(READ_PART, size - at)) throw new Error(kitText("moss.kit.mochi.changed", { name: baseName(path) }));
       out.set(part, at);
     }
     return out;

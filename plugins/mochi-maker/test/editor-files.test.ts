@@ -1,6 +1,8 @@
 // The panel's DesktopApi on the plugin API's files: the person's folder opened and saved in place, only project file names
 // written, exports into a folder inside the project, big files through the channel, and the copies kept in the plugin's data.
 import vm from "node:vm";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync } from "node:fs";
@@ -321,6 +323,23 @@ describe("recent projects, autosave and recovery", () => {
     const [whole] = await desktop.recovery();
     mkdirSync(join(hub.dataFolder, "autosave", "p1", String(whole!.time + 60_000), "project"), { recursive: true });
     expect((await desktop.recovery()).map((m) => [m.key, m.time])).toEqual([["p1", whole!.time]]);
+  });
+
+  test("copies cut short by a crash push no whole one out", async () => {
+    for (const n of ["a", "b", "c"]) await desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes(n)]]);
+    const kept = () => readdirSync(join(hub.dataFolder, "autosave", "p1")).map(Number).sort((a, b) => a - b), whole = kept();
+    for (let i = 1; i <= 4; i++) mkdirSync(join(hub.dataFolder, "autosave", "p1", String(whole.at(-1)! + i), "project"), { recursive: true });
+    await desktop.autosave("p1", "Hana", null, [["mochi-project.json", bytes("d")]]);
+    expect(kept()).toHaveLength(4);
+    expect(kept().slice(0, 3)).toEqual(whole);
+  });
+
+  test("a file that shrinks while it is read is said, in the window's language", async () => {
+    files.tree.set(`grant:g1/${assetName("f")}`, new Uint8Array(WHOLE_READ + 10));
+    const { readBytes } = files;
+    files.readBytes = async (path, o) => { const b = await readBytes(path, o); return o?.offset ? b.subarray(0, 3) : b; };
+    setWindowStrings(jaTable);
+    try { await expect(desktop.openProject()).rejects.toThrow("は読み込み中に変更されました。"); } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 
   test("a copy that can't be written whole leaves nothing, and the whole ones stay", async () => {

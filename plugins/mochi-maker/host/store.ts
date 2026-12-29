@@ -1,7 +1,7 @@
 // What the plugin keeps in its own data folder: the recent projects (the folders the person picked, as the grants the app
 // holds for them) and the auto-saved copies of unsaved work, as Mochi Maker's desktop build keeps them: each copy under
 // `autosave/<key>/<time>/`, with `meta.json`, the newest five per project, a save of the project clearing its copies.
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isAutosaveKey, isRelativeInside, KEEP } from "../shared/project-files";
 import type { Files } from "../shared/blobs";
@@ -75,8 +75,12 @@ export class PluginData {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw err;
     }
-    const times = await this.times(meta.key);
-    for (const t of times.slice(0, Math.max(0, times.length - KEEP))) await rm(join(keyDir, String(t)), { recursive: true, force: true });
+    // Of the older ones, a copy a crash cut short (no meta.json) goes and counts for nothing; the newest whole ones stay.
+    const older = (await this.times(meta.key)).filter((t) => t < time).reverse();
+    const whole: number[] = [];
+    for (const t of older) if ((await stat(join(keyDir, String(t), "meta.json")).catch(() => null)) !== null) whole.push(t);
+    const stay = new Set(whole.slice(0, KEEP - 1));
+    for (const t of older) if (!stay.has(t)) await rm(join(keyDir, String(t)), { recursive: true, force: true });
     return full;
   }
 
