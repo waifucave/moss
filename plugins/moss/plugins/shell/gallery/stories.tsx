@@ -14,6 +14,8 @@ import { PanelTabRow } from "../client/PanelTabRow";
 import { PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
 import { usePageHost } from "../client/page-host";
+import { KeptOffer } from "../../../../office/client/kept-offer";
+import { EMPTY_STRINGS, setWindowStrings } from "../../../../../packages/plugin-sdk/src/ui/strings";
 import type { PanelView, SessionKind } from "../client/panel-types";
 import { guideStories } from "./daybreak";
 import { iconSheets } from "./icon-sheet";
@@ -33,6 +35,18 @@ function Placeholder({ label }: { label: string }) {
 const TITLES: Record<string, string> = { terminal: "Terminal", diff: "Changes", files: "Files", browser: "Browser" };
 const ICONS: Record<string, () => ReactNode> = { terminal: IconTerminal, diff: IconDiff, files: IconFolder, browser: IconGlobe };
 const OPTIONS = ["terminal", "diff", "files", "browser"].map((id) => { const Icon = ICONS[id]!; return { id, title: TITLES[id]!, icon: <Icon /> }; });
+
+/** An editor's panel whose file has a copy of unsaved work, in one language: the document's words are set for this drawing alone. */
+function Offer({ lang }: { lang: string }) {
+  const [offer] = useState(() => ({ name: "Report.docx", at: new Date().setHours(14, 32, 0, 0) }));
+  setWindowStrings({ lang, strings: {} });
+  try {
+    const asked = KeptOffer({ offer, onKeep: noop, onDiscard: noop });
+    return <div style={{ position: "relative", height: "100%", background: "var(--moss-color-canvas)" }}><Placeholder label="Report.docx" />{asked}</div>;
+  } finally {
+    setWindowStrings(EMPTY_STRINGS);
+  }
+}
 
 /** One panel over a model that answers the person's presses, as the shell does. `real` puts the real browser panel over a stand-in browser in the browser tabs. */
 function Tabs({ initial, real = false, titles }: { initial: T.PanelTabs; real?: boolean; titles?: Record<string, string> }) {
@@ -131,6 +145,15 @@ export const shellStories: Story[] = [
     subject: ".cl-panel-toggles [data-panel-button]",
     render: () => <Toggles kind="bot" shown={false} />,
   },
+  ...[["", "en"], ["-ja", "ja"]].map(([tag, lang]) => ({
+    id: `shell/kept-offer${tag}`,
+    title: `Changes that weren't saved are offered (${lang === "ja" ? "Japanese" : "English"})`,
+    notes: "A document opened again after its page, the app or the computer stopped: Keep has the changes back, Discard leaves the file as it is.",
+    width: 640,
+    height: 360,
+    subject: "[data-kept-offer]",
+    render: () => <Offer lang={lang!} />,
+  })),
   {
     id: "shell/empty",
     title: "A panel no plugin fills yet",

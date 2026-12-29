@@ -178,15 +178,15 @@ const OTHERS: readonly Unit[] = [
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
   // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
   // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
-  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1000 },
+  { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1120 },
   // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor staged by the job
   // (the five Design rows add about 350 s to the seven before them, not yet measured).
   // The Photo library's seven rows (a fourth editor fetched, and two app restarts) add about 600 s, not yet measured.
   // The three rows with a large file add about 150 s, not yet measured.
-  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2250 },
+  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2370 },
   // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor staged by the job (the three Motion
   // rows add two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
-  { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
+  { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 1020 },
   // MOSS Editor (editor-step.ts): its panel opens with the server the build ships (no fetch), a file is edited and saved, and the server's folder is unchanged. The server's
   // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute. The panel-close row (panel-close-hang-step.ts)
   // runs about four minutes; the three state rows (editor-state-step.ts) add an app restart, a second folder's editor and the trust page read

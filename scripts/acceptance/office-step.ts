@@ -20,6 +20,7 @@ import { answerOf, callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, ope
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 import { makesInLibrary, renamesInLibrary, showsInLibrary } from "./library-step";
 import { savedByKey } from "./save-key";
+import { cameBack, copied, offeredInLibrary, stopPage } from "./kept-step";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
@@ -37,12 +38,13 @@ export const OFFICE_KEY_STEP = "office: the person's own save key (Cmd+S on macO
 export const OFFICE_NAME_STEP = "office: \"Rename…\" in the menu under the document's name gives the open .docx the typed name on disk, in its folder and with its ending, and the old name is gone; a secondary click on Undo lists the last steps, and a press on the third takes three back: saved under the new name, the file holds none of them";
 export const OFFICE_LIBRARY_STEP = "office: the library shows an .xlsx, a .docx and a .pptx a session made beside its list, each in its editor and unchanged on disk, and a page it made as the page, isolated, with its source a press away; New makes a sheet that lies in the person's own folder once it is saved";
 export const OFFICE_LIBRARY_NAME_STEP = "office: a .docx of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
+export const OFFICE_KEPT_STEP = "office: Sheets' page stopped with a cell that isn't saved: the panel has it back by itself and says so, the file is as it was, and Save writes it; a .docx of the person's own beside the library's list asks when it opens again, Keep has the change and Discard hasn't; a whiteboard whose page stopped has its drawing back";
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
 export const OFFICE_OWN_COPY_STEP = "office: two coding sessions with a workbook each and no panel: each one's OfficeExecute and OfficeSave land in its own file, by the real command-line program; a save over the other's file is refused; with one workbook open and unsaved in the Sheets panel, a call about the other is refused with the open one named, and a save over the open one is refused, its unsaved cell still in the editor and the file on disk as it was; a file the session without a panel opens is its own copy, and shown in the other's panel only with show: true";
 export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_LIBRARY_STEP, OFFICE_LIBRARY_NAME_STEP, OFFICE_NAME_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_OWN_COPY_STEP, OFFICE_UPDATE_STEP] as const;
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_LIBRARY_STEP, OFFICE_LIBRARY_NAME_STEP, OFFICE_KEPT_STEP, OFFICE_NAME_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_OWN_COPY_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the CI job stages the editors)";
@@ -1774,6 +1776,48 @@ export async function officeLibraryNameStep(ctx: ExampleCtx): Promise<string> {
   return `office ${osName()}: ${said}`;
 }
 
+/** Unsaved work has its copy: in a session's panel it comes back by itself, in the library the file asks. */
+export async function officeKeptStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.folder === undefined || run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const KEPT = "OFFICE-KEPT-47", file = join(run.folder!, "Kept.xlsx"), bytes = xlsxOf("KEPT-SHEET"), panel = { plugin: PLUGIN_ID, root: SHEETS.root, title: SHEETS.title };
+  writeFileSync(file, bytes);
+  await editorUp(ctx, SHEETS);
+  await tool(ctx, "OfficeOpen", { path: await treePath(ctx, "Kept.xlsx"), app: "sheets", discard: true });
+  await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "B3", input: KEPT } });
+  const ms = await copied(ctx, panel);
+  await stopPage(ctx, panel);
+  const said = await cameBack(ctx, panel, `${SHEETS.root} [data-office-note]`, "sheets");
+  const cell = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "B3" } });
+  if (!cell.text.includes(KEPT)) fail(`after "${said}" the cell is ${cell.text.slice(0, 200)}`);
+  if (sha(new Uint8Array(readFileSync(file))) !== sha(bytes)) fail("the workbook on disk changed though nothing was saved");
+  await tool(ctx, "OfficeSave", { app: "sheets" });
+  onDisk(file, bytes, KEPT, "xl/workbook.xml", CELL_PARTS);
+  await closePanel(ctx, SHEETS);
+  out(`kept sheets copied_after_ms=${ms} said=${said}`);
+
+  // The whiteboard comes with MOSS, and its page is of another plugin.
+  const board = { plugin: "whiteboard", root: "[data-whiteboard]", title: "Whiteboard" };
+  await openOwnPanel(ctx.cdp, "Whiteboard", 45_000);
+  await until("the whiteboard panel", 60_000, async () => { for (const d of await layerDocs(ctx.cdp, "whiteboard")) if ((await ctx.cdp.evaluate(d.session, "!!document.querySelector('[data-whiteboard]')").catch(() => false)) === true) return true; return undefined; }, () => dumpFrames(ctx.cdp));
+  await tool(ctx, "WhiteboardEdit", { diagram: ["KEPT-START -> KEPT-END"] });
+  const drawn = await copied(ctx, board);
+  await stopPage(ctx, board);
+  await until("the drawing back on the whiteboard", 60_000, async () => { for (const d of await layerDocs(ctx.cdp, "whiteboard")) if ((await ctx.cdp.evaluate(d.session, "(document.querySelector('[data-whiteboard]') || {}).textContent?.includes('KEPT-END') === true").catch(() => false)) === true) return true; return undefined; }, () => dumpFrames(ctx.cdp));
+  await closeOwnPanel(ctx.cdp, "Whiteboard", 30_000, "whiteboard#whiteboard");
+  await pressInTree(ctx, "Close anyway", `${CONFIRM} button`, "=Close anyway", 15_000);
+  out(`kept whiteboard copied_after_ms=${drawn}`);
+
+  const back = () => toCodingSession(ctx.cdp, run.session!, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+  const library = await offeredInLibrary(ctx, {
+    app: "wordcraft", file: "Letter kept.docx", bytes: docxOf("LIBRARY-KEPT"),
+    edit: (mark) => `window.wordcraft.execute("text.insert", { text: ${JSON.stringify(mark)} })`, has: (b, mark) => zipFacts(b, mark, "word/document.xml", DOC_PARTS).has,
+  }).catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
+  out(`kept ${library}`);
+  await back();
+  return `office ${osName()}: Kept.xlsx, its page stopped with B3 unsaved (copied after ${ms} ms): "${said}", the cell was there, the file as it was, and Save wrote it; the whiteboard's drawing came back after its page stopped; ${library}`;
+}
+
 /** The last row: unsaved work and closing. A cell is set in the open Sheets panel and not saved; the panel says so (the mark the window's
  *  hold follows); closing the panel asks first, and what came of the cell is printed: after "Close anyway" the cell is gone, from the file
  *  and from the panel reopened. (A bundled plugin's folder is read once at start and an update of it is an update of MOSS itself, so the
@@ -1806,5 +1850,6 @@ export async function officeUpdateStep(ctx: ExampleCtx): Promise<string> {
   await openFromPreview(ctx);
   const back = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A5" } });
   out(`reopen unsaved_cell_back=${back.text.includes(UNSAVED)}`);
+  if (back.text.includes(UNSAVED)) fail("after Close anyway the edit came back");
   return `office ${osName()}: an unsaved A5 in Sheets showed the unsaved mark; Quit asked first and Keep open kept the edit; closing the panel asked first (answered Close anyway); the cell is ${back.text.includes(UNSAVED) ? "back after reopening" : "gone after reopening"}`;
 }
