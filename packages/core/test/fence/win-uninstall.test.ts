@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ELEVATION_DECLINED } from "../../src/fence/win-first-run";
 import {
-  isAccountsProfile, launcherKeyRemoveArgs, launcherStore, markerToRemove, otherOwners, parseLauncherRecord, parseShutFolders, recordsNotSetups, removeAccountProfile, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, shutFoldersNeeded, takeMarker, UNINSTALL_EXIT, uninstallSandbox,
+  giveBackCommand, isAccountsProfile, launcherKeyRemoveArgs, launcherStore, markerToRemove, otherOwners, parseLauncherRecord, parseShutFolders, recordsNotSetups, removeAccountProfile, removeEmptyFolders, removeEntriesArgs, removeLauncherStore, runSandboxUninstall, sandboxPlaces, setupThere, shutFoldersArgs, shutFoldersNeeded, takeMarker, UNINSTALL_EXIT, uninstallSandbox,
   type ElevatedUninstallDeps, type PersonUninstallDeps,
 } from "../../src/fence/win-uninstall";
 
@@ -77,6 +77,21 @@ describe("the person's half", () => {
       for (const part of [why, "moss-sb-", "MOSS Sandbox Reset", "MOSS Sandbox Reap", c.places.copy, c.places.records, '"C:\\Users\\mo\\.moss\\bin\\daemon\\moss-core.exe" sandbox uninstall']) expect(last).toContain(part);
     }
   });
+  test("a folder of records that no longer belongs to the administrators: the command that gives it back, then the one that removes the sandbox", async () => {
+    const c = computer("given", [SID]);
+    const h = half(c, { startElevated: async () => UNINSTALL_EXIT.OWNER, readLog: () => "why\r\n" });
+    expect(await h.run()).toBe(UNINSTALL_EXIT.OWNER);
+    expect(h.said[0]).toBe("why");
+    expect(h.said).toHaveLength(2);
+    const [back, remove] = [h.said[1]!.indexOf(giveBackCommand(c.places.records)), h.said[1]!.indexOf('moss-core.exe" sandbox uninstall')];
+    expect(back).toBeGreaterThan(0);
+    expect(remove).toBeGreaterThan(back);
+  });
+  test("what the elevated half said is all that is said when it is done: one sentence, no second one", async () => {
+    const h = half(computer("said", [SID]), { startElevated: async () => UNINSTALL_EXIT.GONE, readLog: () => "one sentence\r\n" });
+    await h.run();
+    expect(h.said).toEqual(["one sentence"]);
+  });
   test("files that couldn't be deleted are the elevated half's to name: its lines are said here", async () => {
     const h = half(computer("files", [SID]), { startElevated: async () => UNINSTALL_EXIT.FILES, readLog: () => "one line\r\nthese are left: X\r\n" });
     expect(await h.run()).toBe(UNINSTALL_EXIT.FILES);
@@ -134,14 +149,18 @@ describe("the elevated half", () => {
       const h = half(c, { sddl: (p) => (p === theirs ? PERSONS : SETUPS) });
       expect(await h.run()).toBe(UNINSTALL_EXIT.GONE);
       expect(h.ran).toEqual([]);
-      expect(h.said.at(-1)).toContain(theirs);
+      expect(h.said).toHaveLength(1);
+      expect(h.said[0]).toContain(theirs);
+      expect(h.said[0]).toContain("no sandbox is set up");
       expect(existsSync(c.places.copy)).toBe(false);
       expect(setupThere(c.places)).toEqual([c.places.marker, c.places.pool, ...c.places.logs]);
     }
     // With a protected copy there, it is said that something is left; an owner that can't be read counts as another's here.
     const c = computer("foreign-copy", [SID]);
     const h = half(c, { sddl: () => null });
-    expect(await h.run()).toBe(UNINSTALL_EXIT.STAYS);
+    expect(await h.run()).toBe(UNINSTALL_EXIT.OWNER);
+    expect(h.said).toHaveLength(1);
+    expect(h.said[0]).toContain(`nothing was removed: ${c.places.records}`);
     expect(h.ran).toEqual([]);
     expect(readFileSync(join(c.places.copy, "moss-core.exe"), "utf8")).toBe("old engine");
   });
@@ -197,12 +216,31 @@ describe("whose it is", () => {
     await takeMarker(places.marker, places.pool, await markerToRemove(places.marker, places.pool));
     expect(existsSync(places.marker)).toBe(false);
     const next = await markerToRemove(places.marker, places.pool);
-    expect(next?.members).toEqual(members);
+    expect(next.marker?.members).toEqual(members);
+    expect(next.earlier).toEqual([]);
     // And once more; with nothing kept there is nothing to know.
     await takeMarker(places.marker, places.pool, next);
-    expect((await markerToRemove(places.marker, places.pool))?.ownerSid).toBe(SID);
+    expect((await markerToRemove(places.marker, places.pool)).marker?.ownerSid).toBe(SID);
     rmSync(places.pool, { recursive: true });
-    expect(await markerToRemove(places.marker, places.pool)).toBeNull();
+    expect(await markerToRemove(places.marker, places.pool)).toEqual({ marker: null, earlier: [] });
+  });
+  test("a removal that stopped part way, then a new setup: its removal takes the first accounts' SIDs too, through another stop as well", async () => {
+    const { places } = computer("again", [SID]);
+    const setup = (sids: readonly number[]) => ({ version: 2, ownerSid: SID, members: sids.map((n, i) => ({ principal: `moss-sb-0a1b2c-${i + 1}`, principalSid: `S-1-5-21-1-2-3-${n}`, sublayer: `g${i}` })) });
+    const sids = (ms: readonly { principalSid: string | null }[] | undefined) => ms?.map((m) => m.principalSid);
+    const stopped = async () => takeMarker(places.marker, places.pool, await markerToRemove(places.marker, places.pool));
+    writeFileSync(places.marker, JSON.stringify(setup([1, 2])));
+    await stopped();
+    // The first account was made anew; the second was still there and is the same.
+    writeFileSync(places.marker, JSON.stringify(setup([11, 2])));
+    let r = await markerToRemove(places.marker, places.pool);
+    expect([sids(r.marker?.members), sids(r.earlier)]).toEqual([["S-1-5-21-1-2-3-11", "S-1-5-21-1-2-3-2"], ["S-1-5-21-1-2-3-1"]]);
+    await stopped();
+    r = await markerToRemove(places.marker, places.pool);
+    expect([sids(r.marker?.members), sids(r.earlier)]).toEqual([["S-1-5-21-1-2-3-11", "S-1-5-21-1-2-3-2"], ["S-1-5-21-1-2-3-1"]]);
+    writeFileSync(places.marker, JSON.stringify(setup([21, 22])));
+    r = await markerToRemove(places.marker, places.pool);
+    expect(sids(r.earlier)?.sort()).toEqual(["S-1-5-21-1-2-3-1", "S-1-5-21-1-2-3-11", "S-1-5-21-1-2-3-2"]);
   });
   test("other people's setups are told by their records alone", () => {
     expect(otherOwners([`${SID}.json`, `${OTHER}.json`, "notes.txt", "S-1-x.json"], SID)).toEqual([OTHER]);

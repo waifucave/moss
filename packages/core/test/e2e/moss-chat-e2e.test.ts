@@ -153,6 +153,10 @@ const mossSurvivors = (home: string): string[] =>
  *  Worker, never a process). */
 const mossChildren = (): string[] =>
   Bun.spawnSync(["pgrep", "-P", String(process.pid)]).stdout.toString().trim().split("\n").filter(Boolean);
+/** The same by name, so that a red row says which process it found. */
+const childrenByName = (): Map<string, string> => new Map(
+  Bun.spawnSync(["ps", "-axww", "-o", "pid=,ppid=,command="]).stdout.toString().split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+    .filter((m): m is RegExpExecArray => m !== null && m[2] === String(process.pid) && !m[3]!.startsWith("ps -axww")).map((m) => [m[1]!, m[3]!]));
 
 /** WS-23: the daemon's embedded-session host — where a chat session's Worker is observed. */
 type EmbeddedHost = RunningDaemon["embedded"];
@@ -176,6 +180,8 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
     daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null, bootOrderForTests: (step) => bootSteps.push(step) });
     if ("unavailable" in daemon.runtimeState) throw daemon.runtimeState.unavailable;
     rt = daemon.runtimeState;
+    // The engine listens before its parts are up; the rows below count what a chat starts, not what the start does.
+    await daemon.mossParts.ready;
     client = await TestClient.connect(daemon.socketPath);
     await client.hello(daemon.tokens.harness, "e2e");
   };
@@ -220,10 +226,10 @@ describeWithEmbeddedRuntime("chat on the MOSS leg — the built binary through a
    *  Worker runs in (WS-23: the Worker is constructed synchronously inside `query()`), having checked
    *  that the create spawned NO `winter` process — chat is embedded, never a subprocess. */
   async function createChat(model: string): Promise<{ sid: string; host: EmbeddedHost }> {
-    const before = new Set(mossChildren());
+    const before = childrenByName();
     const { sessionId } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "chat", model: `winter-test/${model}` });
     await client.call(METHODS.sessionAttach, { sessionId, fromSeq: 0 });
-    expect(mossChildren().filter((p) => !before.has(p))).toEqual([]);
+    expect([...childrenByName()].filter(([pid]) => !before.has(pid)).map(([, command]) => command)).toEqual([]);
     return { sid: sessionId, host: daemon!.embedded };
   }
   const workerAlive = (host: EmbeddedHost, backend: string): boolean => host.live().includes(backend);

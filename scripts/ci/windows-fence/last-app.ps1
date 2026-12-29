@@ -168,13 +168,39 @@ Write-Output "nothing of the sandbox's setup is left, and the person's home is w
 
 # What the uninstaller tells a person to do when the sandbox stayed (they answered No, or it failed): with no app installed any more, the engine's copy
 # in the home takes it away by the same command. The sandbox is set up once more, by that copy, and removed by it.
-$p = Start-Process -FilePath $homeEngine -ArgumentList "sandbox first-run --owner $Sid" -Verb RunAs -WindowStyle Hidden -PassThru -Wait
-if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Marker)) { throw "the home's engine didn't set the sandbox up again (exit $($p.ExitCode))" }
+function Set-UpAgain {
+  $p = Start-Process -FilePath $homeEngine -ArgumentList "sandbox first-run --owner $Sid" -Verb RunAs -WindowStyle Hidden -PassThru -Wait
+  if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Marker)) { throw "the home's engine didn't set the sandbox up again (exit $($p.ExitCode))" }
+}
+function Get-Accounts { @(Get-LocalUser | Where-Object { $_.Name -like "moss-sb-*" }) }
+Set-UpAgain
+
+# The folder of records with another owner, changed by hand: nothing is removed and the way out is named; given back with that command, it is removed.
+$records = "$ProgramDataDir\MOSS Sandbox"
+$acl = Get-Acl -LiteralPath $records; $acl.SetOwner([Security.Principal.SecurityIdentifier]::new($Sid)); Set-Acl -LiteralPath $records -AclObject $acl
+$code = Invoke-Limited "the same command with the folder's owner changed" $homeEngine @("sandbox", "uninstall") 300
+if ($code -ne 6 -or (Get-Accounts).Count -ne 5) { throw "with the folder's owner changed the uninstall exited $code and $((Get-Accounts).Count) accounts are there" }
+& takeown.exe /a /r /f "$records" | Out-Null
+Write-Output "given back: takeown exit $LASTEXITCODE; $((Get-Acl -LiteralPath $records).Owner)"
 $code = Invoke-Limited "the command the uninstaller names, with both apps gone" $homeEngine @("sandbox", "uninstall") 900
 $left = @(Get-Left)
 $left | ForEach-Object { Write-Output "  LEFT: $_" }
 if ($code -ne 0 -or $left.Count -gt 0) { throw "the command the uninstaller names exited $code and left $($left.Count) thing(s)" }
 Write-Output "the command the uninstaller names leaves nothing either"
+
+# A removal that ends part way (the computer goes off), a new setup, and its removal: the first accounts' entries and profiles go too.
+Set-UpAgain
+$p = Start-Process -FilePath $homeEngine -ArgumentList "sandbox uninstall --owner $Sid" -Verb RunAs -WindowStyle Hidden -PassThru
+for ($i = 0; $i -lt 600 -and (Get-Accounts).Count -gt 4; $i++) { Start-Sleep -Milliseconds 200 }
+& taskkill.exe /T /F /PID $p.Id | Out-Null
+Write-Output "ended part way: $((Get-Accounts).Count) of 5 accounts are there"
+if ((Get-Accounts).Count -notin 1..4) { throw "the removal wasn't ended part way" }
+Set-UpAgain
+$code = Invoke-Limited "the removal after a new setup" $homeEngine @("sandbox", "uninstall") 900
+$left = @(Get-Left)
+$left | ForEach-Object { Write-Output "  LEFT: $_" }
+if ($code -ne 0 -or $left.Count -gt 0) { throw "after a removal that ended part way and a new setup, the uninstall exited $code and left $($left.Count) thing(s)" }
+Write-Output "nothing is left after a removal that ended part way and a new setup"
 
 # The launcher asked to take away an account that isn't there: a removal that is run again relies on its answer.
 $gone = $pool[0]
