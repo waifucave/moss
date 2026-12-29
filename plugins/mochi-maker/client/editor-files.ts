@@ -7,6 +7,7 @@
 import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-sdk";
 import type { Ask, PressFor } from "./ask";
 import type { PanelChannel } from "./channel";
+import { finished, hashOf, isOwnFile, JOURNAL, journalOf, MANIFEST } from "./save-journal";
 import { kitText } from "@waifucave/moss-plugin-sdk/ui";
 import { fromBase64, PIECE, type Files } from "../shared/blobs";
 import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
@@ -58,8 +59,6 @@ const ART = [{ name: "Art", extensions: ["psd", "psb", "ora", "png"] }];
 const PHYSICS = [{ name: "Physics", extensions: ["json"] }];
 
 const WHERE = { project: "moss.kit.mochi.saveWhere", export: "moss.kit.mochi.exportWhere" } as const;
-/** The file every project folder has. */
-const MANIFEST = "mochi-project.json";
 /** A file in a project's folder that isn't the project's (an export, a movie) is read up to this size, and left where it is above it. */
 const OTHER_FILE_MAX = 1024 * 1024;
 
@@ -74,6 +73,8 @@ export interface MossDesktopOptions {
   channel: PanelChannel;
   /** Gets the person's press the picker needs (ask.tsx): the panel's own question. Without it the picker is asked for at once. */
   press?: PressFor;
+  /** Something about the folder that the person is told, beside the editor. */
+  onNote?(text: string): void;
   /** Hears the editor's unsaved-work flag (the panel may show it). */
   onDirty?(state: { dirty: boolean; name: string; key: string }): void;
 }
@@ -84,6 +85,8 @@ export class MossDesktop implements DesktopApi {
   /** Per folder: the files its last open read, and the files the last save here wrote. */
   private readonly seen = new Map<string, Set<string>>();
   private readonly wrote = new Map<string, Set<string>>();
+  /** Per folder: the interrupted save it held when it was opened or picked here, by its hash, and whether it could be finished. */
+  private readonly cut = new Map<string, { id: string | undefined; why?: string }>();
   private artListener: ((path: string) => void) | undefined;
   private stopWatch: (() => void) | undefined;
   private saveAndClose: (() => void) | undefined;
@@ -126,13 +129,16 @@ export class MossDesktop implements DesktopApi {
   /** The folder a project is saved in, as the person picks it. One that holds a project already is written over only when they say so. */
   private async askProjectFolder(): Promise<{ token: string; label: string } | null> {
     const picked = await this.askFolder(kitText(WHERE.project), true);
-    if (picked === null || this.seen.has(picked.token) || (await this.o.files.stat(`${picked.token}/${MANIFEST}`)) === null) return picked;
+    if (picked === null || this.seen.has(picked.token)) return picked;
+    const cut = await this.journalAt(picked.token);
+    if (cut === undefined && (await this.o.files.stat(`${picked.token}/${MANIFEST}`)) === null) return picked;
     const text = kitText("moss.kit.mochi.taken", { name: picked.name });
     if (this.o.press === undefined) throw new Error(text);
     if ((await this.o.press({ text, button: kitText("moss.kit.mochi.replace"), careful: true }, async () => true)) !== true) return null;
     // Its parts go with it: left there, they would be read as this project's the next time it is opened.
     const there = await this.existing(picked.token);
     this.seen.set(picked.token, new Set([...there.keys()].filter(isProjectFile)));
+    if (cut !== undefined) this.cut.set(picked.token, { id: await hashOf(cut) });
     return picked;
   }
 
@@ -149,17 +155,29 @@ export class MossDesktop implements DesktopApi {
     return out;
   }
 
+  /** The record of an interrupted save in a project's folder. */
+  private async journalAt(token: string): Promise<Uint8Array | undefined> {
+    const st = await this.o.files.stat(`${token}/${JOURNAL}`);
+    if (st === null) return undefined;
+    if (st.size > CAPS.project.maxEntryBytes) throw tooLarge(JOURNAL, mib(st.size), mib(CAPS.project.maxEntryBytes));
+    return this.readOne(`${token}/${JOURNAL}`, st.size);
+  }
+
   /** Every file of a folder by its path inside it, within `caps`: counted and summed from the listing before any is read. */
   async readFolder(token: string, caps: FolderCaps): Promise<Files> {
     const found: { rel: string; size: number }[] = [];
     const dirs: string[] = [""];
+    const left: string[] = [];
     while (dirs.length > 0) {
       const dir = dirs.pop()!;
       const entries: FileStat[] = await this.o.files.list(dir === "" ? token : `${token}/${dir}`);
       for (const e of entries) {
         const rel = join(dir, baseName(e.path));
         if (e.type === "dir") dirs.push(rel);
-        else if (e.type === "file" && (caps !== CAPS.project || isProjectFile(rel) || e.size <= OTHER_FILE_MAX)) found.push({ rel, size: e.size });
+        // An interrupted save's record is read by itself, whatever its size (`load`).
+        else if (e.type !== "file" || (caps === CAPS.project && rel === JOURNAL)) continue;
+        else if (caps !== CAPS.project || isProjectFile(rel) || e.size <= OTHER_FILE_MAX) found.push({ rel, size: e.size });
+        else left.push(rel);
         if (found.length > caps.maxEntries) throw tooLarge(token, `${found.length.toLocaleString("en-US")} files`, `${caps.maxEntries.toLocaleString("en-US")} files`);
       }
     }
@@ -172,11 +190,24 @@ export class MossDesktop implements DesktopApi {
     const out: Files = [];
     for (const f of found) out.push([f.rel, await this.readOne(`${token}/${f.rel}`, f.size)]);
     this.seen.set(token, new Set(found.map((f) => f.rel)));
+    if (left.length > 0) this.o.onNote?.(kitText(left.length > 5 ? "moss.kit.mochi.leftMany" : "moss.kit.mochi.left", { names: left.slice(0, 5).join(", "), n: left.length - 5, size: mib(OTHER_FILE_MAX) }));
     return out;
   }
 
   private async load(token: string, label: string, name: string, caps: FolderCaps): Promise<{ dir: string; name: string; files: Files }> {
-    const files = await this.readFolder(token, caps);
+    const files = await this.readFolder(token, caps), cut = caps === CAPS.project ? await this.journalAt(token) : undefined;
+    this.cut.delete(token);
+    if (cut === undefined) return { dir: label, name, files };
+    // A save here was cut short: it is finished in what the editor gets, and in the folder by the next save.
+    const whole = await finished(files, cut);
+    if ("files" in whole) {
+      this.cut.set(token, { id: await hashOf(cut) });
+      this.o.onNote?.(kitText("moss.kit.mochi.finished"));
+      return { dir: label, name, files: whole.files };
+    }
+    const why = "changed" in whole ? kitText("moss.kit.mochi.cutChanged", { name: whole.changed }) : kitText("moss.kit.mochi.cutDamaged");
+    this.cut.set(token, { id: await hashOf(cut), why });
+    this.o.onNote?.(why);
     return { dir: label, name, files };
   }
 
@@ -237,7 +268,7 @@ export class MossDesktop implements DesktopApi {
     return out;
   }
 
-  /** A project is written file by file. A file the new save no longer has is removed only when this panel knows it as the
+  /** A project is written through Mochi Maker's save journal (save-journal.ts): cut short, the next opening finishes it. A file the new save no longer has is removed only when this panel knows it as the
    *  project's: a file inside the project's folders (meshes/, deformers/, expressions/, motions/, assets/) that the open read
    *  listed or a save here wrote, or a top-level file a save here wrote. Anything else in the folder, a `package.json`
    *  included, is left alone, and so is everything when the folder was only just picked. Only the project's own file names
@@ -255,19 +286,47 @@ export class MossDesktop implements DesktopApi {
       token = this.tokenOf(dir);
       label = dir;
     }
+    const pending = await this.journalAt(token), known = this.cut.get(token);
+    if (pending !== undefined) {
+      // Only the one this project was opened with, and only where it could be finished: another is somebody's work.
+      if (known?.why !== undefined) throw new Error(known.why);
+      if (known === undefined || known.id !== (await hashOf(pending))) throw new Error(kitText("moss.kit.mochi.otherSave"));
+    }
     const present = await this.existing(token);
     for (const [p, bytes] of files) {
       // An asset's name is its content's hash: one the folder already has is the same file.
-      if (p.startsWith("assets/") && present.get(p) === bytes.length) continue;
-      await this.writeFile(`${token}/${p}`, bytes);
+      if (p.startsWith("assets/") && present.get(p) !== bytes.length) await this.writeFile(`${token}/${p}`, bytes);
     }
     const keep = new Set(files.map(([p]) => p));
     const seen = this.seen.get(token) ?? new Set<string>();
     const wrote = this.wrote.get(token) ?? new Set<string>();
-    for (const p of present.keys()) {
-      const mine = wrote.has(p) || (p.includes("/") && seen.has(p));
-      if (PROJECT_FILE.test(p) && mine && !keep.has(p)) await this.o.files.remove(`${token}/${p}`);
+    const gone = [...present.keys()].filter((p) => PROJECT_FILE.test(p) && (wrote.has(p) || (p.includes("/") && seen.has(p))) && !keep.has(p));
+    const texts = files.filter(([p]) => !p.startsWith("assets/")).map(([p, b]) => [p, b instanceof Uint8Array ? b : new Uint8Array(b as ArrayLike<number>)] as const);
+    // An asset nobody uses any more, and a file of a name the record can't have, go when the rest is done.
+    const told = (p: string): boolean => !p.startsWith("assets/") && isOwnFile(p);
+    const journal = await journalOf(texts, gone.filter(told), async (p) => (present.has(p) ? this.readOne(`${token}/${p}`, present.get(p)!) : null));
+    if (journal === undefined) {
+      for (const [p, bytes] of texts) await this.writeFile(`${token}/${p}`, bytes);
+      for (const p of gone) await this.o.files.remove(`${token}/${p}`);
+    } else if (journal.changes.length > 0) {
+      const at = `${token}/${JOURNAL}`;
+      await this.writeFile(at, journal.bytes);
+      // From here on the save is made: whatever stops it, this folder's next save or opening goes on from the record.
+      this.cut.set(token, { id: await hashOf(journal.bytes) });
+      try {
+        for (const c of journal.changes) {
+          if (c.text === null) await this.o.files.remove(`${token}/${c.path}`);
+          else await this.writeFile(`${token}/${c.path}`, new TextEncoder().encode(c.text));
+        }
+      } catch (err) {
+        throw new Error(kitText("moss.kit.mochi.unfinished", { why: err instanceof Error ? err.message : String(err) }));
+      }
+      await this.o.files.remove(at);
     }
+    if (journal !== undefined) for (const p of gone) if (!told(p)) await this.o.files.remove(`${token}/${p}`);
+    // Everything is written: the record of the save that was cut short before is done with too.
+    if (pending !== undefined && (journal === undefined || journal.changes.length === 0)) await this.o.files.remove(`${token}/${JOURNAL}`);
+    this.cut.delete(token);
     this.wrote.set(token, new Set(keep));
     this.seen.set(token, new Set(keep));
     this.project = label;

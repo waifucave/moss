@@ -3,6 +3,7 @@
 // strip ask for theirs (`panelHost`).
 import { iconElement, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { appearanceOf, hexColor, isBlue } from "../../../vendor/craft/host-theme";
+import { editorLanguage } from "../../../vendor/craft/language";
 
 type Tokens = Readonly<Record<string, string | number>>;
 
@@ -75,6 +76,8 @@ export const quiet = (dark: boolean) => ({
 
 /** What the editor's panel layout asks of its host: its presence (the editor lays itself out for a panel) and MOSS's drawings. */
 export const panelHost = (frame: unknown) => ({
+  /** MOSS's language, taken as the editor starts. */
+  language: editorLanguage(),
   icon: (name: string, size: number): Element | null => {
     const drawing = iconElement(name as MossIconName, size, (frame as HTMLIFrameElement).contentDocument ?? document);
     // A name MOSS has no drawing for: the editor keeps its own sign.
