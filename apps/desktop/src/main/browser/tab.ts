@@ -471,7 +471,8 @@ export class HostTab extends BrowserTab {
     this.standIn(next);
     // (The panel's pixels are the window's points only at the text size Default.)
     const at = place === "shown" ? target : undefined;
-    this.scale = at?.scale ?? 1;
+    // (Out of sight while its panel is hidden it keeps the size it had there.)
+    if (at !== undefined || place !== "shown") this.scale = at?.scale ?? 1;
     this.webView.setBounds({ x: Math.round(at?.bounds.x ?? 0), y: Math.round(at?.bounds.y ?? 0), ...this.laid });
     this.leftPresentingView();
     this.changed();

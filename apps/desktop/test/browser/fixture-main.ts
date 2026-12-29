@@ -424,11 +424,19 @@ async function main(): Promise<void> {
     const size = await until(async () => { const s = await evalIn(reader, "tab_reader", "innerWidth + 'x' + innerHeight"); return s === "900x540" ? s : undefined; }, 5_000);
     const said = reader.list().find((t) => t.id === "tab_reader")?.viewport;
     const shot = (await reader.command("tab_reader", { kind: "screenshot", format: "webp" })) as { width: number; height: number };
+    // Its panel is hidden and shown again: the page isn't laid out anew.
+    await evalIn(reader, "tab_reader", "(window.__sized = 0, addEventListener('resize', () => { window.__sized++; }), 0)");
+    reader.setView("browser", undefined);
+    await sleep(500);
+    const hidden = await evalIn(reader, "tab_reader", "innerWidth + 'x' + innerHeight");
+    reader.setView("browser", { ...viewTarget, scale: 1.125 });
+    await sleep(500);
+    const sized = await evalIn(reader, "tab_reader", "window.__sized");
     await reader.command("tab_reader", { kind: "place", place: "headless", viewport: { width: 1280, height: 800 } });
     reader.setView("browser", viewTarget);
     const back = reader.list().find((t) => t.id === "tab_reader")?.viewport;
-    const detail = { size, said, shot: [shot.width, shot.height], back };
-    return { ok: size === "900x540" && said?.width === 900 && said.height === 540 && shot.width === 900 && shot.height === 540 && back?.width === 1280 && back.height === 800, detail };
+    const detail = { size, said, shot: [shot.width, shot.height], hidden, sized, back };
+    return { ok: size === "900x540" && hidden === "900x540" && sized === 0 && said?.width === 900 && said.height === 540 && shot.width === 900 && shot.height === 540 && back?.width === 1280 && back.height === 800, detail };
   });
 
   await step("a still page gives its picture at once in each size the panel takes, a real view or not, in a window that is shown or hidden", async () => {

@@ -98,6 +98,8 @@ interface Entry {
   phone?: { port: AppTabPort; device: string };
   /** When the app said the tab stopped drawing; cleared by its next change. */
   stalledSince?: number;
+  /** What the app last said of it. */
+  reported?: TabView;
   listeners: Set<CdpListener>;
 }
 
@@ -535,7 +537,10 @@ export class BrowserService {
     if (here.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${here.view.computer} is shown only on the phone`);
     checkViewport(viewport);
     checkView(view);
+    const before = here.reported;
     await this.command(id, { kind: "place", place: "shown", view, viewport });
+    // The app says the size the page has there, which can be another than the panel's (its text size); its word can come before its answer.
+    const said = here.reported !== before && here.reported?.place === "shown" && here.reported.view === view ? here.reported.viewport : viewport;
     this.elsewhere?.leave(view);
     // One tab per view: another tab this view showed went back to drawing for its bot (the app reports it too).
     for (const other of this.entries.values()) {
@@ -545,7 +550,7 @@ export class BrowserService {
         this.emit({ type: "tab_changed", tab: { ...other.view } });
       }
     }
-    return this.update(id, { place: "shown", viewport: { width: viewport.width, height: viewport.height }, view });
+    return this.update(id, { place: "shown", viewport: { width: said.width, height: said.height }, view });
   }
 
   async hide(caller: BrowserCaller, id: string): Promise<TabView> {
@@ -651,6 +656,7 @@ export class BrowserService {
             break;
           }
           entry.view = { ...event.tab, computer: entry.view.computer, owner: entry.view.owner, partition: entry.view.partition, heldByUser: entry.view.heldByUser };
+          entry.reported = event.tab;
           delete entry.stalledSince;
           this.emit({ type: "tab_changed", tab: { ...entry.view } });
           break;
