@@ -84,7 +84,14 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
     val c = MossTheme.colors
-    fun back() {
+    // What isn't saved yet is asked about before the file it is of is left.
+    val open = when { search -> hit?.path; preview != null -> preview; action == CodeAction.Files && file -> path; else -> null }
+    val edit = open?.let { sessions.edit(id, it) }
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave(then: () -> Unit) { if (edit?.dirty == true) leaving = then else { open?.let { sessions.endEdit(id, it) }; then() } }
+    val shut by rememberUpdatedState { leave(close) }
+    val unsaved by rememberUpdatedState(edit?.dirty == true)
+    fun back() = leave {
         when {
             hit != null -> hit = null
             search -> search = false
@@ -94,9 +101,12 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
             else -> close()
         }
     }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ModalBottomSheet(onDismissRequest = { shut() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        // Pulled down with something unsaved, it stays and asks.
+        confirmValueChange = { to -> if (to == SheetValue.Hidden && unsaved) { shut(); false } else true }),
         containerColor = c.background) {
-        BackHandler(search || path.isNotEmpty() || patch != null) { back() }
+        BackHandler(search || path.isNotEmpty() || patch != null || unsaved) { back() }
+        leaving?.let { then -> if (edit != null) UnsavedFile(edit, { leaving = null }) { sessions.endEdit(id, edit.path); leaving = null; then() } }
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
@@ -104,7 +114,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                 if (action == CodeAction.Files && !search && canSearch) {
                     TextButton({ search = true }, Modifier.testTag("find-files")) { Text(phoneText("Search all")) }
                 }
-                TextButton(onClick = close) { Text(phoneText("Done")) }
+                TextButton(onClick = { shut() }) { Text(phoneText("Done")) }
             }
             val shown = patch
             when {
@@ -117,7 +127,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     if (file) {
                         val tabs = sessions.recentFiles(id)
                         if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            tabs.forEach { tab -> FilterChip(path == tab, { path = tab }, { Text(tab.substringAfterLast('/')) }) }
+                            tabs.forEach { tab -> FilterChip(path == tab, { if (path != tab) leave { path = tab } }, { Text(tab.substringAfterLast('/')) }) }
                         }
                         FilePreview(id, path, sessions)
                     }
@@ -342,7 +352,8 @@ private fun render(bytes: ByteArray, cache: File, page: Int, line: Int?): Previe
 @Composable
 private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null) {
     val cache = LocalContext.current.cacheDir
-    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    var read by remember { mutableStateOf<SessionFile?>(null) }
+    val bytes = read?.bytes
     var page by remember { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Preview?>(null) }
@@ -351,12 +362,19 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
     LaunchedEffect(page, retry) {
         result = null; error = false
         try {
-            val data = bytes ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { bytes = it }
+            val data = read ?: withContext(Dispatchers.IO) { sessions.file(id, path) }.also { read = it }
             sessions.viewed(id, path)
-            result = withContext(Dispatchers.IO) { render(data, cache, page, line) }
+            result = withContext(Dispatchers.IO) { render(data.bytes, cache, page, line) }
         } catch (e: CancellationException) { throw e }
         catch (_: PreviewTooLarge) { tooLarge = true }
         catch (_: Exception) { error = true }
+    }
+    val canSave = "saveFile" in sessions.client.code.controls.collectAsState().value.features
+    val edit = sessions.edit(id, path)
+    if (edit != null) {
+        // Read again once it is done: what is shown is what the environment has.
+        FileEditor(edit) { sessions.endEdit(id, path); read = null; retry++ }
+        return
     }
     bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }
     when (val preview = result) {
@@ -364,6 +382,9 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
         Preview.Unsupported -> Text(phoneText("Use Open with to choose a compatible viewer."))
         is Preview.TextFile -> {
             var query by remember { mutableStateOf("") }
+            var cannot by remember { mutableStateOf(false) }
+            if (canSave) TextButton({ cannot = read?.let { !sessions.beginEdit(id, path, it) } ?: true }, Modifier.testTag("edit-file")) { Text(phoneText("Edit")) }
+            if (cannot) CodeNote(phoneText("This file is too large to edit here."))
             CodeField(phoneText("Find in file"), query, "content-search") { query = it }
             val lines = remember(preview, query) { preview.lines.withIndex().filter { query.isEmpty() || it.value.contains(query, true) } }
             val state = androidx.compose.foundation.lazy.rememberLazyListState()

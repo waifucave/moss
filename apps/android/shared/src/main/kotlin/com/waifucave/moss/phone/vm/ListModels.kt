@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.vm
 import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
@@ -416,7 +417,15 @@ class SessionsListModel(internal val client: EngineClient) {
     fun recentFiles(id: String) = recentFiles[id].orEmpty()
     fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }
     suspend fun folder(id: String, path: String, offset: Long) = client.sessionFiles(id, path, offset)
-    suspend fun file(id: String, path: String) = client.readSessionFile(id, path)
+    suspend fun file(id: String, path: String) = client.readStampedFile(id, path)
+    /** The files that are being changed, each with what isn't saved yet: they stay while the panel is closed or drawn anew. */
+    private val edits = mutableStateMapOf<Pair<String, String>, FileEdit>()
+    fun edit(id: String, path: String): FileEdit? = edits[id to path]
+    fun beginEdit(id: String, path: String, file: SessionFile): Boolean {
+        edits[id to path] = edits[id to path] ?: FileEdit.of(client, id, path, file) ?: return false
+        return true
+    }
+    fun endEdit(id: String, path: String) { edits.remove(id to path) }
 
     val needsYouCount: Int get() = sessions.sumOf { it.needsYou?.total ?: 0 }
 
