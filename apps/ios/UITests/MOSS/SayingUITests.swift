@@ -56,7 +56,7 @@ final class SayingUITests: XCTestCase {
             XCTAssertTrue(((field.value as? String) ?? "").isEmpty || field.value as? String == "Reply", "the box is empty again: \(field.value ?? "")")
             try shot("thread-sent")
             // Beside the sent message, as a person leaves it: at the top a tap is the system's, which scrolls up.
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 14, dy: sent.frame.maxY - 8)).tap()
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sent.frame.minX - 40, dy: sent.frame.maxY - 8)).tap()
             XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
             XCTAssertTrue(labelled("label CONTAINS %@", "wait at platform 3").waitForExistence(timeout: 10), "and in the chat")
             try shot("thread-after")
