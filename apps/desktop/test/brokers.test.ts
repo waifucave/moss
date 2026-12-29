@@ -1,8 +1,9 @@
 // The host's brokers (S9 §3): menus as data placed by the core, drags as grants between parts, and where a surface
 // window sits and takes clicks.
 import { describe, expect, test } from "bun:test";
+import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 import { HANG_COMPOSITOR_MS, HANG_RESTART_MS, HangWatch, hangVerdict } from "../src/main/hang";
-import { ClickThrough, frameGesture, MENU_INPUT_WINDOW_MS, MenuGate, SEND_INPUT_WINDOW_MS, SEND_HOLD_MAX_MS, SEND_RELEASE_WINDOW_MS, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, VIEW_USE_WINDOW_MS, THIRD_PARTY_SURFACE_MAX, ViewFrames, mayOpen, openRefusal, PRESS_REPORT_MS, mayPlaceView, openTarget, surfaceBounds, viewRect, checkDragOffer, checkMenu, checkRegions, inRegions, mayClaim, menuPoint, surfacePlacement, surfaceSize, MENU_LIMITS } from "../src/main/ui/brokers";
+import { ClickThrough, fitsOneCall, frameGesture, MENU_INPUT_WINDOW_MS, MenuGate, SEND_INPUT_WINDOW_MS, SEND_HOLD_MAX_MS, SEND_RELEASE_WINDOW_MS, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, VIEW_USE_WINDOW_MS, THIRD_PARTY_SURFACE_MAX, ViewFrames, mayOpen, openRefusal, PRESS_REPORT_MS, mayPlaceView, openTarget, surfaceBounds, viewRect, checkDragOffer, checkMenu, checkRegions, inRegions, mayClaim, menuPoint, surfacePlacement, surfaceSize, MENU_LIMITS } from "../src/main/ui/brokers";
 
 describe("the menu broker", () => {
   test("a menu is data: items with ids and plain labels, separators, checkboxes and submenus", () => {
@@ -255,6 +256,24 @@ describe("sends counted as the user's (§5.5)", () => {
     expect(many(8)).toHaveLength(8);
     expect(many(9)).toEqual({ error: "at most eight pictures" });
     expect(sendImages(undefined)).toEqual([]);
+  });
+
+  test("a picture is what its bytes say, and holds to what the engine takes", () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    // A PNG saved as .jpg is named image/jpeg by the page; the engine would refuse it under that name.
+    expect(sendImages([{ mediaType: "image/jpeg", data: png }])).toEqual([{ mediaType: "image/png", data: Buffer.from(png).toString("base64") }]);
+    expect(sendImages([{ mediaType: "image/png", data: new Uint8Array(STAGE_IMAGE_MAX_BYTES) }])).toHaveLength(1);
+    expect(sendImages([{ mediaType: "image/png", data: new Uint8Array(STAGE_IMAGE_MAX_BYTES + 1) }])).toEqual({ error: "a picture is a PNG, JPEG or WebP of at most 5.8 MB" });
+  });
+
+  test("pictures go in the one call only while they fit it", () => {
+    const of = (count: number, mb: number) => Array.from({ length: count }, () => ({ data: "A".repeat(mb * 1024 * 1024) }));
+    expect(fitsOneCall(of(4, 1))).toBe(true);
+    expect(fitsOneCall(of(5, 1))).toBe(false);
+    // Three ordinary photos: each fits a call, together they don't.
+    expect(fitsOneCall(of(3, 3))).toBe(false);
+    // The words travel in the same request.
+    expect([fitsOneCall(of(1, 7), "x".repeat(1024)), fitsOneCall(of(1, 7), "あ".repeat(400_000))]).toEqual([true, false]);
   });
 });
 

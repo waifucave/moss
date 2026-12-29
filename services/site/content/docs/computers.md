@@ -51,7 +51,7 @@ An environment's name is unique whatever its case, and uses only letters, digits
 
 ### On Windows: WinFsp
 
-On Windows, the other environments' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
+On Windows, the other environments' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when you choose *By folder (Beta 1)*, with Windows' permission prompt; a WinFsp that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
 
 On Windows, git and some build tools can't yet work inside another environment's folder from your own programs; run them there instead (MOSS does that for bots and agents).
 
@@ -61,7 +61,7 @@ WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source
 
 Your environments connect to each other directly whenever they can. Some can't, for example behind strict routers or on some mobile networks. Then MOSS links them through n0's public relays, unless you chose another [relay](/docs/relays/). Everything stays end-to-end encrypted. The relay sees which of your devices are online, their IP addresses and how much they send, never what they say.
 
-A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. The Devices tab says *Through a relay* beside an environment linked that way.
+A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. The **Devices** tab of the [island](/docs/where-cards-show/) says *Through a relay (slow)*, or the relay's name in its place, beside an environment linked that way.
 
 ## Whose rules apply
 
@@ -89,4 +89,4 @@ It copies itself to `~/.moss/bin/daemon/moss-core`, with the plugins it ships, s
 ~/.moss/bin/daemon/moss-core server uninstall
 ```
 
-That stops it, removes its login start and the files the install put in place, and leaves the rest of `~/.moss`. To pair an environment that has only the engine, run `moss device pair` in its terminal: it prints a code and a line to paste on the other device (`moss device pair --join …`, or join from the app), then shows four words. Check them on the other device and type them to confirm; a wrong word cancels the pairing. `moss device list` shows your devices and `moss device revoke <name>` removes one. While one of your apps or phones is connected to that environment, a pairing or a removal made in its terminal also asks you on a card there; with none connected, MOSS shows you on a card the next time one connects. MOSS's bots can't pair a device; but a command that runs with no [sandbox](/docs/sandbox/) runs as you, and so could. That later card catches a device paired and then left alone; code running as you could also erase MOSS's note of it, so your list of paired devices is what to trust.
+That stops it, removes its login start and the files the install put in place, and leaves the rest of `~/.moss`. The install adds no `moss` command: there, `~/.moss/bin/daemon/moss-core` stands in its place. To pair an environment that has only the engine, run `~/.moss/bin/daemon/moss-core device pair` in its terminal: it prints a code and a line to paste on the other device (run `moss device pair --join` there, or join from the app), then shows four words. Check them on the other device and type them to confirm; a wrong word cancels the pairing. The same program's `device list` shows your devices and its `device revoke <name>` removes one. While one of your apps or phones is connected to that environment, a pairing or a removal made in its terminal also asks you on a card there; with none connected, MOSS shows you on a card the next time one connects. MOSS's bots can't pair a device; but a command that runs with no [sandbox](/docs/sandbox/) runs as you, and so could. That later card catches a device paired and then left alone; code running as you could also erase MOSS's note of it, so your list of paired devices is what to trust.

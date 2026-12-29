@@ -75,7 +75,7 @@ final class Fetches {
                 if got > piece.size || (size != nil && size != piece.size) { FetchedFiles.restart(place); got = 0; size = nil; continue }
                 if size == nil {
                     let left = piece.size - got
-                    if FetchedFiles.room() < left + FetchedFiles.leaves { return .refused("No room on this phone. It takes \(KeptFiles.words(left)) more.") }
+                    if FetchedFiles.room() < left + FetchedFiles.leaves { return .refused(phoneText("No room on this phone. It takes {0} more.", KeptFiles.words(left))) }
                     if left > Self.large, !asked, await way.metered() { asked = true; if !(await allows(key, name, left)) { return .stopped } }
                     if Task.isCancelled { return .stopped }
                     size = piece.size

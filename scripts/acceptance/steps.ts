@@ -18,6 +18,7 @@ import { CODE_TOOLS_STEP } from "./code-tools-step";
 import { FAILED_TURN_STEP } from "./failed-turn-step";
 import { CARDS_STEP } from "./cards-step";
 import { ROUTER_STEP } from "./router-step";
+import { CODE_WALK_STEP } from "./code-walk-step";
 import { ARRIVALS_STEP } from "./arrivals-step";
 import { ADDONS_STEP } from "./addons-step";
 import { ARCHIVE_STEP } from "./archive-step";
@@ -175,6 +176,7 @@ export const FULL_STEPS = [
   BOT_RECORDS_STEP,
   // Lane RT's row: after every row it could renumber but the cold start and the idle row, which stays last.
   ROUTER_STEP,
+  CODE_WALK_STEP,
   RELEASE_INSTALL_STEP,
   RELEASE_BEHIND_STEP,
   RELEASE_AHEAD_STEP,

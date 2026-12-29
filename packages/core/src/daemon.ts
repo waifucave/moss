@@ -152,8 +152,7 @@ import { wireFeedEvents } from "./pictures/events";
 import { EngineLivePictures } from "./pictures/live-pictures";
 import { APP_RENDER_FEATURE, APP_RENDER_TIMEOUT_MS, appCaptureHandler, appOpenHandlers } from "./ipc/app-capture";
 import type { AppPeerPolicy } from "./platform/peer-signature";
-import { archiveMethods } from "./sessions/archive-rpc";
-import { oldCodeSessions } from "./sessions/search-rpc";
+import { archiveMethods, oldCodeSessions } from "./sessions/archive-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
 import { Telemetry } from "./telemetry";
 import { whyNotNow as postponeReporting } from "./local-model/moment";
@@ -334,7 +333,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, attachedPointerFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -1918,6 +1917,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const refreshLabels = () => sessionLabels?.enable(statusLabelsFrom(settings));
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
+  /** Told of the browser's proxy where Settings wrote it: a write of the engine's own comes to `settingsChangeListeners` late. */
+  const browserProxyChanged = new Set<() => void>();
   const pauseListeners = new Set<() => void>();
   // The pause: every session that it holds is done with the screen for now.
   pauseListeners.add(() => {
@@ -4644,6 +4645,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setSmallWindow: async (on) => { writeSettings((s) => ({ ...s, smallWindow: on })); screenUse.told(); settingsListWire.settingsChanged(); },
     attachedPointer: () => (waylandHere() ? undefined : attachedPointerFrom(settings)),
     setAttachedPointer: async (on) => { writeSettings((s) => ({ ...s, attachedPointer: on })); settingsListWire.settingsChanged(); },
+    browserProxy: () => ({ mode: browserProxyFrom(settings).mode, address: browserProxyAddressFrom(settings) }),
+    setBrowserProxy: async ({ mode, address }) => {
+      writeSettings((s) => {
+        const { url: _was, ...kept } = (typeof s.browser?.proxy === "object" ? s.browser.proxy : null) as Record<string, unknown> | null ?? {};
+        return { ...s, browser: { ...s.browser, proxy: { ...kept, mode, ...(address === "" ? {} : { url: address }) } } };
+      });
+      for (const fn of [...browserProxyChanged]) fn();
+      settingsListWire.settingsChanged();
+    },
+    botLan: (bot) => daemonParts?.bots?.bots.lanBots().includes(bot) === true,
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
@@ -5130,6 +5141,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
     hostGaveUp: () => devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
     windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
+    pagesProgramChanged: () => daemonParts?.browser?.service.pagesProgramChanged(),
     lateDoors,
     restoredList: { ready: restoredList.promise, current: () => listWhileStarting },
     codeAgent: agentDoors.codeAgent,
@@ -7752,7 +7764,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
         // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
         ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
-        oldSessions: async (query) => oldCodeSessions(await archiveMethods({ store })["archive.list"]!({ query, limit: 50 }, { caller: { kind: "user", client: "app" } })),
+        oldSessions: async (query) => oldCodeSessions(store, query),
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same
@@ -7788,6 +7800,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // bundled Browser tool reaches it through the plugin host's router. `browser: false` starts none (a test's seam).
         browser: p.browser === false ? false : {
           app: appTabPort(appDoors),
+          proxy: { now: () => browserProxyFrom(settings), changed: (fn) => {
+            for (const to of [settingsChangeListeners, browserProxyChanged]) to.add(fn);
+            return () => { for (const to of [settingsChangeListeners, browserProxyChanged]) to.delete(fn); };
+          } },
+          networkChanged: () => settingsListWire.settingsChanged(),
           // lane HS: only the program that runs the pages reports and holds its tabs.
           pagesOwnerIs: (conn) => pagesOwner(appDoors.connections(), { hostOwnsScreen: appDoors.hostOwnsScreen() })?.connId === conn.connId,
           // A window that shows the tab may give it back (the person's "Give back" in MOSS's panel or MOSS Code's view).

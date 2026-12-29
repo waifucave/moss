@@ -3,12 +3,12 @@
 
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
 import type { AccountDO } from "../src/account-do";
-import { REVOKE_DEVICE, revokeStepsOf, runRevokeStep } from "../src/deletion";
-import { deleteStatement } from "../src/wire";
+import { retryDelayMs, REVOKE_DEVICE, revokeStepsOf, runRevokeStep } from "../src/deletion";
+import { deleteStatement, LIMITS } from "../src/wire";
 import { call, jwksFetcher, newDevice, register, type Session, signIn, type TestDevice } from "./helpers";
 
 interface Told { host: string; path: string; method: string; claims: Record<string, unknown>; token: string }
@@ -106,7 +106,7 @@ describe("removing a device", () => {
   });
 
   test("only the services that run are told, and one that no longer runs is waited for no more", async () => {
-    expect(revokeStepsOf({ DELETION_SERVICES: "cloud, push" })).toEqual(["push"]);
+    expect(revokeStepsOf({ DELETION_SERVICES: "cloud, push" })).toEqual(["push", "cloud"]);
     expect(revokeStepsOf({ DELETION_SERVICES: "" })).toEqual([]);
     const { session, phone } = await account();
     await setServicesDown(true);
@@ -120,6 +120,39 @@ describe("removing a device", () => {
     });
     expect((await about(phone)).map((t) => t.host)).toEqual(["hooks.test"]);
     expect(await waiting(session)).toEqual([]);
+  });
+
+  test("a service that never confirms is told for a month, then no more, and the log says which", async () => {
+    const { session, phone } = await account();
+    await setServicesDown(true);
+    await remove(session, phone);
+    const lines: string[] = [], log = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+    try {
+      const again = async () => { await due(session); expect(await runDurableObjectAlarm(objectOf(session))).toBe(true); };
+      const tries = (n: number) => runInDurableObject(objectOf(session), (_o: AccountDO, state) => void state.storage.sql.exec("UPDATE revoke_calls SET tries = ?", n));
+      // The waits add up to the month a removed device's row is kept, and a little more.
+      const waited = LIMITS.revokeFirstRetryMs + Array.from({ length: LIMITS.revokeTries - 1 }, (_, i) => retryDelayMs(i)).reduce((a, b) => a + b, 0);
+      expect(waited / LIMITS.revokedRowKeepMs).toBeGreaterThanOrEqual(1);
+      expect(waited / LIMITS.revokedRowKeepMs).toBeLessThan(1.05);
+      await tries(LIMITS.revokeTries - 1);
+      await again();
+      expect((await waiting(session)).map((w) => w.tries)).toEqual(Array(3).fill(LIMITS.revokeTries));
+      expect(lines).toEqual([]);
+      await again();
+      expect(await waiting(session)).toEqual([]);
+      expect(lines.sort()).toEqual(["handshake", "hooks", "push"].map((s) => `accounts: ${s} never confirmed a removed device`));
+      // What is left to wake up for is the row's own trim.
+      expect(await runInDurableObject(objectOf(session), async (_o: AccountDO, state) => ((await state.storage.getAlarm()) ?? 0) - Date.now())).toBeGreaterThan(24 * 3600_000);
+    } finally { log.mockRestore(); }
+    // The removal itself stands.
+    expect((await register(session, phone, { name: "phone", kind: "phone", os: "" })).status).toBe(403);
+  });
+
+  test("MOSS Cloud is told too where it runs", async () => {
+    const device = "c".repeat(32), three = env.AUDIENCES.split(",").slice(0, 3).join(",");
+    expect(await runRevokeStep({ ...env, AUDIENCES: `${three},cloud.example.test`, CLOUD_URL: "https://cloud.test" }, "somebody", device, "cloud")).toBe(true);
+    expect((await told()).filter((t) => t.claims.revoke === device)).toMatchObject([
+      { method: "DELETE", host: "cloud.test", path: `/v1/devices/${device}`, claims: { aud: "cloud.example.test", sub: "somebody", dev: REVOKE_DEVICE } }]);
   });
 
   test("a service where the whole account is gone has nothing left to be told", async () => {

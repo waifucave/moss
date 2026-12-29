@@ -1,7 +1,9 @@
 package com.waifucave.moss.phone
 
 import androidx.compose.ui.text.input.TextFieldValue
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.model.EnvironmentRefused
 import com.waifucave.moss.phone.model.FileSaved
 import com.waifucave.moss.phone.model.SessionFile
 import com.waifucave.moss.phone.model.FileStamp
@@ -61,6 +63,41 @@ class FileEditTest {
         edit.value = TextFieldValue("Mine")
         assertFalse(edit.save()); assertEquals(FileSaved.Not(gone = true), edit.clash)
         assertTrue(edit.save(replace = true)); assertEquals("Mine", c.words())
+    }
+
+    @Test fun aRefusalIsSaidInTheEnvironmentsOwnWordsAndTheChangeStays() = runBlocking {
+        val why = "Laptop doesn't let another environment do this at its level"
+        val c = FakeEngineClient()
+        var refuses = true
+        val away = object : EngineClient by c {
+            override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved =
+                if (refuses) throw EnvironmentRefused(why) else c.saveSessionFile(id, path, bytes, was)
+        }
+        val edit = requireNotNull(FileEdit.of(away, "c1", "notes.md", c.readStampedFile("c1", "notes.md")))
+        edit.value = TextFieldValue("Mine")
+        assertFalse(edit.save())
+        assertEquals(why, edit.refused); assertFalse(edit.failed); assertTrue(edit.dirty); assertEquals("Ready for review", c.words())
+        refuses = false
+        assertTrue(edit.save()); assertNull(edit.refused); assertEquals("Mine", c.words())
+    }
+
+    @Test fun aSaveThatGotNoAnswerSaysThatItMayStillWaitAndKeepsTheWords() = runBlocking {
+        val c = FakeEngineClient()
+        val slow = object : EngineClient by c {
+            override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved = FileSaved.Unanswered
+        }
+        val edit = requireNotNull(FileEdit.of(slow, "c1", "notes.md", c.readStampedFile("c1", "notes.md")))
+        edit.value = TextFieldValue("Mine")
+        assertFalse(edit.save())
+        assertTrue(edit.unanswered); assertFalse(edit.failed); assertTrue(edit.dirty)
+    }
+
+    @Test fun aCardIsTheSavesOwnByItsFilesWholePathAlsoWhereTheNameHoldsAJoinedEmoji() {
+        val family = "\uD83D\uDC69\u200D\uD83D\uDC67\uFE0F.md"
+        // As the engine writes the path on its card.
+        val card = saveCard("k", "home/Laptop/work/\uD83D\uDC69\uD83D\uDC67.md")
+        assertTrue(card.asksToWrite("c1", "home/Laptop/work", family)); assertTrue(card.asksToWrite("c1", "home/Laptop/work/", family))
+        assertFalse(card.asksToWrite("c2", "home/Laptop/work", family)); assertFalse(card.asksToWrite("c1", "home/Laptop", family)); assertFalse(card.asksToWrite("c1", "home/Laptop/work", "notes.md"))
     }
 
     @Test fun lineEndsAndTheMarkBeforeTheFirstWordStayAsTheyWere() = runBlocking {

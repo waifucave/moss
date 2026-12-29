@@ -105,7 +105,7 @@ public final class BotsListModel {
         do {
             bots = try await client.bots()
             activity = await client.botMoods()
-            summaries = Dictionary(uniqueKeysWithValues: try await client.botSummaries().map { ($0.id, $0) })
+            summaries = Dictionary(try await client.botSummaries().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             errorText = nil
             await readOrder()
         } catch {

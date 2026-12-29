@@ -22,7 +22,7 @@ import { NetworkFilter, policyFor, type AddressPolicy, type NetworkFilterOptions
 import { checkProxySetting, DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./proxy";
 import { appProxyRoutes, resetPacSession, runCommand } from "./system-proxy";
 import { PeerOwner } from "./peer-owner";
-import { guardPage, isSessionReady, prepareTabSession, resetViewportSession, watchRequests } from "./session";
+import { endOldConnections, guardPage, isSessionReady, prepareTabSession, resetViewportSession, watchRequests } from "./session";
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
 import { Viewport, type ViewportAssets } from "./viewport";
@@ -80,6 +80,8 @@ export interface BrowserHostOptions {
   network?: {
     policyFor?(owner: TabOwner, lanBots: ReadonlySet<string>): AddressPolicy;
     routes?(setting: BrowserProxySetting): UpstreamRoutes | undefined;
+    /** For tests: how long an old connection is kept for a form or an order on its way (`writes.ts`). */
+    writeWaitMs?: number;
   } & Pick<NetworkFilterOptions, "lookup" | "dial" | "log" | "acceptPeer">;
   /** The network settings to start with (the core sends them again with `configure` as soon as it connects). */
   config?: BrowserNetworkConfig;
@@ -120,6 +122,7 @@ export class BrowserHost {
     this.env = {
       computer: opts.computer,
       report: (event) => host.queue(event),
+      ...(opts.network?.log !== undefined ? { log: opts.network.log } : {}),
       whyFailed: (url, said) => {
         const why = host.network.reasonFor(url, said);
         // With no network at all no name resolves: that is the reason worth saying.
@@ -163,7 +166,7 @@ export class BrowserHost {
     if (args.url !== undefined && !isBrowserUrlAllowed(args.url)) throw new Error(`the browser doesn't open ${args.url}`);
     // Locked down, its traffic through the network filter for its owner (R13), before the tab exists: `isBrowserTab`
     // holds from `web-contents-created` on, and no page loads before its proxy is set.
-    const proxy = temporary ? await this.network.publicPageProxy(temporary) : await this.network.proxyFor(this.policyOf(args.owner));
+    const proxy = temporary ? await this.network.publicPageProxy(temporary) : await this.network.proxyFor(this.policyOf(args.owner), botOf(args.owner));
     const session = await prepareTabSession(partition, proxy, temporary);
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     // The switch decides where a NEW tab starts, and never moves one (decision 93).
@@ -249,24 +252,29 @@ export class BrowserHost {
     return [...this.tabs.values()].filter((t) => !t.closed && !this.reads.has(t.id)).map((t) => t.toView());
   }
 
-  /** `app.browser.configure`: the proxy setting (R14) and the bots whose LAN setting is on. Each new connection takes
-   *  the proxy at once (open ones keep their path); a bot whose LAN setting changed has its partition pointed at its
+  /** `app.browser.configure`: the proxy setting (R14) and the bots whose LAN setting is on. Every connection takes
+   *  the proxy at once, an open page's too (once a form or an order it is sending is answered), and no page loads again for it; a bot whose LAN setting changed has its partition pointed at its
    *  new policy's filter, and its open connections closed, before this returns. A bad setting is refused whole. */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     const proxy = checkProxySetting(config.proxy);
     if (!Array.isArray(config.lanBots) || config.lanBots.length > 10_000) throw new Error("lanBots is a list of bots' ids");
     for (const bot of config.lanBots) partitionFor({ kind: "bot", bot }); // refuses anything that isn't a bot's id
-    const routes = this.opts.network?.routes !== undefined ? this.opts.network.routes(proxy) : appProxyRoutes(proxy, this.opts.network?.log);
-    this.network.setUpstream(routes);
+    // This ends the open connections to public addresses, so only for a proxy that changed.
+    if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) {
+      this.network.setUpstream(this.opts.network?.routes !== undefined ? this.opts.network.routes(proxy) : appProxyRoutes(proxy, this.opts.network?.log));
+      endOldConnections((busy) => this.network.endOld(busy), this.opts.network?.writeWaitMs);
+    }
     this.proxy = proxy;
     const before = this.lanBots;
     this.lanBots = new Set(config.lanBots);
+    // Off is off at once, also for what a page holds open: a WebSocket or an event stream, which closing the session's connections leaves.
+    for (const bot of before) if (!this.lanBots.has(bot)) this.network.endLan(bot);
     const changed = new Map<string, TabOwner>();
     for (const tab of this.tabs.values()) {
       if (tab.closed || tab.owner.kind !== "bot") continue;
       if (before.has(tab.owner.bot) !== this.lanBots.has(tab.owner.bot)) changed.set(tab.partition, tab.owner);
     }
-    await Promise.all([...changed].map(async ([partition, owner]) => prepareTabSession(partition, await this.network.proxyFor(this.policyOf(owner)))));
+    await Promise.all([...changed].map(async ([partition, owner]) => prepareTabSession(partition, await this.network.proxyFor(this.policyOf(owner), botOf(owner)))));
   }
 
   /** The network filter's listener ports on 127.0.0.1, for lane C's fence (denied to fenced commands). */
@@ -519,6 +527,8 @@ export class BrowserHost {
 
 /** The processes that make this app's network connections: Chromium's network service, and the main process for an
  *  Electron whose network runs in it. */
+const botOf = (owner: TabOwner): string | undefined => (owner.kind === "bot" ? owner.bot : undefined);
+
 function networkProcesses(): number[] {
   const pids = app.getAppMetrics().filter((m) => m.type === "Utility" && /network/i.test(`${m.serviceName ?? ""} ${m.name ?? ""}`)).map((m) => m.pid);
   return pids.length > 0 ? pids : [process.pid];

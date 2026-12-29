@@ -19,7 +19,7 @@ import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
 import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
-import { changePolicy } from "./change-policy";
+import { changePolicy, needsTheirYes } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
@@ -304,6 +304,10 @@ export class SettingsList {
     // A cached record can lag a local change. Judge a raise again at its destination.
     if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
+    }
+    // Asked where the agent runs. One from before that card says no yes, and gets none here.
+    if (p.byBot && !p.confirmed && needsTheirYes(e, p.value)) {
+      throw new ContractError("refused", `${e.title} changes only with the person's yes on a card.`);
     }
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;

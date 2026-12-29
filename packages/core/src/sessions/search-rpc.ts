@@ -6,15 +6,8 @@ import { sessionLogPath } from "./ids";
 import { SaidWords } from "./said";
 
 const LIMIT = 30;
-const OLD_MAX = 20;
 
 export interface OldSession { id: string; title?: string; at: number }
-
-/** The previous app's coding sessions among what `archive.list` answers: its chats are a bot's, which MOSS Code doesn't show. */
-export function oldCodeSessions(answer: unknown): OldSession[] {
-  const { sessions } = answer as { sessions: { id: string; title?: string; mode: string; updatedAt: number }[] };
-  return sessions.filter((s) => s.mode === "code").slice(0, OLD_MAX).map((s) => ({ id: s.id, ...(s.title === undefined ? {} : { title: s.title }), at: s.updatedAt }));
-}
 
 export function sessionSearch(o: { home: string; list(): SessionView[]; old?(query: string): Promise<OldSession[]>; log?(line: string): void }): { handlers: Record<string, MethodHandler>; close(): void } {
   const M = SESSIONS_METHODS.sessionSearch;

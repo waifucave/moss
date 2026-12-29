@@ -37,6 +37,11 @@ describe("the panel-terminal stylesheet", () => {
     expect(positioned.filter((p) => p.escapes)).toEqual([]);
   });
 
+  test("the line that says a terminal couldn't open is drawn", () => {
+    const shown = parseCss(css).filter((r) => r.declarations.some((d) => d.property === "display" && d.value === "block")).flatMap((r) => r.prelude.split(",").map((s) => s.trim()));
+    expect(shown).toContain('.cl-term__hint[data-about="failed"]');
+  });
+
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });

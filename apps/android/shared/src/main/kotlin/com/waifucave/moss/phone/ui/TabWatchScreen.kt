@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.waifucave.moss.phone.model.KeyedText
+import com.waifucave.moss.phone.model.PageDevice
 import com.waifucave.moss.phone.model.TabGesture
 import com.waifucave.moss.phone.vm.TabWatchModel
 
@@ -89,12 +90,14 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
                 ) {
                     TabPictureArea(model)
                     // Touches and typing reach the tab only while the person holds it.
-                    TabTouchSurface(model.held, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
-                    TabKeyboard(model.held, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+                    TabTouchSurface(model.held && model.pointing == null, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
+                    TabKeyboard(model.held && model.pointing == null, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+                    model.pointing?.let { PagePointer(model, it) }
                 }
             }
-            TabStatus(model)
-            TabControl(model)
+            if (model.pointing == null) TabStatus(model)
+            // Back at the message, for the person's own words about it.
+            TabControl(model, added = onDone)
             if (model.tab.heldByUser) {
                 Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.secondary)
             }
@@ -116,8 +119,9 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f).clip(shape)
             .background(if (model.showsVideo) Color.Transparent else c.softButton).bubbleRim(shape).testTag("tab-picture"), contentAlignment = Alignment.Center) {
             TabPictureArea(model)
-            TabTouchSurface(model.held, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
-            TabKeyboard(model.held, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+            TabTouchSurface(model.held && model.pointing == null, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
+            TabKeyboard(model.held && model.pointing == null, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+            model.pointing?.let { PagePointer(model, it) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -210,15 +214,26 @@ private fun EndedRow(model: TabWatchModel, words: String) {
 
 /** Take over, and while it is held the line that says so and Give back. */
 @Composable
-private fun TabControl(model: TabWatchModel) {
+private fun TabControl(model: TabWatchModel, added: () -> Unit = {}) {
     val c = MossTheme.colors
+    model.pointing?.let { PointControls(model, it, added); return }
+    var sizes by remember { mutableStateOf(false) }
+    if (sizes) PageSizeSheet(model) { sizes = false }
+    // (Read here, so that the buttons come once the environment said what it offers.)
+    val offered by model.offers.collectAsState()
+    val points = "browserPoint" in offered.features && model.canPoint
+    val sized = "browserDevice" in offered.features && model.canResize
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.held) {
             Text(phoneText(TabWatchModel.holdingWords), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-holding-note"))
-            OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text(phoneText("Give back"), color = c.text) }
-        } else if (model.canTakeOver) {
-            OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text(phoneText("Take over"), color = c.text) }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (points) RoundButton(MossIcon.Pointer.vector, phoneText("Point at a part of the page")) { model.startPointing() }
+            if (model.held) OutlinedButton(onClick = { model.giveBackNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-give-back")) { Text(phoneText("Give back"), color = c.text) }
+            else if (model.canTakeOver) OutlinedButton(onClick = { model.takeOverNow() }, modifier = Modifier.heightIn(min = 48.dp).testTag("tab-take-over")) { Text(phoneText("Take over"), color = c.text) }
+            if (sized) RoundButton((if (model.device?.kind == PageDevice.Kind.tablet) MossIcon.Tablet else MossIcon.Phone).vector, phoneText("Device")) { sizes = true }
+        }
+        model.pointNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("point-note")) }
         model.inputNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.testTag("tab-input-note")) }
         model.controlNote?.let { Text(phoneText(it), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center) }
     }

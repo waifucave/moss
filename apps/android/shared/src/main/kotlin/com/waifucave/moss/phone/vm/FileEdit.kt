@@ -6,11 +6,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.EnvironmentRefused
 import com.waifucave.moss.phone.model.FileSaved
 import com.waifucave.moss.phone.model.FileStamp
 import com.waifucave.moss.phone.model.SessionFile
 import com.waifucave.moss.phone.model.readStampedFile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 
 /**
  * A text file of a session's folder that the person changes here: its words, whether they are saved, and what the environment said to the last save.
@@ -30,6 +36,15 @@ class FileEdit private constructor(private val client: EngineClient, val session
     var clash by mutableStateOf<FileSaved.Not?>(null)
     var failed by mutableStateOf(false)
         private set
+    /** Why the environment didn't take the last save, in its own words. */
+    var refused by mutableStateOf<String?>(null)
+        private set
+    /** No answer came in all that time: a card may still wait for the person. */
+    var unanswered by mutableStateOf(false)
+        private set
+    /** A save goes on when its page is left: it may wait for a card, which stands in the session behind that page. */
+    private val own by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    fun saveNow(replace: Boolean = false): Deferred<Boolean> = own.async { save(replace) }
     val dirty: Boolean get() = value.text != saved
 
     /** Saves the words as they are now; what is typed meanwhile stays unsaved. [replace]: over whatever is there, by the person's own choice. True once it is saved. */
@@ -37,13 +52,14 @@ class FileEdit private constructor(private val client: EngineClient, val session
         if (saving) return false
         val words = value.text
         val bytes = bytes(words)
-        saving = true; failed = false; clash = null
+        saving = true; failed = false; refused = null; unanswered = false; clash = null
         try {
             when (val said = client.saveSessionFile(session, path, bytes, if (replace) null else was)) {
                 is FileSaved.Yes -> { saved = words; was = said.stamp; return true }
                 is FileSaved.Not -> clash = said
+                FileSaved.Unanswered -> unanswered = true
             }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+        } catch (e: CancellationException) { throw e } catch (e: EnvironmentRefused) { refused = e.words } catch (_: Exception) { failed = true }
         finally { saving = false }
         return false
     }
@@ -51,7 +67,7 @@ class FileEdit private constructor(private val client: EngineClient, val session
     /** The environment's own version in place of the person's. */
     suspend fun reload() {
         if (saving) return
-        saving = true; failed = false
+        saving = true; failed = false; refused = null; unanswered = false
         try {
             val file = client.readStampedFile(session, path)
             val words = read(file.bytes)

@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -875,6 +876,85 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(m.canSend)
         let sent = await c.sent
         XCTAssertTrue(sent.isEmpty)
+    }
+
+    /// A HEIC can be shown to a model by a Mac alone, and a TIFF or BMP has no name the phone gives it: each goes as a JPEG.
+    func testAPictureOfAnotherKindGoesAsAJPEG() throws {
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).image { ctx in
+            UIColor.gray.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        for type in ["public.tiff", "com.microsoft.bmp", "public.heic"] {
+            let other = NSMutableData()
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(other, type as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            let ready = try PicturePrep.prepare(other as Data)
+            XCTAssertTrue(ready.data.starts(with: [0xFF, 0xD8, 0xFF]), "\(type) goes as a JPEG")
+            XCTAssertEqual(UIImage(data: ready.data)?.size, CGSize(width: 40, height: 20))
+        }
+    }
+
+    /// A photo held upright is stored lying, with a tag. Written again, its pixels stand upright and it has no tag to need.
+    func testATurnedPhotoThatIsWrittenAgainStandsUpright() throws {
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        // Grainy: a flat one this small weighs no less when it is written again.
+        let lying = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 40), format: format).image { ctx in
+            for y in 0..<40 {
+                for x in 0..<80 {
+                    UIColor(white: CGFloat((x * 37 + y * 91 + x * y * 13) % 101) / 100, alpha: 1).setFill(); ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        let photo = try XCTUnwrap(UIImage(cgImage: try XCTUnwrap(lying.cgImage), scale: 1, orientation: .right).jpegData(compressionQuality: 1))
+        let ready = try PicturePrep.prepare(photo, maxBytes: photo.count - 1)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(ready.data as CFData, nil))
+        let said = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(said[kCGImagePropertyPixelWidth] as? Int, 40)
+        XCTAssertEqual(said[kCGImagePropertyPixelHeight] as? Int, 80)
+        XCTAssertEqual(said[kCGImagePropertyOrientation] as? Int ?? 1, 1)
+    }
+
+    /// A picked file stands in the box while it goes to the environment, and its cross takes it out again. An empty one is said to be empty.
+    func testAPickedFileIsShownOnItsWayAndItsCrossStopsIt() async throws {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.loadComposer()
+        m.draft = "Look"
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for stop in [false, true] {
+            let url = folder.appending(path: "walk-\(stop).mp4")
+            try Data("walk".utf8).write(to: url)
+            await c.holdUpload()
+            let going = Task { await m.pickFile(at: url) }
+            await c.uploadIsOnItsWay()
+            XCTAssertEqual(m.uploading.map(\.name), [url.lastPathComponent])
+            XCTAssertFalse(m.canSend, "nothing is sent without it")
+            if stop {
+                m.stopComing(m.uploading[0])
+                XCTAssertTrue(m.canSend, "Send doesn't wait for what was taken out")
+            }
+            await c.letUploadGo()
+            await going.value
+            XCTAssertTrue(m.uploading.isEmpty)
+        }
+        XCTAssertEqual(m.stagedFiles.map(\.name), ["walk-false.mp4"])
+        let empty = folder.appending(path: "empty.txt")
+        try Data().write(to: empty)
+        await m.pickFile(at: empty)
+        XCTAssertEqual(m.errorText, "That file is empty.")
+        XCTAssertEqual(m.stagedFiles.count, 1)
+    }
+
+    func testAPictureIsReadiedAwayFromTheScreensThread() async throws {
+        XCTAssertTrue(Thread.isMainThread)
+        let out = try await PicturePrep.ready(Data("x".utf8)) { data in
+            XCTAssertFalse(Thread.isMainThread)
+            return (data, Data())
+        }
+        XCTAssertEqual(out.data, Data("x".utf8))
     }
 
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {

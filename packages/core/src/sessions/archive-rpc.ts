@@ -5,13 +5,14 @@
 // in this home): MOSS never reads another install's home (other-installs.ts). Read-only here, and the user's alone.
 //
 // * `archive.list`: the top-level sessions, newest activity first (a dispatch session's children are its own), matched
-//   by `query` against the title, the first message and the project folder, paged by a `cursor` naming the last one
+//   by the words of `query` in the title, the first message and the project folder, paged by a `cursor` naming the last one
 //   shown (its `updatedAt` and id: the list's own order, so a tie is never skipped or shown twice). It reads the
 //   store's index (the message count included) and one stat per session, never a log.
 // * `archive.history`: a session's events as the store keeps them, oldest first, a page at a time (`cursor`: the seq
 //   the next page starts after). The store finds the page by bisecting the log (`readRange`), so a page never parses
 //   the lines before it, and a page stops at a byte budget well under one request line (NDJSON_MAX_LINE_BYTES).
 import { NDJSON_MAX_LINE_BYTES, SESSIONS_METHODS, type ArchivedSessionView } from "@waifucave/moss-protocol";
+import { plainWords, searchWords } from "@waifucave/moss-plugin-sdk/plain";
 import { ContractError } from "../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import type { SessionRow, SessionStore } from "./store";
@@ -34,19 +35,37 @@ export interface ArchiveDeps {
   store: Pick<SessionStore, "list" | "readRange" | "lastEventTs" | "firstMessage" | "messageCount">;
 }
 
+/** The sessions `keep` lets through that hold every word of `query`, in the list's order: newest first, then by id. One pass over the index. */
+function fitting(store: ArchiveDeps["store"], query: string, keep: (r: SessionRow) => boolean): { r: SessionRow; updatedAt: number }[] {
+  const words = searchWords(query);
+  return store.list()
+    .filter((r) => {
+      if (!keep(r)) return false;
+      if (words.length === 0) return true;
+      const said = [r.title, store.firstMessage(r.sessionId), r.cwd].map((t) => plainWords(t ?? ""));
+      return words.every((w) => said.some((t) => t.includes(w)));
+    })
+    .map((r) => ({ r, updatedAt: updatedAtOf(store, r) }))
+    .sort((a, b) => b.updatedAt - a.updatedAt || (a.r.sessionId < b.r.sessionId ? -1 : a.r.sessionId > b.r.sessionId ? 1 : 0));
+}
+
+const OLD_CODE_MAX = 20;
+/** The newest coding sessions of the previous app that fit `query`, for MOSS Code's search window: its chats are a bot's, which that doesn't show. */
+export function oldCodeSessions(store: ArchiveDeps["store"], query: string): { id: string; title?: string; at: number }[] {
+  return fitting(store, query, (r) => archived(r) && r.mode === "code").slice(0, OLD_CODE_MAX).map(({ r, updatedAt }) => {
+    const { title } = viewOf(store, r, updatedAt);
+    return { id: r.sessionId, ...(title === undefined ? {} : { title }), at: updatedAt };
+  });
+}
+
 export function archiveMethods(deps: ArchiveDeps): Record<string, MethodHandler> {
   const M = SESSIONS_METHODS;
   return {
     [M.archiveList.name]: handler(M.archiveList, async ({ query, cursor, limit }, ctx) => {
       requireUser(ctx, "read the archive");
       const after = cursor === undefined ? undefined : listCursor(cursor);
-      const needle = query?.trim().toLowerCase();
-      const rows = deps.store.list()
-        .filter(archived)
-        .filter((r) => needle === undefined || needle === "" || [r.title, deps.store.firstMessage(r.sessionId), r.cwd].some((t) => t?.toLowerCase().includes(needle)))
-        .map((r) => ({ r, updatedAt: updatedAtOf(deps.store, r) }))
-        // The list's order: newest first, then by id. A cursor's page starts after the session it names.
-        .sort((a, b) => b.updatedAt - a.updatedAt || (a.r.sessionId < b.r.sessionId ? -1 : a.r.sessionId > b.r.sessionId ? 1 : 0))
+      // A cursor's page starts after the session it names.
+      const rows = fitting(deps.store, query ?? "", archived)
         .filter(({ r, updatedAt }) => after === undefined || updatedAt < after.updatedAt || (updatedAt === after.updatedAt && r.sessionId > after.id));
       const n = isPhoneCaller(ctx.caller) ? Math.min(limit ?? LIST_DEFAULT, 20) : limit ?? LIST_DEFAULT;
       const page = rows.slice(0, n);

@@ -1,7 +1,8 @@
 import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
-import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
+import { changePolicy, isBotLan, isProxy, PERSONS_TURN_ONLY } from "./change-policy";
+import { proxyAddressRefused } from "./entries";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-words";
 import { setToolPermissions } from "./tool-change";
@@ -199,7 +200,7 @@ const SHORT: Readonly<Record<string, string>> = {
   "Change the order of your bots?": "Change the order?", "Sign out of your account here?": "Sign out here?", "Change what your coding agent is told?": "Change its instructions?",
   "Take back a file or folder you gave this plugin?": "Take back its access?", "Remove this folder of a plugin you are developing?": "Remove a plugin's folder?", "Let this plugin fill this place?": "Let a plugin in?",
   "Renew this sign-in on this environment?": "Renew a sign-in?", "Show a code to pair a device?": "Pair a device?", "Change the relay your devices use?": "Change the relay?", "Change when bots have these tools?": "Change these tools?",
-  "Take back what you always allowed this bot?": "Take back its permissions?", "Let this plugin notify you again?": "Let a plugin notify?", "Let moss work in your terminal?": "Add moss to your terminal?", "Take moss out of your terminal?": "Remove moss from your terminal?",
+  "Take back what you always allowed this bot?": "Take back its permissions?", "Let this plugin notify you again?": "Let a plugin notify?", "Let moss work in your terminal?": "Add moss to your terminal?", "Let this bot reach your local network?": "Allow your local network?", "Change the proxy of the built-in browser?": "Change the browser's proxy?", "Take moss out of your terminal?": "Remove moss from your terminal?",
 };
 const YES: readonly (readonly [RegExp, string])[] = [
   [/^Turn this plugin on/, "Turn on"], [/^Turn this plugin off/, "Turn off"], [/^Bring .* back/, "Bring back"], [/^Take back/, "Take back"], [/^Take moss out/, "Remove"], [/^Let moss/, "Add"], [/^(Let|Always allow)/, "Allow"],
@@ -542,11 +543,14 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
       if (e.change === "no") return { text: "No change made. " + (d.bot === undefined && (e.id === "devices.main" || (e.id.startsWith("plugin:") && e.kind !== "state")) ? "The person changes this in Settings." : e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
-      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
+      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : isBotLan(e.id) ? changePolicy["bot.lan"] : isProxy(e.id) ? changePolicy["browser.proxy"] : undefined;
+      // Said before a card: there is nothing to say yes to, and no card shows a password.
+      const refused = e.id === "browser.proxyAddress" && typeof p.value === "string" ? proxyAddressRefused(p.value) : undefined;
+      if (refused !== undefined) return unchanged(refused);
       const ask = policy?.(e, p.value) ?? false;
       if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
-        { Environment: c.computer, Setting: e.title, ...(ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id === "opensky:locked" ? "Let apps be seen while this Mac is locked?" : e.id.startsWith("opensky:") ? "Always allow this app?" : isBotLan(e.id) ? "Let this bot reach your local network?" : isProxy(e.id) ? "Change the proxy of the built-in browser?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
+        { Environment: c.computer, Setting: e.title, ...(ask && (isProxy(e.id) || isBotLan(e.id)) ? { ...fromTo(e, p.value), ...(p.value === "explicit" ? { Address: said(c.entries.find((x) => x.id === "browser.proxyAddress")?.value ?? null) } : {}) } : ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. The person can enter it again in Settings." :

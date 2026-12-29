@@ -173,6 +173,14 @@ class TabBarModel(
     fun isOnBar(id: String): Boolean = barRows.any { it.id == id }
     val isFull: Boolean get() = barRows.size >= MAX_ITEMS
 
+    /** The tab before (-1) or after (1) the one on the screen, round the bar. */
+    fun besideShown(step: Int): SessionRow? {
+        val rows = barRows
+        if (rows.isEmpty()) return null
+        val at = rows.indexOfFirst { it.id == shownID }
+        return if (at < 0) (if (step > 0) rows.first() else rows.last()) else rows[(at + step + rows.size) % rows.size]
+    }
+
     // Editing (the first edit makes the bar the person's own)
 
     private fun visibleIds(): List<String> = barRows.map { it.id }
@@ -284,7 +292,8 @@ class TabBarModel(
             client,
             autoSend = autoSend,
             hostID = hostID,
-            draftStore = draftStore,
+            // Nothing of a private chat is kept on the phone.
+            draftStore = draftStore.takeUnless { row.isPrivate },
         )
         m.ownerDriven = true
         m.link = link
@@ -308,13 +317,15 @@ class TabBarModel(
         reconcile()
     }
 
-    /** Every bar session has its conversation; one that is neither on the bar nor on screen is let go. */
+    /** Every bar session has its conversation; one that is neither on the bar nor on screen is let go, but for a private chat that is still there. */
     private fun reconcile() {
         pruneDeleted()
         val bar = barRows
         val keep = bar.map { it.id }.toMutableSet()
         shownID?.let { keep.add(it) }
         requested?.let { keep.add(it) }
+        // A private chat's unsent words are in no draft store: its conversation is held for as long as the chat is.
+        sessions.privates.forEach { keep.add(it.id) }
         val dropped = kept.keys.filter { it !in keep }
         for (id in dropped) kept.remove(id)?.let { it.events.close(); it.job.cancel(); it.model.blocks.close() }
         for (row in bar) if (row.id !in kept) makeModel(row)
@@ -345,6 +356,7 @@ class TabBarModel(
         if (loop != null) return
         loop = scope.launch {
             val stream = client.events().produceIn(this)
+            launch { client.code.controls.collect { c -> for (id in sessions.hold(c, computer)) this@TabBarModel.apply(EngineEvent.SessionRemoved(id)) } }
             if (!sessions.loaded) sessions.load()
             reconcile()
             for (event in stream) this@TabBarModel.apply(event)
@@ -371,7 +383,7 @@ class TabBarModel(
             // The person's icon stays until the session says it (or says anything once the computer accepted it).
             iconOverride[row.id]?.let { o -> if ((row.icon ?: "") == o || row.id in iconConfirmed) { iconOverride.remove(row.id); iconConfirmed.remove(row.id) } }
         } else if (event is EngineEvent.SessionRemoved) {
-            draftStore?.setDraft("", hostID, event.id)
+            draftStore?.forget(hostID, event.id)
             iconOverride.remove(event.id)
             iconConfirmed.remove(event.id)
             if (edited && event.id in storedIDs) {

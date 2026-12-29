@@ -28,6 +28,7 @@ export const S = {
   get newProject() { return t("moss.sidebar.newProject"); },
   get refusedSeen() { return t("moss.sidebar.refusedSeen"); },
   get notMoved() { return t("moss.sidebar.notMoved"); },
+  get notDone() { return t("moss.sidebar.notDone"); },
   get move() { return t("moss.sidebar.move"); },
   menuOf: (title: string) => t("moss.sidebar.menuOf", { title }),
   get openPr() { return t("moss.sidebar.openPr"); },

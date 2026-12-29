@@ -2,7 +2,7 @@
 // first, and going back can itself be undone. Throwaway repositories only.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -288,7 +288,7 @@ test("a folder that takes too long to read has no point, and the next message do
 test("a lock left by a reading that was stopped is no obstacle", async () => {
   const s = setup();
   await s.points.keep("s_1", s.dir, "Hello");
-  writeFileSync(join(s.dir, "..", "..", "moss", "run", "points", "s_1", "index.lock"), "");
+  writeFileSync(join(s.dir, "..", "..", "moss", "run", "points", "s_1", "index-timed.lock"), "");
   await s.points.keep("s_1", s.dir, "Again");
   expect((await s.points.list("s_1", s.dir))!.map((p) => p.text)).toEqual(["Again", "Hello"]);
 });
@@ -381,6 +381,197 @@ test("where a file comes back a folder stands with something git ignores: said, 
   const look = await s.points.look("s_1", s.dir, "p1");
   await expect(s.points.back("s_1", s.dir, "p1", look.now)).rejects.toThrow("Move that away first");
   expect([s.read("a.txt/new.txt"), s.read("a.txt/kept/log")]).toEqual(["x", "x"]);
+});
+
+test("a file edited in the second it was committed in, to as many letters, goes back to the edit", async () => {
+  const s = setup();
+  // The times stand still, so the row says the same on any disk: the file and git's index are of one second.
+  git(s.dir, "config", "core.trustctime", "false");
+  const second = Math.floor(Date.now() / 1000) - 100, index = join(s.dir, ".git", "index");
+  utimesSync(join(s.dir, "a.txt"), second, second);
+  git(s.dir, "update-index", "--refresh");
+  s.write("a.txt", "ONE\ntwo\n");
+  utimesSync(join(s.dir, "a.txt"), second, second);
+  utimesSync(index, second, second);
+  expect(git(s.dir, "--no-optional-locks", "status", "--short")).toBe("M a.txt");
+  await s.points.keep("s_1", s.dir, "Go on");
+  s.write("a.txt", "the agent's own words\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect(s.read("a.txt")).toBe("ONE\ntwo\n");
+});
+
+test("a folder that was moved and is a link now comes back with its files, whether what it leads to goes or stays", async () => {
+  for (const before of [false, true]) {
+    const s = setup();
+    s.write("d/x.txt", "x\n");
+    if (before) s.write("e/x.txt", "another\n");
+    await s.points.keep("s_1", s.dir, "Move it");
+    if (before) rmSync(join(s.dir, "d"), { recursive: true });
+    else renameSync(join(s.dir, "d"), join(s.dir, "e"));
+    symlinkSync("e", join(s.dir, "d"));
+    const [point] = (await s.points.list("s_1", s.dir))!;
+    const look = await s.points.look("s_1", s.dir, point!.id);
+    expect(look.files.map((f) => [f.path, f.what])).toEqual([["d", "goes"], ["d/x.txt", "comes-back"], ...(before ? [] : [["e/x.txt", "goes"]])]);
+    await s.points.back("s_1", s.dir, point!.id, look.now);
+    expect([lstatSync(join(s.dir, "d")).isDirectory(), s.read("d/x.txt"), s.read("e/x.txt")]).toEqual([true, "x\n", before ? "another\n" : undefined]);
+  }
+});
+
+test("a link git ignores, where a file's folder was, stays with what it leads to", async () => {
+  const s = setup();
+  s.write("d/x.txt", "x\n");
+  await s.points.keep("s_1", s.dir, "Move it");
+  s.write("kept/there.txt", "mine\n");
+  s.write(".gitignore", "kept/\n/d\n");
+  rmSync(join(s.dir, "d"), { recursive: true });
+  symlinkSync("kept", join(s.dir, "d"));
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect([lstatSync(join(s.dir, "d")).isSymbolicLink(), s.read("kept/there.txt")]).toEqual([true, "mine\n"]);
+});
+
+test.skipIf(process.platform === "win32")("a disk that is full at the last step isn't said to have done nothing, and the agent hears of the files", async () => {
+  // (Not on Windows: git's stand-in is a shell script.)
+  const s = setup(), bin = join(s.userHome, "bin"), path = process.env.PATH!;
+  await s.points.keep("s_1", s.dir, "Work");
+  s.write("a.txt", "A\n");
+  s.write("new", "new\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" update-index "*) echo "fatal: Out of diskspace" >&2; exit 128 ;; esac\nexec "${Bun.which("git", { PATH: path })}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${path}`;
+  try { await expect(s.points.back("s_1", s.dir, point!.id, look.now)).rejects.toThrow("The disk is full, so not every file could be put back."); }
+  finally { process.env.PATH = path; }
+  expect([s.back, s.read("a.txt"), s.read("new")]).toEqual([["s_1"], "one\ntwo\n", undefined]);
+});
+
+test("a session begun before the index's time was kept reads its folder anew, and its earlier points still go back", async () => {
+  const s = setup();
+  await s.points.keep("s_1", s.dir, "One");
+  const at = join(s.points.deps.home, "run", "points", "s_1");
+  renameSync(join(at, "index-timed"), join(at, "index"));
+  s.write("a.txt", "two\n");
+  await s.points.keep("s_1", s.dir, "Two");
+  expect(existsSync(join(at, "index"))).toBe(false);
+  const point = (await s.points.list("s_1", s.dir))!.at(-1)!, look = await s.points.look("s_1", s.dir, point.id);
+  await s.points.back("s_1", s.dir, point.id, look.now);
+  expect(s.read("a.txt")).toBe("one\ntwo\n");
+});
+
+test("on a disk that tells letters apart, an ignored link stays when one of the same name in other letters goes", async () => {
+  const s = setup();
+  s.write("D/x.txt", "x\n");
+  if (existsSync(join(s.dir, "d"))) return expect(existsSync(join(s.dir, "d", "x.txt"))).toBe(true);
+  await s.points.keep("s_1", s.dir, "Move it");
+  rmSync(join(s.dir, "D"), { recursive: true });
+  s.write("kept/there.txt", "mine\n");
+  s.write(".gitignore", "kept/\n/D\n");
+  symlinkSync("kept", join(s.dir, "D"));
+  symlinkSync("kept", join(s.dir, "d"));
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([[".gitignore", "changes"], ["d", "goes"]]);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect(lstatSync(join(s.dir, "D")).isSymbolicLink()).toBe(true);
+});
+
+// (Not on Windows: there a folder that is read only still takes new files.)
+test.skipIf(process.platform === "win32")("where not every file can be written, it says so and where the files as they were are", async () => {
+  const s = setup();
+  s.write("d/a", "a\n");
+  await s.points.keep("s_1", s.dir, "Work");
+  s.write("d/a", "A\n");
+  s.write("new", "new\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  chmodSync(join(s.dir, "d"), 0o555);
+  await expect(s.points.back("s_1", s.dir, point!.id, look.now).finally(() => chmodSync(join(s.dir, "d"), 0o755))).rejects.toThrow(`Not every file could be put back. The files as they were are kept: choose "${BEFORE}" to have them again.`);
+  expect(s.back).toEqual(["s_1"]);
+  const [last] = (await s.points.list("s_1", s.dir))!;
+  expect(last!.text).toBe(BEFORE);
+  const again = await s.points.look("s_1", s.dir, last!.id);
+  await s.points.back("s_1", s.dir, last!.id, again.now);
+  expect([s.read("d/a"), s.read("new")]).toEqual(["A\n", "new\n"]);
+});
+
+test("a new repository inside, a file that can't be read and git's own warning of line ends don't keep a message from having its point", async () => {
+  const s = setup();
+  git(s.dir, "config", "core.autocrlf", "input");
+  git(s.dir, "config", "core.safecrlf", "true");
+  mkdirSync(join(s.dir, "inner"));
+  git(join(s.dir, "inner"), "init", "-q");
+  s.write("inner/f", "f\n");
+  s.write("table.csv", "a\r\nb\r\n");
+  s.write("closed", "closed\n");
+  chmodSync(join(s.dir, "closed"), 0o000);
+  await s.points.keep("s_1", s.dir, "Go on");
+  s.write("a.txt", "changed\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  expect(look.files.map((f) => f.path)).toEqual(["a.txt"]);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  chmodSync(join(s.dir, "closed"), 0o600);
+  expect([s.read("a.txt"), s.read("inner/f"), s.read("closed")]).toEqual(["one\ntwo\n", "f\n", "closed\n"]);
+});
+
+test("where only some of the repository's files are checked out, a new file beside the others is kept and goes back too; the others stay out", async () => {
+  const s = setup();
+  s.write("in/x", "x\n");
+  s.write("out/y", "y\n");
+  git(s.dir, "add", "-A"); git(s.dir, "commit", "-q", "-m", "more"); git(s.dir, "sparse-checkout", "set", "in");
+  s.write("out/new", "new\n");
+  await s.points.keep("s_1", s.dir, "Go on");
+  s.write("out/new", "changed\n");
+  s.write("in/x", "changed\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([["in/x", "changes"], ["out/new", "changes"]]);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect([s.read("in/x"), s.read("out/new"), s.read("out/y")]).toEqual(["x\n", "new\n", undefined]);
+});
+
+// (Not on Windows: its files have no such mark.)
+test.skipIf(process.platform === "win32")("a file only the person may open comes back so, changed or gone meanwhile, also from a point after the one that read it", async () => {
+  const s = setup();
+  for (const f of ["changed.env", "gone.env"]) { s.write(f, "PLACE=garden\n"); chmodSync(join(s.dir, f), 0o600); }
+  await s.points.keep("s_1", s.dir, "One");
+  await s.points.keep("s_1", s.dir, "Two");
+  s.write("changed.env", "PLACE=pond\n");
+  rmSync(join(s.dir, "gone.env"));
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  for (const f of ["changed.env", "gone.env"]) expect([s.read(f), statSync(join(s.dir, f)).mode & 0o777]).toEqual(["PLACE=garden\n", 0o600]);
+});
+
+// (Not on Windows: git's stand-in is a shell script.)
+test.skipIf(process.platform === "win32")("with a git from before 2.31, which says an option it doesn't know as if it were an answer", async () => {
+  const s = setup(), bin = join(s.userHome, "bin"), path = process.env.PATH!;
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" --path-format=absolute "*) echo "--path-format=absolute" ;; esac\nexec "${Bun.which("git", { PATH: path })}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    mkdirSync(join(s.dir, "part"));
+    await s.points.keep("s_1", join(s.dir, "part"), "Go on");
+    expect((await s.points.list("s_1", join(s.dir, "part")))?.map((p) => p.text)).toEqual(["Go on"]);
+  } finally { process.env.PATH = path; }
+});
+
+// (Not on Windows: no name there holds a colon.)
+test.skipIf(process.platform === "win32")("a folder with a colon in its name goes back as any other", async () => {
+  const s = setup(), dir = join(s.userHome, "A:B");
+  renameSync(s.dir, dir);
+  await s.points.keep("s_1", dir, "Go on");
+  writeFileSync(join(dir, "a.txt"), "changed\n");
+  const [point] = (await s.points.list("s_1", dir))!;
+  const look = await s.points.look("s_1", dir, point!.id);
+  expect(look.files).toEqual([{ path: "a.txt", what: "changes", added: 2, removed: 1 }]);
+  await s.points.back("s_1", dir, point!.id, look.now);
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\ntwo\n");
 });
 
 test("MOSS's own checkout: how long a message waits for its point, the first and a later one", async () => {

@@ -24,7 +24,8 @@ class FakeEngineClient(
     override suspend fun phoneTalk() = voice
     override val code = FakeCodeTools().also { tools ->
         tools.createInLibrary = ::makeLibraryFile
-        tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
+        // (As an environment does: no list has it, and no event tells of it.)
+        tools.privateStart = { _, _, _ -> "private-${++privateChats}".also { conversations[it] = mutableListOf() } }
         tools.privateClose = { id -> removePrivate(id) }
     }
     enum class Scenario {
@@ -219,6 +220,8 @@ class FakeEngineClient(
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
             SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: starts things by itself", "Its own first words, and a look a few times a day for something useful to do.",
                 apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
+            SettingsEntry("bot:alpha.lan", "bot:alpha", "Alpha: local network", "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
+                apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(false), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             field("weather.units", "Units", "choice", SettingValue.Text("metric"), choices = listOf(SettingChoice(SettingValue.Text("metric"), "Metric"), SettingChoice(SettingValue.Text("imperial"), "Imperial"))),
             field("weather.homeTown", "homeTown", "text", SettingValue.Text("Lisbon")),
             // It decides what the plugin reaches: the engine asks on its card.
@@ -233,6 +236,11 @@ class FakeEngineClient(
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("computer.attachedPointer", "opensky", "Show a pointer in attached apps",
                 apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
+            SettingsEntry("browser.proxy", "opensky", "Proxy for MOSS's browser", "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("explicit"), change = SettingChange.yes,
+                choices = listOf(SettingChoice(SettingValue.Text("off"), "No proxy"), SettingChoice(SettingValue.Text("system"), "This system's proxy"), SettingChoice(SettingValue.Text("explicit"), "Your own address"))),
+            SettingsEntry("browser.proxyAddress", "opensky", "Your proxy's address", "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
+                apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text("http://192.168.1.5:3128"), change = SettingChange.yes),
             SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
@@ -1093,8 +1101,11 @@ class FakeEngineClient(
     }
     /** The sample folder's files, each with when it was last changed; a test changes one here as an agent would. */
     val files = mutableMapOf("notes.md" to ("Ready for review".toByteArray() to 1L), "src/theme.kt" to ("val padding = 16".toByteArray() to 1L))
+    var saveWaits: CompletableDeferred<Unit>? = null
     override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
         maybeFail()
+        // Judged on another environment, which asks the person first.
+        saveWaits?.await()
         val now = files[path]
         if (was != null && now == null) return FileSaved.Not(gone = true)
         if (was != null && now != null && FileStamp(now.first.size.toLong(), now.second) != was) return FileSaved.Not(gone = false)
@@ -1366,7 +1377,10 @@ class FakeEngineClient(
         staged.add(path); return path
     }
     val stagedFiles = mutableListOf<String>()
+    /** An upload that stands still until this is completed. */
+    var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile {
+        uploadGate?.await()
         maybeFail()
         if (data.size > FILE_LIMIT) throw FileTooLarge(FILE_LIMIT)
         val path = "staged/$session/$name"
@@ -1560,7 +1574,8 @@ class FakeEngineClient(
     }
 
     /** Tests: a session was deleted on the computer. */
-    private fun removePrivate(id: String) { conversations.remove(id); removeSession(id) }
+    private var privateChats = 0
+    private fun removePrivate(id: String) { conversations.remove(id) }
 
     fun removeSession(id: String) {
         sessionList.removeAll { it.id == id }
@@ -1912,7 +1927,8 @@ class FakeEngineClient(
     fun setConnection(c: ConnectionState) { connection = c; emit(EngineEvent.Connection(c)) }
     var unpairCount = 0
         private set
-    override suspend fun unpair() {
+    override suspend fun unpair(pressed: String?) {
+        if (pressed != null && pressed != activeHostId) return
         unpairCount += 1
         val id = activeHostId
         if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }
@@ -1938,6 +1954,11 @@ class FakeEngineClient(
 /** A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped. */
 class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false) : TabWatching {
     private val channel = Channel<TabPiece>(Channel.UNLIMITED)
+    override val stream = "tab-stream"
+    /** The page's size changed: the stream says the new one, and brings a picture of it. */
+    fun resize(width: Int, height: Int, picture: ByteArray) {
+        channel.trySend(TabPiece.Config(TabVideoCodec.jpeg, width, height, "jpeg")); channel.trySend(TabPiece.Frame(true, 9_000, picture))
+    }
     /** What was acknowledged, in order. */
     val acked = mutableListOf<Long>()
     var stopped = false

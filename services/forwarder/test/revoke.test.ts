@@ -24,6 +24,15 @@ describe("a removed device", () => {
     expect((await postHook(kept.url, kept.key, "{}")).status).toBe(202);
   });
 
+  it("the account service's own word is taken whatever a computer has sent here before", async () => {
+    const account = uniqueAccount();
+    const laptop = await registerComputer(account, "laptop"), studio = await registerComputer(account, "studio");
+    await apiCall(studio.token, "DELETE", "/v1/devices/account-revoke");
+    expect((await apiCall(await revoking(account, "laptop"), "DELETE", "/v1/devices/laptop")).status).toBe(204);
+    expect(await listed(studio.token)).toEqual(["studio"]);
+    expect((await apiCall(laptop.token, "GET", "/v1/devices")).status).toBe(403);
+  });
+
   it("the account service's token does nothing else: not another device's removal, not another account's, no other call", async () => {
     const account = uniqueAccount();
     const studio = await registerComputer(account, "studio");

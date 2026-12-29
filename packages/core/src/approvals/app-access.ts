@@ -31,6 +31,7 @@ import type { BrowserWord, CardWhy } from "./browser-choice";
 import type { LockWord } from "./screen-lock";
 import { plainOf } from "./strings";
 import type { UnlockQuestion } from "./unlock-card";
+import { writeAll } from "../sessions/durable-io";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
 export const ACCESS_META = "opensky/access";
@@ -182,8 +183,13 @@ export function writeOwnerOnly(dir: string, path: string, data: string | Uint8Ar
   if (process.platform !== "win32") chmodSync(dir, 0o700);
   const tmp = join(dir, `.app-access.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
-  try { writeSync(fd, typeof data === "string" ? Buffer.from(data) : data); } finally { closeSync(fd); }
-  try { renameOverSync(tmp, path); } catch (err) {
+  try {
+    try {
+      const bytes = typeof data === "string" ? Buffer.from(data) : data;
+      writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at));
+    } finally { closeSync(fd); }
+    renameOverSync(tmp, path);
+  } catch (err) {
     try { unlinkSync(tmp); } catch { /* best effort */ }
     throw err;
   }

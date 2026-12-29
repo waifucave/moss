@@ -19,6 +19,8 @@ class CodeQuestionRun(override val question: AskQuestion) : WaitingAnswer {
         private set
     /** The answers, or the skip, are on their way. */
     var sending by mutableStateOf(false)
+    /** The cursor is in the person's own words. */
+    var writing by mutableStateOf(false)
 
     val all: Int get() = question.questions.size
     val part: AskQuestion.Part get() = question.questions[at]

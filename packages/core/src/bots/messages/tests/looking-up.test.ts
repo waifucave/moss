@@ -64,6 +64,35 @@ describe("a bot looks up its conversation", () => {
     await t.close();
   });
 
+  test("search refuses dates that would silently roll into another month", async () => {
+    const t = await talk();
+    await turn(t, "When was it?", async () => {
+      for (const date of ["2027-02-29", "2026-04-31T12:00Z", "2026-13-01", "2026-01-00"]) {
+        expect((await t.model.call("SearchConversation", { from: date, to: date })).isError).toBe(true);
+      }
+      expect((await t.model.call("SearchConversation", { from: "2028-02-29", to: "2028-02-29" })).isError).toBe(false);
+    });
+    await t.close();
+  });
+
+  test("a long message found after compaction says how much can be read without sending the bot in circles", async () => {
+    const t = await talk();
+    const text = "旅".repeat(19_999) + "🍵" + "春の旅行";
+    await turn(t, text, sends("Noted."));
+    t.side.host.recordCore(LUNA, { type: "compaction", phase: "ended", reason: "cache-cold" });
+    await turn(t, "what did we plan?", async () => {
+      const found = (await t.model.call("SearchConversation", { query: "春の旅行" })).text;
+      const message = /m\d+-\w{5}/.exec(found)![0]!;
+      const around = (await t.model.call("ReadConversation", { message, before: 0, after: 0 })).text;
+      expect([found, around].some((s) => s.includes("shows the whole"))).toBe(false);
+      expect(found.includes("ReadConversation")).toBe(true);
+      expect(around.slice(-100)).toContain("20000");
+      expect(around.slice(-100)).toContain(String(text.length));
+      expect(around.includes("�")).toBe(false);
+    });
+    await t.close();
+  });
+
   test("what was corrected is found by its new words, and what was taken back not at all", async () => {
     const t = await talk();
     await turn(t, "the train?", async () => {

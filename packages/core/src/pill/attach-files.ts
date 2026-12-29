@@ -17,6 +17,7 @@ import { Transform } from "node:stream";
 import { BOT_FILE_MAX_BYTES, BOT_FILES_MAX, ERR, FILE_REFERENCE_INVALID, type UserMessageInput } from "@waifucave/moss-protocol";
 import { MethodError } from "../rpc/handler";
 import { botPaths, homeTreePath } from "../bots/paths";
+import { cleanFileName } from "../bots/staged-files";
 import { sessionFileStem } from "../sessions/ids";
 
 export interface AttachFilesDeps {
@@ -105,8 +106,9 @@ export async function attachFilesForBot(deps: AttachFilesDeps, o: { bot: string;
         }
         // Not in the tree: a copy in the bot's scratch folder, one folder per message so two files of one name don't meet. A
         // retry of the same message (the same id: its send failed after the copy) starts from an empty folder, never EEXIST.
-        const safeName = basename(f.path).replace(/[\p{Cc}\p{Cf}\u2028\u2029/\\:*?"<>|]+/gu, "_").slice(0, 120) || "file";
-        const dest = join(dir, `${n}-${safeName}`);
+        // (The number stands before the name, so a leading dot stays: `.gitignore` is not `gitignore`.)
+        const base = basename(f.path);
+        const dest = join(dir, `${n}-${/^\.*/.exec(base)![0]}${cleanFileName(base)}`);
         const tree = homeTreePath({ userHome, computer: deps.computer, dir: dest });
         if (tree === undefined) throw refuse(`${shown(f.path)} is outside your home folder, and the bot can't reach it from there.`);
         if (!cleared) {

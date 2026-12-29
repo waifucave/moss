@@ -146,7 +146,7 @@ function Chat({ main, computer, chat, chats, ask, onOpen, navigate }: SideChatPr
         <button type="button" className="cl-tasks-one__back" aria-label={S.sideAll} title={S.sideAll} onClick={() => onOpen(undefined)}><IconBack /></button>
         {naming === undefined ? <span className="cl-tasks-one__title" title={sideTitle(view)}>{sideTitle(view)}</span> : (
           <input className="cl-side__name" aria-label={S.sideName} autoFocus maxLength={200} value={naming} onFocus={(e) => e.target.select()} onChange={(e) => setNaming(e.target.value)} onBlur={rename}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) rename(); else if (e.key === "Escape") { e.stopPropagation(); setNaming(undefined); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) rename(); else if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.stopPropagation(); setNaming(undefined); } }} />
         )}
         <button type="button" className="cl-tasks-one__back" aria-label={S.sideMore} title={S.sideMore} aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}><IconMore /></button>
       </div>

@@ -4,7 +4,7 @@
 //   ui.save               the Save button: the scene as bytes (from the 3D plugin's entry in `scene-files.scenes`) into a file
 //                         the person picked (a `grant:` token)
 // The 3D plugin is the point's filler and this plugin its declarer, so only this plugin calls its handlers.
-import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
+import { writeLarge, type FilesApi, type HandlerContext, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { MeshSaves, type SaveMeshAnswer } from "./save-mesh";
 import { exportBytes, exportFormatOf, FILE_TOOLS, runFileTool, SCENES_POINT, type Deps, type Entry, type Scope } from "./tools";
@@ -19,8 +19,9 @@ interface ToolCaller { sessionId: string; sessionKind: string; bot?: string }
 type Files = {
   stat(p: string): Promise<{ type: string } | null>;
   readBytes(p: string, o?: { offset?: number; length?: number }): Promise<Uint8Array>;
-  write(p: string, d: Uint8Array): Promise<void>;
-};
+} & Pick<FilesApi, "writeBegin" | "writePiece" | "writeEnd">;
+/** A file at `path`, of any size: one call to the engine carries about 17 MB, so it goes in pieces, seen whole or not at all. */
+export const writeWhole = async (f: Files, path: string, data: Uint8Array): Promise<void> => void (await writeLarge(f, path, data));
 const filesOf = (a: HostPluginApi): Files => {
   const f = (a as unknown as { files?: Files }).files;
   if (f === undefined) throw new Error("this plugin has no file access here");
@@ -52,7 +53,7 @@ export function depsFor(a: HostPluginApi): Deps {
     scopeOfCall: () => callerScope(a),
     entry: () => sceneEntry(a),
     stat: (p) => filesOf(a).stat(p),
-    write: (p, d) => filesOf(a).write(p, d),
+    write: (p, d) => writeWhole(filesOf(a), p, d),
     addModel: (entry, args) => a.points.call(SCENES_POINT, entry, "addModel", args),
     exportScene: (entry, args) => a.points.stream(SCENES_POINT, entry, "exportScene", args),
   };
@@ -84,7 +85,7 @@ export async function* read(args: unknown, ctx: HandlerContext): AsyncGenerator<
 }
 
 let saveApi: HostPluginApi | undefined;
-const meshSaves = new MeshSaves(() => filesOf(saveApi!));
+const meshSaves = new MeshSaves(() => ({ stat: (p) => filesOf(saveApi!).stat(p), write: (p, d) => writeWhole(filesOf(saveApi!), p, d) }));
 
 /** The `scene.models` entry's `saveMesh`: a piece of an edited mesh (a glb) from the panel; the last writes it next to the
  *  original as `<name>-edited.glb` and answers with the path (save-mesh.ts). */
@@ -107,7 +108,7 @@ export const ui = {
     if (scope === undefined || typeof a.token !== "string" || !a.token.startsWith("grant:") || typeof a.format !== "string" || exportFormatOf(`x.${a.format}`) === undefined) return { ok: false, error: "name a scene, a saved file and a format" };
     try {
       const bytes = await exportBytes(depsFor(started), scope, a.format);
-      await filesOf(started).write(a.token, bytes);
+      await writeWhole(filesOf(started), a.token, bytes);
       return { ok: true, bytes: bytes.length };
     } catch (e) {
       return { ok: false, error: (e instanceof Error && e.message !== "" ? e.message : "Couldn't save the file.").slice(0, 300) };

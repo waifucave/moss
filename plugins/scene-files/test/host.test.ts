@@ -104,6 +104,35 @@ describe("the handlers", () => {
     await expect(collect(host.read({ path: "home/Mac/none.glb" }, ctx(async () => { throw new Error("not found"); })))).rejects.toThrow(/not found/);
   });
 
+  test("a scene of 20 MB is saved whole, in pieces the engine carries; one that fails half way leaves the old file", async () => {
+    const files = new Map<string, Uint8Array>([["grant:old", new Uint8Array([1, 2, 3])]]), open = new Map<string, { path: string; parts: Uint8Array[] }>();
+    let failAt = Infinity;
+    const api = {
+      files: {
+        write: async (_p: string, d: Uint8Array) => { if (d.length > 16 * 1024 * 1024) throw new Error("files.write is past what the link carries"); },
+        writeBegin: async (path: string) => { open.set("h", { path, parts: [] }); return { handle: "h" }; },
+        writePiece: async (h: string, d: Uint8Array, offset: number) => { if (offset >= failAt) throw new Error("no space left on the disk"); open.get(h)!.parts.push(d.slice()); return { written: offset + d.length }; },
+        writeEnd: async (h: string, o: { commit: boolean }) => { const w = open.get(h)!; open.delete(h); if (o.commit) files.set(w.path, new Uint8Array(Buffer.concat(w.parts))); },
+      },
+      points: {
+        entries: async () => [ENTRY],
+        stream: async () => new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < 20; i++) c.enqueue(new Uint8Array(1_000_000).fill(i)); c.close(); } }),
+      },
+    };
+    await host.start(api as never);
+    try {
+      expect(await host.ui.save({ scope: { session: "s" }, token: "grant:new", format: "glb" })).toEqual({ ok: true, bytes: 20_000_000 });
+      expect(files.get("grant:new")!.length).toBe(20_000_000);
+      expect(files.get("grant:new")![19_999_999]).toBe(19);
+      failAt = 5_000_000;
+      expect(await host.ui.save({ scope: { session: "s" }, token: "grant:old", format: "glb" })).toEqual({ ok: false, error: "no space left on the disk" });
+      expect([...files.get("grant:old")!]).toEqual([1, 2, 3]);
+      expect(open.size).toBe(0);
+    } finally {
+      await host.stop();
+    }
+  });
+
   test("save refuses what isn't a scene, a saved-file token and an export format", async () => {
     expect(await host.ui.save({ scope: { session: "s" }, token: "grant:x", format: "glb" })).toEqual({ ok: false, error: "the 3D files plugin is not running" });
   });
