@@ -564,8 +564,12 @@ export class AcpAgentSession implements AgentSession {
     this.#ownMode = this.#currentModes()[0];
     if (this.#modeFloor) await this.#holdModeFloor(this.#modeFloor(this.#level));
     if (opts.readOnly) await this.setReadOnly(true);
-    if (opts.model !== undefined) await this.setConfig("model", opts.model);
-    if (opts.effort !== undefined && !this.#quirks.config.effortInModel) await this.setConfig("effort", opts.effort);
+    // One it doesn't take (gone since it was chosen) is said as that: nothing but another choice helps.
+    const choose = (option: "model" | "effort", value: string) => this.setConfig(option, value).catch((err: unknown) => {
+      throw err instanceof ContractError && err.code === "failed" && err.detail?.code !== undefined && err.detail.waited !== true ? new ContractError("failed", err.message, { ...err.detail, notTaken: option }) : err;
+    });
+    if (opts.model !== undefined) await choose("model", opts.model);
+    if (opts.effort !== undefined && !this.#quirks.config.effortInModel) await choose("effort", opts.effort);
     // Its mode for the level after its model: some modes are there with some models only (Claude Code's auto).
     if (this.#levelModes && this.#level !== undefined) await this.#holdLevelModes(this.#levelModes, this.#level);
     opts.mark?.("acp.settings");

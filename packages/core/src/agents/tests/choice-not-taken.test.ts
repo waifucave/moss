@@ -1,0 +1,47 @@
+// A model or an effort another maker's agent doesn't take (its maker took it away, an older version is installed): the person is told what helps,
+// their next choice works, and MOSS and the agent never say two different models.
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
+import { CHOOSE_ANOTHER } from "../../projector/failure-words";
+import { oddWorld, type OddWorld } from "./odd-agent";
+
+setDefaultTimeout(60_000);
+let odd: OddWorld | undefined;
+afterEach(async () => { await odd?.close(); odd = undefined; });
+
+const LISTS = `
+const now = { model: "one", effort: "low" }, has = { model: ["one", "two"], effort: ["low"] };
+const cfg = () => ["model", "effort"].map((id) => ({ id, name: id, category: id === "model" ? "model" : "thought_level", type: "select", currentValue: now[id], options: has[id].map((value) => ({ value, name: value })) }));
+on["session/new"] = () => ({ sessionId: "s1", configOptions: cfg() });
+on["session/set_config_option"] = (p) => {
+  if (!has[p.configId].includes(p.value)) throw Object.assign(new Error("Invalid params"), { code: -32602 });
+  now[p.configId] = p.value;
+  return { configOptions: cfg() };
+};
+on["session/prompt"] = () => { say("on " + now.model); return { stopReason: "end_turn" }; };`;
+const QUIRKS = { config: { ...WELL_BEHAVED_QUIRKS.config, modelOption: "model", effortOption: "effort" } };
+
+test("a model that is gone: the turn says to choose another, and one that is there is answered", async () => {
+  const o = (odd = await oddWorld(LISTS, { model: "gone", odd: QUIRKS }));
+  await o.send("hello");
+  await o.ended(1);
+  expect(o.events().filter((e) => e.type === "agent_error")).toEqual([{ type: "agent_error", code: "bad_request", message: CHOOSE_ANOTHER, detail: expect.stringContaining("Invalid params") }]);
+  await o.world.manager.setModel(o.id, "two");
+  await o.send("and now?");
+  await o.ended(2);
+  expect(o.ends()[1]).toMatchObject({ reason: "end_turn", text: "on two" });
+});
+
+test("a model with an effort it doesn't have is refused whole: the agent stays on the model it had", async () => {
+  const o = (odd = await oddWorld(LISTS, { odd: QUIRKS }));
+  await o.send("hello");
+  await o.ended(1);
+  expect(await o.world.manager.setModel(o.id, "two", "high").then(() => "set", () => "refused")).toBe("refused");
+  await o.send("and now?");
+  await o.ended(2);
+  expect(o.said()).toEqual(["on one", "on one"]);
+  await o.world.manager.setModel(o.id, "two", "low");
+  await o.send("and then?");
+  await o.ended(3);
+  expect(o.said().at(-1)).toBe("on two");
+});

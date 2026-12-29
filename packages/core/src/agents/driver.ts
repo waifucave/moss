@@ -23,7 +23,7 @@ import { ContractError, isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
 import { NOT_STARTED } from "../projector/errors";
-import { AGENT_GONE, agentFailureWords, failureWords } from "../projector/failure-words";
+import { AGENT_GONE, CHOOSE_ANOTHER, agentFailureWords, failureWords } from "../projector/failure-words";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -583,6 +583,11 @@ export class AgentDriver implements SessionDriver {
     if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited.", said: this.#gone(starting) };
     // (It said nothing to a step of its start, to that step's limit.)
     if (starting && isContractError(err) && err.detail?.waited === true && err.detail.method !== undefined) return { reason: "failed", failure: "error", text, said: this.#gone(true) };
+    if (starting && isContractError(err) && err.detail?.notTaken !== undefined) {
+      this.#failureCode = "bad_request";
+      this.#failureDetail = text;
+      return { reason: "failed", failure: "error", text, said: CHOOSE_ANOTHER };
+    }
     return { reason: "failed", failure: "error", text };
   }
 
@@ -629,8 +634,17 @@ export class AgentDriver implements SessionDriver {
       this.#pendingModel = { model, ...(effort === undefined ? {} : { effort }) };
       return;
     }
-    await this.#session.setConfig("model", model);
-    if (effort !== undefined) await this.#session.setConfig("effort", effort);
+    const session = this.#session;
+    const before = session.configOptions?.().find((o) => o.category === "model")?.currentValue;
+    await session.setConfig("model", model);
+    if (effort === undefined) return;
+    try {
+      await session.setConfig("effort", effort);
+    } catch (err) {
+      // Refused whole: it doesn't work on with a model the session isn't said to be on.
+      if (before !== undefined && before !== model) await session.setConfig("model", before).catch(() => {});
+      throw err;
+    }
   }
 
   async stop(): Promise<void> {
