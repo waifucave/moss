@@ -30,7 +30,7 @@
 // else clears it. A plain `mv` or `cp` between tree paths takes the direct path when an end is on another computer, and
 // runs here on the real paths when both ends are here. Other paths inside a command are the shell's: the bot's prompt
 // gives it the real paths to use there (`bots/prompt.ts`).
-import { attachFirst } from "./attach-first";
+import { attachFirst, environmentFieldRefusal } from "./attach-first";
 import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
@@ -583,6 +583,12 @@ export class TreeRouter {
   route(tool: string, input: unknown, o: { computer?: string } = {}): TreeRoute {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
     const i = input as Record<string, unknown>;
+    const named = environmentFieldRefusal(tool, input, (given) => {
+      if (this.#shell !== "attached") return "A command picks where it runs with `cd home/<Environment>/…`, a file tool with a path that starts so.";
+      const name = this.#d.directory.get(given)?.name ?? this.#phoneNamed(given)?.name ?? given;
+      return name === this.#attached ? `You are attached to ${name} already.` : `Call attach_environment with ${name} first.`;
+    });
+    if (named !== undefined) return { kind: "refused", reason: named };
     if (this.#shell === "attached") {
       const current = this.#attached;
       if (o.computer !== undefined) {
@@ -592,6 +598,10 @@ export class TreeRouter {
       }
       if ((tool === "AppScreenshot" || tool === "PluginInstall" || tool === "PluginStatus") && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
+      }
+      // The runtime's own patch tool (a script's) writes this disk alone.
+      if (tool === "apply_patch" && current !== this.#d.directory.self()) {
+        return { kind: "refused", reason: `Nothing was patched: apply_patch works only on ${this.#d.directory.self()}, where this session runs, and you are attached to ${current}. Use edit_file and write_file there.` };
       }
       // Runtime-only shells have no remote executor. A running task keeps its own handle.
       if ((tool === "PowerShell" || tool === "Monitor") && current !== this.#d.directory.self()) {

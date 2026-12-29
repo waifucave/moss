@@ -12,6 +12,7 @@ import { FakeFence } from "../../contracts/fakes/fence";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { agentRouting } from "../moss-code/routing";
 import { hostOs } from "../../tree/names";
+import { answersFor, makePhone } from "../../../test/tree/answer-support";
 import { Cluster, shellExecutor, until, type TestComputer } from "../../../test/tree/cluster-support";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-attached-")));
@@ -47,7 +48,7 @@ function tree(a: TestComputer) {
 }
 
 /** The backend, opened as the manager opens a session, with the options its runtime was opened with. */
-async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[]; root?: string; during?: () => AsyncIterable<unknown> } = {}) {
+async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[]; root?: string; during?: () => AsyncIterable<unknown>; script?: true; cards?: [string, boolean][] } = {}) {
   const opened: { options: Options }[] = [];
   let turns = 0;
   const query = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
@@ -60,12 +61,13 @@ async function started(a: TestComputer, routing: { shellMode?: string; attachedC
         yield { type: "result", subtype: "success", is_error: false, result: "ok", usage: { input_tokens: 1, output_tokens: 1 } };
       }
     }
-    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [], setExecCard: async (id: string, open: boolean) => { opts.cards?.push([id, open]); } });
   }) as unknown as MossCodeDeps["query"];
   const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
   const backend = new MossCodeBackend({
     home: join(root, ".moss"), clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
     baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+    ...(opts.script === undefined ? {} : { execTool: () => true }),
     query, routing: agentRouting({ tree: tree(a), home: join(root, ".moss"), os: hostOs() }),
   });
   const s = await backend.start({
@@ -221,3 +223,41 @@ test("a recorded environment that is paired but off fails the call and stays; on
   expect(lost.tools.find(t => t.name === "attach_environment")!.description).toContain("Switch to an online environment");
   expect(lost.door.computerFor({ name: "Bash", input: { command: "ls" } })).toBe(alpha.node.registry.self().device);
 }, 60_000);
+
+test("scripts in an attached coding session: told MOSS's own tools; a call that names an environment in a field, and a patch for another disk, are refused", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await computers();
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { script: true });
+  try {
+    expect(options.execManualNote).toContain("attach_environment({environment_id})");
+    const why = async (tool: string, input: Record<string, unknown>, id: string) => ((await preTool(options, tool, input, id)).hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string });
+    expect(await why("Bash", { command: "cat proj/who", computer: "gamma" }, "f1")).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: "Nothing ran: no call names an environment in a field. Call attach_environment with Gamma first. Make the call without computer." });
+    expect((await why("Read", { file_path: "proj/who", environment_id: "Beta" }, "f2")).permissionDecisionReason).toContain("You are attached to Beta already.");
+    expect((await why("apply_patch", { patch: "*** Begin Patch\n*** End Patch" }, "f3")).permissionDecisionReason).toContain("apply_patch works only on Alpha");
+    expect(ran).toEqual([]);
+  } finally { await s.stop(); }
+  // A session with no other environment to go to: refused as well, with nothing to attach to.
+  const alone = await started(alpha, undefined, { script: true });
+  expect(alone.options.execManualNote).toStartWith("Environments: No call names an environment in a field.");
+  expect(alone.options.execManualNote).not.toContain("attach_environment");
+  expect(await preTool(alone.options, "Bash", { command: "ls", computer: "Beta" }, "f4")).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: "Nothing ran: no call names an environment in a field. Make the call without computer." } });
+  await alone.s.stop();
+});
+
+test("a script in an attached coding session: its runtime hears when the attached environment's card for a call opens and closes", async () => {
+  if (process.platform === "win32") return;
+  const phone = await makePhone();
+  cluster = new Cluster();
+  const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  await cluster.join();
+  const routing = { shellMode: "attached", attachedComputer: beta.node.registry.self().device };
+  for (const script of [true, undefined]) {
+    const cards: [string, boolean][] = [];
+    const { s, options } = await started(alpha, routing, { cards, ...(script === undefined ? {} : { script }) });
+    expect(toolResult(await preTool(options, "Write", { file_path: "asked.txt", content: "yes" }, "w1"))?.isError).toBeFalsy();
+    expect(cards).toEqual(script === undefined ? [] : [["w1", true], ["w1", false]]);
+    await s.stop();
+  }
+  expect(await Bun.file(join(beta.home, "asked.txt")).text()).toBe("yes");
+});

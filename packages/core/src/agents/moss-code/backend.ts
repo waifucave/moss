@@ -81,6 +81,9 @@ import { EditWatch } from "../edits";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import { personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
+import { withCardWaits } from "../../approvals/card-waits";
+import { environmentFieldRefusal } from "../../tree/attach-first";
+import { scriptWords } from "../../runtime-sdk/script-words";
 import { coreToolsServer, toolUseIdOf, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 import { sentOffServer, underSentOff } from "../../approvals/sent-off";
 import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
@@ -907,7 +910,9 @@ export class MossCodeBackend implements AgentBackend {
     const escapeHook: HookCallbackMatcher[] = [{
       failClosed: true,
       hooks: [async (input) => {
-        const why = open ? undefined : outsideSandboxRefusal(input as { tool_name?: unknown; tool_input?: unknown });
+        const call = input as { tool_name?: unknown; tool_input?: unknown };
+        // (An attached session's calls hear it from the router, with the environment to attach to.)
+        const why = environmentFieldRefusal(String(call.tool_name), call.tool_input) ?? (open ? undefined : outsideSandboxRefusal(call));
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
@@ -995,7 +1000,7 @@ export class MossCodeBackend implements AgentBackend {
         toolSearchEnabled: false, toolDescriptions: { ...SMALL_TOOL_WORDS }, autoMemory: { enabled: false },
         systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true, ...(earlier === undefined ? {} : { earlier }) }),
       } : script
-        ? { execTool: true, toolSearchEnabled: false }
+        ? { execTool: true, toolSearchEnabled: false, execManualNote: scriptWords(routing === undefined ? undefined : "attached", sr?.computer ?? "") }
         : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name, ...(asksPerson && spec.personQuestions === "on-demand" ? { deferTools: [ASK_USER_QUESTION_TOOL] } : {}) }),
       // With no folder it can reach, the runtime isn't told to keep a memory. A bot's agent is as it was.
       ...(small || deps.home === undefined || spec.bot !== undefined ? {} : { autoMemory: memory === undefined ? { enabled: false } : { enabled: true, directory: memory } }),
@@ -1142,7 +1147,10 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const given: Options = { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool };
+      // A script's clock stands still while a card for one of its calls waits, whoever raised it.
+      const started: ReturnType<typeof run> = run({ prompt: args.prompt, options: script ? withCardWaits(given, toolUseIdOf, (callId, waits) => { void started.setExecCard?.(callId, waits).catch(() => { /* the runtime ended */ }); }) : given });
+      const q = started as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log, undefined, places);
       const count = deps.countTool;
