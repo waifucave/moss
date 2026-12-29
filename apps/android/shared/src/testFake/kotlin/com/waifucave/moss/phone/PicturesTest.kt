@@ -885,6 +885,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "move", "move-ready", "move-session", "move-off" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Organize").performClick()
                     compose.onNodeWithText("Move").performClick()
                     val first = if (it == "move-off") hasText("Go on with a copy") else hasTestTag("move-to-Laptop")
                     compose.waitUntil(10_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }

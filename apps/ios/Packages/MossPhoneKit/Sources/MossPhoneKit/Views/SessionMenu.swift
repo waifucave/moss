@@ -67,7 +67,7 @@ struct SessionMenu: View {
                     }
                     if !group.beside.isEmpty {
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 0) { ForEach(group.beside) { entry in row(entry) { choose(entry) }.lineLimit(1) } }
+                            HStack(spacing: 0) { ForEach(group.beside) { entry in row(entry, half: true) { choose(entry) }.lineLimit(1) } }
                             VStack(spacing: 0) { ForEach(group.beside) { entry in row(entry) { choose(entry) } } }
                         }
                     }
@@ -79,15 +79,15 @@ struct SessionMenu: View {
 
     private var line: some View { Divider().padding(.horizontal, 24).padding(.vertical, 8) }
 
-    private func row(_ entry: Entry, trailing: MossIcon? = nil, press: @escaping () -> Void) -> some View {
+    private func row(_ entry: Entry, trailing: MossIcon? = nil, half: Bool = false, press: @escaping () -> Void) -> some View {
         Button(action: press) {
-            HStack(spacing: 14) {
+            HStack(spacing: half ? 10 : 14) {
                 MossGlyph(entry.icon, size: 20).accessibilityHidden(true)
                 Text(entry.title).font(.body).foregroundStyle(entry.removes ? Color.red : Color.primary)
                 Spacer(minLength: 0)
                 if let trailing { MossGlyph(trailing, size: 16).accessibilityHidden(true) }
             }
-            .padding(.horizontal, 24).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).contentShape(.rect)
+            .padding(.leading, 24).padding(.trailing, half ? 4 : 24).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(entry.off).accessibilityLabel(entry.title)
     }
