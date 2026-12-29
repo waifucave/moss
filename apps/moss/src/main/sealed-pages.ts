@@ -957,6 +957,8 @@ body {
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
+  /* The words' own margins count in the height the page tells its frame: left out, a scroll bar came and took width (packages/plugin-sdk/src/sealed-look.ts). */
+  display: flow-root;
 }
 .text { margin: 0 }
 .code { margin: 0; overflow: auto; white-space: pre-wrap; font-family: var(--seal-mono); font-size: 0.93em }

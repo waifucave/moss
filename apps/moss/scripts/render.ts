@@ -11,7 +11,7 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
 import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -28,7 +28,7 @@ const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesda
 const ANSWERS = ["The spinach and the leftover rice. I'd start Monday with a stir-fry that uses both.", "Done: a lentil curry on Tuesday, and the leftovers make Wednesday's lunch too.", "A chickpea wrap takes ten minutes and uses what's already open.", "About $64 with the pantry staples you already have.", "Chicken thighs instead: the same protein for about $9 less.", "The list is ready, grouped by shop aisle, with quantities for two."];
 const longText = (i: number): string => (i % 2 === 0 ? ASKS : ANSWERS)[Math.floor(i / 2) % 6]!;
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
+const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss", "file-source"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
 if (out === undefined || out === "") {
   console.error("usage: bun run scripts/render.ts <out dir>");
   process.exit(2);
@@ -433,6 +433,16 @@ if (sentFiles) {
   engine.say("maple", { type: "user_message", text: "Can you send me the plan and the samples?", clientName: "MOSS" });
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
   engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
+}
+// A page a bot sent, opened from the conversation in a tab.
+if (process.env.MOSS_RENDER_SCENES === "file-source") {
+  const page = join(home, "Weekend.html");
+  writeFileSync(page, `<!doctype html>\n<meta name="color-scheme" content="light dark">\n<title>Weekend</title>\n<style>\n  body { font: 16px/1.6 system-ui; margin: 9%; }\n  hr { opacity: .25; }\n</style>\n<h1>Weekend</h1>\n<hr>\n<h3>Saturday</h3>\n<p>Walk along the harbour, then lunch at the market.</p>\n<h3>Sunday</h3>\n<p>Take the ferry to the island.</p>\n`);
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+  engine.setTalk("maple", []);
+  engine.say("maple", { type: "user_message", text: "Can you make a page of the weekend?", clientName: "MOSS" });
+  engine.say("maple", { type: "reply_files", caption: "Here it is.", files: [{ n: 1, name: "Weekend.html", kind: "file", state: "ok" }] });
+  engine.files.set(1, { path: page });
 }
 if (process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar-tabs")) {
   const { drawnView } = await import("./drawn-view");

@@ -73,8 +73,10 @@ async function handed(uses: { program: string; env: string; identity: { versionA
 }
 
 describe.skipIf(process.platform !== "win32")("parity · windows · an npm-installed agent CLI", () => {
-  test("claude (.cmd shim over cli.js) is handed to its adapter as something it can start", async () => {
-    const prefix = folder("npm");
+  // A person's npm folder lies in their home: an "&" or a "^" in its name is what cmd.exe would read, a single "%" is not.
+  test.each(["npm", "Class 100% x", "R&D 100% x", "up ^ down"])("claude (.cmd shim over cli.js) in a folder called %s is handed to its adapter as something it can start", async (name) => {
+    const prefix = join(folder("npm"), name);
+    mkdirSync(prefix);
     copyFileSync(process.execPath, join(prefix, "node.exe"));
     put(join(prefix, "node_modules", "@anthropic-ai", "claude-code", "cli.js"), `console.log("2.1.316 (Claude Code)");\n`);
     put(join(prefix, "claude.cmd"), npmShim("node_modules\\@anthropic-ai\\claude-code\\cli.js"));

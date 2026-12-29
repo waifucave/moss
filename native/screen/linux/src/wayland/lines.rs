@@ -2,7 +2,7 @@
 //! 200 UTF-16 units: the engine drops a longer notice, never clips it. Provisional words; the product's final ones come from its owner.
 
 /// While the desktop's own dialog waits for someone at the computer (a `waiting` event during `start`).
-pub const WAITING: &str = "waiting for someone at the computer to allow it";
+pub const WAITING: &str = "waiting for someone at the environment to allow it";
 /// The person at the computer pressed the dialog's cancel (the portal's response 1).
 pub const DECLINED: &str = "declined at the computer";
 /// The portal ended the request itself (response 2): no picture was shared.
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn the_brief_s_words() {
-        assert_eq!(WAITING, "waiting for someone at the computer to allow it");
+        assert_eq!(WAITING, "waiting for someone at the environment to allow it");
         assert_eq!(DECLINED, "declined at the computer");
         assert_eq!(NO_CONTROL, "control isn't offered on this desktop");
         assert_eq!(NO_PIPEWIRE, "this desktop has no PipeWire, so it can't be watched");

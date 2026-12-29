@@ -18,6 +18,7 @@
 import { ENVIRONMENT_DESCRIPTIONS } from "../../tree/computer-tools";
 import { attachFirst } from "../../tree/attach-first";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { writeFileInPieces } from "../../file-pieces";
 import { isAbsolute, join, resolve } from "node:path";
 import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ExecSession, MossExecTools } from "../../contracts/exec-tools";
@@ -296,7 +297,7 @@ export class HarnessGroup {
       let line = `${path} on ${got.computer}.`;
       try {
         await mkdir(this.#o.copiesDir, { recursive: true });
-        await writeFile(file, Buffer.from(got.data, "base64"), { mode: 0o600 });
+        await writeFileInPieces(file, Buffer.from(got.data, "base64"), { mode: 0o600 });
         line = `${path} on ${got.computer}. A copy is at ${file}: open it with your own image tool.`;
       } catch { /* the picture itself still goes in the result */ }
       return { content: [{ type: "text", text: line }, { type: "image", data: got.data, mimeType: got.mimeType }], isError: false };

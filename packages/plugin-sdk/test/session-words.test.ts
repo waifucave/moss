@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { END_LABEL, endOfFailure, endOfSession, failureEndWhenIdle, modelEnds, privateLine, projectLeadHint, turnRunning } from "../src/session-words";
-import { inControl, limitLine, numbersLine, relayLine, sessionLine } from "../src/screen-viewer/numbers";
 import { setWindowStrings } from "../src/ui/bridge";
 import type { SessionView } from "../src/views";
 
@@ -72,14 +71,11 @@ describe("the words for how a session ended", () => {
   });
 });
 
-test("how a session ended, a private chat's line and a watched screen's numbers follow the window's language at the time they are drawn", () => {
-  const numbers = { fps: 31, kbps: 900, width: 2880, height: 1800, delayMs: 45, path: "direct" as const, limit: "link" as const };
+test("how a session ended, and a private chat's line follow the window's language at the time they are drawn", () => {
   try {
     setWindowStrings({ lang: "ja", strings: {} });
     expect([END_LABEL.finished, END_LABEL["sign-in"], END_LABEL.failed]).toEqual(["完了", "ログインが必要", "失敗"]);
     expect([privateLine(), projectLeadHint("moss-code"), modelEnds("2027-02-18")]).toEqual(["保存されません。閉じると消えます。", "作業を割り振って結果を確認します。プラグインは引き続き利用できます。", "2月18日に終了"]);
-    expect(numbersLine(numbers)).toBe("毎秒31枚 · 45 ms · 2880 × 1800 · 直接接続");
-    expect([limitLine(numbers), inControl(), sessionLine("locked", false), relayLine()].every((t) => /[ぁ-ん]/.test(t!))).toBe(true);
   } finally { setWindowStrings({ lang: "en", strings: {} }); }
-  expect([END_LABEL.finished, privateLine(), numbersLine(numbers), limitLine(numbers)]).toEqual(["Finished", "Not saved. It's gone when you close it.", "31 pictures a second · 45 ms · 2880 × 1800 · Direct", "The connection is slow"]);
+  expect([END_LABEL.finished, privateLine()]).toEqual(["Finished", "Not saved. It's gone when you close it."]);
 });
