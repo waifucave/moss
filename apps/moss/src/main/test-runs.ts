@@ -11,7 +11,7 @@ import type { MossEngine } from "./engine";
 import { releaseBanner } from "./release";
 import { windowText } from "../shared/window-words";
 import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
-import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, COMPUTER_FILE, type ComputerScene, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -295,6 +295,9 @@ const LONG_MODEL_CHECK = `(async () => {
   if (lines !== 1) throw new Error("Runs on is drawn on " + lines + " lines");
 })()`;
 
+/** Waits for this element, and a beat for the picture in it. */
+const NEED = (selector: string): string => `(async () => { for (let i = 0; i < 100; i++) { if (document.querySelector(${JSON.stringify(selector)})) { await new Promise((r) => setTimeout(r, 300)); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + ${JSON.stringify(selector)}); })()`;
+
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
@@ -317,6 +320,8 @@ export interface Scene {
   /** Who runs the bots for this scene (the fake engine's `main.get` reads the marker file in the render folder):
    *  `running`: another computer runs them; `paused`: it can't be reached. With the question mark open in `paused`. */
   lease?: "running" | "paused";
+  /** Juniper uses a computer in this scene (the marker file, as `lease`'s). */
+  computer?: ComputerScene;
   /** Where the local model's files stand in this scene's Settings (the render script has the fake engine follow the marker). */
   localFiles?: LocalFiles;
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
@@ -892,6 +897,13 @@ export const SCENES: readonly Scene[] = [
   { name: "question-skipped", go: { bot: "brook", panel: false, strip: false } },
   { name: "question-open-later", go: { bot: "kite", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
   { name: "question-two-open", go: { bot: "juniper", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
+  // Juniper at a computer: the card at the end of her chat in each of its states, and her Screen page.
+  ...(["waiting", "looked", "here", "browser", "held", "other"] as const).map((computer): Scene => ({
+    name: `computer-card-${computer}`, computer, go: { bot: "juniper", panel: false, strip: false },
+    run: NEED(computer === "waiting" ? "[data-computer-card]" : ".cl-use-card__view img"),
+  })),
+  { name: "computer-card-large", computer: "looked", go: { bot: "juniper", panel: false, strip: false }, zoom: 1.5, run: NEED(".cl-use-card__view img") },
+  ...(["looked", "here", "other"] as const).map((computer): Scene => ({ name: `computer-page-${computer}`, computer, go: { bot: "juniper", panel: true }, run: NEED(".side .cl-use-screen__view img") })),
   // Lane MA2's pages (the side panel, Plugins, Settings), written as `ma2-<scene>-<theme>-<size>.png`.
   { name: "ma2-panel", go: { bot: "juniper", panel: true } },
   { name: "ma2-panel-routines", go: { bot: "juniper", panel: true, side: "routines" } },
@@ -1634,9 +1646,10 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   const reset = async (scene: Scene): Promise<void> => {
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
+    if (scene.computer !== undefined) rmSync(join(o.dir, COMPUTER_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
     if (scene.replies !== undefined) { rmSync(join(o.dir, REPLIES_FILE), { force: true }); await sleep(400); }
-    if (scene.replies === undefined && scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined && scene.hover === undefined && scene.press === undefined) return;
+    if (scene.replies === undefined && scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.computer === undefined && scene.models === undefined && scene.hover === undefined && scene.press === undefined) return;
     if (scene.hover !== undefined || scene.press !== undefined) win.webContents.sendInputEvent({ type: "mouseMove", x: 400, y: 5 });
     // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
     await win.webContents.executeJavaScript(`(() => {
@@ -1783,6 +1796,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.lease !== undefined) {
             // The engine's `main.get` answers this lease from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, LEASE_FILE), scene.lease);
+            win.webContents.reload();
+            loaded = true;
+            await sleep(500);
+            await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+          }
+          if (scene.computer !== undefined) {
+            writeFileSync(join(o.dir, COMPUTER_FILE), scene.computer);
             win.webContents.reload();
             loaded = true;
             await sleep(500);

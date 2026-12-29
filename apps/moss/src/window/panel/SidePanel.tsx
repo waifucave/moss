@@ -1,15 +1,16 @@
 import { windowText } from "../window-text";
 import en from "../locales/en.json" with { type: "json" };
 // The screen is a tool's live picture (§3.6): inert pixels, an <img> fed with the frames main checked (a data URL of a
-// png, jpeg or webp), with the publisher's name beside it. Nothing in it takes a pointer, a key or the focus: no button,
+// png, jpeg or webp), with what the bot does under it. Nothing in it takes a pointer, a key or the focus: no button,
 // link, field or tabindex, and the image itself ignores the pointer; a click or a scroll on it is only told to main, which
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
-// tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
+// tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106). While the bot uses an app or a
+// screen, on this environment or another one, the Screen page is the one both apps have (`AgentScreen`), with the pictures the bot took itself.
 import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
@@ -23,7 +24,10 @@ import type { Attachment } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
 import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineStart, type RoutineThread, type RoutineTrigger } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
-import { HostSlot } from "./EnvironmentScreen";
+import { HostSlot, screenSources } from "./EnvironmentScreen";
+import { remoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { AgentScreen, ScreenFoot } from "../../../../../plugins/moss/plugins/screen-view/client/work/AgentScreen";
+import { useWork, useWorkPicture } from "../../../../../plugins/moss/plugins/screen-view/client/work/work";
 import { takeOverPort, type TakeOverTab } from "./takeover";
 
 /** Only an image's pixels are drawn: a data URL of one of the three image types a picture may carry, nothing else. */
@@ -131,29 +135,27 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
     return () => { live = false; };
   }, [port, pictureId]);
   const name = props.bot.name;
+  // The bot at a computer, by its own pictures; a page of the built-in browser it uses here can be taken over in this window itself.
+  const screenShown = model.front === "screen", worker = useMemo(() => (screenShown ? { bot: id } : undefined), [screenShown, id]);
+  const workDoor = bridge().work, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
+  const sources = useMemo(() => screenSources(remoteScreenPort(bridge())), []);
+  const doing = props.bot.step ?? picture?.publisherName ?? "";
+  const live = picture === undefined ? null : port !== undefined && tab !== undefined ? <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} doing={work?.doing ?? doing} /> : (
+    <>
+      <div
+        className="screen__view" role="img" aria-label={windowText("moss.bots.named.screenPublisher", { name, publisher: picture.publisherName ?? picture.publisher })} style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
+        data-watch-only onPointerDown={() => bridge().pictureInput("pointer")} onWheel={() => bridge().pictureInput("wheel")}
+      >
+        {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">{windowText("moss.bots.connecting")}</span>}
+      </div>
+      <ScreenFoot words={doing} />
+    </>
+  );
+  const own = work?.on === "browser" && work.here === true && tab !== undefined;
   const screen = (
-      <section className="screen ma2-screen" data-picture={picture?.id ?? "none"} aria-label={(port !== undefined && tab !== undefined ? windowText("moss.bots.named.screenOf", { name }) : windowText("moss.bots.named.viewScreen", { name }))}>
-        {picture !== undefined ? (
-          <>
-            {port !== undefined && tab !== undefined ? (
-              <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} />
-            ) : (
-              <div
-                className="screen__view" role="img" aria-label={windowText("moss.bots.named.screenPublisher", { name, publisher: picture.publisherName ?? picture.publisher })} style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
-                data-watch-only onPointerDown={() => bridge().pictureInput("pointer")} onWheel={() => bridge().pictureInput("wheel")}
-              >
-                {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">{windowText("moss.bots.connecting")}</span>}
-                <span className="screen__live" aria-hidden="true">{windowText("moss.bots.live")}</span>
-              </div>
-            )}
-            <p className="screen__from" data-publisher={picture.publisher}>
-              <span>{windowText("moss.bots.fromNbsp")}</span>
-              <span className="ma2-publisher">{picture.publisherName ?? picture.publisher}</span>
-              {picture.screen ? <span> {windowText("moss.bots.yourScreenMOSSSOwnWindowsBlacked")}</span> : null}
-              {port !== undefined && tab !== undefined ? <span className="ma2-watch"> {windowText("moss.bots.youCanTakeItOver")}</span> : <span className="ma2-watch"> {windowText("moss.bots.watchOnly")}</span>}
-            </p>
-          </>
-        ) : (
+      <section className="screen ma2-screen" data-picture={picture?.id ?? "none"} aria-label={windowText("moss.bots.named.screenOf", { name })}>
+        {work !== undefined && workDoor !== undefined ? <AgentScreen name={name} work={work} picture={still} port={workDoor} {...(sources === undefined ? {} : { sources })} {...(own ? { instead: live } : {})} />
+          : live ?? (
           <div className="screen__view screen__view--empty ma2-screen__none" data-screen-state={pictures === "waiting" ? "waiting" : pictures === undefined ? "loading" : "none"}>
             {pictures === "waiting" ? <span>{windowText("moss.bots.waitingForTheEngineSLivePictures")}</span>
               : pictures === undefined ? <span>…</span>

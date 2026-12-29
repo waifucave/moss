@@ -136,19 +136,19 @@ describe("the side panel", () => {
     r.unmount();
   });
 
-  test("the bot's screen: live frames as inert pixels, the publisher beside them, the routines on their own tab", async () => {
+  test("the bot's screen: live frames as inert pixels, what the bot does under them, the routines on their own tab", async () => {
     const { engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {}, onSettings: () => {} }));
-    await until(() => r.container.querySelector(".screen img") !== null);
-    const img = r.container.querySelector(".screen img") as HTMLImageElement;
+    await until(() => r.container.querySelector(".screen__view img") !== null);
+    const img = r.container.querySelector(".screen__view img") as HTMLImageElement;
     expect(img.getAttribute("src")?.startsWith("data:image/png;base64,")).toBe(true);
     expect(img.getAttribute("draggable")).toBe("false");
-    const from = r.container.querySelector("[data-publisher]");
-    expect(from?.getAttribute("data-publisher")?.length).toBeGreaterThan(0);
-    expect(from?.textContent?.replace(/\u00a0/g, " ")).toContain("From MOSS Browser · watch only");
-    expect(from?.textContent).not.toContain("moss/browser");
-    expect(from?.textContent).toContain("watch only");
+    // Whose picture it is, by the plugin's name; under it one line, and no "Live" over it.
+    const view = r.container.querySelector(".screen__view");
+    expect(view?.getAttribute("aria-label")).toBe("Juniper's screen, from MOSS Browser");
+    expect(view?.textContent).toBe("");
+    expect(r.container.querySelector("[data-screen-doing]")?.textContent).not.toContain("moss/browser");
     expect(r.container.querySelector(".screen")?.getAttribute("aria-label")).toContain("Juniper's screen");
     expect(r.container.querySelector("[data-view=routines]")?.hasAttribute("hidden")).toBe(true);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
@@ -169,10 +169,10 @@ describe("the side panel", () => {
     const { e, engine, used } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
-    await until(() => r.container.querySelector(".screen img") !== null);
+    await until(() => r.container.querySelector(".screen__view img") !== null);
     const screen = r.container.querySelector(".screen")!;
     expect(screen.querySelectorAll("button, input, textarea, select, a, iframe, webview, [tabindex], [contenteditable]").length).toBe(0);
-    expect(screen.querySelectorAll("img").length).toBe(1);
+    expect(screen.querySelectorAll(".screen__view img").length).toBe(1);
     const before = { used: used.length, calls: e.calls().length };
     const img = screen.querySelector("img")!;
     for (const target of [screen, img, screen.querySelector(".screen__view")!]) {

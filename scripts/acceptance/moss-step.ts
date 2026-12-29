@@ -870,10 +870,10 @@ async function panelRow(s: UnitState): Promise<string> {
   const shown = await s.w.waitFor<{ src: string; from: string; watch: boolean }>("her live picture drawn in the strip on the right", `(() => {
     const img = document.querySelector('.side .screen img');
     if (!img || !img.src.startsWith('data:image/')) return null;
-    return { src: img.src.slice(0, 30), from: document.querySelector('.side .screen__from')?.textContent ?? '', watch: !!document.querySelector('.side [data-watch-only]') };
+    return { src: img.src.slice(0, 30), from: document.querySelector('.side .screen__view')?.getAttribute('aria-label') ?? '', watch: !!document.querySelector('.side [data-watch-only]') };
   })()`, 30_000);
   if (!shown.from.includes("Acceptance Feed")) s.x.fail(`the picture doesn't name its publisher: "${shown.from}"`);
-  if (!/watch only/.test(shown.from)) s.x.fail(`the picture doesn't say it is watch only: "${shown.from}"`);
+  if (!shown.watch) s.x.fail("the picture isn't watch only");
   const inputs = await s.w.eval<number>("document.querySelectorAll('.side .screen :is(button, input, textarea, select, a, iframe, [tabindex], [contenteditable])').length");
   if (inputs !== 0) s.x.fail(`the picture holds ${inputs} control(s) a person could act through`);
   const from = s.x.readLog(s.appLog).length;
