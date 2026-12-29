@@ -44,7 +44,7 @@ Add `--on Studio` to read or change a setting there. If a row says to make the c
 
 ## Devices
 
-Use `moss device list` to see names. Pair with `moss device pair` on one environment and `moss device pair --join` on the other. Follow the prompts on both.
+Use `moss device list` to see names. Pair with `moss device pair` on one environment and `moss device pair --join` on the other. On the first, type the four words to confirm. The one that joins asks nothing: it shows the words and waits, and Ctrl+C cancels.
 
 | Command | What it does |
 | :- | :- |

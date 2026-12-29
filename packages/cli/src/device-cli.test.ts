@@ -1,4 +1,4 @@
-// `moss device` (device-cli.ts) over a fake daemon connection: the words are typed or nothing is confirmed.
+// `moss device` (device-cli.ts) over a fake daemon connection: the words are typed where the code is shown, or nothing is confirmed.
 import { describe, expect, test } from "bun:test";
 import { PAIRING_NEW_KEY, PAIRING_OTHER_REMOVED, PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { runDevice, typedWords, type DeviceConn } from "./device-cli";
@@ -6,7 +6,7 @@ import { runDevice, typedWords, type DeviceConn } from "./device-cli";
 const WORDS = ["amber", "river", "stone", "cloud"];
 
 /** A daemon that answers as the engine does for the `cli` role, and says the pairing's steps as events. */
-function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
+function fakeDaemon(o: { joinEnd?: Record<string, unknown> | null; cancelled?: () => void; end?: "done" | "failed"; refuses?: string; mainHolder?: string; main?: string } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let listener: (ev: Record<string, unknown>) => void = () => {};
   const say = (ev: Record<string, unknown>) => queueMicrotask(() => listener(ev));
@@ -22,13 +22,18 @@ function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; refuses?:
           if (o.refuses !== undefined) throw new Error(o.refuses);
           say({ type: "pairing_changed", pairingId: "p1", step: "words", words: WORDS, peerName: "Studio‮" });
           return { pairingId: "p1", code: "ABCD-EFGH", qr: "moss-pair:xyz" } as T;
-        case "device.pair.join": return { pairingId: "p2", ...(o.joinWords === false ? {} : { words: WORDS }) } as T;
+        case "device.pair.join":
+          // Then the other environment's person answers there (`null`: they haven't yet).
+          if (o.joinEnd !== null) say({ type: "pairing_changed", pairingId: "p2", ...(o.joinEnd ?? { step: "done" }) });
+          return { pairingId: "p2", words: WORDS, peerName: "Studio\u202e" } as T;
         case "device.pair.confirm": {
           const id = (params as { pairingId: string }).pairingId;
           say({ type: "pairing_changed", pairingId: id, step: o.end ?? "done", ...(o.end === "failed" ? { reason: "refused" } : {}) });
           return { applied: true } as T;
         }
-        case "device.pair.cancel": return { ok: true } as T;
+        case "device.pair.cancel":
+          if (o.cancelled) listener({ type: "pairing_changed", pairingId: (params as { pairingId: string }).pairingId, step: "done" });
+          return { ok: true } as T;
         case "device.list": return { devices: [{ id: "d1", name: "Server", isThis: true, runsCore: true }, { id: "d2", name: "Laptop", runsCore: true }] } as T;
         case "device.relay.get": return { mode: "n0" } as T;
         case "device.relay.set": return params as T;
@@ -103,12 +108,47 @@ describe("moss device pair", () => {
     expect(d.calls).toEqual([]);
   });
 
-  test("--join asks for the code (never from argv), shows the words the join gave back, and confirms with them typed", async () => {
+  test("--join asks for the code (never from argv) and nothing else: it says which environment it joins, shows the words and waits for the confirm there", async () => {
     const d = fakeDaemon();
-    const r = await runDevice(["pair", "--join"], d.conn, io(["ABCD-EFGH", "amber river stone cloud"]));
+    const asked: string[] = [];
+    const out = io([]);
+    const r = await runDevice(["pair", "--join"], d.conn, { ...out, ask: async (q) => { asked.push(q); return " ABCD-EFGH "; } });
     expect(r).toEqual({ code: 0, output: "paired" });
-    expect(d.calls.find((c) => c.method === "device.pair.join")?.params).toEqual({ code: "ABCD-EFGH" });
-    expect(d.calls.find((c) => c.method === "device.pair.confirm")?.params).toEqual({ pairingId: "p2", words: WORDS });
+    expect(asked).toEqual(["Paste the other environment's pairing code or line: "]);
+    expect(out.printed).toEqual(["Joining Studio.", `The four words: ${WORDS.join(" ")}`, "Compare them on Studio and confirm there. Waiting for it… (Ctrl+C cancels)"]);
+    expect(d.calls.map((c) => c.method)).toEqual(["events.subscribe", "device.pair.join"]);
+    expect(d.calls[1]!.params).toEqual({ code: "ABCD-EFGH" });
+    // The code isn't said back.
+    expect(JSON.stringify([out.printed, r])).not.toContain("ABCD");
+  });
+
+  test("--join says plainly how it ended when it wasn't confirmed there", async () => {
+    const run = async (joinEnd: Record<string, unknown>) => runDevice(["pair", "--join"], fakeDaemon({ joinEnd }).conn, io(["ABCD-EFGH"]));
+    expect(await run({ step: "expired" })).toEqual({ code: 1, output: "the pairing expired" });
+    expect(await run({ step: "failed", reason: "the other device did not approve the pairing" })).toEqual({ code: 1, output: "the pairing ended: the other device did not approve the pairing" });
+  });
+
+  test("--join never confirmed there ends by itself and is taken back in the engine", async () => {
+    const d = fakeDaemon({ joinEnd: null });
+    expect(await runDevice(["pair", "--join"], d.conn, { ...io(["ABCD-EFGH"]), waitMs: 30 })).toEqual({ code: 1, output: "the other device didn't answer in time" });
+    expect(d.calls.at(-1)).toEqual({ method: "device.pair.cancel", params: { pairingId: "p2" } });
+  });
+
+  test("--join stopped by the person (Ctrl+C) cancels it, also while it still dials; confirmed in that same moment it says paired", async () => {
+    for (const [when, cancelled, output] of [["waiting", undefined, "cancelled: nothing was paired"], ["dialling", undefined, "cancelled: nothing was paired"], ["waiting", () => {}, "paired: it was confirmed before you cancelled"]] as const) {
+      const d = fakeDaemon({ joinEnd: null, ...(cancelled ? { cancelled } : {}) });
+      let off = 0;
+      const r = await runDevice(["pair", "--join"], d.conn, { ...io(["ABCD-EFGH"]), onStop: (stop) => { if (when === "dialling") stop(); else setTimeout(stop, 20); return () => { off++; }; } });
+      expect([when, r.output, r.code]).toEqual([when, output, cancelled ? 0 : 1]);
+      expect(d.calls.at(-1)).toEqual({ method: "device.pair.cancel", params: { pairingId: "p2" } });
+      expect(off).toBe(1);
+    }
+  });
+
+  test("--join with no terminal to paste the code in joins nothing", async () => {
+    const d = fakeDaemon();
+    expect((await runDevice(["pair", "--join"], d.conn, { print: () => {} })).output).toContain("run it in a terminal");
+    expect(d.calls).toEqual([]);
   });
 
   test("an ending other than done is said, and a bad argument is the usage; there is no flag that skips the words", async () => {
