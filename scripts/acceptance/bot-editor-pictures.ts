@@ -81,7 +81,8 @@ export async function editorPictures(x: MossUnitCtx, out: string) {
   writeFileSync(front, "front");
   const app = x.mossApp();
   const bundle = join(import.meta.dir, "../../apps/moss/out/renderer/editor");
-  const bytes = readdirSync(bundle).map(f => readFileSync(join(bundle, f)));
+  const bytes = readdirSync(bundle, { recursive: true, withFileTypes: true })
+    .filter(f => f.isFile()).map(f => readFileSync(join(f.parentPath, f.name)));
   console.log("Editor frame bytes", Buffer.concat(bytes).length, "gzip", gzipSync(Buffer.concat(bytes)).length);
   if (process.env.MOSS_EDITOR_PICTURES === "1") return nativeEditors(x, out, app);
   const child = x.startChild("editor-window", app.exe, [...app.args, "--mute-audio", "--moss-headless", "--site-per-process", "--remote-debugging-port=" + port], {
