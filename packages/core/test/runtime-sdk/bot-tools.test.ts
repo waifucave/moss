@@ -46,7 +46,9 @@ test("a file a bot sends with a message becomes the attachment, also when it sti
   const w = await engine();
   const report = join(w.work, "report.pdf");
   writeFileSync(report, "%PDF-1.4 a report");
-  await w.turn(w.bot, "show-me", { call: "MessagePerson", input: { body: `Here it is.${files(report)}` } }, { call: "MessagePerson", input: { text: "Once more.", files: [report], files_title: "The report", ends_turn: true } });
+  await w.turn(w.bot, "show-me", { call: "UploadFiles", input: { paths: [report] } },
+    (asked) => ({ call: "MessagePerson", input: { body: `Here it is.${files(asked.text.match(/file_[0-9a-f]{32}/)![0])}` } }),
+    (asked) => ({ call: "MessagePerson", input: { text: "Once more.", files: [asked.text.match(/file_[0-9a-f]{32}/)![0]], files_title: "The report", ends_turn: true } }));
   const all = await w.events(w.bot);
   expect(all.filter((e) => e.type === "reply_files")).toHaveLength(2);
   const at = all.findIndex((e) => e.type === "reply_files");
@@ -58,11 +60,11 @@ test("a file a bot sends with a message becomes the attachment, also when it sti
 test("a file that isn't there: the bot is told in the same turn, the person sees nothing of it", async () => {
   const w = await engine();
   const gone = join(w.work, "gone.pdf");
-  await w.turn(w.bot, "show-gone", { call: "MessagePerson", input: { body: "Here.", attachmentIds: [gone] } }, { call: "MessagePerson", input: { body: "It is not there, sorry." } });
+  await w.turn(w.bot, "show-gone", { call: "UploadFiles", input: { paths: [gone] } }, { call: "MessagePerson", input: { body: "It is not there, sorry." } });
   const all = await w.events(w.bot);
   expect(all.some((e) => e.type === "reply_files")).toBe(false);
   expect(w.api.asked.at(-1)!.text).toContain("gone.pdf: The file isn't there.");
-  expect(all.filter((e) => e.type === "assistant_message").map((e) => e.text)).toEqual([expect.any(String), "Here.", "It is not there, sorry."]);
+  expect(all.filter((e) => e.type === "assistant_message").map((e) => e.text)).toEqual([expect.any(String), "It is not there, sorry."]);
 });
 
 test("a bot uploads a file, and the call on its own shows the person nothing", async () => {

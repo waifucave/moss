@@ -100,24 +100,24 @@ describe("UploadFiles", () => {
     });
   });
 
-  test("what the library can't take is said in one line, and is shown from where it lies", async () => {
+  test("a full library gives no id and suggests transfer_files instead of a path", async () => {
     const w = await world("Studio", { free: 0 }), film = w.file("film.bin", "film");
     await w.turn(async () => {
       const r = await w.upload(film);
-      expect(r).toMatchObject({ isError: false, text: `${film} is not in the library, the disk has no room for it: attach it by its path, which shows it from where it lies, or bring it to another environment with transfer_files.` });
-      expect((await w.send({ body: "The film.", attachmentIds: [film] })).text).toContain("use transfer_files");
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/no room.*id.*transfer_files/i);
+      expect((await w.send({ body: "The film.", attachmentIds: [film] })).isError).toBe(true);
     });
-    expect(w.files()[0]!.files[0]).toMatchObject({ name: "film.bin", state: "ok" });
-    expect(await w.opens(w.files()[0]!.seq)).toEqual({ from: film, text: "film" });
+    expect(w.files()).toEqual([]);
   });
 
-  test("a private conversation keeps nothing in the library; a path is sent all the same", async () => {
+  test("a private conversation gives no id and refuses paths", async () => {
     const w = await world("Studio", { private: true }), plan = w.file("plan.txt", "plan");
     await w.turn(async () => {
-      expect(await w.upload(plan)).toMatchObject({ isError: true, text: "This conversation keeps nothing in the library. Attach a file by its path." });
-      expect((await w.send({ attachmentIds: [plan] })).isError).toBe(false);
+      expect(await w.upload(plan)).toMatchObject({ isError: true, text: expect.stringMatching(/nothing in the library.*id/i) });
+      expect((await w.send({ attachmentIds: [plan] })).isError).toBe(true);
     });
-    expect(w.files()[0]!.files[0]!.file).toBeUndefined();
+    expect(w.files()).toEqual([]);
   });
 });
 
@@ -189,7 +189,7 @@ describe("attachmentIds", () => {
     await until("the report", () => w.t.model.seen.length === 2);
     expect((await w.send({ body: "The agent's report.", attachmentIds: [theirs] })).isError).toBe(false);
     // (As our answers write it, with the file's name.)
-    expect((await w.send({ body: "And once more.", attachmentIds: [`report.txt (${theirs})`, theirs] })).isError).toBe(false);
+    expect((await w.send({ body: "And once more.", attachmentIds: [theirs, theirs] })).isError).toBe(false);
     expect((await w.t.model.call("SearchConversation", { query: "once more" })).text).toContain(`[Files: report.txt (${theirs})]`);
     w.t.model.ends();
     await w.t.turnOver(n + 2);
@@ -202,22 +202,20 @@ describe("attachmentIds", () => {
     expect([(await get(LUNA).run({ id })).isError, (await get("s_agent").run({ id })).isError]).toEqual([false, true]);
   });
 
-  test("a path given all the same goes into the library and is sent, and the answer names its id; so does a call as it was written before", async () => {
-    const w = await world(), plan = w.file("plan.txt", "plan"), deck = w.file("deck.pdf", "%PDF"), gone = join(w.userHome, "gone.txt");
+  test("a path refuses the whole message before its words or files go out", async () => {
+    const w = await world(), plan = w.file("plan.txt", "plan");
     await w.turn(async () => {
-      const r = await w.send({ body: "The plan.", attachmentIds: [plan, gone] });
-      const id = ID.exec(r.text)![0];
-      expect(r.text).toContain(`In the library: plan.txt (${id}).`);
-      expect(r.text).toContain(`${gone}: The file isn't there.`);
-      expect(w.files()[0]!.files[0]!.file).toBe(id);
-      expect((await w.upload(plan)).text).toContain(id);
-      const before = await w.send({ text: "The deck.", files: [deck], files_title: "For Monday", ends_turn: true });
-      expect(before).toMatchObject({ isError: false, ends: false });
-      expect(before.text).toMatch(/In the library: deck\.pdf \(file_/);
-      const alone = await w.send({ attachmentIds: [gone] });
-      expect(alone).toMatchObject({ isError: true });
+      const id = ID.exec((await w.upload(plan)).text)![0];
+      for (const path of [plan, "plan.txt", "C:\\reports\\plan.txt", "file_bad", "plan.txt (" + id + ")"]) {
+        const r = await w.send({ body: "The plan.", attachmentIds: [id, path] });
+        expect(r).toMatchObject({ isError: true, text: expect.stringMatching(/UploadFiles.*id/) });
+      }
+      expect((await w.send({ files: [plan] })).isError).toBe(true);
+      expect(w.files()).toEqual([]);
+      expect(w.t.page().some((e) => e["text"] === "The plan.")).toBe(false);
+      expect((await w.send({ text: "The deck.", files: [id], files_title: "For Monday" })).isError).toBe(false);
     });
-    expect(w.files().map((e) => [e.files.map((f) => f.name), e.caption])).toEqual([[["plan.txt"], undefined], [["deck.pdf"], "For Monday"]]);
+    expect(w.files()).toMatchObject([{ caption: "For Monday", files: [{ name: "plan.txt" }] }]);
   });
 
   test("a picture a tool saved has an id at once, and is kept only once it is sent", async () => {
@@ -286,5 +284,31 @@ describe("the main environment", () => {
       expect((await w.send({ body: "Again.", attachmentIds: [id] })).text).toContain(`${id}: the person deleted it from the library`);
     });
     expect(w.files()).toHaveLength(1);
+  });
+});
+
+describe("files", () => {
+  test("go with the message, as they went before; one that isn't there is told", async () => {
+    const w = await world(), t = w.t, plan = w.file("report.pdf", "%PDF-1.4");
+    await w.turn(async () => {
+      const report = ID.exec((await w.upload(plan)).text)![0], missing = "file_" + "0".repeat(32);
+      const r = await t.model.call("MessagePerson", { body: "Here it is.", files: [report, missing], files_title: "The report" });
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain("Not shown to the person");
+      expect(r.text).toContain(missing);
+      const alone = await t.model.call("MessagePerson", { files: [report] });
+      expect(alone.text).toMatch(/^Sent: message m/);
+      expect((await t.model.call("MessagePerson", { files: [missing] })).isError).toBe(true);
+      expect((await t.model.call("MessagePerson", { body: " " })).isError).toBe(true);
+    });
+    const events = t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files");
+    expect(events.map((e) => e.type)).toEqual(["assistant_message", "reply_files", "reply_files"]);
+    expect(events[1]).toMatchObject({ caption: "The report", of: events[0]!["message"], message: events[0]!["message"], files: [{ name: "report.pdf" }] });
+    expect(events[2]!["of"]).toBeUndefined();
+    expect(events[2]!["message"]).not.toBe(events[0]!["message"]);
+    // Taken back, a message goes with its files.
+    await t.side.host.changeSaid(LUNA, String(events[0]!["message"]), null);
+    expect(t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files")).toHaveLength(1);
+
   });
 });

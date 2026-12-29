@@ -5,7 +5,7 @@
 // reacted to meanwhile.
 import { MESSAGE_EMOJI_MAX, MessageEmoji, MessageId, REPLY_FILE_SEND_TOOL_MAX } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../../runtime-sdk/turn-loop/servers";
-import { fileIdsIn } from "../../sessions/file-by-id";
+import { isFileId } from "../../sessions/file-by-id";
 import { replyImageTargets, type SentFileOutcome } from "../../sessions/reply-files";
 import type { Given, Shown } from "../../sessions/send-file-tool";
 import { takeFileForms } from "../file-forms";
@@ -54,7 +54,7 @@ export interface MessageToolsDeps {
   answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
   out(text: string): Promise<string>;
-  /** Shows files at this place of the conversation, each by the library's id or by a path. `title`: a line over them all, as messages had before. */
+  /** Shows files at this place of the conversation, each by the library's id. `title`: a line over them all, as messages had before. */
   files(given: readonly Given[], o: { title?: string; of?: string; replyTo?: string }): Promise<Required<Omit<Shown, "unrecorded">>>;
   /** Puts files into the library; undefined where it keeps nothing of this conversation. */
   upload(paths: readonly string[]): Promise<readonly SentFileOutcome[] | undefined>;
@@ -68,21 +68,19 @@ const fields = (input: unknown): Record<string, unknown> => (typeof input === "o
 const said = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 /** Beside the thread the person writes in: a message of the conversation itself. */
 const BESIDE = "chat";
-/** What stands for a file: its id, also where it is written with the file's name as our answers have them ("plan.pdf (file_…)"), else a path. */
-const idOf = (given: string): string => (/^(?:[^/\\]*\()?file_[0-9a-f]{32}\)?(?: |$)/.test(given) ? fileIdsIn(given)[0]! : given);
 /** A field by its name, or by the one it had before 2026-12-27: conversations, copies and runs that go on hold calls written that way, and models write after them.
  *  `ends_turn`, from then, is passed over: a turn ends when the bot has nothing more to do. */
 const BEFORE: Readonly<Record<string, string>> = { body: "text", replyTo: "reply_to", attachmentIds: "files", takeBack: "take_back" };
 const field = (i: Record<string, unknown>, name: string): unknown => i[name] ?? i[BEFORE[name]!];
-/** What is to be attached: a library id, or a path written out of habit. Undefined: it isn't a list of either. */
+/** What is to be attached: only library ids, including those in older calls. */
 function attachments(i: Record<string, unknown>): Given[] | undefined {
   const listed = [i["attachmentIds"], i["files"]].flatMap((l) => (l === undefined || l === null ? [] : Array.isArray(l) ? l as unknown[] : [l]));
   if (!listed.every((f) => typeof f === "string")) return undefined;
   const words = Array.isArray(i["attachmentTitles"]) ? i["attachmentTitles"].map(fields) : [];
   return (listed as string[]).map((f, n) => {
     const title = said(words[n]?.["title"]), caption = said(words[n]?.["caption"]), given = f.trim();
-    return { given: idOf(given), ...(title === undefined ? {} : { title }), ...(caption === undefined ? {} : { caption }) };
-  }).filter((f) => f.given !== "");
+    return { given, ...(title === undefined ? {} : { title }), ...(caption === undefined ? {} : { caption }) };
+  });
 }
 /** The message a `replyTo` names, by its id, and after a space the words of it that are answered, where it has any; undefined for one beside the thread, and for
  *  what names none. */
@@ -137,7 +135,11 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const i = fields(input), body = field(i, "body");
       const written = parted(typeof body === "string" ? body : "");
       const listed = attachments(i);
-      if (listed === undefined) return wrong("Not sent: attachmentIds is a list of library ids (file_…).");
+      if (listed === undefined || listed.some((f) => !isFileId(f.given)) || written.files.some((f) => !isFileId(f))) {
+        return wrong(Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+          ? "送信できませんでした。UploadFiles でファイルをアップロードし、返されたライブラリ ID（file_…）だけを attachmentIds に指定してください。"
+          : "Not sent. Upload the file with UploadFiles and put only the returned library id (file_…) in attachmentIds.");
+      }
       const files: Given[] = [];
       for (const f of [...listed, ...written.files.map((given): Given => ({ given }))]) if (!files.some((x) => x.given === f.given)) files.push(f);
       const title = said(i["files_title"])?.slice(0, 500) ?? written.title;
