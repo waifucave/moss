@@ -336,6 +336,9 @@ export class EffectEditor implements EditorLike {
   }
 
   /** Takes the project as it stands as the clean one (the editor's own report says dirty after something the panel did itself). */
+  /** The history as it was when the project was last stored for a save: what was done since is in no file. */
+  #storedAt?: string;
+
   #takeClean(s: Summary): void {
     this.#cleanSig = s.dirty ? JSON.stringify(s.undo) : undefined;
   }
@@ -521,6 +524,7 @@ export class EffectEditor implements EditorLike {
 
   /** The project's bytes as the editor stores them at `path` (an explicit path: the editor's own binding doesn't matter), then taken out of the table. */
   async #stored(path: string): Promise<Uint8Array> {
+    this.#storedAt = await this.#summary().then((s) => JSON.stringify(s.undo), () => undefined);
     const got = await this.#ask((a) => a.saveToBrowser(path), E_CALL_MS * 3, "saveToBrowser");
     const at = typeof got?.path === "string" ? got.path : path;
     this.#known.add(at);
@@ -658,7 +662,10 @@ export class EffectEditor implements EditorLike {
   async saved(name: string): Promise<void> {
     this.name = name;
     try {
-      this.#takeClean(await this.#summary());
+      const s = await this.#summary();
+      this.#takeClean(s);
+      if (s.dirty && this.#storedAt !== undefined) this.#cleanSig = this.#storedAt;
+      this.#storedAt = undefined;
     } catch {
       // The report is read again below.
     }

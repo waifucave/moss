@@ -206,6 +206,7 @@ export abstract class BaseEditor implements EditorLike {
   /** Asks the editor to close the shown document (forced: unsaved work too). Says what it threw or answered. */
   protected abstract closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }>;
   protected abstract produce(format: string, name: string, own: boolean, aside?: true): Promise<Uint8Array>;
+  /** A file holds what the editor handed over last. What was changed while it was being written is in none, and stays unsaved. */
   protected abstract afterSaved(): Promise<void>;
   /** Whether the editor's report after an open shows the file as a new document it shows. */
   protected judge(before: Snapshot, after: Snapshot, name: string): { confirmed: DocRef } | { none: true } {
@@ -526,7 +527,7 @@ export class VectorEditor extends BaseEditor {
     return { ...(threw !== undefined ? { threw } : {}), answer };
   }
 
-  /** `file.saveAs { path, svg: {} }` (`file.saveCopy` for a copy `aside`: the document stays the one it is, and as unsaved as it is; `document.setSaved` clears it only after the other) with captured downloads, then `readFile`: the answer's own byte count, the format and the
+  /** `file.saveAs { path, svg: {} }` (which calls the document saved as it stands then; `file.saveCopy` for a copy `aside`: the document stays the one it is, and as unsaved as it is) with captured downloads, then `readFile`: the answer's own byte count, the format and the
    *  file's own beginning must agree, or nothing is handed over. */
   protected async produce(format: string, _name: string, _own: boolean, aside?: true): Promise<Uint8Array> {
     if (format !== "svg") throw new Error(`${this.app.title} saves .svg only`);
@@ -545,8 +546,7 @@ export class VectorEditor extends BaseEditor {
   }
 
   protected async afterSaved(): Promise<void> {
-    // The document is now the file just written: the editor is told, so its own unsaved report clears.
-    await this.within(this.#api().execute("document.setSaved", {}), CLOSE_MS, "document.setSaved");
+    // The editor's own Save as called the document saved as it was then, and reports every change since: nothing to tell it.
   }
 }
 
@@ -559,7 +559,9 @@ export class PdfEditor extends BaseEditor {
   #eventDirty = false;
   /** The document whose bytes the editor handed over and that no file holds yet. The editor calls it saved from that moment;
    *  here it stays unsaved until `saved` says that it was written. */
-  #unwritten?: object;
+  #unwritten?: { of: object | undefined };
+  /** The bytes that were asked for last: what `saved` speaks of. */
+  #handed?: { of: object | undefined };
   #theme?: EditorTheme;
   setTheme(value: EditorTheme): void {
     this.#theme = value;
@@ -589,13 +591,15 @@ export class PdfEditor extends BaseEditor {
   }
 
   #isUnwritten(): boolean {
-    return this.#unwritten !== undefined && this.#unwritten === this.bound;
+    return this.#unwritten?.of !== undefined && this.#unwritten.of === this.bound;
   }
 
   #onSave(detail: unknown): void {
     const d = (detail ?? {}) as { name?: unknown; bytes?: unknown; saveAs?: unknown };
     // A copy or a Save as of a document without unsaved work leaves nothing unwritten.
-    if (d.saveAs !== true || this.dirty) this.#unwritten = this.bound;
+    if (d.saveAs !== true || this.dirty) this.#unwritten = { of: this.bound };
+    // Clean from here on: what its event says next is a change that these bytes haven't.
+    this.#eventDirty = false;
     const bytes = toBytes(d.bytes) ?? new Uint8Array();
     const e: SaveEvent & { bytes: Uint8Array } = { name: String(d.name ?? "untitled"), size: bytes.length, bytes, ...(typeof d.saveAs === "boolean" ? { saveAs: d.saveAs } : {}) };
     const asked = this.#asked;
@@ -786,6 +790,7 @@ export class PdfEditor extends BaseEditor {
       if (!looksLike("pdf", r.bytes)) throw new Error("the editor's file isn't a .pdf file, so nothing was written");
       // A copy of a document without unsaved work leaves it so.
       if (!own && !unsaved) this.#unwritten = undefined;
+      this.#handed = this.#unwritten;
       return r.bytes;
     } finally {
       this.#asked = undefined;
@@ -827,8 +832,7 @@ export class PdfEditor extends BaseEditor {
   }
 
   protected async afterSaved(): Promise<void> {
-    this.#eventDirty = false;
-    this.#unwritten = undefined;
+    if (this.#unwritten === this.#handed) this.#unwritten = undefined;
   }
 }
 
@@ -872,6 +876,10 @@ export class FigEditor extends BaseEditor {
   }
 
   #eventDirty = false;
+  /** The document whose file the editor handed over and that no file holds yet. The editor is told at once that it is saved, so that it reports
+   *  each change made while the file is written; here it stays unsaved until `saved` says that it was. */
+  #unwritten?: object;
+  #isUnwritten(): boolean { return this.#unwritten !== undefined && this.#unwritten === this.bound; }
   #readySeen = false;
   /** Our own file requests in flight: an editor event meanwhile is never the person's save. */
   #own = 0;
@@ -899,7 +907,7 @@ export class FigEditor extends BaseEditor {
     });
     c.addEventListener(`${id}:dirty`, (e) => {
       this.#eventDirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true;
-      this.dirty = this.#eventDirty;
+      this.dirty = this.#eventDirty || this.#isUnwritten();
       this.tell();
     });
     c.addEventListener(`${id}:save`, (e) => this.#onSave((e as CustomEvent).detail));
@@ -1007,6 +1015,7 @@ export class FigEditor extends BaseEditor {
     }
     const active = figDocOf(raw);
     if (active !== undefined && active.dirty === undefined) active.dirty = this.#eventDirty;
+    if (active !== undefined && this.#isUnwritten()) active.dirty = true;
     const docs = active === undefined ? [] : [active];
     if (full) {
       // The editor's own list of open documents, where it gives one: an open is told from it too.
@@ -1088,12 +1097,19 @@ export class FigEditor extends BaseEditor {
 
   /** The document's bytes: `file.saveAs { data: true }` answers the .figcraft as base64 data (a path fails in a browser), and
    *  `file.export { format }` an export; the answer's byte count and the file's own beginning must agree with the format. */
-  protected async produce(format: string, _name: string, _own: boolean): Promise<Uint8Array> {
-    const doc = this.app.copies.includes(format);
+  protected async produce(format: string, _name: string, own: boolean, aside?: true): Promise<Uint8Array> {
+    const doc = this.app.copies.includes(format), saves = doc && aside !== true;
     if (!doc && !this.app.exports.includes(format)) throw new Error(`${this.app.title} doesn't write .${format} files`);
     this.#own++;
+    if (saves && (own || this.dirty)) this.#unwritten = this.bound;
     try {
-      const res = await this.#ask((api) => (doc ? api.execute("file.saveAs", { data: true }) : api.execute("file.export", { format })), 60_000, doc ? "file.saveAs" : "file.export") as { pending?: unknown; bytes?: unknown; format?: unknown; data?: unknown } | null;
+      const res = await this.#ask((api) => {
+        if (!doc) return api.execute("file.export", { format });
+        const file = api.execute("file.saveAs", { data: true });
+        // This route hands the file over without calling the document saved. It is asked for in one breath with it: a change comes before both or after both.
+        if (saves) void api.execute("file.markSaved", {}).catch(() => undefined);
+        return file;
+      }, 60_000, doc ? "file.saveAs" : "file.export") as { pending?: unknown; bytes?: unknown; format?: unknown; data?: unknown } | null;
       if (res !== null && typeof res === "object" && "pending" in res) throw new Error(`${this.app.title} asked for options instead of saving, so nothing was written`);
       if (res?.format !== undefined && res.format !== format) throw new Error(`${this.app.title} gave a ${String(res.format)} file, not a .${format}, so nothing was written`);
       const got = toBytes(res?.data);
@@ -1107,9 +1123,7 @@ export class FigEditor extends BaseEditor {
   }
 
   protected async afterSaved(): Promise<void> {
-    this.#eventDirty = false;
-    // The data route hands the file over without marking the document saved: it is told so.
-    await this.#ask((api) => api.execute("file.markSaved", {}), CLOSE_MS, "file.markSaved");
+    this.#unwritten = undefined;
   }
 }
 
@@ -1138,7 +1152,9 @@ export class PhotoEditor extends BaseEditor {
   #readySeen = false;
   #take?: (bytes: Uint8Array) => void;
   /** A save the person made in the editor itself: no file holds it, whatever the editor says, until the panel writes one. */
-  #unwritten = false;
+  #unwritten?: object;
+  /** That save as it was when a file was asked for: a later one is in no file yet. */
+  #handed?: object;
 
   constructor(app: CreativeApp, doc: Document = document, o: ConstructorParameters<typeof BaseEditor>[2] = {}) {
     super(app, doc, o);
@@ -1151,7 +1167,7 @@ export class PhotoEditor extends BaseEditor {
       this.set("failed");
     });
     c.addEventListener(`${app.id}:dirty`, (e) => {
-      const dirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true || this.#unwritten;
+      const dirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true || this.#unwritten !== undefined;
       if (dirty === this.dirty) return;
       this.dirty = dirty;
       this.tell();
@@ -1159,7 +1175,7 @@ export class PhotoEditor extends BaseEditor {
     c.addEventListener(`${app.id}:save`, (e) => {
       const d = ((e as CustomEvent).detail ?? {}) as { id?: unknown; bytes?: unknown };
       if (d.id === ASKED) return this.#take?.(toBytes(d.bytes) ?? new Uint8Array());
-      this.#unwritten = true;
+      this.#unwritten = {};
       this.dirty = true;
       this.tell();
     });
@@ -1233,13 +1249,13 @@ export class PhotoEditor extends BaseEditor {
   protected async read(ms: number, _full: boolean): Promise<Snapshot> {
     const { docs, at } = await this.#documents(ms);
     const active = docs[at];
-    if (active !== undefined && this.#unwritten) active.dirty = true;
+    if (active !== undefined && this.#unwritten !== undefined) active.dirty = true;
     return { docs, ...(active !== undefined ? { active } : {}), via: "session.inspect" };
   }
 
   protected async sendOpen(name: string, bytes: Uint8Array): Promise<void> {
     (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
-    this.#unwritten = false;
+    this.#unwritten = undefined;
   }
 
   protected async closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }> {
@@ -1255,7 +1271,7 @@ export class PhotoEditor extends BaseEditor {
     if (!a.copies.includes(format) && !a.exports.includes(format)) throw new Error(`${a.title} doesn't write .${format} files`);
     const file = extOf(name) === format ? baseName(name) : withExt(name, format);
     const before = await this.#documents(SNAPSHOT_MS);
-    const got = new Promise<Uint8Array>((take) => void (this.#take = take));
+    const got = new Promise<Uint8Array>((take) => void (this.#take = (bytes) => { this.#handed = this.#unwritten; take(bytes); }));
     try {
       const said = await this.#ask((api) => api.request("app.save", { path: file }), PHOTO_SAVE_MS, "app.save") as { ok?: unknown; error?: unknown } | null;
       if (said?.ok === false) throw new Error(String(said.error ?? "the editor didn't save"));
@@ -1271,7 +1287,7 @@ export class PhotoEditor extends BaseEditor {
   }
 
   protected async afterSaved(): Promise<void> {
-    this.#unwritten = false;
+    if (this.#unwritten === this.#handed) this.#unwritten = undefined;
   }
 }
 

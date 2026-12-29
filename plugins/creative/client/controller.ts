@@ -743,7 +743,8 @@ export class PanelController {
   async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer, apart = false): Promise<SaveAnswer> {
     const wasDirty = this.view.dirty;
     try {
-      const r = await this.#make(() => this.#o.editor.copy(format, g.name));
+      // (A copy to give away is made aside: the editor goes on calling the document as unsaved as it is.)
+      const r = await this.#make(() => this.#o.editor.copy(format, g.name, apart ? true : undefined));
       if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
       const { path } = g as { path?: string };
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };

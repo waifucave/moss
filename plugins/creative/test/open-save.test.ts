@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { DIFFERENT_DOCUMENT } from "../client/identity";
 import { SVG_NOTE } from "../shared/save";
 import { commandKey } from "../../../vendor/craft/host-theme";
-import { FakePdf, FakeVector, live, pdfFile, rawFile, svgFile, textOf, world, type World } from "./world";
+import { FakePdf, FakeVector, live, pdfFile, photoFile, rawFile, svgFile, textOf, world, zipFile, type World } from "./world";
 
 /** An answer without its first line, which names the document. */
 const answerOf = (text: string): string => text.slice(text.indexOf("\n") + 1);
@@ -384,11 +384,11 @@ describe("vector: never saved in place, Save as to .svg only", () => {
     expect(craft.calls).not.toContain("file.save");
   });
 
-  test("a save that clears the unsaved flag is reported by the editor: one whose setSaved doesn't clear it stays unsaved (the panel doesn't claim otherwise)", async () => {
+  test("a save that clears the unsaved flag is reported by the editor: one whose Save as doesn't clear it stays unsaved (the panel doesn't claim otherwise)", async () => {
     const w = await world("vectorcraft", { "home/S/A.svg": svgFile("A") });
     await w.tool("CreativeOpen", { path: "home/S/A.svg", app: "vector" });
     const craft = w.craft as FakeVector;
-    craft.setSavedWorks = false;
+    craft.saveClears = false;
     craft.edit("+e");
     await w.editor.refresh();
     expect((await w.tool("CreativeSave", { app: "vector", path: "home/S/o.svg" })).error).toBe(false);
@@ -644,5 +644,45 @@ describe("vector: its commands and its picture", () => {
     expect(JSON.parse(answerOf((await w.tool("CreativeInspect", { app: "vector" })).text))).toMatchObject({ fileInfoTitle: "A.svg", dirty: true });
     await w.editor.refresh();
     expect(w.ctl.view.dirty).toBe(true);
+  });
+});
+
+describe("what is changed while a save is being written is in no file, and stays unsaved", () => {
+  const files = { vectorcraft: ["svg", svgFile, "vector"], pdfcraft: ["pdf", pdfFile, "pdf"], figcraft: ["figcraft", zipFile, "design"], photocraft: ["psd", (t: string) => photoFile("psd", t), "photo"] } as const;
+  for (const [id, [ext, mk, tool]] of Object.entries(files)) test(`${id}: the next save has it, and is clean`, async () => {
+    const path = `home/S/A.${ext}`, w = await world(id as keyof typeof files, { [path]: mk("A") });
+    expect((await w.tool("CreativeOpen", { path, app: tool })).error).toBe(false);
+    // The PDF editor says what is unsaved by its event alone.
+    if (w.craft instanceof FakePdf) w.craft.noFlag = true;
+    const change = (text: string) => { w.craft.edit(text); w.editor.canvas.dispatchEvent(new CustomEvent(`${id}:dirty`, { detail: { dirty: true } })); };
+    // (Vector asks about its own .svg first; a bot's save under a new name asks nothing.)
+    const save = async () => {
+      if (id === "vectorcraft") expect((await w.tool("CreativeSave", { app: "vector", path: "home/S/B.svg" })).error).toBe(false);
+      else expect((await w.ctl.save(true)).saved).toBe(true);
+      await w.editor.refresh();
+      const held = textOf(w.fs.store.get(id === "vectorcraft" ? "home/S/B.svg" : path))!;
+      return [held.includes("+one"), held.includes("+two"), w.ctl.view.dirty];
+    };
+    change("+one");
+    await w.editor.refresh();
+    const end = w.fs.writeEnd;
+    w.fs.writeEnd = async (...a: Parameters<typeof end>) => { w.fs.writeEnd = end; change("+two"); return end(...a); };
+    expect(await save()).toEqual([true, false, true]);
+    expect(await save()).toEqual([true, true, false]);
+  });
+
+  test("a design whose file can't be written stays unsaved until one is", async () => {
+    const path = "home/S/A.figcraft", w = await world("figcraft", { [path]: zipFile("A") });
+    await w.tool("CreativeOpen", { path, app: "design" });
+    w.craft.edit("+one");
+    await w.editor.refresh();
+    w.fs.full = true;
+    expect((await w.ctl.save(true)).saved).toBe(false);
+    await w.editor.refresh();
+    expect([w.editor.dirty, w.ctl.view.dirty]).toEqual([true, true]);
+    w.fs.full = false;
+    expect((await w.ctl.save(true)).saved).toBe(true);
+    await w.editor.refresh();
+    expect([w.editor.dirty, w.ctl.view.dirty]).toEqual([false, false]);
   });
 });
