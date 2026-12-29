@@ -7,17 +7,17 @@ description: Before a bot does something its level doesn't allow on its own, it 
 
 ## A card
 
-When a bot wants to do something its level doesn't let it do on its own, it stops and asks you on a card. A coding agent in MOSS Code asks the same way.
+When a bot wants to do something its level doesn't let it do on its own, it asks you on a card. A coding agent in MOSS Code asks the same way.
 
 {{picture moss-card "A card in MOSS. Submit the booking form? Juniper wants to click Book on the airline's site. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A button, Details, and two answers, Book it and Not now." "A card, as MOSS draws it."}}
 
 A card says who wants to do what, on which environment, and what exactly you're approving. **Details** shows the rest. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Where there are more, they stand under **More options**. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot. The card about [using an app](#using-your-apps) is the exception, and says so.
 
-**Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
+**Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another of MOSS's windows is covering the button when you press, MOSS doesn't count the press and tells you to move that window aside.
 
-**A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and at the top of the window when you're looking at another bot: on a Mac behind the bell, on Windows and Linux in a strip. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
+**A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and behind the bell at the top of the window when you're looking at another bot. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
 
-**A card doesn't wait for ever.** If you write to the bot while a card is waiting, the step that asked is stopped and its card is withdrawn. A card from work you didn't start yourself, such as a routine, is refused after 10 minutes with no answer.
+**How long a card waits.** When a bot asks in its conversation to run a command or to use an app, it carries on meanwhile and the card stays until you answer, also when you write to the bot. Once you allow a command, it runs and the bot hears how it ended. With any other card the bot waits: if you write to it, the step that asked is stopped and its card is withdrawn. A card from a bot's work you didn't start yourself, such as one of its routines, is refused after 10 minutes with no answer. A coding agent's card waits until you answer.
 
 ## The levels
 
@@ -87,7 +87,7 @@ When a bot works on another of your environments, the question comes up where it
 
 At **Read only** and **Ask before every action**, a bot's commands run in a sandbox: the Mac's own on macOS, bubblewrap on Linux, and a separate, restricted account on Windows. In it a command can write only to the bot's own folders and the temporary folder, and can't reach the network. [Chats](/docs/moss-code/#chats) in MOSS Code keep their sandbox at every level.
 
-**When a command needs more,** the bot asks for the folder on a card: *"Juniper wants write access to Website for shell commands."* **Always allow** keeps that folder for that bot. The network is never given.
+**When a command needs more,** the bot asks for the folder on a card: *"Change a folder? Juniper wants its commands to write in your Website folder."* **Always allow** keeps that folder for that bot. The network is never given.
 
 **Running one command outside the sandbox** raises a card that shows the whole command and says plainly that it runs as you, with the network and everything your account can reach. There is no *Always allow* for it, and at **Read only** it is refused.
 
@@ -100,7 +100,7 @@ At the other three levels there is no sandbox and nothing of this is asked. What
 **Any other coding agent**, such as Claude Code, Codex, Cursor, Grok or one a plugin adds, is a program of its own, so a bot's start of one follows the level:
 
 - At **Fully automatic**, it starts with no card.
-- At the levels between, one card, *Start an agent*, names the agent and shows the whole task as the agent will get it. **Always allow** on it keeps the answer for that bot and that agent: that bot's later starts of that agent raise no card.
+- At the levels between, one card, such as *Start Claude Code?*, names the agent and has the whole task as the agent will get it, under **Details** where it doesn't stand open. **Always allow** on it keeps the answer for that bot and that agent: that bot's later starts of that agent raise no card.
 - At **Read only**, it is refused.
 
 A bot starts one of these agents only in a turn your own message started, never from a routine, another bot's message or an agent's report. Where a card would show, a task longer than its card can show whole (60,000 characters) is refused, and the bot is told to shorten it.
