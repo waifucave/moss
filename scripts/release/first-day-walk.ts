@@ -313,15 +313,16 @@ async function main(): Promise<void> {
   await run("the command's clock is the environment's", win ? "Get-Date -Format yyyy-MM-dd" : "date +%F", [today]);
 
   await startsWithTheSystem(bot);
-
-  // A coding session in a folder, then the engine started again.
-  const coding = await codingSession("Документы/проект 日本");
-  await says(coding, "a coding session in the folder runs a command there", SHELL, { command: inFolder(work, win ? `Write-Output '${WORDS}'; Get-ChildItem -Name` : `echo '${WORDS}'; ls`) }, [WORDS, "отчёт 報告.txt"]);
+  // `autostart remove` stops the engine with the login item: started again by hand, which is also a restart for the conversation.
   await stop();
   await start();
   await client.request("session.attach", { id: bot });
   check("after the engine starts again the conversation is there", (await history(bot)).some((e) => JSON.stringify(e).includes("こんにちは")));
   await says(bot, "and the bot still runs a command", SHELL, { command: "echo after-restart" }, ["after-restart"]);
+
+  // A coding session in a folder, then the engine started again.
+  const coding = await codingSession("Документы/проект 日本");
+  await says(coding, "a coding session in the folder runs a command there", SHELL, { command: inFolder(work, win ? `Write-Output '${WORDS}'; Get-ChildItem -Name` : `echo '${WORDS}'; ls`) }, [WORDS, "отчёт 報告.txt"]);
   // Last: quitting the last app of ours stops the engine, as a person's Quit does.
   if (apps.length > 0) await bothApps();
   await stop();
