@@ -104,7 +104,7 @@ At hand: the Android command-line tools (`apksigner`, `zipalign`, `keytool`), a 
 
 1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950`. It asks for a password and a name; the name is public in every copy of the app.
 2. Put the keystore and its password in two safe places before anything is signed. Without it no installed copy can ever be updated.
-3. GitHub → the repository → Actions → **Android release** → **Run workflow** on `main` with key `none`: it builds and checks both apps, unsigned. Download the artifact.
+3. GitHub → the repository → Actions → **Android release** → **Run workflow** on `main` with key `none`: it builds and checks both apps, unsigned. Download the artifact: the APKs are in `unsigned`, Google Play's bundles in `bundles`.
 4. In a terminal: `MOSS_ANDROID_KEYSTORE=~/moss-android.keystore MOSS_ANDROID_KEY_ALIAS=moss apps/android/scripts/sign-release.sh <the unsigned folder> <an empty folder>`. It asks for the password, checks that one key signed both, and prints the checksums and the certificate's SHA-256.
 5. Put that certificate's SHA-256 into `services/site/site.json` (`phones.androidSha256`), so a pairing link opens in the app.
 6. Install both on an Android phone, pair, send a message. Install the next version over it once before you announce the first.

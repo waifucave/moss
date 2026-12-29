@@ -158,11 +158,13 @@ jobs:
           path: ${{ runner.temp }}/signed
           if-no-files-found: error
           retention-days: ${{ env.KEY == 'owner' && 14 || 1 }}
-      - name: The unsigned APKs, for the owner's own terminal
+      - name: The unsigned APKs and bundles, for the owner's own terminal
         if: ${{ env.KEY == 'none' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: moss-android-unsigned
-          path: ${{ runner.temp }}/unsigned
+          path: |
+            ${{ runner.temp }}/unsigned
+            ${{ runner.temp }}/bundles
           if-no-files-found: error
           retention-days: 14
