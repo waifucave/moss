@@ -1,0 +1,166 @@
+// A home folder is called as its person's account is: with a space, an umlaut, an apostrophe, a bracket, in Japanese, with an "&" and a "%".
+// In each of them MOSS's plugins run, held as anywhere else: a `bun` a plugin starts takes MOSS's own config and its load guard, whoever
+// starts it. (A person called Jo Smith had no plugin at all: Bun's options, which carry both, were taken for unable to hold a space.)
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
+import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
+import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
+import { FileSecretStore } from "../src/auth/secret-store";
+import { Drivers } from "../src/bots/tests/fixtures";
+import { launcherText } from "../src/browser/own-browser";
+import { linkPath, placeLink } from "../src/cli-path/link";
+import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
+import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { MemoryNetwork } from "../src/links/memory-wire";
+import { HookRunner } from "../src/plugins/hook-runner";
+import { bunOptions, ensurePluginRunFiles, guardedPluginEnv, pluginBunFlags } from "../src/registry/plugin-run";
+
+setDefaultTimeout(120_000);
+const win = process.platform === "win32";
+const NAMES = ["jo", "Jo Smith", "Zoë Müller", "山田 太郎", "Conor O'Brien", "Team [A] (1)", "R&D 100% x"];
+
+const made: string[] = [];
+let daemon: RunningDaemon | undefined;
+afterEach(async () => {
+  await daemon?.stop();
+  daemon = undefined;
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+});
+function person(name: string): { user: string; home: string } {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "hn-")));
+  made.push(base);
+  const user = join(base, name), home = join(user, ".moss");
+  mkdirSync(home, { recursive: true });
+  return { user, home };
+}
+
+test("the options Bun is given: a path with a space is one option, any other is as it was", () => {
+  expect(bunOptions(["--config=/Users/jo/x.toml", "--no-macros"])).toBe("--config=/Users/jo/x.toml --no-macros");
+  expect(bunOptions(["--config=/Users/Jo Smith/x.toml", "--no-macros"])).toBe('"--config=/Users/Jo Smith/x.toml" "--no-macros"');
+  expect(bunOptions(["--preload=C:\\Users\\Jo Smith\\g.mjs"])).toBe('"--preload=C:\\\\Users\\\\Jo Smith\\\\g.mjs"');
+});
+
+describe.each(NAMES)("a person called %s", (name) => {
+  test("a plugin's own bun, and one that starts: MOSS's config instead of the plugin's, and only the plugin's own files", () => {
+    const { user, home } = person(name);
+    const files = ensurePluginRunFiles(join(home, "run"), { mossHome: home });
+    const plugin = join(home, "plugins", "tarot");
+    mkdirSync(plugin, { recursive: true });
+    writeFileSync(join(user, "other.ts"), "console.log(\"another folder's file\");\n");
+    writeFileSync(join(plugin, "own.ts"), "globalThis.pluginConfig = true;\n");
+    writeFileSync(join(plugin, "bunfig.toml"), "preload = [\"./own.ts\"]\n");
+    writeFileSync(join(plugin, "say.ts"), [
+      "const config = globalThis.pluginConfig === true;",
+      `const other = await import(${JSON.stringify(join(user, "other.ts"))}).then(() => "loaded", () => "refused");`,
+      "console.log(JSON.stringify({ config, other, flags: process.execArgv, args: process.argv.slice(2) }));", "",
+    ].join("\n"));
+    writeFileSync(join(plugin, "start.ts"), "const r = Bun.spawnSync([process.execPath, \"say.ts\", \"two words\"], { cwd: import.meta.dir, env: process.env });\nprocess.stdout.write(r.stdout); process.stderr.write(r.stderr);\n");
+    const said = (entry: string, env: Record<string, string | undefined>) => {
+      const r = Bun.spawnSync([process.execPath, entry, ...(entry === "say.ts" ? ["two words"] : [])], { cwd: plugin, env, stdout: "pipe", stderr: "pipe" });
+      const line = r.stdout.toString().trim().split("\n").at(-1) ?? "";
+      return line.startsWith("{") ? (JSON.parse(line) as unknown) : `${line} ${r.stderr.toString().slice(0, 400)}`;
+    };
+    const plain = { ...process.env, NODE_ENV: undefined, NODE_OPTIONS: undefined, BUN_OPTIONS: "" };
+    // Bun by itself takes the plugin's config and any file: what the two rows below tell apart.
+    expect(said("say.ts", plain)).toEqual({ config: true, other: "loaded", flags: [], args: ["two words"] });
+    const env = guardedPluginEnv(plain, { pluginRoot: plugin, files, shared: [] });
+    expect(said("say.ts", env)).toEqual({ config: false, other: "refused", flags: pluginBunFlags(files), args: ["two words"] });
+    expect(said("start.ts", env)).toEqual({ config: false, other: "refused", flags: pluginBunFlags(files), args: ["two words"] });
+  });
+
+  test("a plugin's hook runs its script, held to the plugin's own files", async () => {
+    const { user, home } = person(name);
+    const files = ensurePluginRunFiles(join(home, "run"), { mossHome: home });
+    const plugin = join(home, "plugins", "tarot");
+    mkdirSync(join(plugin, "hooks"), { recursive: true });
+    writeFileSync(join(user, "other.ts"), "");
+    writeFileSync(join(plugin, "hooks", "check.ts"), `const other = await import(${JSON.stringify(join(user, "other.ts"))}).then(() => "loaded", () => "refused");\nconsole.log("the hook ran, another file " + other);\n`);
+    const runner = new HookRunner({ files, shared: [], fence: { userHome: user } });
+    const r = await runner.run({ pluginId: "tarot", command: "bun hooks/check.ts", cwd: plugin }, { event: "e", sessionId: "s", pluginId: "tarot", ts: 0 });
+    expect([r.status, r.stdout.trim(), r.reason]).toEqual(["ok", "the hook ran, another file refused", undefined]);
+  });
+
+  test("the program a browser starts for OpenSky's extension, and the moss command", () => {
+    const { home } = person(name);
+    const script = join(home, "sky folder", "host.mjs"), launcher = join(home, "bin", win ? "moss-browser-host.cmd" : "moss-browser-host"), socket = join(home, "run", "browser.sock");
+    mkdirSync(dirname(script), { recursive: true });
+    mkdirSync(join(home, "bin", "daemon"), { recursive: true });
+    writeFileSync(script, "console.log(JSON.stringify([process.env.OPENSKY_BROWSER_SOCKET, process.argv.slice(2)]));\n");
+    writeFileSync(launcher, launcherText({ bun: process.execPath, script, socket }, process.platform), { mode: 0o755 });
+    const run = (file: string, args: string[]) => Bun.spawnSync(win ? [process.env.ComSpec ?? "cmd.exe", "/d", "/c", file, ...args] : [file, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+    const r = run(launcher, ["chrome-extension://abc/"]);
+    expect([r.stdout.toString().trim(), r.stderr.toString()]).toEqual([JSON.stringify([socket, ["chrome-extension://abc/"]]), ""]);
+    if (!win) return; // a symbolic link elsewhere
+    const engine = join(home, "bin", "daemon", "moss-core.exe");
+    writeFileSync(engine, readFileSync(process.execPath));
+    expect(placeLink(home, engine, "windows")).toBe(true);
+    expect(run(linkPath(home, "windows"), ["--version"]).stdout.toString().trim()).toBe(Bun.version);
+  });
+});
+
+/** A connection to the engine: requests by id. */
+async function rpc(path: string) {
+  const decoder = new LineDecoder();
+  const pending = new Map<number, (m: Record<string, unknown>) => void>();
+  let next = 1;
+  const socket = await Bun.connect({ unix: path, socket: {
+    data(_s, chunk) {
+      for (const l of decoder.push(chunk)) {
+        const m = JSON.parse(l) as Record<string, unknown>;
+        if (typeof m["id"] === "number") { pending.get(m["id"])?.(m); pending.delete(m["id"]); }
+      }
+    },
+    drain() { writer.onDrain(); },
+  } });
+  const writer = new ConnWriter(socket as unknown as WritableSocket);
+  return {
+    request(method: string, params?: unknown): Promise<Record<string, unknown>> {
+      const id = next++;
+      writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));
+      return new Promise((r) => pending.set(id, r));
+    },
+    close() { socket.end(); },
+  };
+}
+
+test.each(NAMES)("an engine whose home is %s's: a plugin starts in it and answers", async (name) => {
+  const { user, home } = person(name);
+  const folder = join(home, "plugins", "tarot");
+  mkdirSync(join(folder, "host"), { recursive: true });
+  writeFileSync(join(folder, "moss.json"), JSON.stringify({ manifest: 1, id: "tarot", name: "Tarot", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` }, host: { entry: "host/index.js" }, capabilities: [] }));
+  writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(join(folder, "host", "index.js"), "export const ui = { draw: async (args) => `the ${args.card}` };\n");
+  const net = new MemoryNetwork();
+  daemon = await startDaemon({
+    home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
+    links: {
+      wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null,
+      mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: win ? "windows" : process.platform === "linux" ? "linux" : "macos" },
+    },
+    parts: {
+      userHome: user,
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
+      agents: false,
+    },
+  });
+  await daemon.mossParts.ready;
+  const app = await rpc(daemon.socketPath);
+  expect((await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: ["app.quit"] }))["error"]).toBeUndefined();
+  const pluginNow = async () => ((await app.request("plugin.get", { id: "tarot" }))["result"] as { plugin: { state: string } } | undefined)?.plugin;
+  const until = async (what: () => boolean | Promise<boolean>) => { const t0 = Date.now(); while (!(await what()) && Date.now() - t0 < 60_000) await Bun.sleep(20); };
+  await until(async () => (await pluginNow()) !== undefined);
+  const switched = (await app.request("plugin.setEnabled", { id: "tarot", enabled: true }))["result"] as { card: string };
+  const broker = daemon.mossParts.broker()!;
+  await until(() => broker.cards().some((c) => c.id === switched.card));
+  const card = broker.cards().find((c) => c.id === switched.card)!;
+  expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
+  await until(async () => ["running", "error", "crashed", "failed"].includes((await pluginNow())?.state ?? ""));
+  expect(await pluginNow()).toMatchObject({ state: "running" });
+  const drawn = await app.request("plugin.layer.api", { pluginId: "tarot", call: "host.call", args: ["draw", { card: "sun" }] });
+  expect([drawn["error"], (drawn["result"] as { result?: unknown } | undefined)?.result]).toEqual([undefined, "the sun"]);
+  expect(existsSync(join(home, "run", "plugin-host", "plugin-run"))).toBe(true);
+  app.close();
+});
