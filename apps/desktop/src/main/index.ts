@@ -438,6 +438,7 @@ const installs = new InstallGate({
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   began: (version) => attempts.began(version),
+  withdrawn: () => attempts.withdrawn(),
   notBegun: (version) => attempts.notBegun(version),
   // The app's side is down and no install came: start again (the pair comes back with it), or end a Quit with an error.
   recover: (relaunch, why) => {

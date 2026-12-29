@@ -95,6 +95,8 @@ const KEPT: string[] = [
   "release: the engine has no login item; registered it so the new engine starts under supervise (ok)",
   "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
   "updater: no engine runs, so nothing can be cut off",
+  "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the try can't be noted; nothing is installed until it can",
   "updater: 0.126.0 takes the place of 0.125.0",
   "updater: 0.125.0 is installed",
   "updater: 0.125.0 can't be taken: this copy runs from a disk image",
