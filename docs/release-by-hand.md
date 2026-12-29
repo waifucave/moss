@@ -74,45 +74,56 @@ for format by the `package-manifests` workflow, but only a real release shows th
 The desktop apps have to be public first: alone, a phone app shows only its demo. Then three ways out, each on its own: TestFlight for iPhone and iPad, a signed APK on the website for Android, Google Play later. What the shops ask for in words and
 pictures is written before (names, descriptions, the reviewer's steps, privacy answers); the owner reads it, changes it and pastes it.
 
+### Check the candidate
+
+Work from the repository root in a clean checkout of the approved commit. Record the output of `git rev-parse HEAD` and `cat VERSION`. Use that same commit for GitHub Actions, the local signing scripts and the website. Both phones read the version from this file. Both derive build numbers from the clock in whole minutes. Leave at least a minute between candidates and unset any test override of `MOSS_BUILT_AT`.
+
+Before handing out a build, install each app on its own on an unpaired device. With the network off, tap **Try a demo**. In MOSS, ask Poppy “What is on my list today?” and then “Write to the hotel and ask for a late checkout”. Try both answers to the card by sending the request twice. Turn off **Train fares** in Plugins and check that the morning routine stops. Library starts empty. In MOSS Code, send “Add a dark mode”, open **Make the start page faster** from the side panel, then ask “Run the tests” and “Delete the old build folder”. Check the card, Files, Changes and Options. The screen and voice pages explain how to pair. **Leave the demo** returns to the first screen. Reopen it and check that the changes are gone.
+
 ### Before the first build
 
-1. Send Apple the short request about the demo (the text is written), and wait for the answer. If it is no, prepare a test computer with made-up content instead.
+1. Ask Apple whether the built-in demo and pairing film are enough for review. The demo has no live screen, voice connection or real file access. Follow [App Review guideline 2.1](https://developer.apple.com/app-store/review/guidelines/#app-completeness) and prepare a test environment with invented data if Apple needs access to those features.
 2. Record the film of the real pairing after the list of scenes, on a test computer. It goes with the review notes, and Google asks for one of the foreground service.
 
 ### iPhone and iPad: TestFlight
 
-At hand: an Apple Developer account, a Mac with Xcode 27 signed in to it, Rust, and a clean checkout of the approved commit on `main`.
+Use a Mac with Xcode 27 selected, the Apple Developer account signed in to Xcode, Python 3, Rust via rustup and a clean checkout of the approved commit on `main`. Confirm that `phones.appleTeamId` in `services/site/site.json` matches the signing team. The project generator and Rust targets are fetched by the scripts. Allow space for both archives. Run `apps/ios/Scripts/release.sh --unsigned` to check the archives without signing.
 
 1. appstoreconnect.apple.com → **Business**: accept an agreement that waits, and see that the EU trader statement is given.
 2. developer.apple.com → **Identifiers**: register `com.waifucave.moss.ios` and `com.waifucave.moss.code.ios` each with Associated Domains on.
 3. App Store Connect → **Apps** → **+** → **New app**, twice: iOS, the shop text's name, primary language English (U.S.), the identifier from step 2, SKU `moss-ios` and `moss-code-ios`.
 4. In both apps, **App Privacy**: the policy's address `https://moss.waifucave.com/privacy/`, and the answers written for it. The site has to be deployed with that page first.
-5. In a terminal at the repository's root: `apps/ios/Scripts/release.sh --check`. It archives both apps signed and looks at them. No app is sent, but Xcode signs in to Apple for it and may make certificates, identifiers and profiles in your team's account. (`--unsigned` asks Apple nothing.)
-6. The same without `--check`. It says what it will send and waits for a yes.
-7. App Store Connect → each app → **TestFlight**, once the build is there (minutes to an hour): answer the encryption question. MOSS uses standard encryption beside the system's own. Until Apple has given a code for the papers, the question comes with every build; the code then goes into `project.yml` as `ITSEncryptionExportComplianceCode`.
-8. For France, Apple asks for the French encryption declaration as well. Leave France out until it is there.
-9. **Test Information**: what to test, a contact, and the reviewer's steps. If Apple has approved the demo, say so there.
-10. **Internal testing**: add yourself, install both on your own iPhone, pair, send a message.
-11. **External testing** → a new group → add the build → **Submit for review**. A person at Apple looks at it, usually within days.
-12. After the yes: turn on the group's **Public link**, put both links into `services/site/site.json` (`phones.apple`), and set `phones.state` with the site's next deploy.
-
-Every upload needs a build number of its own: `release.sh` takes it from the clock. A test build ends after 90 days.
+5. Run `apps/ios/Scripts/release.sh --check`. Xcode signs in and may create certificates, identifiers and profiles. Check the two signed archives and exported IPAs under the new `dist/ios-release-*` directory. This step sends no build to App Store Connect.
+6. Check that `git status --porcelain` is empty. Run `apps/ios/Scripts/release.sh` in a terminal. It makes fresh archives. Verify the commit, version and team before typing `yes`. The two uploads happen in sequence. Check which arrived if the second fails.
+7. For each processed build in App Store Connect → TestFlight, answer the export compliance questions. MOSS includes encryption outside the operating system. Follow [Apple’s documentation process](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation/) for the intended territories, including France where applicable.
+8. Under **Test Information**, supply the beta description, feedback email, review contact, demo instructions and the film. State what needs a paired environment. Include Apple’s approval if granted. See [Test information](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-test-information/).
+9. Create an **Internal Testing** group first. Add yourself and the build. Install both apps, pair and send a message.
+10. Create an **External Testing** group, add the build, enter what to test and submit for beta review. After approval, enable the group’s **Public Link**. Check the link on another device. Repeat for the other app. See [Invite external testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
+11. Record the public links in `services/site/site.json` under `phones.apple.moss` and `phones.apple.code`. Keep `phones.state` at `unreleased` until the Android files below are available. The website always shows both APK buttons when the phone section is released.
 
 ### Android: the APK on the website
 
-At hand: the Android command-line tools (`apksigner`, `zipalign`, `keytool`), a password manager, a second safe place.
+Use a JDK with `keytool`, recent Android SDK Build Tools with `apksigner` and `zipalign` on PATH or under `ANDROID_HOME/build-tools`, a password manager and a second safe place. Keep the signing key and downloaded files outside the checkout.
 
 1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950`. It asks for a password and a name; the name is public in every copy of the app.
 2. Put the keystore and its password in two safe places before anything is signed. Without it no installed copy can ever be updated.
-3. GitHub → the repository → Actions → **Android release** → **Run workflow** on `main` with key `none`: it builds and checks both apps, unsigned. Download the artifact: the APKs are in `unsigned`, Google Play's bundles in `bundles`.
-4. In a terminal: `MOSS_ANDROID_KEYSTORE=~/moss-android.keystore MOSS_ANDROID_KEY_ALIAS=moss apps/android/scripts/sign-release.sh <the unsigned folder> <an empty folder>`. It asks for the password, checks that one key signed both, and prints the checksums and the certificate's SHA-256.
-5. Put that certificate's SHA-256 into `services/site/site.json` (`phones.androidSha256`), so a pairing link opens in the app.
-6. Install both on an Android phone, pair, send a message. Install the next version over it once before you announce the first.
-7. Add the two `.apk` files and `SHA256SUMS-android.txt` to the GitHub release of the same version, then set `phones.state` to `released` and deploy the site.
+3. In GitHub Actions choose **Android release** → **Run workflow** on `main` with `key` set to `none`. Confirm the run’s commit matches your checkout. Download `moss-android-unsigned` from that run and unpack it to a new directory. Its `unsigned/` holds `moss-unsigned.apk` and `moss-code-unsigned.apk`. Keep the two unsigned `.aab` files in `bundles/` for Google Play.
+4. From the repository root, set `input` to the unpacked directory and `out` to a new empty directory. Run the following in a terminal. The script asks for the password, aligns and verifies both APKs, checks that their certificates match and prints the certificate fingerprint.
 
-The workflow can sign too, on `main` alone, with the secrets `MOSS_ANDROID_KEYSTORE_BASE64`, `MOSS_ANDROID_KEYSTORE_PASSWORD` and `MOSS_ANDROID_KEY_ALIAS`. Then GitHub holds the key. Signing by hand keeps it with you.
+   ```sh
+   input="$HOME/Downloads/moss-android-unsigned"
+   out="$HOME/Downloads/moss-android-$(cat VERSION)"
+   MOSS_ANDROID_KEYSTORE="$HOME/moss-android.keystore" MOSS_ANDROID_KEY_ALIAS=moss \
+     apps/android/scripts/sign-release.sh "$input/unsigned" "$out"
+   (cd "$out" && shasum -a 256 -c SHA256SUMS-android.txt)
+   ```
 
-Google has begun to check who makes an app: since 30 September 2026 in four countries and for named shops, worldwide from 2027 and then for copies from a website too. Register the maker and both package names in the Android Developer Console before that.
+5. Put the uppercase, colon-separated certificate fingerprint in the array `phones.androidSha256` in `services/site/site.json`. This is the signing certificate’s fingerprint. Each APK has its own file checksum.
+6. Install both signed files on Android 8 or later. Pair, send a message and confirm a later build with the same key installs over the first and keeps the pairing.
+7. Attach the three files from `out` to the GitHub release tagged `v<version>`. For example, with `VERSION` equal to `0.124.0`, the release is `v0.124.0` and the files are `MOSS-0.124.0-android.apk`, `MOSS-Code-0.124.0-android.apk` and `SHA256SUMS-android.txt`. Verify downloads against the checksums before enabling the site. Keep the same names at each release, substituting that release’s version.
+8. Confirm the site has `contact.name`, `contact.email` and `contact.since` from the owner. Set `phones.state` to `released` in the approved site change. Run `(cd services/site && ../../scripts/pinned-bun run check)` before deploying. After deployment verify `/#phones`, `/privacy/`, `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`. Check each app’s link and both APK downloads. A blank Apple link displays “Not out yet”.
+
+Check [Android developer verification](https://developer.android.com/developer-verification) for the distribution channel and regions. Register both package names with the release certificate where required.
 
 ### Google Play, later
 
