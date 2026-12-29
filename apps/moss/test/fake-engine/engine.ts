@@ -877,6 +877,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "session.detach":
         c.attached.delete(String(params.id));
         return { ok: true };
+      case "plugin.update":
+        return params.list === true ? { updated: [], offered: [{ id: "weather-notes", from: "1.0.0", to: "1.1.0", why: "New version" }] }
+          : { updated: [{ id: params.id, from: "1.0.0", to: "1.1.0" }] };
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).

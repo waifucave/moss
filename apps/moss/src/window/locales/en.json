@@ -17,6 +17,7 @@
     "moss.bots.waitingForTheEngineSBots": "Loading bots.",
     "moss.bots.loadingYourBots": "Loading your bots…",
     "moss.bots.makeABotWithToStart": "Make a bot with + to start.",
+    "moss.bots.pluginUpdateFailed": "Could not check or update the plugin.",
     "moss.bots.screen": "Screen",
     "moss.bots.closeTheScreen": "Close the screen",
     "moss.bots.close": "Close",

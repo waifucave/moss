@@ -1485,8 +1485,11 @@ function wireBridge(): void {
   handle("moss:settings-call", (w, a) => {
     const method = str(a.method, 64);
     const kind = method !== undefined && Object.hasOwn(SETTINGS_CALLS, method) ? SETTINGS_CALLS[method] : undefined;
-    if (method === undefined || kind === undefined || (kind === "press" && !personPressed(w))) return { ok: false as const };
-    return engine.settingsCall(method, settingsParams(method, a.params));
+    if (method === undefined || kind === undefined) return { ok: false as const };
+    const params = settingsParams(method, a.params);
+    const listing = method === "plugin.update" && params.list === true;
+    if (kind === "press" && !listing && !personPressed(w)) return { ok: false as const };
+    return engine.settingsCall(method, params);
   });
   // How agents reach other environments: the person's own pick in Settings, through the one settings list.
   handle("moss:set-attach-mode", (w, a) => {

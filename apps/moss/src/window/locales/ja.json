@@ -17,6 +17,7 @@
     "moss.bots.waitingForTheEngineSBots": "ボットを読み込んでいます。",
     "moss.bots.loadingYourBots": "ボットを読み込み中…",
     "moss.bots.makeABotWithToStart": "＋でボットを作成して始めましょう。",
+    "moss.bots.pluginUpdateFailed": "プラグインの確認または更新ができませんでした。",
     "moss.bots.screen": "画面",
     "moss.bots.closeTheScreen": "画面を閉じる",
     "moss.bots.close": "閉じる",
