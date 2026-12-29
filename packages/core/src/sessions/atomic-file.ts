@@ -84,16 +84,30 @@ function overwrite(fd: number, bytes: Buffer): void {
   syncFile(fd);
 }
 
-/** Whether `now` is what writing `after` over `before` leaves when it stops part way: the new text up to some point, the old from there on. */
+/** The smallest piece a drive writes whole. */
+const BLOCK = 512;
+
+/** Whether `now` is what writing `after` over `before` can leave: the new text up to some point and the old from there on (the program
+ *  stopped), or some blocks of each, in any order (the power went). The file is as long as the old or the new text, or, where the new
+ *  one is longer, anything between. */
 function partWritten(now: Buffer, before: Buffer, after: Buffer): boolean {
+  const n = now.length;
+  if (after.length >= before.length ? n < before.length || n > after.length : n !== before.length && n !== after.length) return false;
+  // What the write leaves before a longer old text is cut off.
+  const written = after.length < before.length ? Buffer.concat([after, before.subarray(after.length)]) : after;
   let k = 0;
-  while (k < now.length && k < after.length && now[k] === after[k]) k++;
-  return now.subarray(k).equals(before.subarray(k));
+  while (k < n && k < written.length && now[k] === written[k]) k++;
+  if (now.subarray(k).equals(before.subarray(k))) return true;
+  for (let at = 0; at < n; at += BLOCK) {
+    const block = now.subarray(at, at + BLOCK);
+    if (!block.equals(before.subarray(at, at + block.length)) && !block.equals(written.subarray(at, at + block.length))) return false;
+  }
+  return true;
 }
 
 /** Writes the noted text into the file, where the file holds what the note says was there or what writing over that leaves part way.
- *  One that holds anything else was changed since (by the person, by another program): it stays as it is, and the log says so.
- *  False: the file isn't there to look at (its disk or synced folder not mounted yet), so the note is kept for later. */
+ *  One that holds anything else was changed or removed since (by the person, by another program): it stays so, and the log says so.
+ *  False: the file's folder isn't there (its disk or synced folder not mounted yet), so the note is kept for later. */
 function finishFrom(note: string): boolean {
   let kept: Note;
   try {
@@ -107,8 +121,10 @@ function finishFrom(note: string): boolean {
   try {
     now = readFileSync(kept.target);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw err;
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    if (!existsSync(dirname(kept.target))) return false;
+    console.error(`${kept.target} was removed after a save of it was cut, so it is not made again`);
+    return true;
   }
   if (now.equals(after)) return true;
   if (!partWritten(now, before, after)) {
@@ -191,7 +207,8 @@ function writeOver(target: string, data: Buffer, notes: string): void {
  *
  *  - Permissions: an existing file keeps its own; a new one gets `mode` (before the umask). At no moment is the text in a file more
  *    accounts can read than that.
- *  - A cut save (a stop, a power cut) leaves the old text, or is finished with the new one at the next start or save.
+ *  - A cut save (a stop, a power cut) leaves the old text, or is finished with the new one at the next start or save, unless the file
+ *    was changed or removed since.
  *  - Links: the file a link leads to is the one saved, and the link stays; a link to a folder that isn't there is refused.
  *  - A file the person made read-only is refused. A full disk leaves the old text.
  *  - Temporary files and notes of this save are removed; those a cut save left, at the next start or save.

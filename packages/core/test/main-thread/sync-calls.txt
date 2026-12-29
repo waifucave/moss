@@ -1857,7 +1857,7 @@ secrets/private-file.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 secrets/secret-service-state.ts | existsSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | accessSync | 1 | kept sync: whether settings.json or the trust list was made read-only, once per save
 sessions/atomic-file.ts | closeSync | 7 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | existsSync | 3 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | existsSync | 4 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | fchmodSync | 1 | kept sync: the old file's permissions on its new text before the first byte, once per save
 sessions/atomic-file.ts | ftruncateSync | 1 | kept sync: a file written into itself is cut to its new length, once per save
 sessions/atomic-file.ts | mkdirSync | 3 | NOT YET JUDGED (LS)

@@ -2,7 +2,7 @@
 // accounts can read than the one it was in, with nothing left behind by a save that was cut, and a save that landed is not called failed.
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { saveAnswerInProject } from "../src/agent/saved-answers";
@@ -295,7 +295,7 @@ test("a note is judged by what it says, whatever its age and whoever has its pro
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
-test("a note whose file isn't there yet is kept, and the save finished once it is", () => {
+test("a note whose file's folder isn't there yet is kept, and the save finished once it is", () => {
   const at = home(), p = project();
   powerCut(() => addLocalDir(p.at, "/more", at));
   // The disk the project is on is not mounted yet.
@@ -339,4 +339,29 @@ test("a synced setting applied after a cut save finishes it first, so nothing of
   settingsSource({ settingsPath: path }).apply("titles.enabled", false, "Laptop");
   const after = JSON.parse(readFileSync(path, "utf8"));
   expect([after.onlyInTheCutSave, after.titles.enabled, notes(at)]).toEqual(["x".repeat(120), false, []]);
+});
+
+test("a file removed since a cut save is not made again, nor written over when one like it is made later", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  rmSync(p.path);
+  bootstrapMossDir(at);
+  expect([existsSync(p.path), notes(at)]).toEqual([false, []]);
+  writeFileSync(p.path, p.before);
+  bootstrapMossDir(at);
+  expect(readFileSync(p.path, "utf8")).toBe(p.before);
+});
+
+test("a save the power cut with its blocks written out of order is finished, the new end after the old start", () => {
+  const at = home();
+  const path = join(at, "settings.json");
+  const next = { schemaVersion: 3, kept: "n".repeat(3000) };
+  writeFileSync(path, `${JSON.stringify({ schemaVersion: 3, kept: "o".repeat(3000) }, null, 2)}\n`);
+  const before = readFileSync(path);
+  const after = Buffer.from(`${JSON.stringify(next, null, 2)}\n`);
+  powerCut(() => saveJsonFile(path, next, { platform: "linux" }));
+  // What a drive may hold after a power cut: a later block of the write, and not an earlier one.
+  writeFileSync(path, Buffer.concat([before.subarray(0, 1024), after.subarray(1024)]));
+  bootstrapMossDir(at);
+  expect([JSON.parse(readFileSync(path, "utf8")), notes(at)]).toEqual([next, []]);
 });
