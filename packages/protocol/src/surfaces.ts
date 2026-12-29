@@ -150,7 +150,10 @@ export const CardPlacement = z.discriminatedUnion("kind", [
   /** On the island, on the background host: no window of the product is focused. */
   z.object({ kind: z.literal("island") }),
   /** No surface on this computer (no window, no host): the card waits for a device or the CLI. */
-  z.object({ kind: z.literal("elsewhere") }),
+  z.object({ kind: z.literal("elsewhere"),
+    /** For what the person started: the one program that says with a notification that it waits (the background host, without one MOSS, without that MOSS Code).
+     *  None runs, and nobody does. */
+    tells: z.enum(MOSS_PROGRAMS).optional() }),
 ]);
 export type CardPlacement = z.infer<typeof CardPlacement>;
 

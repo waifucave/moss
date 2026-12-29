@@ -52,6 +52,18 @@ export function ownCardsOf(window: string | undefined, cards: readonly { id: str
   return cards.filter(({ card, place }) => isOwnChangeCard(card) && !isPairingCard(card) && window !== undefined && place?.kind === "strip" && place.program === "code" && place.window === window).map((c) => c.id);
 }
 
+/** Whether this program says with a notification that the person's card waits: the one whose window it is in, and with no window open the one the engine
+ *  names (an older engine names none: the background host's then, or this app's without one). */
+export function tellsOwnChange(program: string, place: { kind: string; program?: string; tells?: string } | undefined, hostThere: boolean): boolean {
+  if (place?.kind === "strip" || place?.kind === "conversation") return place.program === program;
+  return place?.kind === "elsewhere" && (place.tells !== undefined ? place.tells === program : program === "host" || !hostThere);
+}
+
+/** The person's own cards placed in one of MOSS Code's windows, in its strip or its conversation: the ones its Settings, open there, may ask. */
+export function ownCardsIn(window: string | undefined, cards: readonly { id: string; card: { kind: string; origin?: string; change?: string } | undefined; place: { kind: string; program?: string; window?: string } | undefined }[]): string[] {
+  return cards.filter(({ card, place }) => isOwnChangeCard(card) && window !== undefined && (place?.kind === "strip" || place?.kind === "conversation") && place.program === "code" && place.window === window).map((c) => c.id);
+}
+
 /** Whether the app draws no page of its own for the person's card: MOSS's own shell draws it over its window. Its whole page (the review, the boxes of a
  *  plugin that brings others) is the app's to draw, when the person presses for it. */
 export function leftToTheWindow(o: { own: boolean; shellDraws: boolean; pressedFor: boolean }): boolean {
@@ -121,6 +133,8 @@ export interface OwnChangeDeps {
   notificationsSupported: () => boolean;
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
+  /** Whether this program is still the one that tells the card (read again once the person's switch is known). */
+  tells?: (card: string) => boolean;
   bringForward: (card: string, app?: string) => void;
   showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
@@ -162,7 +176,7 @@ export class OwnChangeNotifier {
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
       return false;
     }
-    if (this.deps.isFront()) {
+    if (this.deps.isFront() || this.deps.tells?.(card.id) === false) {
       this.notified.delete(card.id);
       return false;
     }

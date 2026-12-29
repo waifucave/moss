@@ -156,6 +156,8 @@ export interface ShellProps {
   waiting?: readonly WaitingSession[];
   /** What the person started and has to confirm, placed in this window (cards' ids). */
   ownCards?: readonly string[];
+  /** Every card of the person's placed in this window: its Settings ask these alone, never one another window has. */
+  placedCards?: readonly string[];
   /** What of a panel floats in a small window now, as the app last said, and whether this system can (`cannot`: why not). */
   floating?: FloatingNow;
   /** What this window had open when it was last closed (`kept-window.ts`); a reload of its document has its own, newer. */
@@ -1591,7 +1593,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       hiddenPanel={keptTerminals.length > 0 ? <PanelHost hidden kind="coding" views={keptTerminals} front={null} row={null} options={null} /> : undefined}
-      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog, ...(props.placedCards !== undefined ? { cardsHere: props.placedCards } : {}) }} /> : undefined}
       dialogAside={dialog === undefined}
       ownCards={dialog === undefined && ownHere.length > 0 ? <Spot name="main" spotKey="settings" props={{ route: "settings", ownCards: ownHere }} /> : undefined}
       onOwnAside={() => setLaidAside((was) => [...was, ...ownHere])}

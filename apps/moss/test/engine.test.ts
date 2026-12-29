@@ -629,6 +629,23 @@ describe("a change the person made themselves (a device added)", () => {
     expect(own).toEqual(["card_plug5"]);
   });
 
+  test("one notification for a card that moves: MOSS behind tells it, minimised the background host does and MOSS's goes; without a host MOSS's stays", async () => {
+    const { engine } = await setup();
+    const told: string[] = [];
+    engine.onOwnChange((id) => told.push(`told ${id}`));
+    engine.onOwnChangeElsewhere((id) => told.push(`gone ${id}`));
+    const at = (place: object) => engine.notification("core.event", { type: "card_placed", card: "card_plug7", place });
+    engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id: "card_plug7", kind: "plugin-ok", change: undefined, fields: {} } });
+    at({ kind: "strip", program: "moss", window: "main" });
+    expect([told.splice(0), engine.tellsOwn("card_plug7")]).toEqual([["told card_plug7"], true]);
+    at({ kind: "elsewhere", tells: "host" });
+    expect([told.splice(0), engine.tellsOwn("card_plug7")]).toEqual([["gone card_plug7"], false]);
+    at({ kind: "elsewhere", tells: "moss" });
+    expect(told.splice(0)).toEqual(["told card_plug7"]);
+    at({ kind: "strip", program: "code", window: "main" });
+    expect(told.splice(0)).toEqual(["gone card_plug7"]);
+  });
+
   test("a coding agent's card names the session it opens, a bot's own card none", async () => {
     const { engine } = await setup();
     for (const [id, kind] of [["card_agent1", "agent-permission"], ["card_tool1", "tool"]] as const) {

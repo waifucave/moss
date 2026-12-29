@@ -739,6 +739,8 @@ export class MossEngine {
 
   /** A placement heard (an event or a snapshot): an `elsewhere` card of MOSS's is said once. */
   private placedAt(id: string, place: CardPlacement): void {
+    // One notification for each card: MOSS's goes when another program tells it.
+    if (this.cards.get(id)?.mine === true && !this.tellsOwn(id)) for (const l of this.ownElsewhereListeners) l(id);
     if (place.kind === "strip" && place.program === "moss") {
       if (this.cards.get(id)?.mine === true && this.sealed.isPending(id)) this.tellOwnChange(id);
       return;
@@ -747,7 +749,7 @@ export class MossEngine {
       // What the person started themselves (a plugin, a setting, a device) waits for a window: MOSS leaves the window as it is and shows a notification (the
       // background host does while there is one); once the person opens MOSS, the router places the card in its strip.
       if (this.cards.get(id)?.mine === true && this.sealed.isPending(id)) {
-        if (!this.hostHere) this.tellOwnChange(id);
+        if (this.tellsOwn(id)) this.tellOwnChange(id);
         return;
       }
     }
@@ -758,6 +760,19 @@ export class MossEngine {
     const botName = c?.bot === undefined ? undefined : this.records.get(c.bot) === undefined ? undefined : textOf(this.records.get(c.bot)!.name);
     for (const l of this.elsewhereListeners) l({ id, ...(c?.bot !== undefined ? { bot: c.bot } : {}), ...(botName !== undefined ? { botName } : {}) });
   }
+
+  /** Whether MOSS says with a notification that the person's card waits: one in its window, and with no window open where the engine names MOSS (an older engine
+   *  names nobody: MOSS then, without a background host). */
+  tellsOwn(id: string): boolean {
+    const place = this.placements.get(id);
+    if (place?.kind === "strip" || place?.kind === "conversation") return place.program === "moss";
+    return place?.kind === "elsewhere" && (place.tells !== undefined ? place.tells === "moss" : !this.hostHere);
+  }
+  onOwnChangeElsewhere(fn: (id: string) => void): () => void {
+    this.ownElsewhereListeners.add(fn);
+    return () => this.ownElsewhereListeners.delete(fn);
+  }
+  private ownElsewhereListeners = new Set<(id: string) => void>();
 
   private tellOwnChange(id: string): void {
     const bot = this.cards.get(id)?.bot, record = bot === undefined ? undefined : this.records.get(bot);

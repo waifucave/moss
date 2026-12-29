@@ -59,6 +59,8 @@ export class CardNotices<N extends { close(): void }> {
   settle(waits: (card: string) => boolean): void {
     for (const card of [...this.#shown.keys()]) if (!waits(card)) this.#close(card);
   }
+  /** Another program tells this card now: its notification here goes. */
+  withdraw(card: string): void { this.#close(card); }
   #close(card: string): void {
     const n = this.#shown.get(card);
     this.#shown.delete(card);

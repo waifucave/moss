@@ -93,6 +93,21 @@ describe("the cards Settings places", () => {
     expect(css).toContain(".cl-settings__card-more > div:not([data-open]) { height: 0; overflow: hidden; visibility: hidden }");
   });
 
+  test("a card placed in another window is asked there, not in the Settings open here; once it is placed here, here", async () => {
+    const approvals = fakeApprovals();
+    const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+    const page = (here: string[]) => <TestLayer runtime={runtime}><SettingsCards here={here} /></TestLayer>;
+    const view = render(page([]));
+    await act(() => settle(10));
+    act(() => approvals.set([card("card-new", { kind: "plugin-ok", issuedAt: Date.now() + 5 }), card("card-add", { subject: "device-add" })]));
+    await act(() => settle(10));
+    const asked = () => [...view.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"));
+    expect(asked()).toEqual([]);
+    view.rerender(page(["card-new", "card-add"]));
+    await act(() => settle(10));
+    expect(asked()).toEqual(["card-new", "card-add"]);
+  });
+
   test("a plugin that brings others is asked on its card's whole page, with its boxes; Review turns any other plugin's card into it, in its place", async () => {
     const approvals = fakeApprovals([card("card-pack", { kind: "plugin-ok", boxes: true }), card("card-one", { kind: "plugin-ok", pluginId: "one" })]);
     const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);

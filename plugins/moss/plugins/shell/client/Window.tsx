@@ -439,7 +439,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, small 
       {(panel || hiddenPanel) && !panelsPlaced && <aside hidden={!panel} className={panel ? "cl-window__panel" : undefined} ref={panelBox}>{full || !panel ? null : resize.handle}{panel || hiddenPanel}</aside>}
       {showDialog && <DialogLayer aside={dialogAside} onClose={onCloseDialog}>{dialog}</DialogLayer>}
       {/* What the person started and has to confirm stands over the window until it is answered, or put behind the bell. */}
-      {ownCards && <DialogLayer aside={false} onClose={onOwnAside} beside=".cl-settings__card, .cl-over-waits">{ownCards}</DialogLayer>}
+      {ownCards && <DialogLayer aside={false} onClose={onOwnAside} beside="[data-moss-card], .cl-over-waits">{ownCards}</DialogLayer>}
       {search && <SearchLayer cards={search.cards} onClose={search.onClose}>{search.content}</SearchLayer>}
     </div>
     </ChromeContext.Provider>

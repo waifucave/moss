@@ -10,7 +10,7 @@ const open = (focused: boolean) => ({ windows: [{ window: "main", focused, visib
 describe("where a change the person made is drawn", () => {
   test("no window open: it waits, never on the island; an agent's card still goes to the island", () => {
     const router = new EngineCardRouter({ clock: new FakeClock() });
-    expect(router.pending({ id: "card_own111", own: true })).toEqual({ kind: "elsewhere" });
+    expect(router.pending({ id: "card_own111", own: true })).toEqual({ kind: "elsewhere", tells: "host" });
     expect(router.pending({ id: "card_ask111", session: "s_1" })).toEqual({ kind: "island" });
   });
 
@@ -20,7 +20,7 @@ describe("where a change the person made is drawn", () => {
     expect(router.pending({ id: "card_own111", own: true })).toEqual({ kind: "strip", program: "code", window: "main" });
     expect(router.pending({ id: "card_ask111", session: "s_1" })).toEqual({ kind: "island" });
     router.report({ connId: 1, program: "code" }, { windows: [] });
-    expect(router.placementOf("card_own111")).toEqual({ kind: "elsewhere" });
+    expect(router.placementOf("card_own111")).toEqual({ kind: "elsewhere", tells: "host" });
     router.report({ connId: 1, program: "code" }, open(true));
     expect(router.placementOf("card_own111")).toEqual({ kind: "strip", program: "code", window: "main" });
   });
@@ -87,6 +87,26 @@ describe("where a change the person made is drawn", () => {
       // The other app's window can't answer it.
       expect(router.mayPress("card_plug", { kind: "window", program: last === "moss" ? "code" : "moss", window: "main" })).toBe(false);
     }
+  });
+
+  test("with no window open one program is named to say that it waits: the background host, without one MOSS while it runs, else MOSS Code; it is named anew as they come and go", () => {
+    const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: false });
+    const minimised = { windows: [{ window: "main", focused: false, visible: false, showing: null }] };
+    const told = () => { const p = router.placementOf("card_plug")!; return p.kind === "elsewhere" ? p.tells : p.kind; };
+    // Only MOSS Code, minimised, and no host: a plugin added in a terminal.
+    router.report({ connId: 2, program: "code" }, minimised);
+    expect(router.pending({ id: "card_plug", own: true })).toEqual({ kind: "elsewhere", tells: "code" });
+    const moves: unknown[] = [];
+    router.watch(({ place }) => moves.push(place.kind === "elsewhere" ? place.tells : place.kind));
+    router.report({ connId: 1, program: "moss" }, minimised);
+    router.report({ connId: 1, program: "moss" }, minimised);
+    router.hostLive(true);
+    router.hostLive(false);
+    router.dropped(1);
+    router.dropped(2);
+    expect([moves, told()]).toEqual([["moss", "host", "moss", "code", undefined], undefined]);
+    // What an agent asks names nobody: its own notification says it.
+    expect(router.pending({ id: "card_ask", session: "s_1" })).toEqual({ kind: "elsewhere" });
   });
 
   test("in the conversation it belongs to when the window shows that, in front or not", () => {

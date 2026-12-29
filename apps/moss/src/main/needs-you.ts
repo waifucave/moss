@@ -66,6 +66,8 @@ export interface OwnChangeDeps {
   notificationsSupported: () => boolean;
   needsYouOn: () => Promise<boolean>;
   isFront: () => boolean;
+  /** Whether this program is still the one that tells the card (read again once the person's switch is known). */
+  tells?: (card: string) => boolean;
   bringForward: (card: string) => void;
   showNotification: (n: OwnChangeNotification, onClick: () => void, card: string) => void;
   log: (line: string) => void;
@@ -84,6 +86,8 @@ export class CardNotices<N extends { close(): void }> {
   settle(waits: (card: string) => boolean): void {
     for (const card of [...this.#shown.keys()]) if (!waits(card)) this.#close(card);
   }
+  /** Another program tells this card now: its notification here goes. */
+  withdraw(card: string): void { this.#close(card); }
   #close(card: string): void {
     const n = this.#shown.get(card);
     this.#shown.delete(card);
@@ -124,7 +128,7 @@ export class OwnChangeNotifier {
       this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
       return false;
     }
-    if (this.deps.isFront()) {
+    if (this.deps.isFront() || this.deps.tells?.(card.id) === false) {
       this.notified.delete(card.id);
       return false;
     }

@@ -51,6 +51,8 @@ export interface SettingsEntryProps {
   onActions?: (actions: WindowAction[]) => void;
   /** With no Settings open the shell asks for these cards alone (their ids), over its window: they look and answer as they do over Settings. */
   ownCards?: readonly string[];
+  /** The person's cards placed in this window (the shell says them): the only ones asked here. */
+  cardsHere?: readonly string[];
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -588,7 +590,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
 
   return (
     <SettingsModal
-      cards={<SettingsCards {...(props.params?.card === undefined ? {} : { asked: props.params.card })} />}
+      cards={<SettingsCards {...(props.params?.card === undefined ? {} : { asked: props.params.card })} {...(props.cardsHere === undefined ? {} : { here: props.cardsHere })} />}
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}

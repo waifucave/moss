@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { appThere, behindDialog, bringWindowForward, leftToTheWindow, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsIn, ownCardsOf, tellsOwnChange, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -324,6 +324,37 @@ describe("the person's own card in the window it is docked in", () => {
     // Not a device's (Settings asks it), nor what a session or a bot asks for itself.
     const here = { kind: "strip", program: "code", window: "main" };
     for (const card of [{ kind: "change", origin: "user", change: "device-add" }, { kind: "tool", origin: "user" }, { ...plugin, wantedByOther: true as const }]) expect(ownCardsOf("main", cards(here, card))).toEqual([]);
+  });
+
+  test("Settings ask only the cards placed in their own window, a device's and a conversation's too", () => {
+    const at = (place: Parameters<typeof ownCardsIn>[1][number]["place"], card = { kind: "plugin-ok", origin: "user" } as { kind: string; origin?: string; change?: string }) => ownCardsIn("main", [{ id: "card_1", card, place }]);
+    for (const kind of ["strip", "conversation"]) expect(at({ kind, program: "code", window: "main" })).toEqual(["card_1"]);
+    expect(at({ kind: "strip", program: "code", window: "main" }, { kind: "change", origin: "user", change: "device-add" })).toEqual(["card_1"]);
+    for (const place of [{ kind: "strip", program: "moss", window: "main" }, { kind: "strip", program: "code", window: "session.1" }, { kind: "elsewhere" }, undefined]) expect(at(place)).toEqual([]);
+    expect(at({ kind: "strip", program: "code", window: "main" }, { kind: "tool", origin: "user" })).toEqual([]);
+  });
+
+  test("one program tells a card: the one whose window has it, with no window open the one the engine names; an older engine names none", () => {
+    const who = (place: Parameters<typeof tellsOwnChange>[1], hostThere: boolean) => ["host", "code"].filter((p) => tellsOwnChange(p, place, hostThere));
+    expect([who({ kind: "strip", program: "code" }, true), who({ kind: "strip", program: "moss" }, false), who({ kind: "elsewhere", tells: "code" }, false), who({ kind: "elsewhere", tells: "moss" }, false), who({ kind: "elsewhere", tells: "host" }, true)])
+      .toEqual([["code"], [], ["code"], [], ["host"]]);
+    expect([who({ kind: "elsewhere" }, true), who(undefined, false), who({ kind: "island" }, true)]).toEqual([["host"], [], []]);
+    expect(tellsOwnChange("code", { kind: "elsewhere" }, false)).toBe(true);
+  });
+
+  test("a card that another program tells by the time the person's switch is read isn't told here; one shown goes when another takes it over", async () => {
+    let mine = false;
+    const shown: string[] = [], closed: string[] = [], notices = new CardNotices<{ close(): void }>();
+    const notifier = new OwnChangeNotifier({
+      headless: false, notificationsSupported: () => true, needsYouOn: async () => true, isFront: () => false, tells: () => mine, bringForward: () => {}, log: () => {},
+      showNotification: (_p, _click, card) => { shown.push(card); notices.show(card, { close: () => void closed.push(card) }); },
+    });
+    expect([await notifier.notify({ id: "card_1" }), shown]).toEqual([false, []]);
+    mine = true;
+    expect([await notifier.notify({ id: "card_1" }), shown]).toEqual([true, ["card_1"]]);
+    notices.withdraw("card_1");
+    notices.withdraw("card_1");
+    expect(closed).toEqual(["card_1"]);
   });
 
   test("its whole page (the review, a plugin's boxes) is there when the person presses for it, and never by itself while MOSS's shell draws the card", () => {

@@ -58,12 +58,13 @@ function OneCard({ c }: { c: CardMeta }) {
   );
 }
 
-/** `asked`: the card whose row behind the bell the person pressed. `only`: these cards, whenever they came (the window's, with no Settings open). */
-export function SettingsCards({ asked, only }: { asked?: string; only?: readonly string[] } = {}) {
+/** `asked`: the card whose row behind the bell the person pressed. `only`: these cards, whenever they came (the window's, with no Settings open). `here`: those placed in
+ *  this window; one placed in another window is asked there, and in one place. */
+export function SettingsCards({ asked, only, here }: { asked?: string; only?: readonly string[]; here?: readonly string[] } = {}) {
   const { cards } = useApprovals();
   // A plugin or a sign-in that waited already when the person opened Settings doesn't cover it, unless they came for it: the window has it at its top, and the bell.
   const [openedAt] = useState(() => Date.now());
-  const mine = only !== undefined ? cards.filter((c) => only.includes(c.id) && personsCard(c)) : cards.filter((c) => (c.id === asked && personsCard(c)) || (isOwnChange(c) && (c.kind === "change" || c.issuedAt >= openedAt)));
+  const mine = only !== undefined ? cards.filter((c) => only.includes(c.id) && personsCard(c)) : cards.filter((c) => here?.includes(c.id) !== false && ((c.id === asked && personsCard(c)) || (isOwnChange(c) && (c.kind === "change" || c.issuedAt >= openedAt))));
   if (mine.length === 0) return null;
   return (
     <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>

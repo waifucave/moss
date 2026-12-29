@@ -32,7 +32,18 @@ const SidebarStub: EntryComponent = ({ props }) => (
 );
 const stub = (label: string): EntryComponent => ({ props }) => <div data-stub={label}>{`${label} ${String((props as { session?: unknown }).session ?? "")}`}</div>;
 
-const COMPONENTS: Record<string, EntryComponent> = { Shell: Shell as EntryComponent, AgentTab: AgentTab as EntryComponent, Sidebar: SidebarStub, Conversation: stub("conversation"), Composer: stub("composer"), Settings: (({ props }) => <div data-stub="main:settings" data-own={JSON.stringify((props as { ownCards?: unknown }).ownCards ?? null)} />) as EntryComponent };
+/** The cards whose Review took a whole press. */
+const reviews: string[] = [];
+/** A press as a hand makes it: down, up, and the click only where the thing is still there. */
+const handPress = (e: Element) => { fireEvent.pointerDown(e); fireEvent.mouseDown(e); fireEvent.pointerUp(e); fireEvent.mouseUp(e); if (e.isConnected) fireEvent.click(e); };
+const COMPONENTS: Record<string, EntryComponent> = { Shell: Shell as EntryComponent, AgentTab: AgentTab as EntryComponent, Sidebar: SidebarStub, Conversation: stub("conversation"), Composer: stub("composer"), Settings: (({ props }) => {
+  const own = (props as { ownCards?: string[] }).ownCards;
+  return (
+    <div data-stub="main:settings" data-own={JSON.stringify(own ?? null)} data-here={JSON.stringify((props as { cardsHere?: string[] }).cardsHere ?? null)}>
+      {own?.map((id) => <div key={id} data-moss-card={id}><div className="cl-settings__card" /><button type="button" className="moss-card-review" onClick={() => reviews.push(id)}>Review</button></div>)}
+    </div>
+  );
+}) as EntryComponent };
 const entry = (pluginId: string, spot: string, component: string, extra: Partial<UiEntry> = {}): UiEntry => ({ pluginId, id: extra.id ?? `${spot}${extra.key ? `:${extra.key}` : ""}`, spot, component, source: "bundled", enabledAt: 0, ...extra });
 const ENTRIES: UiEntry[] = [
   entry("moss/shell", "app.root", "Shell"),
@@ -157,6 +168,10 @@ test("what the person started stands over the window itself, dimmed, with no Set
   const layers = () => [...document.querySelectorAll<HTMLElement>(".cl-window__dialog:not([hidden])")];
   const asked = () => layers().map((l) => l.querySelector("[data-stub='main:settings']")?.getAttribute("data-own"));
   expect(asked()).toEqual([JSON.stringify(["card-plug"])]);
+  // Its Review is the card's own: a press on it reaches it, and the card stays.
+  handPress(layers()[0]!.querySelector(".moss-card-review")!);
+  await act(() => settle(20));
+  expect([reviews, asked()]).toEqual([["card-plug"], [JSON.stringify(["card-plug"])]]);
   await press("go settings");
   expect(asked()).toEqual(["null"]);
   fireEvent.keyDown(layers()[0]!, { key: "Escape" });
@@ -172,6 +187,15 @@ test("what the person started stands over the window itself, dimmed, with no Set
   fireEvent.pointerDown(layers()[0]!);
   await act(() => settle(20));
   expect(layers()).toHaveLength(0);
+});
+
+test("Settings open in a window are told which of the person's cards are placed in that window", async () => {
+  const { rerender } = await mount({ placedCards: ["card-here"] }, OWN);
+  await press("go settings");
+  const here = () => document.querySelector("[data-stub='main:settings']")?.getAttribute("data-here");
+  expect(here()).toBe(JSON.stringify(["card-here"]));
+  await rerender({ placedCards: [] });
+  expect(here()).toBe("[]");
 });
 
 describe("the main window, one place at a time", () => {

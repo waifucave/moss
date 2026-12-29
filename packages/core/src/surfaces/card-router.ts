@@ -35,6 +35,7 @@ interface HeldReport {
 const samePlace = (a: CardPlacement | undefined, b: CardPlacement): boolean => {
   if (a === undefined || a.kind !== b.kind) return false;
   if ((a.kind === "conversation" || a.kind === "strip") && (b.kind === "conversation" || b.kind === "strip")) return a.program === b.program && a.window === b.window;
+  if (a.kind === "elsewhere" && b.kind === "elsewhere") return a.tells === b.tells;
   return true;
 };
 
@@ -110,7 +111,7 @@ export class EngineCardRouter implements CardRouter {
     // on every heartbeat and restart its pointer-entry and settling checks.
     if (card.pairing === true) {
       const open = this.#pairingWindow();
-      return open === undefined ? { kind: "elsewhere" } : { kind: "strip", program: open.program, window: open.w.window };
+      return open === undefined ? this.#waits() : { kind: "strip", program: open.program, window: open.w.window };
     }
     const f = this.#focused() ?? (card.own === true ? this.#openWindow(was) : undefined);
     if (f) {
@@ -118,7 +119,14 @@ export class EngineCardRouter implements CardRouter {
       const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
-    return this.#host && card.own !== true ? { kind: "island" } : { kind: "elsewhere" };
+    return card.own === true ? this.#waits() : this.#host ? { kind: "island" } : { kind: "elsewhere" };
+  }
+
+  /** What the person started, with no window open: it waits, and one program says so (a program reports while it runs, with its windows closed too). */
+  #waits(): CardPlacement {
+    const runs = new Set([...this.#reports.values()].map((r) => r.program));
+    const tells = this.#host ? "host" as const : runs.has("moss") ? "moss" as const : runs.has("code") ? "code" as const : undefined;
+    return { kind: "elsewhere", ...(tells === undefined ? {} : { tells }) };
   }
 
   /** A window that is open and not in front, for a card the person started: the one it is in, else the last one in front, else MOSS's, else MOSS Code's. */

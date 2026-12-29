@@ -1834,6 +1834,7 @@ function wireBridge(): void {
       const s = standing(w.id);
       return s !== undefined && s.visible && !s.minimized && s.focused;
     },
+    tells: (card) => engine.tellsOwn(card),
     bringForward: (card) => { bringWindowForward(() => mainWindow, openWindow); if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { card } satisfies ShowWhat); },
     showNotification: (payload, onClick, card) => {
       if (!engine.cardWaits(card)) return;
@@ -1845,6 +1846,7 @@ function wireBridge(): void {
     log,
     appName: "MOSS",
   });
+  engine.onOwnChangeElsewhere((id) => { ownChange.forget(id); notices.withdraw(id); });
   engine.onOwnChange((id, notice, botName) => {
     void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
   });
