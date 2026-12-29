@@ -19,6 +19,9 @@ $Watched = @($ProgramDataDir, $env:PUBLIC) + @("Temp", "Tasks", "tracing", "Regi
   "SysWOW64\FxsTmp", "SysWOW64\com\dmp", "SysWOW64\Tasks" | ForEach-Object { Join-Path $env:SystemRoot $_ }) +
   @([Environment]::GetFolderPath("Startup"), [Environment]::GetFolderPath("CommonStartup")) | Where-Object { Test-Path -LiteralPath $_ }
 
+# A list's entries, each without its "inherited" mark.
+function Get-Entries([string]$Sddl) { foreach ($e in [regex]::Matches($Sddl, '[(][^)]*[)]')) { $e.Value -replace '^([(][A-Z]*;[A-Z]*?)ID;', '$1;' } }
+function Get-Twice { foreach ($w in $Watched) { $n = @(Get-Entries (Get-Acl -LiteralPath $w).Sddl | Group-Object | Where-Object Count -gt 1).Count; if ($n -gt 0) { "$n entries stand twice, with the same rights: $w" } } }
 function Get-Machine {
   $m = [ordered]@{}
   $m["account"] = @(Get-LocalUser | ForEach-Object Name)
@@ -35,11 +38,12 @@ function Get-Machine {
   $m["hidden account"] = @(if ($null -ne $hidden) { $hidden.GetValueNames() })
   $com = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction
   $m["COM launch restriction"] = @(if ($null -eq $com) { "none" } else { [Convert]::ToBase64String($com) })
-  # (Without the "this list was worked out by inheritance" flag, which Windows sets at any later write and which grants nothing.)
+  # What each list grants and refuses: without the "worked out by inheritance" flags, and an entry that stands twice counted once. (On a list without that
+  # flag, Windows writes the inherited entries out as the folder's own at setup's first deny, beside the inherited ones: the same rights. Get-Twice says where.)
   $m["access list"] = @(foreach ($w in $Watched) {
     $sddl = (Get-Acl -LiteralPath $w).Sddl
-    $flags = [regex]'D:(P?)(?:AR)?(?:AI)?(?=[(])'
-    "$w " + $flags.Replace($sddl, 'D:$1', 1)
+    $head = [regex]::Replace($sddl.Substring(0, $sddl.IndexOf([char]40)), '(?:AR)?(?:AI)?$', '')
+    "$w $head" + (@(Get-Entries $sddl | Select-Object -Unique) -join "")
   })
   return $m
 }
@@ -70,6 +74,7 @@ function Invoke-BotCommand([string]$Word) {
 function Get-HomeFiles { @(Get-ChildItem -LiteralPath $Home1 -Recurse -File -Force | Where-Object { $_.FullName -notmatch "\\\.moss\\(run|logs)\\|\.db-(wal|shm)$|\.lock$|\.tmp$" } | ForEach-Object FullName) }
 
 $before = Get-Machine
+Get-Twice | ForEach-Object { Write-Output "before: $_" }
 Write-Output "before: $(($before.Keys | ForEach-Object { "$_ $(@($before[$_]).Count)" }) -join ', ')"
 
 foreach ($k in $Apps.Keys) {
@@ -122,6 +127,7 @@ Invoke-Uninstaller "code"
 $kept = @("$ProgramDataDir\MOSS", "$env:LOCALAPPDATA\MOSS", "$env:LOCALAPPDATA\@waifucavemoss-desktop-updater", "$env:LOCALAPPDATA\@waifucavemoss-moss-updater")
 function Get-Left { foreach ($d in Compare-Machine $before (Get-Machine)) { if ($kept | Where-Object { $d -eq "folder, not there before: $_" }) { Write-Host "kept, not the sandbox's: $d" } else { $d } } }
 $left = @(Get-Left)
+Get-Twice | ForEach-Object { Write-Output "after: $_" }
 foreach ($m in $pool) {
   $st = & $srtKept status --sublayer-guid $m.sublayer | ConvertFrom-Json
   if ($st.wfp.filters -gt 0) { $left += "network filter, not there before: $($st.wfp.filters) under $($m.sublayer)" }

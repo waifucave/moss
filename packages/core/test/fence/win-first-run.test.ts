@@ -297,8 +297,8 @@ describe("the elevated step", () => {
     return { install, pf, self: join(install, "moss-core.exe"), dest: join(pf, "MOSS Sandbox", SID) };
   };
   const base = (f: ReturnType<typeof fixture>, over: Partial<Parameters<typeof runFirstRun>[1]> = {}) => {
-    const said: string[] = []; const ran: Array<{ engine: string; force: boolean }> = [];
-    return { said, ran, deps: { elevated: async () => true, selfPath: f.self, programFiles: f.pf, problemOf: (p: string) => (readFileSync(p, "utf8") === "launcher-bytes" ? null : "not the pinned launcher"), runSetup: async (engine: string, force: boolean) => { ran.push({ engine, force }); return 0; }, say: (l: string) => said.push(l), ...over } };
+    const said: string[] = []; const ran: Array<{ engine: string; flags: readonly string[] }> = [];
+    return { said, ran, deps: { elevated: async () => true, selfPath: f.self, programFiles: f.pf, problemOf: (p: string) => (readFileSync(p, "utf8") === "launcher-bytes" ? null : "not the pinned launcher"), runSetup: async (engine: string, flags: readonly string[]) => { ran.push({ engine, flags }); return 0; }, say: (l: string) => said.push(l), ...over } };
   };
 
   test("copies the engine and the launcher to the person's folder and runs that copy's setup", async () => {
@@ -306,18 +306,34 @@ describe("the elevated step", () => {
     expect(await runFirstRun(["--owner", SID], b.deps)).toBe(0);
     expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe"]);
     expect(readFileSync(join(f.dest, "srt-win.exe"), "utf8")).toBe("launcher-bytes");
-    expect(b.ran).toEqual([{ engine: join(f.dest, "moss-core.exe"), force: false }]);
+    expect(b.ran).toEqual([{ engine: join(f.dest, "moss-core.exe"), flags: [] }]);
   });
   test("the mount's WinFsp installer goes too when it is beside the engine, and its absence is no failure", async () => {
     const f = fixture("b", { "winfsp-2.2.26323.msi": "msi", "notes.txt": "x" }); const b = base(f);
     expect(await runFirstRun(["--owner", SID, "--force"], b.deps)).toBe(0);
     expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe", "winfsp-2.2.26323.msi"]);
-    expect(b.ran[0]!.force).toBe(true);
+    expect(b.ran[0]!.flags).toEqual(["--force"]);
   });
   test("an older winfsp msi beside the engine is not copied", async () => {
     const f = fixture("b2", { "winfsp-2.2.26323.msi": "msi", "winfsp-2.1.1.msi": "old" }); const b = base(f);
     expect(await runFirstRun(["--owner", SID, "--force"], b.deps)).toBe(0);
     expect(readdirSync(f.dest).sort()).toEqual(["moss-core.exe", "srt-win.exe", "winfsp-2.2.26323.msi"]);
+  });
+  test("the launcher's notes are looked for before the launcher is copied in; setup is told only when there were none", async () => {
+    const f = fixture("notes"); const there: boolean[] = [];
+    const look = (has: boolean) => async (): Promise<boolean> => { there.push(existsSync(join(f.dest, "srt-win.exe"))); return has; };
+    const had = base(f, { hasLauncherNotes: look(true) });
+    await runFirstRun(["--owner", SID], had.deps);
+    expect(had.ran[0]!.flags).toEqual([]);
+    rmSync(f.pf, { recursive: true, force: true });
+    const none = base(f, { hasLauncherNotes: look(false) });
+    await runFirstRun(["--owner", SID], none.deps);
+    expect(none.ran[0]!.flags).toEqual(["--no-notes-yet"]);
+    expect(there).toEqual([false, false]);
+    // A launcher that is there already may have made them: nothing is said.
+    const again = base(f, { hasLauncherNotes: look(false) });
+    await runFirstRun(["--owner", SID], again.deps);
+    expect(again.ran[0]!.flags).toEqual([]);
   });
   test("not elevated: exit 2, nothing written", async () => {
     const f = fixture("c"); const b = base(f, { elevated: async () => false });

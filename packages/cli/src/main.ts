@@ -1942,7 +1942,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     setUpAccountProfile,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
-    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, removeLauncherStore, removeEntriesArgs, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
+    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, NO_NOTES_YET, removeLauncherStore, removeEntriesArgs, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
@@ -2101,7 +2101,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         return;
       }
       // What the launcher keeps under names of its own is MOSS's to take away again only where it wasn't there before MOSS's first setup (its notes: before
-      // this person's). Written once, before the launcher first runs.
+      // this person's, which `first-run` looks at before it copies the launcher in, NO_NOTES_YET). Written once, before setup first runs the launcher.
       {
         const { readdir, stat } = await import("node:fs/promises");
         const file = launcherRecordPath(programData);
@@ -2112,7 +2112,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         const made = {
           key: known.key || (first && (await run(["reg", "query", LAUNCHER_KEY])).code !== 0),
           folder: known.folder || (first && await absent(launcherFolder(programData))),
-          stores: known.stores.includes(ownerSid) || existing !== null || !(await absent(launcherStore(realUserProfile))) ? known.stores : [...known.stores, ownerSid],
+          stores: !known.stores.includes(ownerSid) && existing === null && (rest.includes(NO_NOTES_YET) || await absent(launcherStore(realUserProfile))) ? [...known.stores, ownerSid] : known.stores,
         };
         if (was !== JSON.stringify(made)) await writeFile(file, JSON.stringify(made), "utf8").catch((e: Error) => console.error(`sandbox setup: ${file} can't be written (${e.message}); a later removal then leaves the launcher's own key and folders`));
       }
