@@ -659,7 +659,7 @@ export class AcpAgentSession implements AgentSession {
         this.#scripts?.clear();
         this.#turn = undefined;
       }
-      if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited ? "failed" : "idle";
+      if (this.#state === "prompting" || this.#state === "cancelling") this.#state = this.#exited || this.#stopping ? "failed" : "idle";
     }
   }
 
@@ -765,6 +765,9 @@ export class AcpAgentSession implements AgentSession {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([done, new Promise((r) => (timer = setTimeout(r, AGENT_CANCEL_WAIT_MS)))]);
     clearTimeout(timer);
+    // Another maker's agent that doesn't end its turn when told to is ended itself: it would work on after the Stop, and take no other message.
+    // (MOSS's own holds its background work too: only the next message ends it, where it still hangs then.)
+    if (this.#turn === turn && !this.#stopping && this.#inProcess === undefined) await this.stop();
   }
 
   async setConfig(option: "model" | "effort", value: string): Promise<void> {
