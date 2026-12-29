@@ -97,7 +97,13 @@ const wrong = (text: string): CoreToolResult => ({ text, isError: true });
 
 /** A day ("2026-12-20") or a time as ms, by this environment's clock; `end`: a day's last moment. */
 export function momentOf(v: string, end: boolean): number | undefined {
-  const day = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v.trim());
+  const date = /^(\d{4})-(\d{1,2})-(\d{1,2})(?=$|[Tt ])/u.exec(v.trim());
+  if (date !== null) {
+    // Both Date constructors can silently carry an invalid day over to the next month.
+    const month = Number(date[2]), dayOfMonth = Number(date[3]);
+    if (month < 1 || month > 12 || dayOfMonth < 1 || dayOfMonth > new Date(Date.UTC(Number(date[1]), month, 0)).getUTCDate()) return undefined;
+  }
+  const day = date?.[0] === v.trim() ? date : null;
   const at = day === null ? Date.parse(v) : new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + (end ? 1 : 0)).getTime() - (end ? 1 : 0);
   return Number.isFinite(at) ? at : undefined;
 }

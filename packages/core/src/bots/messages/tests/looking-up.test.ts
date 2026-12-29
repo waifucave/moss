@@ -64,6 +64,17 @@ describe("a bot looks up its conversation", () => {
     await t.close();
   });
 
+  test("search refuses dates that would silently roll into another month", async () => {
+    const t = await talk();
+    await turn(t, "When was it?", async () => {
+      for (const date of ["2027-02-29", "2026-04-31T12:00Z", "2026-13-01", "2026-01-00"]) {
+        expect((await t.model.call("SearchConversation", { from: date, to: date })).isError).toBe(true);
+      }
+      expect((await t.model.call("SearchConversation", { from: "2028-02-29", to: "2028-02-29" })).isError).toBe(false);
+    });
+    await t.close();
+  });
+
   test("a long message found after compaction says how much can be read without sending the bot in circles", async () => {
     const t = await talk();
     const text = "旅".repeat(19_999) + "🍵" + "春の旅行";
