@@ -9,7 +9,7 @@ test("every verb the usage names is one moss device takes", () => {
   expect([...new Set(named)].sort()).toEqual([...DEVICE_VERBS].sort());
 });
 
-test.each([["leave"], ["add-back", "Studio"]])("moss device %s reaches the engine", async (...args) => {
+test.each([[["leave"]], [["add-back", "Studio"]]])("moss device %p reaches the engine", async (args) => {
   const r = await runCli(["device", ...args]);
   expect(r.err).toContain("MOSS isn't running on this environment");
   expect(r.err).not.toContain("usage:");
