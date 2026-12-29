@@ -11,6 +11,7 @@ import { TabDebugger } from "./cdp";
 import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor, type AppTabEvent, type Screenshot, type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport } from "./contract";
 import { FrameStore } from "./frames";
 import { guardPage, hardenSession } from "./session";
+import { PageLoads } from "./page-loads";
 import { PRESENTING_RESETS } from "./presenting";
 import { firstIcon, siteIconData } from "./site-icon";
 
@@ -34,6 +35,7 @@ export interface TabEnv {
   report(event: AppTabEvent): void;
   /** Why a page didn't load, where Chromium's own word only says that its proxy (our network filter) couldn't connect. */
   whyFailed(url: string, said: string): string;
+  log?(line: string): void;
   /** A page opened a window: the host decides what becomes of it. */
   windowOpen(tab: BrowserTab, details: { url: string; frameName: string; disposition: string }): ReturnType<Parameters<WebContents["setWindowOpenHandler"]>[0]>;
   /** A page's window was made (cross-site popups stay offscreen tabs). */
@@ -80,6 +82,7 @@ export abstract class BrowserTab {
   private iconRound = 0;
   /** Why the page it was sent to didn't load (`TabView.failed`). */
   private failed: string | undefined;
+  private readonly loads: PageLoads;
 
   /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
    *  the viewport then sends it as touch events itself (`viewport.ts`). */
@@ -89,6 +92,7 @@ export abstract class BrowserTab {
 
   protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv, partition = partitionFor(owner)) {
     this.partition = partition;
+    this.loads = new PageLoads(env.whyFailed, env.log);
     this.debugger = new TabDebugger(contents, (method, params) => env.report({ kind: "cdp", id, method, params }));
   }
 
@@ -106,7 +110,7 @@ export abstract class BrowserTab {
     // A page that didn't load: Chromium shows an error page with nothing on it, so whoever reads the tab needs the reason. (An aborted load, -3, leaves the page that
     // was there: a download, or another navigation that took over.)
     c.on("did-fail-load", (_e, code, description, url, isMainFrame) => {
-      if (!isMainFrame || code === -3) return;
+      if (!isMainFrame || code === -3 || this.loads.repeats(url, description)) return;
       this.failed = this.env.whyFailed(url, description || `error ${code}`).slice(0, 200);
       this.changed();
     });
@@ -189,7 +193,7 @@ export abstract class BrowserTab {
   async navigate(url: string): Promise<void> {
     if (!isBrowserUrlAllowed(url)) throw new Error(`the browser doesn't open ${url}`);
     // Not awaited to the load's end: a slow page shouldn't hold the call (the bot waits for what it needs).
-    this.contents.loadURL(url).catch(() => undefined);
+    void this.loads.go(url, () => (this.closed ? Promise.resolve() : this.contents.loadURL(url)));
     this.changed();
   }
 

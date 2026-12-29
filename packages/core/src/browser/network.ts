@@ -542,6 +542,7 @@ export class NetworkFilter {
         client.on("close", () => upstream.destroy());
         client.setTimeout(0);
         upstream.setTimeout(0);
+        this.failures.delete(failureKey(host, port)); // it is reached again: an older failure is no reason any more
         reply(client, REPLY.ok);
         if (rest.length > 0) upstream.write(rest);
         upstream.pipe(client);

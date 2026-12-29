@@ -2,6 +2,7 @@
 // mirror of lane B's contract matches the core's. The Electron side runs in CI only (`browser.test.ts`).
 import { describe, expect, test } from "bun:test";
 import * as appContract from "../src/main/browser/contract";
+import { PageLoads } from "../src/main/browser/page-loads";
 import { choosePopup, siteOf } from "../src/main/browser/popups";
 import { parseGdbusBool, parseMacVoiceOver, parseWindowsTasklist, ScreenReaderSwitch, type ScreenReaderProbe } from "../src/main/browser/screen-reader";
 import * as coreContract from "../../../packages/core/src/browser/contract";
@@ -32,6 +33,51 @@ describe("the contract mirrors", () => {
     for (const owner of [{ kind: "user" }, { kind: "bot", bot: "alpha" }, { kind: "bot", bot: "pack/luna" }, { kind: "session", session: "sess_1" }, { kind: "session", session: "a:b.c-d" }, { kind: "plugin", plugin: "acme/tool" }] as const) {
       expect(appContract.partitionFor(owner)).toBe(corePartitionFor(owner));
     }
+  });
+});
+
+describe("a page the network filter never answered", () => {
+  const failing = (codes: (string | undefined)[], why = (_url: string, said: string) => said) => {
+    const log: string[] = [], shown: string[] = [];
+    let asked = 0;
+    const loads = new PageLoads(why, (l) => log.push(l));
+    const load = async (url: string) => {
+      const code = codes[asked++];
+      if (code === undefined) return;
+      // As Electron does it: the tab hears of the failure first, then the call fails.
+      if (!loads.repeats(url, code)) shown.push(code);
+      throw Object.assign(new Error(code), { code, url });
+    };
+    return { log, shown, asked: () => asked, go: (url = "http://shop.test/cart") => loads.go(url, () => load(new URL(url).href)) };
+  };
+  test("is loaded once more, and the tab shows no failure", async () => {
+    for (const code of ["ERR_PROXY_CONNECTION_FAILED", "ERR_SOCKS_CONNECTION_FAILED"]) {
+      const t = failing([code]);
+      await t.go();
+      expect([t.asked(), t.shown, t.log]).toEqual([2, [], [`browser: a page didn't reach the network filter (${code}) and was loaded once more`]]);
+    }
+  });
+  test("a second failure is the tab's", async () => {
+    const t = failing(["ERR_PROXY_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED"]);
+    await t.go();
+    expect([t.asked(), t.shown]).toEqual([2, ["ERR_PROXY_CONNECTION_FAILED"]]);
+  });
+  test("one the filter did answer isn't asked for again, nor one that failed further on", async () => {
+    const refused = failing(["ERR_SOCKS_CONNECTION_FAILED"], () => "ERR_CONNECTION_REFUSED");
+    await refused.go();
+    const broken = failing(["ERR_CONNECTION_RESET"]);
+    await broken.go();
+    expect([refused.asked(), refused.shown, broken.asked(), broken.shown]).toEqual([1, ["ERR_SOCKS_CONNECTION_FAILED"], 1, ["ERR_CONNECTION_RESET"]]);
+  });
+  test("the page asked for after it takes its place", async () => {
+    const asked: string[] = [];
+    let fail!: () => void;
+    const loads = new PageLoads((_url, said) => said);
+    const first = loads.go("http://a.test/", () => { asked.push("a"); return new Promise((_r, no) => { fail = () => no(Object.assign(new Error("x"), { code: "ERR_PROXY_CONNECTION_FAILED", url: "http://a.test/" })); }); });
+    await loads.go("http://b.test/", async () => { asked.push("b"); });
+    fail();
+    await first;
+    expect(asked).toEqual(["a", "b"]);
   });
 });
 
