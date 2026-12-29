@@ -127,7 +127,7 @@ private fun FinishedTitle(words: FinishedWords, modifier: Modifier) {
     }
     if (before != null && words.named && !largeText()) Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         NameText(before, MossType.line, c.secondary, Modifier.weight(1f, fill = false).alignByBaseline())
-        Text(end, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+        FadingText(end, style = MossType.line, color = c.secondary, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
     } else Text(if (before == null) end else buildAnnotatedString { append("$before "); append(end) }, style = MossType.line, color = c.secondary, modifier = modifier)
 }
 

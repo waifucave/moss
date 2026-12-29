@@ -907,8 +907,10 @@ for AP in light dark; do
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
   title_pictures "$SIM" phone "$AP"
   code_table_pictures "$SIM" phone "$AP"
+  shoot $AP moss $MOSS names-home-largest -screen home -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  shoot $AP code $CODE names-sessions-largest -screen sessions -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
   shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
   shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1

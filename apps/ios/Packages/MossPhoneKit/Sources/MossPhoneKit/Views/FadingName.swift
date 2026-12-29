@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A name on one line that is drawn whole and, when it does not fit, fades out at its trailing end (as the Mac's does) instead
 /// of ending in "…". Only an overflowing name is faded: a name that fits is drawn as it was. At the accessibility text sizes a
-/// name keeps its wrap (`wrapLines` lines) and is not faded. VoiceOver still reads the whole name (the text is not cut, only clipped).
+/// name wraps and fades on its last visible line. VoiceOver still reads the whole name (the text is not cut, only clipped).
 struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Use nil for a scrolling page where the row can grow with the text.
@@ -16,8 +16,10 @@ struct FadingName: ViewModifier {
     static let fadeWidth: CGFloat = 28
 
     func body(content: Content) -> some View {
-        if typeSize.isAccessibilitySize && !alwaysFade {
-            content.lineLimit(wrapLines)
+        if typeSize.isAccessibilitySize && !alwaysFade, let wrapLines {
+            content.modifier(FadingLines(lines: wrapLines))
+        } else if typeSize.isAccessibilitySize && !alwaysFade {
+            content.lineLimit(nil)
         } else {
             FadeFit(keepsEnd: keepsEnd) {
                 content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
@@ -57,30 +59,28 @@ struct FadeFit: Layout {
     }
 }
 
-/// Only the conversation header grows. Measure at most two lines, then draw from the
-/// full layout so the system never inserts a truncation mark into the visible text.
-struct ConversationTitle: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var size
+/// Keep the same line budget at every text size. Measure the limited text,
+/// but draw the full layout so SwiftUI never inserts a truncation mark.
+struct FadingLines: ViewModifier {
     @Environment(\.layoutDirection) private var direction
+    let lines: Int
+    var reservesSpace = false
 
     func body(content: Content) -> some View {
-        if size.isAccessibilitySize {
-            content.lineLimit(2).fixedSize(horizontal: false, vertical: true).hidden()
-                .overlay(alignment: .topLeading) {
-                    content.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-                        .textRenderer(TitleLines(rtl: direction == .rightToLeft))
-                }
-                .clipped()
-        } else {
-            content.fadesWhenLong(alwaysFade: true)
-        }
+        content.lineLimit(lines, reservesSpace: reservesSpace).fixedSize(horizontal: false, vertical: true).hidden()
+            .overlay(alignment: .topLeading) {
+                content.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .textRenderer(TitleLines(lines: lines, rtl: direction == .rightToLeft))
+            }
+            .clipped()
     }
 
     private struct TitleLines: TextRenderer {
+        let lines: Int
         let rtl: Bool
         func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-            for (index, line) in layout.prefix(2).enumerated() {
-                guard index == 1, layout.count > 2 else { context.draw(line); continue }
+            for (index, line) in layout.prefix(lines).enumerated() {
+                guard index == lines - 1, layout.count > lines else { context.draw(line); continue }
                 // A wrapped line may stop well before the trailing edge of the column.
                 let rect = line.typographicBounds.rect
                 let width = min(FadingName.fadeWidth, rect.width / 2)
@@ -95,6 +95,10 @@ struct ConversationTitle: ViewModifier {
             }
         }
     }
+}
+
+struct ConversationTitle: ViewModifier {
+    func body(content: Content) -> some View { content.fadesWhenLong(wrapLines: 2) }
 }
 
 /// An icon and a name that fades, for a row of a list. The name alone is measured: a whole `Label` asked there for the size it wants

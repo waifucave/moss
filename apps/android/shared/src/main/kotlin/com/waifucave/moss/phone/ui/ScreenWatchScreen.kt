@@ -193,7 +193,7 @@ internal fun ScreenHeader(title: String, onDone: () -> Unit, leave: String? = nu
         Box(Modifier.align(Alignment.Center).padding(horizontal = if (leave == null) 56.dp else 112.dp).semantics { heading() }) { NameText(title, MossType.title, c.text) }
         Box(Modifier.align(Alignment.CenterEnd)) {
             if (leave == null) RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone)
-            else TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-done")) { Text(leave, style = MossType.body, color = c.text, maxLines = 1) }
+            else TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-done")) { FadingText(leave, style = MossType.body, color = c.text, maxLines = 1) }
         }
     }
 }
@@ -374,7 +374,7 @@ private fun LeaveWords(words: String, onDone: () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, min(d.fontScale, 1.15f))) {
         Box(Modifier.width(56.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(c.softButton).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDone).testTag("screen-done").padding(horizontal = 2.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            Text(words, style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center, maxLines = 3)
+            FadingText(words, style = MossType.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.text, textAlign = TextAlign.Center, maxLines = 3)
         }
     }
 }
@@ -738,7 +738,7 @@ private fun ScreenKeyRow(model: ScreenWatchModel) {
             onClick = { model.press(k) }, contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = k.accessibilityName },
         ) {
-            if (symbol == null) Text(k.label, color = c.text, maxLines = 1)
+            if (symbol == null) NameText(k.label, androidx.compose.material3.LocalTextStyle.current, c.text)
             else Icon(symbol.vector, null, modifier = Modifier.size(18.dp), tint = c.text)
         }
     }
@@ -752,7 +752,7 @@ private fun ScreenKeyRow(model: ScreenWatchModel) {
                 colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = c.text, checkedContainerColor = c.inverse, checkedContentColor = c.onInverse),
                 border = ButtonDefaults.outlinedButtonBorder(),
                 modifier = Modifier.width(56.dp).height(48.dp).testTag("screen-key-${m.modifier.name}").semantics { contentDescription = m.name },
-            ) { Text(m.label, maxLines = 1) }
+            ) { NameText(m.label, androidx.compose.material3.LocalTextStyle.current, androidx.compose.material3.LocalContentColor.current) }
             ScreenKeys.Soft.entries.drop(2).forEach { key(it) }
         }
     }

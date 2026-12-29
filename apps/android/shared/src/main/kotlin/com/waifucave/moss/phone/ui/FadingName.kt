@@ -66,28 +66,7 @@ fun NameText(text: String, style: TextStyle, color: Color, modifier: Modifier = 
  * before the edge of the column, so put the fade over the last visible word, on its line alone. */
 @Composable
 internal fun ConversationTitle(text: String, style: TextStyle, color: Color, modifier: Modifier) {
-    if (!largeText()) {
-        NameText(text, style, color, modifier)
-        return
-    }
-    var end by remember(text) { mutableStateOf<Pair<Rect, Boolean>?>(null) }
-    Text(text, style = style, color = color, maxLines = 2, overflow = TextOverflow.Clip,
-        onTextLayout = { layout ->
-            end = if (!layout.hasVisualOverflow || layout.lineCount == 0) null else {
-                val last = layout.lineCount - 1
-                val bounds = Rect(layout.getLineLeft(last), layout.getLineTop(last), layout.getLineRight(last), layout.getLineBottom(last))
-                bounds to (layout.getParagraphDirection(layout.getLineStart(last)) == ResolvedTextDirection.Rtl)
-            }
-        },
-        modifier = modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
-            drawContent()
-            val (line, rtl) = end ?: return@drawWithContent
-            val w = minOf(NameFade.WIDTH.toPx(), line.width / 2)
-            if (w <= 0f) return@drawWithContent
-            val x = if (rtl) line.left else line.right - w
-            val colors = if (rtl) listOf(Color.Transparent, Color.Black) else listOf(Color.Black, Color.Transparent)
-            drawRect(Brush.horizontalGradient(colors, x, x + w), Offset(x, line.top), Size(w, line.height), blendMode = BlendMode.DstIn)
-        })
+    FadingText(text, style, color, modifier, maxLines = if (largeText()) 2 else 1)
 }
 
 /**
@@ -104,18 +83,26 @@ fun FadingText(
     softWrap: Boolean = maxLines > 1,
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
 ) {
-    var overflows by remember(text, maxLines) { mutableStateOf(false) }
-    Text(
-        text = text,
-        style = style,
-        color = color,
-        maxLines = maxLines,
-        softWrap = softWrap,
-        textAlign = textAlign,
-        overflow = TextOverflow.Clip,
-        onTextLayout = { overflows = it.hasVisualOverflow },
-        modifier = modifier.fadeEnd(overflows),
-    )
+    var end by remember(text, maxLines, softWrap) { mutableStateOf<Pair<Rect, Boolean>?>(null) }
+    Text(text, style = style, color = color, maxLines = maxLines, softWrap = softWrap, textAlign = textAlign, overflow = TextOverflow.Clip,
+        onTextLayout = { layout ->
+            end = if (!layout.hasVisualOverflow || layout.lineCount == 0) null else {
+                val last = layout.lineCount - 1
+                val bounds = Rect(layout.getLineLeft(last), layout.getLineTop(last), layout.getLineRight(last), layout.getLineBottom(last))
+                bounds to (layout.getParagraphDirection(layout.getLineStart(last)) == ResolvedTextDirection.Rtl)
+            }
+        },
+        modifier = if (end == null) modifier else modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+            drawContent()
+            val (line, rtl) = end ?: return@drawWithContent
+            val left = line.left.coerceIn(0f, size.width)
+            val right = line.right.coerceIn(0f, size.width)
+            val w = minOf(NameFade.WIDTH.toPx(), (right - left) / 2)
+            if (w <= 0f) return@drawWithContent
+            val x = if (rtl) left else right - w
+            val colors = if (rtl) listOf(Color.Transparent, Color.Black) else listOf(Color.Black, Color.Transparent)
+            drawRect(Brush.horizontalGradient(colors, x, x + w), Offset(x, line.top), Size(w, line.height), blendMode = BlendMode.DstIn)
+        })
 }
 
 /**

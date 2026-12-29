@@ -147,8 +147,8 @@ final class ComposerNamesTests: XCTestCase {
         XCTAssertEqual(different, 0, "a name that fits is not masked")
     }
 
-    func testAtTheAccessibilitySizesANameWrapsAndIsNotFaded() async throws {
+    func testAtTheAccessibilitySizesTheFirstLinesStayAtFullStrength() async throws {
         let wrapped = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 3).environment(\.dynamicTypeSize, .accessibility3), width: 180, height: 400)
-        XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "letters reach the right edge at full strength: it wraps, it does not fade")
+        XCTAssertGreaterThan(strongest(wrapped, columns: 150..<180), 0.8, "only the last visible line fades when the name wraps")
     }
 }
