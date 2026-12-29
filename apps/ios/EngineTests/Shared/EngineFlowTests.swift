@@ -418,6 +418,7 @@ class EngineFlowTests: XCTestCase {
 
         // The code's link, as the phone's own Camera opens it: the phone asks nothing and shows the environment's words. Not
         // confirmed there nothing is paired, and stopped on the phone it is over on both sides.
+        let phonesBefore = try await harness.run("phones") as? [String]
         let linked = try await harness.run("begin") as! [String: Any]
         let model = PairingModel(client: client, app: app)
         await model.opened("https://moss.waifucave.com/pair/\(app == .moss ? "moss" : "code")#\(linked["qr"] as! String)")
@@ -434,7 +435,7 @@ class EngineFlowTests: XCTestCase {
         let late = try await harness.run("confirm", ["pairingId": linked["pairingId"] as! String, "words": shown.words]) as? [String: Any]
         XCTAssertNotNil(late?["refused"], "a yes after it is refused")
         let phones = try await harness.run("phones") as? [String]
-        XCTAssertEqual(phones, [], "the environment has no phone")
+        XCTAssertEqual(phones, phonesBefore, "the environment has no new phone")
         let hosts = await client.hosts()
         XCTAssertEqual(hosts.count, 0)
 
