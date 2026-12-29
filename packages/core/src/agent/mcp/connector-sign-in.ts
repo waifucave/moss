@@ -289,7 +289,7 @@ export class ConnectorSignIns {
   loginEnded(url: string, how: "done" | "unfinished" | { failed: string }): void {
     for (const k of this.#at(url)) {
       k.loginId = undefined;
-      const why = how === "done" ? undefined : typeof how === "object" && how.failed === "authorization_denied" ? "The sign-in was refused on its page." : "The sign-in wasn't finished.";
+      const why = how === "done" ? undefined : typeof how === "object" && how.failed.startsWith("authorization_denied") ? "The sign-in was refused on its page." : "The sign-in wasn't finished.";
       k.failed = typeof how === "object" ? why : undefined;
       if (how === "done") k.waits = undefined;
       this.#o.ended?.(k.pluginId, k.server, why);

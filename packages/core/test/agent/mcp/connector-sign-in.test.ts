@@ -159,6 +159,13 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
     call: (tool = "whoami") => mcpNow.call({ server: mcpNow.servers("bot").find((s) => s.plugin === ID)?.server ?? "notes-tools-notes", tool, input: {}, as: BOT, session: "b_alpha" } as never),
     /** The person's browser: the sign-in page says yes. */
     browser,
+    /** The person's browser, where they say no on the page. */
+    refuses: async (url: string) => {
+      const back = new URL(there((await fetch(here(url), { redirect: "manual" })).headers.get("location")!));
+      back.searchParams.delete("code");
+      back.searchParams.set("error", "access_denied");
+      await fetch(back, { redirect: "manual" });
+    },
     card: () => broker.cards()[0],
     signedIn: async () => browser((await signIns.signIn(ID, "notes")).authorizeUrl),
     /** Every token and code of the run stays out of what was logged and told. */
@@ -190,6 +197,16 @@ describe("a connector that asks for a sign-in", () => {
     expect(w.mcp.signInsNeeded("bot")).toEqual([]);
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
     expect(await w.quiet()).toBe(true);
+  }, 60_000);
+
+  test("a no on the sign-in's own page is said as a no, and the next press signs in", async () => {
+    const w = await world();
+    const { authorizeUrl } = await w.auth.signIn(w.id, 0);
+    await w.refuses(authorizeUrl!);
+    await until("the refusal", async () => ((await w.auth.list(w.id))[0]?.state === "failed" ? true : undefined));
+    expect((await w.auth.list(w.id))[0]!.reason).toBe("The sign-in was refused on its page.");
+    await w.signedIn();
+    await until("its tools", () => w.tools());
   }, 60_000);
 
   test("a token that ended is renewed by itself, once; a sign-in that ended is said as such, and signing in again brings it back", async () => {
