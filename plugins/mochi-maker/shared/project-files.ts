@@ -1,10 +1,12 @@
 // Which files make a Mochi Maker project, and which paths a folder write may take. These are Mochi Maker's own rules
 // (its desktop build's project folder writer), so a folder this plugin saves is exactly the folder that build saves.
 
-/** Files of the project layout (core's project folder), by their path in the folder. */
-export const PROJECT_FILE = /^(mochi-project\.json|[a-z]+\.json|(meshes|deformers|expressions|motions)\/[^/]+\.json|assets\/sha256-[0-9a-f]{64}\.[a-z0-9]+)$/;
-
+export const JOURNAL = ".mochi-save.json";
+export const LOCK = ".mochi-save.lock";
+export const PROJECT_FILE = /^(mochi-project|parameters|parts|layers|glues|physics|motionsync|sounds)\.json$|^(meshes|deformers|expressions|motions)\/[^/\\:\0]+\.json$|^assets\/sha256-[0-9a-f]{64}\.(png|wav)$/;
 export const isProjectFile = (path: string): boolean => PROJECT_FILE.test(path) && !path.includes("..");
+export const isOwnFile = isProjectFile;
+export const isSaveFile = (rel: string) => rel === JOURNAL || rel === LOCK || /^\.mochi-[^/]+\.tmp$|^\.mochi-save-[^/]+\.ignored$/.test(rel);
 
 /** A path inside a folder: relative, with `/`, and no `..` or empty step. */
 export function isRelativeInside(path: string): boolean {

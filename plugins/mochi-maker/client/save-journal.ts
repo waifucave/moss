@@ -5,7 +5,8 @@
 
 import { sha256Hex } from "../../office/shared/save-guard";
 
-export const JOURNAL = ".mochi-save.json";
+import { JOURNAL, isOwnFile } from "../shared/project-files";
+export { isOwnFile, JOURNAL } from "../shared/project-files";
 export const MANIFEST = "mochi-project.json";
 const MiB = 2 ** 20;
 /** The most a changed file may be, and the most a journal may be to go to the host half in one message. */
@@ -14,10 +15,6 @@ const FILE_MAX = 64 * MiB, JOURNAL_MAX = 64 * MiB;
 const CHANGES_MAX = 100_010;
 
 export interface Change { path: string; oldHash: string | null; newHash: string | null; text: string | null }
-
-/** The project's own JSON files and assets, exactly as Mochi Maker names them: one other name makes a whole journal invalid. */
-const OWN = /^(mochi-project|parameters|parts|layers|glues|physics|motionsync|sounds)\.json$|^(meshes|deformers|expressions|motions)\/[^/\\:\0]+\.json$|^assets\/sha256-[0-9a-f]{64}\.(png|wav)$/;
-export const isOwnFile = (path: string): boolean => OWN.test(path) && !path.includes("..");
 
 /** A file's hash, in a page that has no `crypto.subtle` too (one that isn't served over HTTPS). */
 export const hashOf = (bytes: Uint8Array): Promise<string> => sha256Hex(bytes);
@@ -60,23 +57,22 @@ export async function finished(files: readonly (readonly [string, Uint8Array])[]
   return { files: [...out], removed: changes.filter((c) => c.text === null).map((c) => c.path) };
 }
 
-/** The journal of a save: `now` gives what a file holds (null: there is none). Undefined where the save goes without one: it is too large
- *  for one. */
-export async function journalOf(files: readonly (readonly [string, Uint8Array])[], removed: readonly string[], now: (path: string) => Promise<Uint8Array | null>): Promise<{ changes: Change[]; bytes: Uint8Array } | undefined> {
+/** Every change must have a recovery record before the first replacement. */
+export async function journalOf(files: readonly (readonly [string, Uint8Array])[], removed: readonly string[], hashes: Map<string, string>): Promise<{ changes: Change[]; bytes: Uint8Array }> {
   const changes: Change[] = [];
-  const held = async (path: string): Promise<string | null> => { const b = await now(path); return b === null ? null : hashOf(b); };
-  let size = 0;
+  const unchanged = new Map(hashes);
+  unchanged.delete(JOURNAL);
   for (const [path, bytes] of files) {
-    size += bytes.length;
-    if (!isOwnFile(path) || bytes.length > FILE_MAX || size > JOURNAL_MAX) return undefined;
-    const oldHash = await held(path), newHash = await hashOf(bytes);
+    if (!isOwnFile(path) || bytes.length > FILE_MAX) throw new Error("The project file is too large or has an invalid name.");
+    const oldHash = hashes.get(path) ?? null, newHash = await hashOf(bytes);
     if (oldHash !== newHash) changes.push({ path, oldHash, newHash, text: textOf(bytes) });
   }
   for (const path of removed) {
-    const oldHash = await held(path);
-    if (!isOwnFile(path)) return undefined;
-    if (oldHash !== null) changes.push({ path, oldHash, newHash: null, text: null });
+    const oldHash = hashes.get(path);
+    if (oldHash) changes.push({ path, oldHash, newHash: null, text: null });
   }
-  const bytes = new TextEncoder().encode(JSON.stringify({ version: 1, files: changes }));
-  return bytes.length > JOURNAL_MAX ? undefined : { changes, bytes };
+  for (const c of changes) unchanged.delete(c.path);
+  const bytes = new TextEncoder().encode(JSON.stringify({ version: 1, files: changes, unchanged: Object.fromEntries(unchanged) }));
+  if (bytes.length > JOURNAL_MAX || changes.length > CHANGES_MAX) throw new Error("The save record is too large. No project file was replaced.");
+  return { changes, bytes };
 }

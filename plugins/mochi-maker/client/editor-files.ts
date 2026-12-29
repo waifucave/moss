@@ -10,7 +10,7 @@ import type { PanelChannel } from "./channel";
 import { finished, hashOf, isOwnFile, JOURNAL, journalOf, MANIFEST } from "./save-journal";
 import { kitText } from "@waifucave/moss-plugin-sdk/ui";
 import { fromBase64, PIECE, type Files } from "../shared/blobs";
-import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
+import { CAPS, isProjectFile, isRelativeInside, KEEP, isSaveFile, type FolderCaps } from "../shared/project-files";
 
 /** The members of the plugin API's `files` this layer uses. */
 export type FilesLike = Pick<FilesApi, "list" | "stat" | "readBytes" | "readText" | "write" | "remove"> & {
@@ -68,6 +68,18 @@ const MiB = 2 ** 20;
 const mib = (n: number): string => `${Math.round((n / MiB) * 10) / 10} MiB`;
 const tooLarge = (what: string, n: string, limit: string): Error => new Error(`${what} is too large: ${n}, more than the ${limit} Mochi Maker accepts.`);
 
+type Members = Map<string, Uint8Array>;
+async function memberHashes(files: Iterable<readonly [string, Uint8Array]>): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  for (const [p, b] of files) if (isOwnFile(p) || p === JOURNAL) hashes.set(p, await hashOf(b));
+  return hashes;
+}
+
+function revision(hashes: Map<string, string>): Promise<string> {
+  const entries = [...hashes].sort(([a], [b]) => a < b ? -1 : a === b ? 0 : 1);
+  return hashOf(new TextEncoder().encode(JSON.stringify(entries)));
+}
+
 export interface MossDesktopOptions {
   files: FilesLike;
   channel: PanelChannel;
@@ -80,6 +92,7 @@ export interface MossDesktopOptions {
 }
 
 export class MossDesktop implements DesktopApi {
+  private readonly opened = new Map<string, string>();
   private readonly tokens = new Map<string, string>();
   private readonly labels = new Map<string, string>();
   /** Per folder: the files its last open read, and the files the last save here wrote. */
@@ -129,23 +142,36 @@ export class MossDesktop implements DesktopApi {
   /** The folder a project is saved in, as the person picks it. One that holds a project already is written over only when they say so. */
   private async askProjectFolder(): Promise<{ token: string; label: string } | null> {
     const picked = await this.askFolder(kitText(WHERE.project), true);
-    if (picked === null || this.seen.has(picked.token)) return picked;
-    const cut = await this.journalAt(picked.token);
-    if (cut === undefined && (await this.o.files.stat(`${picked.token}/${MANIFEST}`)) === null) return picked;
-    const text = kitText("moss.kit.mochi.taken", { name: picked.name });
-    if (this.o.press === undefined) throw new Error(text);
-    if ((await this.o.press({ text, button: kitText("moss.kit.mochi.replace"), careful: true }, async () => true)) !== true) return null;
-    // Its parts go with it: left there, they would be read as this project's the next time it is opened.
-    const there = await this.existing(picked.token);
-    this.seen.set(picked.token, new Set([...there.keys()].filter(isProjectFile)));
-    if (cut !== undefined) this.cut.set(picked.token, { id: await hashOf(cut) });
+    if (picked === null || this.opened.has(picked.token)) return picked;
+    const { token } = picked;
+    const before = await this.observation(token, picked.label);
+    const cut = await this.journalAt(token);
+    const there = await this.current(token);
+    if (cut) there.set(JOURNAL, cut);
+    if (before !== await this.observation(token, picked.label)) throw new Error(kitText("moss.kit.mochi.reopen"));
+    if (cut || there.has(MANIFEST)) {
+      const text = kitText("moss.kit.mochi.taken", { name: picked.name });
+      if (this.o.press === undefined) throw new Error(text);
+      if ((await this.o.press({ text, button: kitText("moss.kit.mochi.replace"), careful: true }, async () => true)) !== true) return null;
+      if (cut) {
+        const whole = await finished([...there], cut);
+        if (!("files" in whole)) throw new Error(kitText("moss.kit.mochi.otherSave"));
+        this.cut.set(token, { id: await hashOf(cut) });
+      }
+      this.wrote.set(token, new Set(there.keys()));
+    }
+    this.opened.set(token, await revision(await memberHashes(there)));
     return picked;
   }
 
   // ---- reading -----------------------------------------------------------------------------------------------------
 
   private async readOne(path: string, size: number): Promise<Uint8Array> {
-    if (size <= WHOLE_READ) return this.o.files.readBytes(path);
+    if (size <= WHOLE_READ) {
+      const bytes = await this.o.files.readBytes(path);
+      if (bytes.length !== size) throw new Error(kitText("moss.kit.mochi.changed", { name: baseName(path) }));
+      return bytes;
+    }
     const out = new Uint8Array(size);
     for (let at = 0; at < size; at += READ_PART) {
       const part = await this.o.files.readBytes(path, { offset: at, length: Math.min(READ_PART, size - at) });
@@ -175,7 +201,7 @@ export class MossDesktop implements DesktopApi {
         const rel = join(dir, baseName(e.path));
         if (e.type === "dir") dirs.push(rel);
         // An interrupted save's record is read by itself, whatever its size (`load`).
-        else if (e.type !== "file" || (caps === CAPS.project && rel === JOURNAL)) continue;
+        else if (e.type !== "file" || (caps === CAPS.project && isSaveFile(rel))) continue;
         else if (caps !== CAPS.project || isProjectFile(rel) || e.size <= OTHER_FILE_MAX) found.push({ rel, size: e.size });
         else left.push(rel);
         if (found.length > caps.maxEntries) throw tooLarge(token, `${found.length.toLocaleString("en-US")} files`, `${caps.maxEntries.toLocaleString("en-US")} files`);
@@ -189,13 +215,38 @@ export class MossDesktop implements DesktopApi {
     if (total > caps.maxTotalBytes) throw tooLarge("The folder, all files together,", mib(total), mib(caps.maxTotalBytes));
     const out: Files = [];
     for (const f of found) out.push([f.rel, await this.readOne(`${token}/${f.rel}`, f.size)]);
-    this.seen.set(token, new Set(found.map((f) => f.rel)));
+
     if (left.length > 0) this.o.onNote?.(kitText(left.length > 5 ? "moss.kit.mochi.leftMany" : "moss.kit.mochi.left", { names: left.slice(0, 5).join(", "), n: left.length - 5, size: mib(OTHER_FILE_MAX) }));
     return out;
   }
 
+  private async observation(token: string, label: string): Promise<string> {
+    const stamp = await this.o.channel.request<string | null>("projectStamp", { token }, { timeoutMs: WRITE_MS });
+    if (stamp === null) throw new Error(kitText("moss.kit.mochi.locked", { name: label }));
+    return stamp;
+  }
+
   private async load(token: string, label: string, name: string, caps: FolderCaps): Promise<{ dir: string; name: string; files: Files }> {
-    const files = await this.readFolder(token, caps), cut = caps === CAPS.project ? await this.journalAt(token) : undefined;
+    if (caps !== CAPS.project) return { dir: label, name, files: await this.readFolder(token, caps) };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const before = await this.observation(token, label);
+      try {
+        const files = await this.readFolder(token, caps), cut = await this.journalAt(token);
+        if (before !== await this.observation(token, label)) continue;
+        const hashes = await memberHashes(files);
+        if (cut) hashes.set(JOURNAL, await hashOf(cut));
+        this.opened.set(token, await revision(hashes));
+        this.seen.set(token, new Set(files.map(([path]) => path)));
+        this.wrote.delete(token);
+        return this.recover(token, label, name, files, cut);
+      } catch (e) {
+        if (before === await this.observation(token, label)) throw e;
+      }
+    }
+    throw new Error(kitText("moss.kit.mochi.reopen"));
+  }
+
+  private async recover(token: string, label: string, name: string, files: Files, cut?: Uint8Array) {
     this.cut.delete(token);
     if (cut === undefined) return { dir: label, name, files };
     // A save here was cut short: it is finished in what the editor gets, and in the folder by the next save.
@@ -214,7 +265,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async openProject(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.askFolder(kitText("moss.kit.mochi.openWhich"));
+    const picked = await this.askFolder(kitText("moss.kit.mochi.openWhich"), true);
     if (picked === null) return null;
     const r = await this.load(picked.token, picked.label, picked.name, CAPS.project);
     this.project = picked.label;
@@ -230,6 +281,7 @@ export class MossDesktop implements DesktopApi {
       this.project = dir;
       return r;
     } catch (err) {
+      if (err instanceof Error && (err.message.includes(".mochi-save.lock") || err.message === kitText("moss.kit.mochi.reopen"))) throw err;
       throw new Error(`${dir} is no longer shared with MOSS: pick it again with File › Open Project. (${err instanceof Error ? err.message : String(err)})`);
     }
   }
@@ -247,25 +299,25 @@ export class MossDesktop implements DesktopApi {
     // The editor runs in a frame of its own, whose arrays are not this page's kind: the files API and the channel take only those.
     const bytes = given instanceof Uint8Array ? given : new Uint8Array(given as ArrayLike<number>);
     if (!whole && bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
-    await this.o.channel.request("writeFile", { path }, { bytes, timeoutMs: WRITE_MS });
+    await this.o.channel.request("writeFile", { path, project: whole }, { bytes, timeoutMs: WRITE_MS });
   }
 
-  /** The project files a folder already holds, by path, with their sizes. */
-  private async existing(token: string): Promise<Map<string, number>> {
-    const out = new Map<string, number>();
-    const dirs: string[] = [""];
-    while (dirs.length > 0) {
+  /** Read every managed member under the writer lock. A listing failure
+   * must not be interpreted as a folder whose members have disappeared. */
+  private async current(token: string): Promise<Members> {
+    const out: Members = new Map();
+    const dirs = [""];
+    let total = 0;
+    while (dirs.length) {
       const dir = dirs.pop()!;
-      let entries: FileStat[];
-      try {
-        entries = await this.o.files.list(dir === "" ? token : `${token}/${dir}`);
-      } catch {
-        continue;
-      }
-      for (const e of entries) {
+      for (const e of await this.o.files.list(dir ? join(token, dir) : token)) {
         const rel = join(dir, baseName(e.path));
-        if (e.type === "dir") dirs.push(rel);
-        else if (e.type === "file") out.set(rel, e.size);
+        if (e.type === "dir" && ["assets", "meshes", "deformers", "expressions", "motions"].includes(rel)) dirs.push(rel);
+        if (e.type !== "file" || !isOwnFile(rel)) continue;
+        total += e.size;
+        if (e.size > CAPS.project.maxEntryBytes || total > CAPS.project.maxTotalBytes || out.size >= CAPS.project.maxEntries)
+          throw new Error(kitText("moss.kit.mochi.reopen"));
+        out.set(rel, await this.readOne(join(token, rel), e.size));
       }
     }
     return out;
@@ -289,53 +341,78 @@ export class MossDesktop implements DesktopApi {
       token = this.tokenOf(dir);
       label = dir;
     }
-    const pending = await this.journalAt(token), known = this.cut.get(token);
-    if (pending !== undefined) {
-      // Only the one this project was opened with, and only where it could be finished: another is somebody's work.
-      if (known?.why !== undefined) throw new Error(known.why);
-      if (known === undefined || known.id !== (await hashOf(pending))) throw new Error(kitText("moss.kit.mochi.otherSave"));
+    if (!files.some(([p]) => p === MANIFEST) || new Set(files.map(([p]) => p)).size !== files.length) throw new Error(kitText("moss.kit.mochi.invalidSave"));
+    const busy = kitText("moss.kit.mochi.locked", { name: label });
+    if (!await this.o.channel.request<boolean>("beginSave", { token }, { timeoutMs: WRITE_MS })) throw new Error(busy);
+    try {
+      await this.publish(token, files);
+    } finally {
+      await this.o.channel.request("endSave", { token }, { timeoutMs: WRITE_MS });
     }
-    const present = await this.existing(token);
-    for (const [p, bytes] of files) {
-      // An asset's name is its content's hash: one the folder already has is the same file.
-      if (p.startsWith("assets/") && present.get(p) !== bytes.length) await this.writeFile(`${token}/${p}`, bytes, true);
-    }
-    const keep = new Set(files.map(([p]) => p));
-    const seen = this.seen.get(token) ?? new Set<string>();
-    const wrote = this.wrote.get(token) ?? new Set<string>();
-    const gone = [...present.keys()].filter((p) => PROJECT_FILE.test(p) && (wrote.has(p) || (p.includes("/") && seen.has(p))) && !keep.has(p));
-    const texts = files.filter(([p]) => !p.startsWith("assets/")).map(([p, b]) => [p, b instanceof Uint8Array ? b : new Uint8Array(b as ArrayLike<number>)] as const);
-    // An asset nobody uses any more, and a file of a name the record can't have, go when the rest is done.
-    const told = (p: string): boolean => !p.startsWith("assets/") && isOwnFile(p);
-    const journal = await journalOf(texts, gone.filter(told), async (p) => (present.has(p) ? this.readOne(`${token}/${p}`, present.get(p)!) : null));
-    if (journal === undefined) {
-      for (const [p, bytes] of texts) await this.writeFile(`${token}/${p}`, bytes, true);
-      for (const p of gone) await this.o.files.remove(`${token}/${p}`);
-    } else if (journal.changes.length > 0) {
-      const at = `${token}/${JOURNAL}`;
-      await this.writeFile(at, journal.bytes, true);
-      // From here on the save is made: whatever stops it, this folder's next save or opening goes on from the record.
-      this.cut.set(token, { id: await hashOf(journal.bytes) });
-      try {
-        for (const c of journal.changes) {
-          if (c.text === null) await this.o.files.remove(`${token}/${c.path}`);
-          else await this.writeFile(`${token}/${c.path}`, new TextEncoder().encode(c.text), true);
-        }
-      } catch (err) {
-        throw new Error(kitText("moss.kit.mochi.unfinished", { why: err instanceof Error ? err.message : String(err) }));
-      }
-      await this.o.files.remove(at);
-    }
-    if (journal !== undefined) for (const p of gone) if (!told(p)) await this.o.files.remove(`${token}/${p}`);
-    // Everything is written: the record of the save that was cut short before is done with too.
-    if (pending !== undefined && (journal === undefined || journal.changes.length === 0)) await this.o.files.remove(`${token}/${JOURNAL}`);
-    this.cut.delete(token);
-    this.wrote.set(token, new Set(keep));
-    this.seen.set(token, new Set(keep));
     this.project = label;
     await this.remember(label, token);
     await this.clearAutosave(key).catch(() => {});
     return { dir: label, name: label };
+  }
+
+  private async publish(token: string, files: Files): Promise<void> {
+    const pending = await this.journalAt(token), known = this.cut.get(token);
+    if (known?.why) throw new Error(known.why);
+    if (pending !== undefined && known?.id !== await hashOf(pending)) throw new Error(kitText("moss.kit.mochi.otherSave"));
+    const disk = await this.current(token);
+    if (pending) disk.set(JOURNAL, pending);
+    const hashes = await memberHashes(disk);
+    if (await revision(hashes) !== this.opened.get(token)) throw new Error(kitText("moss.kit.mochi.reopen"));
+    const keep = new Set(files.map(([p]) => p));
+    const seen = this.seen.get(token) ?? new Set<string>();
+    const wrote = this.wrote.get(token) ?? new Set<string>();
+    const gone = [...disk.keys()].filter((p) => isOwnFile(p) && (wrote.has(p) || (p.includes("/") && seen.has(p))) && !keep.has(p));
+    const texts = files.filter(([p]) => !p.startsWith("assets/")).map(([p, b]) => [p, b instanceof Uint8Array ? b : new Uint8Array(b as ArrayLike<number>)] as const);
+    const journal = await journalOf(texts, gone, hashes);
+    const remove = async (path: string) => {
+      await this.o.channel.request("removeProjectFile", { path: join(token, path) }, { timeoutMs: WRITE_MS });
+      hashes.delete(path);
+    };
+    // Update the expected revision after each successful step. A retry in this
+    // panel may finish its own partial publication, never a later writer's.
+    try {
+      for (const [path, data] of files) {
+        if (!path.startsWith("assets/")) continue;
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayLike<number>);
+        const hash = await hashOf(bytes);
+        if (hashes.has(path)) {
+          if (hashes.get(path) !== hash) throw new Error(kitText("moss.kit.mochi.reopen"));
+          continue;
+        }
+        await this.writeFile(join(token, path), bytes, true);
+        hashes.set(path, hash);
+      }
+      if (journal.changes.length) {
+        const id = await hashOf(journal.bytes);
+        await this.writeFile(join(token, JOURNAL), journal.bytes, true);
+        this.cut.set(token, { id });
+        hashes.set(JOURNAL, id);
+      }
+      if (pending || journal.changes.length) {
+        try {
+          for (const c of journal.changes) {
+            if (c.text === null) await remove(c.path);
+            else {
+              await this.writeFile(join(token, c.path), new TextEncoder().encode(c.text), true);
+              hashes.set(c.path, c.newHash!);
+            }
+          }
+          await remove(JOURNAL);
+        } catch (err) {
+          throw new Error(kitText("moss.kit.mochi.unfinished", { why: err instanceof Error ? err.message : String(err) }));
+        }
+      }
+      this.cut.delete(token);
+      this.wrote.set(token, keep);
+      this.seen.set(token, keep);
+    } finally {
+      this.opened.set(token, await revision(hashes));
+    }
   }
 
   // ---- art, physics, exports ---------------------------------------------------------------------------------------
@@ -442,7 +519,7 @@ export class MossDesktop implements DesktopApi {
       for (const [path, bytes] of files) {
         for (let at = 0; at === 0 || at < bytes.length; at += PIECE) await channel.request("autosavePart", { key, time, path, at }, { bytes: bytes.subarray(at, at + PIECE) });
       }
-      return await channel.request("autosaveEnd", { key, name, dir, ...(token !== undefined ? { token } : {}), time, files: files.map(([path, bytes]) => [path, bytes.length]) });
+      return await channel.request("autosaveEnd", { key, name, dir, ...(token && this.opened.has(token) ? { baseline: this.opened.get(token) } : {}), ...(token !== undefined ? { token } : {}), time, files: files.map(([path, bytes]) => [path, bytes.length]) });
     } catch (err) {
       await channel.request("autosaveDrop", { key, time }).catch(() => {});
       throw err;
@@ -450,9 +527,13 @@ export class MossDesktop implements DesktopApi {
   }
 
   async recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]> {
-    const kept = await this.o.channel.request<{ key: string; name: string; dir: string | null; token?: string; time: number }[]>("autosaveLatest");
+    const kept = await this.o.channel.request<{ key: string; name: string; dir: string | null; token?: string; baseline?: string; time: number }[]>("autosaveLatest");
     // A copy goes back to its own folder; where that isn't known, a Save asks for one.
-    return kept.map(({ token, ...m }) => ({ ...m, dir: m.dir === null || token === undefined ? null : this.labelFor(m.dir, token) }));
+    return kept.map(({ token, baseline, ...m }) => {
+      if (m.dir === null || !token || !baseline) return { ...m, dir: null };
+      if (!this.opened.has(token)) this.opened.set(token, baseline);
+      return { ...m, dir: this.opened.get(token) === baseline ? this.labelFor(m.dir, token) : null };
+    });
   }
 
   async readAutosave(key: string, time: number): Promise<Files> {

@@ -1,12 +1,11 @@
 // Fakes for the plugin API's pieces: a files API over an in-memory tree of grants, a host/panel hub, a `window.mochi`, a scaler.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, mkdirSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import type { FileStat } from "@waifucave/moss-plugin-sdk";
 import { fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { answerRequests } from "../client/answer";
 import { channelAdapter, type CallOf, type ChannelLike, type PanelChannel } from "../client/channel";
-import { serveChannel } from "../host/channel";
 import type { FilesLike } from "../client/editor-files";
 import type { Scaler } from "../client/images";
 import { runPanelTool, type MochiLike, type RunDeps } from "../client/run-tool";
@@ -20,6 +19,8 @@ export const tmp = (): string => mkdtempSync(join(tmpdir(), "mochi-maker-test-")
 // ---- files ----------------------------------------------------------------------------------------------------------
 
 export interface FakeFiles extends FilesLike {
+  diskPath(ref: string): string;
+  readonly writable: Set<string>;
   tree: Map<string, Uint8Array>;
   writes: string[];
   removes: string[];
@@ -30,15 +31,30 @@ export interface FakeFiles extends FilesLike {
 
 /** An in-memory tree keyed by full path (`grant:g1/meshes/a.json`). The next folder pick hands out `picks.folder.shift()`. */
 export function fakeFiles(): FakeFiles {
-  const tree = new Map<string, Uint8Array>();
+  const writable = new Set<string>();
+  const root = tmp();
+  const diskPath = (ref: string) => join(root, ...ref.slice("grant:".length).split("/"));
+  // The host and the page see the same files. In particular removing a member
+  // has to succeed on disk before the fake can forget it.
+  const tree = new class extends Map<string, Uint8Array> {
+    override set(name: string, value: Uint8Array) {
+      const file = diskPath(name);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, value);
+      return super.set(name, value);
+    }
+    override delete(name: string) { rmSync(diskPath(name), { force: true }); return super.delete(name); }
+    override clear() { for (const key of this.keys()) this.delete(key); }
+  }();
   const f: FakeFiles = {
-    tree, writes: [], removes: [], readCalls: [], pickedFolderWriting: [],
+    tree, diskPath, writable, writes: [], removes: [], readCalls: [], pickedFolderWriting: [],
     picks: { folder: [], open: [] },
     async pickFolder(opts) {
       f.pickedFolderWriting.push(opts?.forWriting === true);
       const next = f.picks.folder.shift();
       if (next === undefined) return { cancelled: true };
-      return { grants: [{ token: next.token, name: next.name, kind: "folder", access: "readwrite" }] };
+      if (opts?.forWriting) writable.add(next.token);
+      return { grants: [{ token: next.token, name: next.name, kind: "folder", access: opts?.forWriting ? "readwrite" : "read" }] };
     },
     async pickOpen() {
       const next = f.picks.open.shift();
@@ -78,6 +94,7 @@ export function fakeFiles(): FakeFiles {
       tree.set(path, typeof data === "string" ? new TextEncoder().encode(data) : data);
     },
     async remove(path) {
+      if (path.startsWith("grant:")) throw new Error("this call doesn’t take a picked file");
       f.removes.push(path);
       tree.delete(path);
     },
@@ -174,6 +191,7 @@ export function fakeMochi(): FakeMochi {
 /** What a tool call's `ui.send` becomes: each panel hears it with the session of the call the core bound. */
 export interface Hub {
   /** The session the next tool call is for (the core's record of the call). */
+  files?: FakeFiles;
   callSession: string;
   panels: { peer: string; session: string; channel: PanelChannel; stop(): void }[];
   sent: { event: string; data: unknown }[];
@@ -184,36 +202,52 @@ export interface Hub {
 export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles): Hub {
   const files = o !== undefined && "tree" in o ? o : files2;
   const editorFolder = o !== undefined && "editorFolder" in o ? o.editorFolder : undefined;
-  const hub: Hub = { callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
+  const hub: Hub = { ...(files ? { files } : {}), callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
   const listeners = new Set<(data: unknown, call?: CallOf) => void>();
   (hub as Hub & { listeners: typeof listeners }).listeners = listeners;
   host.stop();
   setEditorFolder(editorFolder);
+  const pieced = fakePiecedWrites(files?.tree);
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
-    ...(files === undefined ? {} : { files: fakePiecedWrites(files.tree) }),
+    ...(files === undefined ? {} : { files: { ...pieced, async writeBegin(path: string) {
+      if (!files.writable.has(path.split("/")[0]!)) throw new Error("that file was picked to open, not to save");
+      return pieced.writeBegin(path);
+    }, async path(ref: string) {
+      const path = files.diskPath(ref);
+      if (!ref.includes("/")) mkdirSync(path, { recursive: true });
+      return path;
+    } } }),
   });
   return hub;
 }
 
 /** The panel's channel to the real host half's `ui` table, over the plugin channel's shape (`serveChannel` answers each request
  *  by name, with the bytes beside it). `limit` is the message size the panel's end allows (a test of the picture fallback). */
-export function channelFor(hub: Hub, limit = Infinity): { channel: PanelChannel; requests: { method: string; size: number; path?: string }[] } {
+export function channelFor(hub: Hub, limit = Infinity): { close(): void; channel: PanelChannel; requests: { method: string; size: number; path?: string }[] } {
   const listeners = (hub as Hub & { listeners: Set<(data: unknown, call?: CallOf) => void> }).listeners;
   const requests: { method: string; size: number; path?: string }[] = [];
   let handler: ((msg: unknown, bytes: Uint8Array | undefined, reply: never) => void | Promise<void>) | undefined;
-  serveChannel(host.ui as Record<string, (a: unknown, bytes?: Uint8Array) => unknown>)({ on: (h) => { handler = h as typeof handler; return () => {}; } });
+  let close: () => void = () => {};
+  host.servePanel({ onClose: (cb) => { close = () => cb("closed"); return () => {}; }, on: (h) => { handler = h as typeof handler; return () => {}; } });
   const like: ChannelLike = {
     request: (msg, bytes) => new Promise((resolve, reject) => {
       const m = msg as { method: string; args?: unknown };
       const path = (m.args as { path?: string } | undefined)?.path;
       requests.push({ method: m.method, size: JSON.stringify(m.args ?? null).length + (bytes?.length ?? 0), ...(path === undefined ? {} : { path }) });
-      const reply = Object.assign(async (r: unknown) => resolve({ msg: r }), { fail: async (t: string) => reject(new Error(t)) });
+      const reply = Object.assign(async (r: unknown) => {
+        if (m.method === "removeProjectFile" && path && hub.files) {
+          if (existsSync(hub.files.diskPath(path))) return reject(new Error("the removed file is still on disk"));
+          hub.files.removes.push(path);
+          hub.files.tree.delete(path);
+        }
+        resolve({ msg: r });
+      }, { fail: async (t: string) => reject(new Error(t)) });
       void handler?.(msg, bytes, reply as never);
     }),
   };
-  return { channel: channelAdapter(like, { on: (_e, listener) => { listeners.add(listener); return () => listeners.delete(listener); } }, limit), requests };
+  return { close, channel: channelAdapter(like, { on: (_e, listener) => { listeners.add(listener); return () => listeners.delete(listener); } }, limit), requests };
 }
 
 /** Opens a panel for `session` on the hub: registered with the host half, answering with the given `window.mochi`. */

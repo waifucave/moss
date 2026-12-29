@@ -5,7 +5,10 @@ import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { hostname } from "node:os";
+import { performance } from "node:perf_hooks";
+import { stop } from "../host/index";
+import { readFileSync, chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
@@ -42,7 +45,7 @@ describe("opening a project", () => {
     expect(Object.fromEntries((opened?.files ?? []).map(([p, b]) => [p, text(b)]))).toEqual({
       "mochi-project.json": '{"v":1}', "meshes/a.json": "old mesh", "notes.txt": "mine", [assetName("a")]: "png-a",
     });
-    expect(files.pickedFolderWriting).toEqual([false]);
+    expect(files.pickedFolderWriting).toEqual([true]);
   });
 
   test("a cancelled pick opens nothing", async () => {
@@ -92,7 +95,7 @@ describe("saving a project", () => {
     expect(text(files.tree.get("grant:g1/notes.txt"))).toBe("mine");
     // An asset the folder already has (its name is its content's hash) is not written again.
     expect(requests.filter((r) => r.method === "writeFile" && r.path?.includes("assets/"))).toEqual([]);
-    expect(files.pickedFolderWriting).toEqual([false]);
+    expect(files.pickedFolderWriting).toEqual([true]);
   });
 
   test("a save into a folder holding package.json leaves it alone; a mesh the project dropped is removed", async () => {
@@ -349,7 +352,7 @@ describe("Mochi Maker's save journal", () => {
       const step = () => { if (left-- <= 0) throw new Error("the power went"); };
       // The files API's own write empties a file first: stopped there, half of it is left.
       files.write = async (path, data, o) => { try { step(); } catch (e) { await write.call(files, path, data.slice(0, 1) as Uint8Array, o); throw e; } return write.call(files, path, data, o); };
-      channel.request = (async (...a: Parameters<typeof request>) => { if (a[0] === "writeFile") step(); return request.apply(channel, a); }) as typeof request;
+      channel.request = (async (...a: Parameters<typeof request>) => { if (a[0] === "writeFile" || a[0] === "removeProjectFile") step(); return request.apply(channel, a); }) as typeof request;
       files.remove = async (...a) => { step(); return remove.apply(files, a); };
       const done = await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k").then(() => true, () => false);
       Object.assign(files, { write, remove });
@@ -540,3 +543,106 @@ describe("the rest of the file layer", () => {
     expect(seen).toEqual([{ dirty: true, name: "Hana", key: "k" }]);
   });
 });
+
+describe("two editors in one picked folder", () => {
+  const lock = "grant:g1/.mochi-save.lock", marker = "grant:g1/.mochi-save.json";
+  const save = () => desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("mine")]], "k");
+
+  test("the host removes picked project members and the record while the page cannot", async () => {
+    await desktop.openProject();
+    await expect(files.remove("grant:g1/meshes/a.json")).rejects.toThrow("picked file");
+    await save();
+    expect(existsSync(files.diskPath("grant:g1/meshes/a.json"))).toBe(false);
+    expect(existsSync(files.diskPath(marker))).toBe(false);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+    expect(requests.filter((r) => r.method === "removeProjectFile").map((r) => r.path)).toContain(marker);
+  });
+
+  test("a finished desktop save, deletion or new member cannot be silently replaced", async () => {
+    await desktop.openProject();
+    for (const [path, value] of [["meshes/a.json", "new mesh"], ["meshes/a.json", null], ["parts.json", "new"]] as const) {
+      const key = "grant:g1/" + path, was = files.tree.get(key);
+      if (value === null) files.tree.delete(key); else files.tree.set(key, bytes(value));
+      await expect(save()).rejects.toThrow("changed since it was opened here");
+      expect(text(files.tree.get(key))).toBe(value ?? "");
+      expect(existsSync(files.diskPath(lock))).toBe(false);
+      if (was) files.tree.set(key, was); else files.tree.delete(key);
+    }
+    await save();
+    await save();
+    files.tree.set("grant:g1/mochi-project.json", bytes("changed again"));
+    await expect(save()).rejects.toThrow("changed since it was opened here");
+  });
+
+  test("a journal finished elsewhere since open is a different revision", async () => {
+    files.tree.set(marker, bytes('{"version":1,"files":[]}'));
+    await desktop.openProject();
+    files.tree.delete(marker);
+    await expect(save()).rejects.toThrow("changed since it was opened here");
+  });
+
+  test("a complete desktop save during open restarts the read and ignores private save files", async () => {
+    files.tree.set("grant:g1/.mochi-staged.tmp", bytes("part"));
+    files.tree.set("grant:g1/.mochi-save-old.ignored", bytes("backup"));
+    const read = files.readBytes;
+    let once = true;
+    files.readBytes = async (path, opts) => {
+      const result = await read(path, opts);
+      if (once && path.endsWith("mochi-project.json")) {
+        once = false;
+        files.tree.set(path, bytes('{"v":2}'));
+        files.tree.set("grant:g1/meshes/a.json", bytes("new mesh"));
+      }
+      return result;
+    };
+    const opened = new Map((await desktop.openProject())!.files);
+    expect(text(opened.get("mochi-project.json"))).toBe('{"v":2}');
+    expect(text(opened.get("meshes/a.json"))).toBe("new mesh");
+    expect([...opened.keys()].some((n) => n.startsWith(".mochi-"))).toBe(false);
+  });
+
+  test("a live or foreign writer is respected and an old local process can be recovered", async () => {
+    await desktop.openProject();
+    const first = channelFor(hub);
+    expect(await first.channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    const path = files.diskPath(lock);
+    const record = JSON.parse(readFileSync(path, "utf8"));
+    expect(record.hostname).toBe(hostname());
+    expect(record.pid).toBe(process.pid);
+    expect(record.started).toBe(performance.timeOrigin);
+    if (process.platform === "linux") expect(record.pidNamespace).toMatch(/^pid:/);
+    await expect(save()).rejects.toThrow(".mochi-save.lock");
+    await expect(desktop.openRecent("Hana")).rejects.toThrow(".mochi-save.lock");
+    first.close();
+    await waitForLockRelease(path);
+    files.tree.set(lock, bytes(JSON.stringify({ ...record, hostname: "elsewhere", started: 1 })));
+    await expect(save()).rejects.toThrow(".mochi-save.lock");
+    files.tree.set(lock, bytes(JSON.stringify({ ...record, started: 1 })));
+    await save();
+    expect(existsSync(path)).toBe(false);
+    expect(await channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    await stop();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  test("a failed final removal reports a committed save and releases the lock for a retry", async () => {
+    await desktop.openProject();
+    const { request } = channel;
+    channel.request = (async (...a: Parameters<typeof request>) => {
+      if (a[0] === "removeProjectFile" && (a[1] as { path: string }).path === marker) throw new Error("busy disk");
+      return request.apply(channel, a);
+    }) as typeof request;
+    await expect(save()).rejects.toThrow("couldn’t be finished");
+    expect(files.tree.has(marker)).toBe(true);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+    channel.request = request;
+    await save();
+    expect(files.tree.has(marker)).toBe(false);
+  });
+});
+
+async function waitForLockRelease(path: string): Promise<void> {
+  const end = Date.now() + 2000;
+  while (existsSync(path) && Date.now() < end) await Bun.sleep(5);
+  expect(existsSync(path)).toBe(false);
+}
