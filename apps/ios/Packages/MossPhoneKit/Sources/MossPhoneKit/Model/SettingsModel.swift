@@ -376,7 +376,8 @@ public final class SettingsModel {
         } catch let refused as SettingsRefused {
             choicesErrors[key] = refused.words
         } catch {
-            choicesErrors[key] = error.localizedDescription
+            // (A lost link's error has no words of its own.)
+            choicesErrors[key] = phoneText("Couldn’t load this list. Check the linked environment.")
         }
     }
 
@@ -521,8 +522,10 @@ public final class SettingsModel {
             drafts[key] = nil
         } catch let refused as SettingsRefused {
             rowErrors[key] = refused.words
+        } catch is SettingsNotOffered {
+            rowErrors[key] = phoneText("Update MOSS on this environment to change this here.")
         } catch {
-            rowErrors[key] = error.localizedDescription
+            rowErrors[key] = phoneText("It wasn't saved. Try again.")
         }
     }
 

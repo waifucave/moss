@@ -259,7 +259,7 @@ public final class RoutineEditModel: Identifiable {
         defer { checking = false; if closed { list.checked(id, why) } }
         do { list.keep(try await list.client.host(.editRoutine(id, bot: list.bot.id, patch))); return !closed }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
-        catch let e as HostSettingsNotOffered { why = e.localizedDescription }
+        catch is HostSettingsNotOffered { why = HostSettingsNotOffered.line }
         catch { why = "That may not have been saved. Close this and look before you try again." }
         return false
     }
