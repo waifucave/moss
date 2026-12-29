@@ -4,13 +4,15 @@
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 /** The most a pasted picture may weigh to be read at all: one too large to send is made smaller in main (attachments.ts). */
 export const PASTE_MAX_BYTES = 64 * 1024 * 1024;
+/** And all of one paste's together: each is copied whole to main before it is made smaller. */
+export const PASTE_ALL_MAX_BYTES = 2 * PASTE_MAX_BYTES;
 export type PastedPicture = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; bytes: Uint8Array };
 export type Dropped = string | PastedPicture;
 export const UNREADABLE = "MOSS couldn't read the attachment. Try pasting it again.";
 
 export async function readDrop(files: readonly File[], pathOf: (file: File) => string): Promise<Dropped[] | { why: string }> {
   const items: Dropped[] = [];
-  let pictures = 0;
+  let pictures = 0, weight = 0;
   for (const file of files) {
     let path = "";
     try { path = pathOf(file); } catch { /* The file may have only bytes. */ }
@@ -20,7 +22,7 @@ export async function readDrop(files: readonly File[], pathOf: (file: File) => s
       return { why: "MOSS couldn't read this paste. Try a PNG, JPEG or WebP picture." };
     }
     if (++pictures > USER_SEND_PICTURES_MAX) return { why: `Paste up to ${USER_SEND_PICTURES_MAX} pictures at a time.` };
-    if (file.size > PASTE_MAX_BYTES) return { why: "This picture is too large to paste. Attach it as a file instead." };
+    if (file.size > PASTE_MAX_BYTES || (weight += file.size) > PASTE_ALL_MAX_BYTES) return { why: "This picture is too large to paste. Attach it as a file instead." };
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!bytes.length) return { why: UNREADABLE };

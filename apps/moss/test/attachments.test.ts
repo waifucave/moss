@@ -29,6 +29,20 @@ describe("the store of picked attachments", () => {
     expect(await readDrop(files, () => "")).toEqual({ why: "Paste up to 8 pictures at a time." });
   });
 
+  test("one paste reads a bounded weight of pictures: each is held whole on the way to main", async () => {
+    let read = 0;
+    const heavy = (n: number): File => {
+      const file = new File([PNG], n + ".png", { type: "image/png" });
+      Object.defineProperty(file, "size", { value: PASTE_MAX_BYTES });
+      file.arrayBuffer = async () => { read++; return new Uint8Array(PNG).buffer; };
+      return file;
+    };
+    expect(await readDrop([heavy(1), heavy(2)], () => "")).toHaveLength(2);
+    read = 0;
+    expect(await readDrop([heavy(1), heavy(2), heavy(3)], () => "")).toMatchObject({ why: expect.stringMatching(/too large/) });
+    expect(read).toBe(2);
+  });
+
   test("a screenshot without a path keeps its bytes in main, beside a file with a path", async () => {
     const a = new PickedAttachments();
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
