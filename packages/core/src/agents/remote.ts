@@ -452,8 +452,8 @@ export class AgentPeers {
       checkActFence(o.fence, p.fence, "agent.setModel", from);
       this.#heard(from);
       this.#own(p.id, from);
-      await this.#manager.setModel(p.id, p.model, p.effort);
-      return { ok: true };
+      const set = await this.#manager.setModel(p.id, p.model, p.effort);
+      return { ok: true, ...set };
     }));
     this.#offs.push(t.handle("agent.setLevel", async (raw, from) => {
       guard(from);
@@ -1655,8 +1655,9 @@ export class RemoteAgentDriver implements SessionDriver {
     }
   }
 
-  async setModel(model: string, effort?: string): Promise<void> {
-    await this.#peers.request(this.device, "agent.setModel", { id: this.#e.id, model, ...(effort === undefined ? {} : { effort }) });
+  async setModel(model: string, effort?: string): Promise<{ noEffort: true } | void> {
+    const reply = await this.#peers.request<{ noEffort?: unknown }>(this.device, "agent.setModel", { id: this.#e.id, model, ...(effort === undefined ? {} : { effort }) });
+    if (reply?.noEffort === true) return { noEffort: true };
   }
 
   /** The approval level the person chose: judged where the agent runs, which says when it applies. */
