@@ -49,6 +49,9 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
 
   const ready = name.trim() !== "" && made === "" && !busy && cloning === "" && (project !== undefined || (root !== undefined && agentOk && pick !== undefined));
+  // Something typed and not kept: the window stays for it through Escape and a press beside it, as Settings does. Its cross and Cancel still close it.
+  const typed = name !== (original?.name ?? "") || goal !== (original?.goal ?? p.goal ?? "") || told !== (original?.instructions ?? "");
+  const leave = () => { if (!busy && (!typed || made !== "")) onClose(); };
   const save = () => {
     if (!ready) return;
     setBusy(true);
@@ -77,9 +80,10 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const id = project?.id ?? "new";
 
   return (
-    <Over onAside={() => { if (!busy) onClose(); }}>
+    <Over onAside={leave}>
       <WindowOver title={project === undefined ? S.newProject : S.editProject} closeLabel={S.close} className="cv-project" onSubmit={save}
         onClose={() => { if (choosing) setChoosing(false); else if (!busy) onClose(); }}
+        onEscape={() => { if (choosing) setChoosing(false); else leave(); }}
         foot={<>
           {project === undefined && <StartPills at={at} busy={busy} hint={projectLeadHint} />}
           <span className="cv-start__push" />

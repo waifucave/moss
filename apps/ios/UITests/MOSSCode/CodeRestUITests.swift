@@ -33,11 +33,14 @@ final class CodeRestUITests: XCTestCase {
         let menu = app.buttons["session-more"].firstMatch
         XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
         menu.tap()
-        // (It may stand further down in the menu: a tap brings it up first.)
-        let line = app.descendants(matching: .any)["session-menu"].firstMatch.buttons[panel].firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 10), panel)
-        Thread.sleep(forTimeInterval: 0.8)
-        line.tap()
+        let rows = app.descendants(matching: .any)["session-menu"].firstMatch
+        // The files stand in the menu itself, the other panels behind its last row.
+        for name in panel == "Files" ? [panel] : ["More", panel] {
+            let line = rows.buttons[name].firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10), name)
+            Thread.sleep(forTimeInterval: 0.8)
+            line.tap()
+        }
     }
     private func newTerminal() {
         let new = app.buttons["New terminal"].firstMatch

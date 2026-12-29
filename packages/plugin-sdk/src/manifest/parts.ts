@@ -64,7 +64,7 @@ export function pluginParts(manifest: unknown, top?: unknown): { inside: PluginP
   if (Array.isArray(c.locales)) {
     c.locales.forEach((e, i) => {
       if (!isObj(e)) return;
-      put(e.app === true, { point: "locales", ref: `locales/${i}`, key: `locales:${String(e.lang)}`, kind: "locales" });
+      put(e.app === true, { point: "locales", ref: `locales/${i}`, key: `locales:${typeof e.lang === "string" ? e.lang : JSON.stringify(e.lang) ?? ""}`, kind: "locales" });
     });
   }
   if (isObj(c.mcpServers)) {

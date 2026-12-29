@@ -51,7 +51,7 @@ export const ICON_FILE_MAX_BYTES = 64 * 1024;
 export const BackendIcon = z.object({
   mediaType: z.enum(["image/png", "image/svg+xml"]),
   /** Base64. */
-  data: z.string().max(Math.ceil(ICON_FILE_MAX_BYTES / 3) * 4),
+  data: utf16(Math.ceil(ICON_FILE_MAX_BYTES / 3) * 4),
   at: Timestamp,
 });
 export type BackendIcon = z.infer<typeof BackendIcon>;

@@ -1654,6 +1654,7 @@
 "No" = "No";
 "No access" = "No access";
 "No answer" = "No answer";
+"No answer came yet: this save may still wait for yours. Your changes are still here." = "No answer came yet: this save may still wait for yours. Your changes are still here.";
 "No answer to copy." = "No answer to copy.";
 "No app can open this file." = "No app can open this file.";
 "No apps yet" = "No apps yet";
@@ -1981,6 +1982,7 @@
 "Orange" = "Orange";
 "Orchid" = "Orchid";
 "Order" = "Order";
+"Organize" = "Organize";
 "Original order" = "Original order";
 "Other" = "Other";
 "Other apps" = "Other apps";
@@ -3010,6 +3012,7 @@
 "This program uses plain text input and output." = "This program uses plain text input and output.";
 "This pushes the branch to GitHub. Uncommitted changes stay in your folder." = "This pushes the branch to GitHub. Uncommitted changes stay in your folder.";
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "This replaces the listed files and removes new ones. The conversation and commits stay.";
+"This save waits for your answer." = "This save waits for your answer.";
 "This screen can't be watched right now." = "This screen can't be watched right now.";
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";

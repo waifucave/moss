@@ -24,6 +24,7 @@
     "moss.sidebar.newProject": "New project",
     "moss.sidebar.refusedSeen": "OK",
     "moss.sidebar.notMoved": "The session wasn't moved.",
+    "moss.sidebar.notDone": "That didn't work.",
     "moss.sidebar.move": "Move",
     "moss.sidebar.menuOf": "What to do with {title}",
     "moss.sidebar.openPr": "Open pull request",

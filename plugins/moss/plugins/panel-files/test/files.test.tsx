@@ -59,6 +59,19 @@ describe("the files panel", () => {
     expect(onSearch).toHaveBeenCalledWith("useState");
   });
 
+  test("Return that only ends a Japanese word's conversion searches nothing; the next Return searches", () => {
+    const onSearch = mock((_q: string) => undefined);
+    render(<FilesPanel root={ROOT} listing={LISTING} onOpen={() => undefined} onSearch={onSearch} />);
+    const filter = screen.getByRole("searchbox", { name: "Filter files" });
+    fireEvent.change(filter, { target: { value: "? せってい" } });
+    fireEvent.keyDown(filter, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(filter, { key: "Enter", keyCode: 229 });
+    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.change(filter, { target: { value: "? 設定" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    expect(onSearch.mock.calls).toEqual([["設定"]]);
+  });
+
   test("visiblePaths leaves the tree whole with no filter", () => {
     expect(visiblePaths(ROOT, LISTING, "")).toBeUndefined();
     expect(visiblePaths(ROOT, LISTING, "?x")).toBeUndefined();

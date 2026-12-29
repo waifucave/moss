@@ -157,7 +157,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       branch-*) test=testBranch ;;
       side-ask-slash-off) ;;
       side-ask-*) test=testSideAsk ;;
-      nest-menu|nest-under|nest-put) test=testNest ;;
+      nest-menu|nest-organize|nest-under|nest-put) test=testNest ;;
+      full-menu|full-menu-organize|full-menu-more) test=testFullMenu ;;
       nest-menu-largest|nest-under-largest) test=testMenuLargest ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
@@ -490,6 +491,9 @@ for AP in light dark; do
   shoot $AP code $CODE list-foot -screen sessions -scenario threeHosts
   shoot $AP code $CODE list-foot-largest -screen sessions -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
+  if [ "$LABEL" = after ] || grep -q 'func testFullMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in nest-organize full-menu full-menu-organize full-menu-more; do shoot $AP code $CODE $n; done
+  fi
   if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE nest-menu
     shoot $AP code $CODE nest-menu-largest

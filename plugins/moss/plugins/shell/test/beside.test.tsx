@@ -224,6 +224,9 @@ describe("a side chat in the panel", () => {
     await click("Which wood");
     await click("Side chat: options");
     const name = screen.getByRole("textbox", { name: "The side chat's name" });
+    // Escape that only cancels a word's conversion leaves the naming as it is.
+    fireEvent.keyDown(name, { key: "Escape", isComposing: true });
+    expect(screen.queryByRole("textbox", { name: "The side chat's name" })).toBe(name);
     await act(async () => { fireEvent.change(name, { target: { value: "The wood" } }); fireEvent.keyDown(name, { key: "Enter" }); await settle(20); });
     expect(w.calls[0]).toEqual(["session.organize", { id: "wood", edit: { title: "The wood" } }]);
   });

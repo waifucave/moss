@@ -117,6 +117,8 @@ export function BrowserChrome({ tab, savedAddress, canOpen, focusAddress, onFocu
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => (tab || canOpen === true) && setDraft({ tab: tab?.id ?? "", text: e.target.value })}
             onKeyDown={(e) => {
+              // A Japanese or Chinese word still being converted keeps Return and Escape for itself.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter") {
                 e.preventDefault();
                 void submit(address);

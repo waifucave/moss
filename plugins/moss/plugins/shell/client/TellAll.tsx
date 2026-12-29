@@ -40,10 +40,12 @@ export function TellAll({ project, name, from, aside, onClose, said }: { project
     }, (e: unknown) => { setBusy(false); setError(e instanceof Error ? e.message : S.projectNotDone); });
   };
   const close = () => { if (busy) return; unsent.delete(project); onClose(); };
+  // Words written and not sent: the window stays for them through Escape and a press beside it. Its cross and Cancel still close it.
+  const leave = () => { if (told !== undefined || text.trim() === "") close(); };
   if (aside) return null;
   return createPortal(
-    <OverGround before={from} onAside={close}>
-      <WindowOver title={S.tellAll} closeLabel={S.closeWindow} onClose={close} className="cl-tell"
+    <OverGround before={from} onAside={leave}>
+      <WindowOver title={S.tellAll} closeLabel={S.closeWindow} onClose={close} onEscape={leave} className="cl-tell"
         foot={<Answers>{told === undefined
           ? <><Answer disabled={busy} onPress={close}>{S.cancel}</Answer><Answer main keyed disabled={busy || text.trim() === ""} onPress={send}>{S.send}</Answer></>
           : <Answer main onPress={onClose}>{S.done}</Answer>}</Answers>}>

@@ -186,6 +186,8 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
   };
 
   const move = (e: KeyboardEvent<HTMLDivElement>, box: HTMLDivElement | null, level: number) => {
+    // While a Japanese or Chinese word is converted in the search field, the arrows pick its spelling and Escape cancels it.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const inner = level > 0;
     const typing = (e.target as HTMLElement).tagName === "INPUT";
     const items = [...(box?.querySelectorAll<HTMLElement>(ITEMS) ?? [])];

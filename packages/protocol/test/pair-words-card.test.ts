@@ -23,4 +23,9 @@ describe("the add card's words", () => {
     expect(`${n.title} ${n.body}`).not.toMatch(/apple|river|lantern|cobalt/);
     expect(pairJoinNotice({ what })).toBeUndefined();
   });
+  test("a long device name is cut between characters, never inside one", () => {
+    const rows = { type: "rows", rows: [{ label: ADD_CARD_ROW_LABELS.name, value: `${"p".repeat(62)}😀 phone`, name: true }, { label: ADD_CARD_ROW_LABELS.kind, value: "phone" }] };
+    const what = { type: "text", text: `${ADD_CARD_WORDS_LEAD}apple river lantern cobalt` };
+    expect(pairJoinNotice({ what, detail: rows })!.title).toBe(`${"p".repeat(62)} wants to join`);
+  });
 });

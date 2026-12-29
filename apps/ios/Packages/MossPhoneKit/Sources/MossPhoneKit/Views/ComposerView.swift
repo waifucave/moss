@@ -619,7 +619,7 @@ struct ComposerView: View {
         }
         .padding(12)
         .glassEffect(.regular, in: .rect(cornerRadius: 48, style: .continuous))
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("attachment-card")
     }
 
     @ViewBuilder
