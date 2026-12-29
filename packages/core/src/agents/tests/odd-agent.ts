@@ -85,6 +85,7 @@ export async function oddWorld(body: string, o: WorldOptions & { odd?: Partial<A
         id: "odd", pluginId: "moss/agent-odd", name: "Odd", quirks, clock: w.clock, wire,
         command: { program: process.execPath, prefixArgs: [file], acpArgs: ["acp"] },
         admissions: { odd: { macos: FAKE_PROTECTED, linux: FAKE_PROTECTED, windows: FAKE_PROTECTED } },
+        ...(rest.held === true ? { opensOn: () => "none" as const } : {}),
         ...backend,
       })];
     },

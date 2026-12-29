@@ -284,8 +284,11 @@ export class AcpAgentSession implements AgentSession {
   #planning = false;
   readonly #modeFloor: ModeFloorFor | undefined;
   readonly #levelModes: LevelModes | undefined;
-  /** The mode it was last asked into and answered for without naming it since. */
+  /** The mode it was last asked into and answered for without naming any since. `#modes.current` stays the last one it named: what
+   *  the level and the floor hold it to. */
   #modeAsked: string | undefined;
+  /** How often it has named its mode. */
+  #modeWords = 0;
   /** The mode it began in, its own default: where it goes back to at a level it lists no mode for. */
   #ownMode: string | undefined;
   #levelWork: Promise<void> = Promise.resolve();
@@ -901,9 +904,14 @@ export class AcpAgentSession implements AgentSession {
     return [this.#config.find((c) => c.id === "mode")?.currentValue, this.#modes?.current].filter((m): m is string => m !== undefined);
   }
 
+  /** Whether the ACP session mode the agent named, with no other switch answered since, is one `ok` accepts. */
+  #saysMode(ok: (mode: string) => boolean): boolean {
+    return this.#modeAsked === undefined && this.#modes?.current !== undefined && ok(this.#modes.current);
+  }
+
   /** Waits for the agent's `current_mode_update` to report a mode `ok` accepts, up to the confirm time. */
   #confirmMode(ok: (mode: string) => boolean): Promise<boolean> {
-    if (this.#modes?.current !== undefined && ok(this.#modes.current)) return Promise.resolve(true);
+    if (this.#saysMode(ok)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const done = (v: boolean) => {
         clearTimeout(timer);
@@ -911,7 +919,7 @@ export class AcpAgentSession implements AgentSession {
         resolve(v);
       };
       const check = () => {
-        if (this.#modes?.current !== undefined && ok(this.#modes.current)) done(true);
+        if (this.#saysMode(ok)) done(true);
       };
       const timer = setTimeout(() => done(false), this.#modeConfirmMs);
       this.#modeWaiters.add(check);
@@ -940,34 +948,36 @@ export class AcpAgentSession implements AgentSession {
     const offered = this.offeredModes();
     const wanted = (m.modes?.[level] ?? []).filter((v) => offered.includes(v));
     const tries = wanted.length > 0 ? wanted : this.#ownMode !== undefined && offered.includes(this.#ownMode) && !modeAbove(m, this.#ownMode, level) ? [this.#ownMode] : [];
-    // What it said it is in, or (it says none since its last switch) the mode it was last asked into.
-    const was = this.#currentModes();
+    const above = () => this.#currentModes().find((v) => modeAbove(m, v, level));
     for (const to of tries) {
       const now = await this.#toMode(to);
-      // One that answers a switch and never names the mode after it (Gemini) is taken at its answer; not where it did say it is in one above this level.
-      if (now === "said" || (now === "answered" && !was.some((v) => modeAbove(m, v, level)))) return;
+      if (now === "said") return;
+      // One that answers a switch and never names the mode after it (Gemini) is taken at its answer; not where the last mode it named is one
+      // above this level: that one stays remembered, and the switch is asked for again.
+      if (now === "answered" && above() === undefined) {
+        this.#modeAsked = to;
+        return;
+      }
     }
-    const stays = [...was, ...this.#currentModes(), ...(this.#modeAsked === undefined ? [] : [this.#modeAsked])].find((v) => modeAbove(m, v, level));
+    const stays = above() ?? (this.#modeAsked !== undefined && modeAbove(m, this.#modeAsked, level) ? this.#modeAsked : undefined);
     if (stays !== undefined) throw new ContractError("refused", `the agent is in its ${stays.slice(0, 64)} mode, which this level doesn't allow, and didn't confirm leaving it, so its session was ended`);
   }
 
-  /** Switches the agent to `to`: `said`, it then names it as the one it is in; `answered`, it took the switch and named none. */
+  /** Switches the agent to `to`: `said`, it then names it as the one it is in; `answered`, it took the switch and has named none since. */
   async #toMode(to: string): Promise<"said" | "answered" | undefined> {
     const option = this.#config.find((c) => c.id === PLAN_MODE.option);
     if (option !== undefined) {
       if (option.currentValue !== to) await this.#setOption(option.id, to).catch((err: unknown) => { if (this.#exited || this.#peer.closed) throw err; });
       return this.#config.find((c) => c.id === option.id)?.currentValue === to ? "said" : undefined;
     }
-    if (this.#modes?.current === to) return "said";
+    if (this.#saysMode((v) => v === to)) return "said";
     if (this.#modeAsked === to) return "answered";
+    const words = this.#modeWords;
     const confirmed = this.#confirmMode((v) => v === to);
     const taken = await this.#call("session/set_mode", { sessionId: this.#agentSessionId, modeId: to }, CONFIG_TIMEOUT_MS).then(() => true, (err: unknown) => { if (this.#exited || this.#peer.closed) throw err; return false; });
     if (!taken) return undefined;
     if (await confirmed) return "said";
-    // It isn't known to be in the mode it named before any more: a later level sets its own, whatever that was.
-    this.#modeAsked = to;
-    if (this.#modes) delete this.#modes.current;
-    return "answered";
+    return this.#modeWords === words ? "answered" : undefined;
   }
 
   /** Holds the floor: a mode it doesn't allow is switched to its fallback (the `mode` config option, whose answer
@@ -1027,7 +1037,7 @@ export class AcpAgentSession implements AgentSession {
         const value = mode?.values.find((v) => this.#modes?.available.includes(v) && allowed(v));
         if (value === undefined) refuse("offers no read-only mode");
         this.#modeBefore = this.#modes!.current;
-        if (this.#modes!.current !== value) {
+        if (!this.#saysMode((m) => m === value)) {
           const confirmed = this.#confirmMode((m) => m === value);
           await this.#call("session/set_mode", { sessionId: this.#agentSessionId, modeId: value }, CONFIG_TIMEOUT_MS);
           if (!(await confirmed)) await unconfirmed();
@@ -1038,7 +1048,7 @@ export class AcpAgentSession implements AgentSession {
     }
     if (this.#modeBefore !== undefined) {
       if (option && option.currentValue !== this.#modeBefore) await this.#setOption(option.id, this.#modeBefore);
-      else if (!option && this.#modes && this.#modes.current !== this.#modeBefore) {
+      else if (!option && this.#modes && !this.#saysMode((m) => m === this.#modeBefore)) {
         // Back to the mode it had: its own `current_mode_update` moves `#modes.current`; unconfirmed, it stays read-only,
         // which costs nothing.
         const back = this.#modeBefore;
@@ -1328,6 +1338,7 @@ export class AcpAgentSession implements AgentSession {
           if (id) {
             this.#modes.current = id;
             this.#modeAsked = undefined;
+            this.#modeWords++;
             for (const w of [...this.#modeWaiters]) w();
             // The agent left its read-only mode on its own: MOSS no longer counts on it.
             if (this.#readOnly && !this.#heldMode?.values.includes(id)) {
