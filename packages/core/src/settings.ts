@@ -2020,8 +2020,11 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error(`settings file not found at ${path} — run \`moss daemon run\` once to initialize`);
     }
+    // Never the parser's own words: they say nothing of which file, nor what to do.
+    if (err instanceof SyntaxError) throw new Error(`settings.json is invalid: it is empty or not complete JSON — fix or delete ${path}`);
     throw err;
   }
+  if (raw === null) throw new Error(`settings.json is invalid: it holds no settings — fix or delete ${path}`);
   // Read door (ruling, item 6 follow-up — see `stripCredentialShapedMcpHeaders`'s own doc above):
   // strip any credential-shaped MCP header from the RAW object BEFORE any schema validation runs,
   // on EVERY branch below (v3 direct, v2/v1 migration alike — the field's shape is unaffected by
@@ -2086,9 +2089,10 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   const migrated = { ...preserved, schemaVersion: 3 as const };
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
-  const result = Settings.parse(migrated);
+  const result = Settings.safeParse(migrated);
+  if (!result.success) throw new Error(`settings.json is invalid: ${renderSettingsIssues(result.error.issues)} — fix or delete ${path}`);
   if (persistMigration) writeSettingsFile(path, migrated);
-  return result;
+  return result.data;
 }
 
 /** Overlay the current engine's fields on the disk document. A missing known field is

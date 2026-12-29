@@ -77,3 +77,16 @@ describe("a change is written whole or not at all", () => {
     } finally { watcher.stop(); }
   });
 });
+
+describe("a settings file that can't be read says so in words a person can act on, and is left as it was", () => {
+  for (const [what, text, why] of [
+    ["empty", "", "it is empty or not complete JSON"], ["half written", '{"schemaVersion":3,"botAg', "it is empty or not complete JSON"], ["null", "null", "it holds no settings"],
+    ["a wrong value", '{"schemaVersion":3,"talks":{"enabled":"yes"}}', "talks.enabled"], ["a wrong value in one from an older version", '{"talks":{"enabled":"yes"}}', "talks.enabled"],
+  ] as const) {
+    test(what, () => {
+      const { file } = home(text);
+      expect(() => loadSettings(file, { persistMigration: true })).toThrow(`settings.json is invalid: ${why} — fix or delete ${file}`);
+      expect(readFileSync(file, "utf8")).toBe(text);
+    });
+  }
+});
