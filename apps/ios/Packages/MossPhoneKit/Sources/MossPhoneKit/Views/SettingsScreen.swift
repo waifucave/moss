@@ -194,7 +194,9 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            if let bytes = pending.entry.downloadBytes {
+            if let bytes = pending.entry.downloadBytes, pending.choice.confirm {
+                Text(phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else if let bytes = pending.entry.downloadBytes {
                 Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
             } else {
                 Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))

@@ -4643,10 +4643,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     localModel: () => localModels.state(),
     setLocalModel: async (on) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, enabled: on } })); await followLocalModel(); },
     localFiles: () => localModels.files(),
-    setLocalFiles: async (what) => {
+    setLocalFiles: async (what, first) => {
       const files = what === "paused" || what === "removed" ? what : undefined;
       writeSettings((s) => { const { files: _was, ...rest } = s.localModel ?? {}; return { ...s, localModel: { ...rest, ...(files === undefined ? {} : { files }) } }; });
-      await localModels.filesAre(what);
+      await localModels.filesAre(what, first);
       setup.settle();
       localModelMoved?.();
     },

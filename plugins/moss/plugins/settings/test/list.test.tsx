@@ -387,6 +387,16 @@ describe("the rows", () => {
     expect(of("settings.set")[1]).toMatchObject({ id: "model.localFiles", value: "removed" });
   });
 
+  test("no room for a second copy: Download again says so on its button, asks, and goes back with his yes", async () => {
+    const { of } = mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "here", choices: [
+      { value: "here", title: "On this environment, 1.2 GB" }, { value: "again", title: "No room for both: remove it and download again", confirm: true as const }, { value: "removed", title: "Remove" }] }) });
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "No room for both: remove it and download again: Local model download" })); });
+    expect(of("settings.set")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.localFiles", value: "again", confirmed: true }]);
+  });
+
   test("the default model is said by its name; Change opens a search over the models, and a pick goes back as the entry's", async () => {
     const { of } = mount("models");
     await settle();

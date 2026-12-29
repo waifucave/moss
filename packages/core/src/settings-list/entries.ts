@@ -57,17 +57,20 @@ export function proxyAddressRefused(typed: string): string | undefined {
 
 export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: string }
 
-export type LocalFilesAct = "on" | "paused" | "removed" | "again";
+export type LocalFilesAct = "on" | "paused" | "removed" | "again" | "keep";
 
 /** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
 /** `off`: the local model is switched off, so nothing is fetched whatever is asked for; what is here can go. */
 export function localFilesChoices(s: ModelFilesState, off = false): { value: string; choices: SettingChoice[] } {
   const size = bytesText(s.total);
   const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
-  const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  const beside = "beside" in s && s.beside === true;
+  // While a new copy comes, the way out is to keep the one that is here, not to lose both.
+  const pause = { value: "paused", title: "Pause" }, remove = beside ? { value: "keep", title: "Keep the one here" } : { value: "removed", title: "Remove" };
+  if (off && beside) return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "removed", title: "Remove" }] };
   if (off && "bytes" in s) return { value: s.at, choices: [{ value: s.at, title: `Off, with ${far} downloaded` }, remove] };
   switch (s.at) {
-    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [{ value: "again", title: "Download again" }]), remove] };
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, ...(off ? [] : [s.tight === true ? { value: "again", title: "No room for both: remove it and download again", confirm: true as const } : { value: "again", title: "Download again" }]), remove] };
     case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
     case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
     case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: cut(s.why, 200) }, { value: "on", title: "Try again" }, remove] };
@@ -93,7 +96,8 @@ export interface SettingsSources {
   setLocalModel?(on: boolean): Promise<void>;
   /** Where its files stand (`local-model/files.ts`), and the person's word on them. */
   localFiles?(): ModelFilesState | undefined;
-  setLocalFiles?(what: LocalFilesAct): Promise<void>;
+  /** `first`: he said yes to letting the ones here go before the new ones come. */
+  setLocalFiles?(what: LocalFilesAct, first?: boolean): Promise<void>;
   /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
   offline?(): { when: WhenOffline; routines: RoutineOffline };
   setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
@@ -438,11 +442,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     // Off, and nothing of it here: there is nothing to say.
     if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
       const { value, choices } = localFilesChoices(files, own.state === "off");
-      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
+      put({ id: "model.localFiles", ...size, section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value, how) => {
         if (value === files.at) return;
-        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
+        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again" && value !== "keep") throw new ContractError("invalid", "Choose download, pause or remove.");
         if (own.state === "off" && value !== "removed") throw new ContractError("invalid", "The local model is off. Turn it on first.");
-        await s.setLocalFiles!(value);
+        await s.setLocalFiles!(value, how.confirmed || how.terminal);
       }, (value) => value === "on" && (files.at === "coming" || files.at === "here"));
     }
   } else if (own?.reason !== undefined && own.name !== undefined) {

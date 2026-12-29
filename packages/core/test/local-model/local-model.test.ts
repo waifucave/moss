@@ -406,6 +406,24 @@ describe("the local model on this computer", () => {
     expect((await ask()).status).toBe(200);
   }, 60_000);
 
+  test("Download again while the model answers: it goes on answering until the new copy is whole, and then the new one answers", async () => {
+    const home = temp(), model = madeUpModel(), dir = modelFolder(home, model);
+    const s = await fileServer({ "small.gguf": madeUp("small.gguf"), "eyes.gguf": madeUp("eyes.gguf") });
+    const f = fakeLocalModel({ home, files: { fetch: s.fetch, conditions: async () => undefined, free: async () => 100 * 1024 ** 3, waits: { firstMs: 1, lookMs: 1, brokeMs: 60_000 } } });
+    await f.service.apply();
+    const ask = async () => (await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) })).status;
+    await until(() => existsSync(join(dir, "model.json")) && localModel() !== undefined);
+    const first = statSync(join(dir, "small.gguf")).ino;
+    s.status = 503;
+    await f.service.filesAre("again");
+    await until(() => (f.service.files() as { why?: string }).why !== undefined);
+    expect([await ask(), f.service.state().state, f.service.files()]).toMatchObject([200, "ready", { at: "waiting", beside: true }]);
+    s.status = undefined;
+    await f.service.filesAre("on");
+    await until(() => existsSync(join(dir, "small.gguf")) && statSync(join(dir, "small.gguf")).ino !== first && localModel() !== undefined && f.service.files()?.at === "here");
+    expect(await ask()).toBe(200);
+  }, 60_000);
+
   test("an app that is moved or being replaced when a turn comes: its engine is found again by itself, and the next turn is answered", async () => {
     const f = fakeLocalModel();
     await f.service.apply();
@@ -624,6 +642,22 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     }
   }, 60_000);
 
+  test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
+    const f = fakeLocalModel({ crashes: true });
+    await f.service.apply();
+    const ask = async (): Promise<string> => {
+      const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
+      return res === undefined ? "" : await res.text().catch(() => "");
+    };
+    const stopped = (said: string[]) => said.some((s) => s.includes("The local model stopped while it was answering."));
+    expect(stopped([await ask()])).toBe(false);
+    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
+    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
+    expect(f.starts()).toBe(3);
+    expect(stopped([await ask()])).toBe(true);
+    expect(f.starts()).toBe(3);
+  }, 60_000);
+
   test("a picture in the first message of a conversation begun anew: it comes with the person's words alone, what was said before is in the prompt", async () => {
     const f = fakeLocalModel();
     await f.service.apply();
@@ -644,22 +678,6 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
 
 test("the record of what was said meanwhile keeps its last part only", () => {
   const home = temp();
-  test("two chats ask when the engine has ended: that is one start that ended, not two", async () => {
-    const f = fakeLocalModel({ crashes: true });
-    await f.service.apply();
-    const ask = async (): Promise<string> => {
-      const res = await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "small", messages: [{ role: "user", content: "hello" }] }) }).catch(() => undefined);
-      return res === undefined ? "" : await res.text().catch(() => "");
-    };
-    const stopped = (said: string[]) => said.some((s) => s.includes("The local model stopped while it was answering."));
-    expect(stopped([await ask()])).toBe(false);
-    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
-    expect(stopped(await Promise.all([ask(), ask()]))).toBe(false);
-    expect(f.starts()).toBe(3);
-    expect(stopped([await ask()])).toBe(true);
-    expect(f.starts()).toBe(3);
-  }, 60_000);
-
   const kept = keptMeanwhile(home, "s/1");
   // (Each is on the disk before the next: no more of them than it takes to go past the most that is kept.)
   for (let i = 0; i < 15; i++) kept.add({ asked: `q${i} ${"a".repeat(200)}`, answered: "b".repeat(300) });

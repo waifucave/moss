@@ -172,7 +172,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   // A field that asks on a card first is the engine's `no` in the list; the plugin's own call raises that card.
   const asks = entry.change === "no" && field !== null && entry.kind !== "state";
   const open = entry.change === "yes" || entry.change === "confirm" || asks;
-  const set = (value: SettingInput): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value)), value);
+  const set = (value: SettingInput, confirmed?: true): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value, confirmed)), value);
   const value = change.state.value !== undefined ? change.state.value : entry.value;
   const busy = change.state.busy === true;
   // Under the row's name, not beside its control: the sentence is long, and there it would press the name together.
@@ -207,8 +207,8 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
         return row(
           <>
             <span className="cl-settings__value" role="status">{all.find((c) => c.value === entry.value)?.title}</span>
-            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
-              ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
+            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed" || c.confirm === true
+              ? <Sure key={String(c.value)} label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value, c.confirm)} />
               : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
           </>, false, true, failed);
       }
