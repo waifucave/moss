@@ -166,6 +166,16 @@ final class TypedPlacesUITests: XCTestCase {
         picture("key-empty-save-ja-largest-dark")
     }
 
+    /// A read that didn't get through says to try again, and there is something to press.
+    func testInstructionsThatDidNotComeAreReadAgainAtAPress() {
+        let app = launch(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "bot", "-botTab", "instructions", "-instructionsLost"])
+        XCTAssertTrue(element(app, "bot-instructions-note").waitForExistence(timeout: 40))
+        let again = element(app, "bot-instructions-again")
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        again.tap()
+        XCTAssertTrue(element(app, "bot-instructions").waitForExistence(timeout: 10))
+    }
+
     /// The environment says why it won't turn a plugin on; the plugin's page says the same.
     func testAPluginThatLacksItsTokenSaysSoWhenItIsTurnedOn() {
         let app = launch(["-screen", "settings", "-scenario", "connectToken"])

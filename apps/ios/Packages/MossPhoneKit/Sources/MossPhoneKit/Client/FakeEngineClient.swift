@@ -1143,6 +1143,7 @@ public actor FakeEngineClient: EngineClient {
     public func holdChecks(_ on: Bool) { checksHeld = on }
     /// Tests: the environment takes its time over every call of its own pages (a slow link).
     private var hostHeld = false
+    private var instructionsLost = ProcessInfo.processInfo.arguments.contains("-instructionsLost")
     public func holdHost(_ on: Bool) { hostHeld = on }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
@@ -2636,6 +2637,8 @@ public actor FakeEngineClient: EngineClient {
             return try request.answer(name == "review.diff" ? #"{"result":{"text":"Reviewed"}}"# : #"{"result":null}"#, visible: { $0 })
         }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
+        // `-instructionsLost`: the first read of a bot's instructions doesn't get through.
+        if request.method == "bot.instructions.get", instructionsLost { instructionsLost = false; throw Failure("lost") }
         hostCalls.append((request.method, request.params))
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.
