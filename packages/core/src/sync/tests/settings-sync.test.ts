@@ -2,12 +2,12 @@
 // network: computers with their own settings.json, plugin settings and plugin stores. Throwaway folders, dummy values only.
 import { SYNCED_STORE_LIMIT_BYTES, type Manifest } from "@waifucave/moss-plugin-sdk";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync as makeTemp, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { filePluginSettings, memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
-import { memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
+import { fileSyncedStores, memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
 import { computersModeFrom, DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
 import { shellModeOf } from "../../tree/route";
 import { SettingsWatcher } from "../../settings-watcher";
@@ -395,6 +395,26 @@ describe("plugin synced stores", () => {
     expect(b.stores.get("luna", "notes") === notes).toBe(true);
     expect(a.stores.get("luna", "notes") === notes).toBe(true);
     expect(b.sync.stream.meta("t:luna")).toEqual(a.sync.stream.meta("t:luna")!);
+  });
+
+  test("a plugin's settings or store the disk can't read now is no removal for the sync, and is there again once it can", async () => {
+    const home = tmp(), registry = new FakePluginRegistry({ plugins: [luna()] } as never);
+    const backend = filePluginSettings(home), stores = new SyncedStores(fileSyncedStores(home));
+    new PluginSettings({ registry, backend }).set("luna", "greeting", "hello");
+    stores.set("luna", "score", 3);
+    await stores.written("luna");
+    const settings = pluginSettingsSource({ registry, backend, settings: () => undefined }), kept = pluginStoresSource({ registry, stores });
+    const [greeting] = settings.list() as [string];
+    const files = ["plugins", "plugin-stores"].map((d) => join(home, "settings", d, "luna.json"));
+    // A link that leads to itself in the file's place: reading it is an error, not an absence.
+    for (const f of files) { renameSync(f, `${f}-aside`); symlinkSync(f, f); }
+    for (let look = 0; look < 2; look++) {
+      expect(() => settings.read(greeting)).toThrow("can't be read now");
+      await expect(Promise.resolve(kept.read("luna"))).rejects.toThrow("can't be read now");
+    }
+    for (const f of files) { rmSync(f); renameSync(`${f}-aside`, f); }
+    expect(settings.read(greeting)).toBe("hello");
+    expect(await kept.read("luna")).toEqual({ score: 3 });
   });
 
   test("a store syncs whole, its moss. keys stay on each environment, and the later write wins", async () => {

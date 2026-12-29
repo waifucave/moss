@@ -1,5 +1,5 @@
 // A plugin's folders in the MOSS home, by its id (`<root>/<top>[/<child>]`): its data folder and its log.
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { ContractError } from "../contracts/common";
 
@@ -31,12 +31,20 @@ export function assetPath(path: string): string | undefined {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A JSON object file, or {} when there is none. One that doesn't parse as an object is moved aside
- *  (`<file>.corrupt-<time>`) and the read fails, naming both, so nothing writes over it unseen (#332's review). */
+ *  (`<file>.corrupt-<time>`) and the read fails, naming both, so nothing writes over it unseen (#332's review). One the
+ *  disk can't read now fails too and stays where it is: nothing says that it is damaged. */
 export function readJsonOrKeepAside(f: string, what: string): Record<string, unknown> {
-  if (!existsSync(f)) return {};
+  let text: string;
+  try {
+    text = readFileSync(f, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return {};
+    throw new ContractError("failed", `${what} at ${f} can't be read now (${code ?? (err as Error).message}); it is left as it is`);
+  }
   let v: unknown;
   try {
-    v = JSON.parse(readFileSync(f, "utf8"));
+    v = JSON.parse(text);
   } catch {
     v = undefined;
   }

@@ -15,7 +15,7 @@
 import { BEDROCK_PLUGIN, bedrockFields } from "../../runtime-sdk/model-plugins/bedrock";
 import { BotId, PLUGINS_METHODS, type ChangeResult, type PluginSettingView } from "@waifucave/moss-protocol";
 import { verbs } from "../../approvals/verbs";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
@@ -60,7 +60,6 @@ export function filePluginSettings(mossHome: string): PluginSettingsBackend {
   return {
     read(id) {
       const f = file(id);
-      if (!existsSync(f)) return empty();
       const v = readJsonOrKeepAside(f, `${id}'s settings`);
       const { account, device, bot, ...other } = v;
       const values = { account: isObject(account) ? account : {}, device: isObject(device) ? device : {}, bot: isObject(bot) ? (bot as PluginSettingValues["bot"]) : {} };
