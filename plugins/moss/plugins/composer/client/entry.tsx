@@ -711,7 +711,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   };
   const whyNoBack = points === undefined ? undefined : !points.git ? S.goBackNoGit : points.points.length === 0 ? S.goBackEmpty : running ? S.goBackWorking : undefined;
   const entries: SlashEntry[] = kind !== "coding" || core === undefined ? [] : [
-    ...(offers?.compacts || itsCompact ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], run: (rest: string) => {
+    ...(offers?.compacts || itsCompact ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], ...(offers?.compacts ? {} : { reads: true as const }), run: (rest: string) => {
       if (!offers?.compacts) return say(rest === "" ? "/compact" : `/compact ${rest}`, true);
       said("compact", S.compacting);
       core.call("session.compact", { id: props.session }).then(() => said("compact", S.compacted), (err: unknown) => said("compact", refusalText(err), true));
@@ -744,7 +744,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       await globalThis.navigator.clipboard.writeText(text);
     }, S.copied) },
     { id: "export", name: "export", about: COMMAND_WORDS.export, words: ["save"], run: () => does("export", () => core.call("session.export", { id: props.session })) },
-    { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => { if (rest !== "") does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200) } })); } },
+    { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => {
+      // With no name yet the line stays, waiting for one.
+      if (rest === "") { setDraft("/rename "); said("rename", S.renameNeeds, true); return; }
+      // Cut between characters, never through one.
+      does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") } }));
+    } },
     // The window's own, but for those the box has itself.
     ...windowDoes.flatMap((a): SlashEntry[] => (a.name === undefined || a.name === "plugins" ? [] : [{
       id: `window:${a.id}`, name: a.name, about: a.about, words: a.words ?? [], ...(a.takes !== undefined ? { takes: a.takes } : {}), ...(a.unavailable !== undefined ? { unavailable: a.unavailable } : {}), run: a.run,
