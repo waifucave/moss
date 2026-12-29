@@ -14,6 +14,8 @@ import { appById, appForFile, baseName, extOf, kindOf } from "../shared/apps";
 import { beside } from "../shared/fence";
 import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { changedSince, readWhole, writeDocument, type FileCalls } from "./files";
+import { fileNow, KeptCopies } from "../../office/host/kept-store";
+import { isKeptMessage } from "../../office/shared/kept-wire";
 import { hashOf } from "../../office/shared/last-saved";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
@@ -23,6 +25,8 @@ import { runTool, TOOLS } from "./tools";
 let api: HostPluginApi | undefined;
 let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
+/** The panels' copies of unsaved projects, in the plugin's data folder. */
+let kept = new KeptCopies(undefined);
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
   const f = a?.files;
@@ -32,10 +36,12 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 
 /** A panel's own requests over its channel: a write of a project it saved (to the file it came from, or a file the person picked
  *  with Save as…), and the read of a media file a project records. Made as the plugin, from the person's own press or open. */
-export function servePanel(channel: Channel, files: () => FileCalls, held: () => Frames | undefined = () => undefined): void {
+export function servePanel(channel: Channel, files: () => FileCalls, held: () => Frames | undefined = () => undefined, copies: KeptCopies = kept): void {
+  const now = fileNow(files);
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
     if (reply === undefined) return;
+    if (isKeptMessage(msg)) return void (await copies.serve(channel, msg, bytes, reply, now));
     if (m?.op === "rename" && typeof m.from === "string" && typeof m.to === "string") {
       try {
         await renameFile(files(), m.from, m.to);
@@ -80,6 +86,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
 
 export function start(a: HostPluginApi): void {
   api = a;
+  kept = new KeptCopies(a.storage?.dataFolder);
   frames = new Frames({ send: (event, data) => a.ui.send(event, data) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {

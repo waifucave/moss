@@ -1,0 +1,57 @@
+// An unsaved video project has its copy (plugins/office/client/kept.ts): the project alone, its media read again from where they are.
+import { afterEach, expect, test } from "bun:test";
+import { clipsIn, live, projectFile, world } from "./world";
+
+afterEach(() => { for (const c of live.splice(0)) c.dispose(); });
+const until = async (is: () => boolean) => { for (let i = 0; i < 300 && !is(); i++) await Bun.sleep(10); expect(is()).toBe(true); };
+const png = new Uint8Array([137, 80, 78, 71, 1]);
+const EDIT = "home/S/work/Edit.fcproj", original = projectFile([{ name: "clip.png", path: "clip.png" }], 1);
+
+test("the page stops with a cut in it: its tab has the project back by itself, unsaved, with its clip, and Save writes it over its file", async () => {
+  const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { tab: "s1/t" });
+  await w.tool("MediaOpen", { path: EDIT });
+  await w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  await w.rest();
+  expect(w.ctl.view.dirty).toBe(true);
+  w.ctl.dispose();
+  const x = await world({}, { of: w, tab: "s1/t" });
+  await until(() => x.ctl.view.note !== undefined);
+  expect(x.ctl.view).toMatchObject({ name: "Edit.fcproj", target: { kind: "path", path: EDIT }, dirty: true, kept: "current", missing: [] });
+  expect(x.film.items.map((m) => [m.name, x.film.registry.has(m.path)])).toEqual([["clip.png", true]]);
+  expect(w.fs.store.get(EDIT)).toEqual(original);
+  expect(await x.ctl.save()).toMatchObject({ saved: true });
+  expect(clipsIn(w.fs.store.get(EDIT)!)).toBe(2);
+  expect(x.ctl.view.kept).toBeUndefined();
+});
+
+test("a clip opened from MOSS's folders, in a project with no file yet, is read again; one from the person's own picker is named as missing", async () => {
+  const CLIP = "home/S/Holiday.mp4", w = await world({ [CLIP]: png }, { tab: "s1/t", sequenceFrom: CLIP });
+  await w.tool("MediaOpen", { path: CLIP });
+  await w.editor.importMedia("Mine.mp4", png);
+  await w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  await w.rest();
+  w.ctl.dispose();
+  const x = await world({}, { of: w, tab: "s1/t" });
+  await until(() => x.ctl.view.note !== undefined);
+  expect(x.ctl.view).toMatchObject({ dirty: true, missing: [{ name: "Mine.mp4" }] });
+  expect(x.ctl.view.target).toBeUndefined();
+  expect(x.film.items.map((m) => [m.name, x.film.registry.has(m.path)])).toEqual([["Holiday.mp4", true], ["Mine.mp4", false]]);
+  // The clips themselves are in no copy.
+  expect(x.film.clips).toBe(2);
+});
+
+test("the project opened in another tab asks, and Keep has the cut back", async () => {
+  const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { tab: "s1/t" });
+  await w.tool("MediaOpen", { path: EDIT });
+  await w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  await w.rest();
+  w.ctl.dispose();
+  const x = await world({}, { of: w, tab: "s1/u" });
+  await x.tool("MediaOpen", { path: EDIT });
+  await until(() => x.ctl.view.offer !== undefined);
+  expect(x.film.clips).toBe(1);
+  await x.ctl.keepOffer();
+  expect(x.ctl.view).toMatchObject({ dirty: true, missing: [], name: "Edit.fcproj" });
+  expect(x.ctl.view.offer).toBeUndefined();
+  expect(x.film.clips).toBe(2);
+});

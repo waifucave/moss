@@ -11,13 +11,14 @@ import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
 import { editorFor } from "./editors";
 import { QuietBar } from "./quiet-bar";
+import { KeptOffer } from "../../office/client/kept-offer";
 
-type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
+type PanelProps = { props?: { tab?: string; privateChat?: boolean; closing?: boolean; app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS (`app.bundled`). */
-export function MediaPanel({ app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
+export function MediaPanel({ tab, privateChat, closing, app, documentId, usedLast, session, editor, bundle, onFile, sequenceFrom }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (plugins/office/client/kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; sequenceFrom?: string; onFile?: (path: string, version?: string) => void; app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "media";
   const restart = useRestartFrame();
@@ -29,6 +30,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
   useEffect(() => ed.setTheme?.(editorTheme(tokens)), [ed, tokens]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
+  useEffect(() => ctl.setPlace(tab, privateChat), [ctl, tab, privateChat, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
 
@@ -46,13 +48,16 @@ export function MediaPanel({ app, documentId, usedLast, session, editor, bundle,
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
   useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
-  useHoldAwake(view.dirty);
+  const [away, setAway] = useState(false);
+  useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
+  useHoldAwake(view.dirty && !away, { kept: view.kept !== undefined });
   const target = view.target?.kind === "path" ? view.target.path : view.target?.token;
   useEffect(() => { if (target) onFile?.(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
-    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+    <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} data-kept={view.dirty ? view.kept ?? "none" : undefined} onPointerDown={() => ctl.touched()}>
+      <KeptOffer offer={view.offer} why={view.offer?.why} onKeep={() => void ctl.keepOffer()} onDiscard={() => ctl.discardOffer()} />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>
@@ -152,7 +157,7 @@ function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl:
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <MediaPanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <MediaPanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} tab={props?.tab} privateChat={props?.privateChat} closing={props?.closing} />;
   };
 };
 
