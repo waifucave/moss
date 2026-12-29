@@ -83,6 +83,20 @@ test("a remote model change removes the old effort in the owner's record and tel
   expect(record().effort).toBeUndefined();
 });
 
+test("a remote start with no effort option also clears the choice on the computer keeping the session", async () => {
+  const p = make({ a: { durableHost: true }, b: { script: [[{ say: "ready" }]] } });
+  script(p.b, { noEffortModel: "fake-model-b" });
+  const { sessionId: id } = await p.a.manager.start({
+    caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: "fake",
+    prompt: "hello", root: "home/Laptop/project1", computer: "Laptop", model: "fake-model-b", effort: "high",
+  });
+  await waitFor(() => notification(p.a), "the remote answer");
+  expect(p.a.host.get(id)?.effort).toBeUndefined();
+  expect(p.a.host.history(id).filter((r) => r.type === "driver" && r.event.type === "agent_notice")).toHaveLength(1);
+  const record = JSON.parse(readFileSync(join(p.a.mossHome, "bots", "alpha", "agents", id, "agent.json"), "utf8"));
+  expect(record.effort).toBeUndefined();
+});
+
 test("when the agent lists options without effort, the session clears it and explains once", async () => {
   const { w, id, events, send } = await coding({ noEffortModel: "fake-model-b" }, { model: "fake-model-b", effort: "high" });
   await send("one");

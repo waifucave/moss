@@ -1446,7 +1446,7 @@ export class RemoteAgentDriver implements SessionDriver {
     if (size > MAX_STREAM_EVENT) return;
     if (!this.#spend(a, size)) return;
     if (event["type"] === "agent_started" && typeof event["agentSessionId"] === "string" && event["agentSessionId"].length <= 256) {
-      this.#e.started(event["agentSessionId"]);
+      this.#e.started(event["agentSessionId"], event["noEffort"] === true);
     }
     a.ctl.record(event as { type: string });
   }

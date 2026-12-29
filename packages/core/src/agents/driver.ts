@@ -73,6 +73,8 @@ export interface AgentDriverOptions {
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent started (each time it does): what it reported of itself, for the per-agent memory of its models. */
   started?(session: AgentSession): void;
+  /** A chosen effort was removed at startup. Say so on the first turn, even after a warm start. */
+  takeEffortNotice?(): boolean;
   /** Called once the agent's process is gone for good: revoke the token, stop watching. */
   ended?(): void;
   /** A turn failed and the agent's process was stopped, but the session stays open: revoke the token, stop watching,
@@ -160,7 +162,7 @@ export type AgentLogEvent =
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
   | { type: "agent_subagent"; id: string; name: string; model?: string }
-  | { type: "agent_started"; agentSessionId: string }
+  | { type: "agent_started"; agentSessionId: string; noEffort?: true }
   /** MOSS's own word to the person about this agent, not the agent's (`hook_notice` on the wire). */
   | { type: "agent_notice"; text: string; warning?: string };
 
@@ -325,7 +327,7 @@ export class AgentDriver implements SessionDriver {
         const m = this.#pendingModel;
         this.#pendingModel = undefined;
         await s.setConfig("model", m.model);
-        if (m.effort !== undefined) await s.setConfig("effort", m.effort).catch(() => {});
+        if (m.effort !== undefined && s.takesEffort?.() !== false) await s.setConfig("effort", m.effort).catch(() => {});
       }
       return s;
     }).catch((err: unknown) => {
@@ -469,7 +471,9 @@ export class AgentDriver implements SessionDriver {
       // Said once per process, by the first turn on it (the process may have been started before that turn, by `warm`).
       if (!this.#announced) {
         this.#announced = true;
-        this.#record(ctl, { type: "agent_started", agentSessionId: session.agentSessionId });
+        const cleared = this.#opts.takeEffortNotice?.();
+        this.#record(ctl, { type: "agent_started", agentSessionId: session.agentSessionId, ...(cleared ? { noEffort: true as const } : {}) });
+        if (cleared) this.#record(ctl, { type: "agent_notice", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." });
       }
     } catch (err) {
       this.#over(ctl);
