@@ -629,12 +629,28 @@ export function SignInRow(props: { row: SignIn; underName?: true; onChanged: () 
 
 /** A key or a sign-in in the browser. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
  *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
+/** How long a press on Sign in speaks for the row: by then the row was read again, and what it says holds. */
+const STARTED_MS = 3_000;
+
 function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
   const signedIn = r.state === "signed-in";
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** The browser's page was opened by a press here, and the row hasn't been read again since. */
+  const [started, setStarted] = useState(false);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (r.state === "refreshing") seen.current = true;
+    else if (seen.current || r.state !== "signed-out") { seen.current = false; setStarted(false); }
+  }, [r.state]);
+  // One that ended again before the row was read shows no change of its state.
+  useEffect(() => {
+    if (!started) return;
+    const t = setTimeout(() => setStarted(false), STARTED_MS);
+    return () => clearTimeout(t);
+  }, [started]);
   const sendKey = async (): Promise<void> => {
     const key = draft.trim();
     setDraft("");
@@ -655,8 +671,11 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     props.onChanged();
   };
   const browser = async (): Promise<void> => {
+    setNote(undefined);
     const res = await bridge().signIn(r.pluginId, r.index);
-    setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.signedIn") : windowText("moss.bots.finishSigningInInYourBrowser"));
+    if ("ok" in res) setNote(res.why);
+    else if (res.state === "signed-in") setNote(windowText("moss.bots.signedIn"));
+    else setStarted(true);
     props.onChanged();
   };
   // "Renew here instead": this computer renews the sign-in from now on (the renewing one is off); the row reads again.
@@ -671,6 +690,9 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     setNote((await bridge().signOut(r.pluginId, r.index)) ? (r.method === "api-key" ? windowText("moss.bots.named.keyRemoval") : windowText("moss.bots.named.signOut")) : windowText("moss.bots.theEngineDidnTTakeIt"));
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
+  // A browser sign-in says where it stands for as long as it stands there: open in the browser, or ended without one.
+  const says = note ?? (r.method === "api-key" ? undefined : r.state === "refreshing" || started ? windowText("moss.bots.finishSigningInInYourBrowser")
+    : r.state === "failed" ? windowText("moss.bots.signInNotFinished") : undefined);
   const added = addedLine(r.from, Date.now());
   const renews = renewsLine(r.renewsOn);
   return (
@@ -705,7 +727,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
           {renews.end}
         </p>
       ) : null}
-      {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
+      {says !== undefined ? <p className="add__note ma2-key__note" role="status">{says}</p> : null}
     </li>
   );
 }

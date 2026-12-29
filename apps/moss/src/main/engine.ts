@@ -2097,7 +2097,7 @@ export class MossEngine {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.engine.noSignIn") };
       // A refusal in the engine's own words ("MOSS Cloud isn't open to this account yet."); never one that comes with a key typed.
       const said = key === undefined && err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300) : "";
-      return { ok: false, why: said === "" ? windowText("moss.bots.engine.signInFailed") : said };
+      return { ok: false, why: said !== "" ? said : windowText(key === undefined ? "moss.bots.engine.signInFailed" : "moss.bots.engine.keyNotKept") };
     }
   }
 

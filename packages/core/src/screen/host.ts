@@ -262,6 +262,8 @@ interface Capture {
   narrow: boolean;
   /** The helper was told to begin anew: what it still sends of the stream before is dropped. */
   restarting?: boolean;
+  /** What the helper said that still holds, oldest first: a viewer whose control stream opens later hears it then. */
+  holds: string[];
   viewers: Set<Viewer>;
   /** Resolves (never rejects) with whether the helper started it. */
   started: Promise<boolean>;
@@ -700,15 +702,21 @@ export class ScreenHost {
     for (const line of this.shapes.values()) this.writeLine(control, line);
     const cap = this.capture;
     if (cap !== undefined && this.lastCursor !== undefined) this.sendCursor(control, cap.display, this.lastCursor);
-    // A start still waiting on someone at the computer says so on a control stream that opens meanwhile.
-    if (cap !== undefined && cap.waiting !== undefined && v.done === false) this.noticeTo(control, cap.waiting);
-    // The helper's own line about its video (stills for want of an encoder, and what to install), once on each control stream.
+    // What holds there already is said as the stream opens, for most of it was said before there was one; the last is the one that stands. First that control
+    // isn't allowed (viewing works), then the helper's own line about its video (stills for want of an encoder, and what to install).
+    if (this.grants?.accessibility === false) {
+      control.noticed = true;
+      this.noticeTo(control, ACCESSIBILITY_OFF);
+    }
     const raw = this.helper?.videoNote;
     if (raw !== undefined) {
       const note = helperNotice(raw);
       if (note !== undefined) this.noticeTo(control, note);
       else this.noticeDropped();
     }
+    // Then what the helper said of this watch (it is locked), and a start that still waits on someone at the computer.
+    for (const line of cap?.holds ?? []) this.noticeTo(control, line);
+    if (cap?.waiting !== undefined) this.noticeTo(control, cap.waiting);
   }
 
   /** The device that watches through this stream now. */
@@ -817,7 +825,7 @@ export class ScreenHost {
     let cap = this.capture;
     const fresh = cap === undefined;
     if (cap === undefined) {
-      const made: Capture = { display, mode, narrow: relayed, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      const made: Capture = { display, mode, narrow: relayed, holds: [], viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
       made.started = this.startCapture(helper, made, maxKbps, window);
       this.capture = made;
       cap = made;
@@ -1079,7 +1087,12 @@ export class ScreenHost {
         const cap = this.capture;
         if (cap === undefined) return;
         const over = helperNotice(ev.over);
-        if (over !== undefined) { this.noticeOver(cap, over, text); return; }
+        if (over !== undefined) {
+          cap.holds = cap.holds.filter((t) => t !== over);
+          this.noticeOver(cap, over, text);
+          return;
+        }
+        if (ev.brief !== true) cap.holds = [...cap.holds.filter((t) => t !== text).slice(-7), text];
         for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text, ev.brief === true);
         return;
       }
