@@ -2,6 +2,9 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.kit.said.localWait": "Waiting for the local model. Loading it can take a few minutes.",
+    "moss.kit.said.localWindow": "The local model cannot fit the instructions. Choose a model with a longer context.",
+    "moss.kit.said.localLoad": "This environment could not load the local model. Choose a smaller model.",
     "moss.kit.said.botModelSuccessor": "{a} is no longer available. Choose {b} or another model in the bot's settings.",
     "moss.kit.said.sessionModelSuccessor": "{a} is no longer available. Choose {b} or another model for this session.",
     "moss.kit.said.botModelBlocked": "{a} is unavailable through this provider. Pick another model in the bot's settings.",

@@ -5,6 +5,8 @@ extension PhoneWords {
     /// detail, and any code this build hasn't seen are never translation keys.
     func failure(_ code: String?, _ message: String) -> String {
         guard language == "ja" else { return message }
+        if message == "The local model cannot fit the instructions. Choose a model with a longer context." ||
+            message == "This environment could not load the local model. Choose a smaller model." { return text(message) }
         if let m = message.wholeMatch(of: #/(.+) is no longer available\. Choose (.+) or another model in the bot's settings\./#) {
             return phoneText("{0} is no longer available. Choose {1} or another model in the bot's settings.", String(m.1), String(m.2))
         }

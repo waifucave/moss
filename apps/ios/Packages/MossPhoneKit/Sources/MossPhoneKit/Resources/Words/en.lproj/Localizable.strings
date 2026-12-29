@@ -2962,6 +2962,7 @@
 "The library can't be read now" = "The library can't be read now";
 "The lines of this change weren’t kept." = "The lines of this change weren’t kept.";
 "The link ended. This tab will close when you leave." = "The link ended. This tab will close when you leave.";
+"The local model cannot fit the instructions. Choose a model with a longer context." = "The local model cannot fit the instructions. Choose a model with a longer context.";
 "The local model couldn't start on this environment. Try again, or choose another model." = "The local model couldn't start on this environment. Try again, or choose another model.";
 "The local model stopped while it was answering. Try again, or choose another model." = "The local model stopped while it was answering. Try again, or choose another model.";
 "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment." = "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.";
@@ -3064,6 +3065,7 @@
 "This device can't write down that language yet." = "This device can't write down that language yet.";
 "This device was removed." = "This device was removed.";
 "This environment" = "This environment";
+"This environment could not load the local model. Choose a smaller model." = "This environment could not load the local model. Choose a smaller model.";
 "This environment uses ordinary helpers." = "This environment uses ordinary helpers.";
 "This file can’t be previewed here." = "This file can’t be previewed here.";
 "This file changed since you opened it" = "This file changed since you opened it";
@@ -3365,6 +3367,7 @@
 "Waiting for approval" = "Waiting for approval";
 "Waiting for microphone access" = "Waiting for microphone access";
 "Waiting for output" = "Waiting for output";
+"Waiting for the local model. Loading it can take a few minutes." = "Waiting for the local model. Loading it can take a few minutes.";
 "Waiting for you" = "Waiting for you";
 "Waiting for your answer" = "Waiting for your answer";
 "Waiting for your answer below" = "Waiting for your answer below";

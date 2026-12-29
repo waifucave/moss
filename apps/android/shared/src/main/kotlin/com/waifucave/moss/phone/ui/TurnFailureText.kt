@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.ui
 /** Translate the engine's sentence by code without rewriting a provider's words or technical detail. */
 internal fun PhoneWords.failure(code: String?, message: String): String {
     if (language != "ja") return message
+    if (message == "The local model cannot fit the instructions. Choose a model with a longer context." ||
+        message == "This environment could not load the local model. Choose a smaller model.") return phoneText(message)
     if (" is no longer available. Choose " in message || " is unavailable through this provider." in message) {
         for (template in listOf(
             "{0} is no longer available. Choose {1} or another model in the bot's settings.",

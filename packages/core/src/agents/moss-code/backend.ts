@@ -31,6 +31,7 @@ import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
 import { DATA_RETENTION_TEXT, DATA_SHARING_TEXT, isDataRetentionRefusal, isDataSharingRefusal, type RetentionOffer } from "../../model-retention";
+import { loadFailure, loadNotice, LOADING } from "../../local-model/load-status";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
@@ -507,6 +508,16 @@ export class MossCodeBackend implements AgentBackend {
       const stoppedNow = input.late === true || input.text.trimStart().startsWith("/") ? undefined : this.#deps.tasks?.takeCut?.(spec.sessionId);
       const asked = stoppedNow === undefined ? input : { ...input, text: `${stoppedNow}\n\n${input.text}` };
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
+      const whileLoading = async (tag: string, turn: Parameters<AcpAgentSession["prompt"]>[0]) => {
+        const done = loadNotice(tag, () => {
+          if (!stopped) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: LOADING });
+        });
+        const off = current.onEvent(e => {
+          if (e.type === "text" || e.type === "thought" || e.type === "tool_call" || e.type === "written") done();
+        });
+        try { return await current.prompt(turn); }
+        finally { off(); done(); }
+      };
       const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
         if (stopped) return { stopReason: "cancelled", text: "" };
         const ended = this.#deps.ended, to = moved();
@@ -526,7 +537,7 @@ export class MossCodeBackend implements AgentBackend {
         const led = ledBy(turn, wait?.goesOn(spec.sessionId));
         let worked = led !== turn;
         const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
-        const end = await current.prompt(led).finally(() => heard?.());
+        const end = await whileLoading(asks, led).finally(() => heard?.());
         if (free && end.stopReason === "error" && wait!.heard(asks, end.error ?? end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
@@ -556,7 +567,7 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const end = await current.prompt(asked);
+      const end = await whileLoading(LOCAL_PROVIDER_ID, asked);
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS || (end.stopReason === "error" && chatTooLong(end.error ?? end.text));
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
@@ -678,12 +689,19 @@ export class MossCodeBackend implements AgentBackend {
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
+    // ACP carries the message but drops the provider code. Keep only the known
+    // local failure sentence until this prompt settles.
+    let localFailure: string | undefined;
     const agent = inMemoryAgent((write) => serveAcpAgent({
       query: (args) => {
         firstTurn.once("the runtime asked for");
         return midTurn.watch(query({ ...args, prompt: firstTurn.prompts(midTurn.prompts(args.prompt) as AsyncIterable<unknown>) } as typeof args), (m) => {
           const frame = m as { type?: string; subtype?: string };
           if (opening && !(frame?.type === "system" && frame.subtype === "init")) worked();
+          if (frame?.type === "result") {
+            const result = m as { provider_error_code?: string; parent_tool_use_id?: string };
+            if (!result.parent_tool_use_id) localFailure = loadFailure(result.provider_error_code);
+          }
           firstTurn.frame(m);
         });
       },
@@ -743,6 +761,14 @@ export class MossCodeBackend implements AgentBackend {
     // `waitingOnUser`): never a stall. Its question goes to the bridge, not over ACP, so the client's own count misses it.
     opening = undefined;
     activeSession = session;
+    const prompt = session.prompt.bind(session);
+    session.prompt = async (...args) => {
+      localFailure = undefined;
+      const end = await prompt(...args);
+      if (!localFailure || end.stopReason !== "error") return end;
+      const { failureCode: _code, failureDetail: _detail, ...rest } = end;
+      return { ...rest, text: localFailure, said: localFailure };
+    };
     spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });

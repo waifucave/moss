@@ -2,6 +2,9 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.kit.said.localWait": "ローカルモデルの応答を待っています。読み込みには数分かかることがあります。",
+    "moss.kit.said.localWindow": "ローカルモデルに指示が収まりません。コンテキストの長いモデルを選んでください。",
+    "moss.kit.said.localLoad": "この環境ではローカルモデルを読み込めませんでした。より小さいモデルを選んでください。",
     "moss.kit.said.botModelSuccessor": "{a} は利用できなくなりました。ボットの設定で {b} または別のモデルを選んでください。",
     "moss.kit.said.sessionModelSuccessor": "{a} は利用できなくなりました。このセッションに {b} または別のモデルを選んでください。",
     "moss.kit.said.botModelBlocked": "このプロバイダーでは {a} を利用できません。ボットの設定で別のモデルを選んでください。",

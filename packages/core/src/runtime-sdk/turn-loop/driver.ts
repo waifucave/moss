@@ -97,6 +97,7 @@ import { forkSaved } from "../../agents/saved-fork";
 import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
+import { loadFailure, loadNotice, LOADING } from "../../local-model/load-status";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
 import { MESSAGE_TOOL, messageTools, pageLine, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
@@ -3309,6 +3310,11 @@ export class BotSessionDriver implements SessionDriver {
       const isError = msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_"));
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
       else if (isError) {
+        const local = loadFailure(msg.provider_error_code);
+        if (local) {
+          t.finish({ reason: "failed", failure: "error", usage: { ...t.usage }, text: local, said: local });
+          return;
+        }
         const failed = classifyResult(msg as unknown as ResultFrame);
         // A fresh incarnation repairs damaged tool rounds on opening. Never
         // repeat the failed input, or close a runtime with work still running.
@@ -3657,7 +3663,20 @@ export class BotSessionDriver implements SessionDriver {
       this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading, silent);
+      const first = this.#beside(input, await firstIn);
+      if (this.#ctx.kind !== "bot") return await this.#hostTurn(ctl, inc, book, notes, first, loading, silent);
+      const done = loadNotice(this.#ctx.current().model, () => {
+        if (!ctl.signal.aborted && !this.#stopped) ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: "local_model", text: LOADING });
+      });
+      const seen: TurnControl = Object.create(ctl, {
+        alive: { value: () => { done(); ctl.alive?.(); } },
+        record: { value: (e: Parameters<TurnControl["record"]>[0]) => {
+          if (["assistant_delta", "assistant_message", "tool_call", "thinking", "thinking_delta", "agent_error"].includes(e.type)) done();
+          ctl.record(e);
+        } },
+      });
+      try { return await this.#hostTurn(seen, inc, book, notes, first, loading, silent); }
+      finally { done(); }
     } finally {
       book.closed = true;
       offFold();
