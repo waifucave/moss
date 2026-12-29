@@ -1656,7 +1656,7 @@
   "Open project": "プロジェクトを開く",
   "Open session": "セッションを開く",
   "Open tabs": "開いているタブ",
-  "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.": "そのアカウントを開き、「キー」「鍵を追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。",
+  "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.": "そのアカウントを開き、「キー」「キーを追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。",
   "Open the browser": "ブラウザを開く",
   "Open the conversation this message came from": "このメッセージの元の会話を開く",
   "Open the copy": "コピーを開く",
