@@ -598,6 +598,9 @@ fun MossCodeApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = rememberSaveable(saver = HostDraftStore.Saver) { HostDraftStore() }
+    // Where the person is (environment, tab, session, page), for when Android ends the app behind their back. Only in the
+    // state it hands back: a fresh start begins at the list.
+    var leftAt by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -844,6 +847,21 @@ fun MossCodeApp(
                     }
                     sessions.visited(com.waifucave.moss.phone.model.CodeVisit(page.name, session, panel))
                 }
+                // Read once, before the effect below writes over it.
+                val wasAt = remember { leftAt.takeIf { it.size == 4 && it[0] == hostID } }
+                var returned by remember { mutableStateOf(wasAt == null) }
+                LaunchedEffect(page, top, returned) {
+                    if (!returned) return@LaunchedEffect
+                    val session = stack.filterIsInstance<CodeDest.Session>().lastOrNull()?.session?.takeUnless { it.isPrivate }?.id
+                    val panel = when (top) {
+                        CodeDest.Home, is CodeDest.Session -> ""
+                        CodeDest.Settings -> "settings"
+                        CodeDest.NeedsYou -> "requests"
+                        CodeDest.Notices -> "notices"
+                        else -> return@LaunchedEffect
+                    }
+                    leftAt = arrayListOf(hostID, page.name, session.orEmpty(), panel)
+                }
                 fun returnTo(place: com.waifucave.moss.phone.model.CodeVisit) {
                     val tab = codeTabs.firstOrNull { it.name == place.tab } ?: return
                     val target = place.session?.let { id -> sessions.rows.firstOrNull { it.id == id && it.archived != true } ?: return }
@@ -856,6 +874,14 @@ fun MossCodeApp(
                         "requests" -> stack.add(CodeDest.NeedsYou)
                         "notices" -> stack.add(CodeDest.Notices)
                     }
+                }
+                // Declared before what takes in a share or a shortcut: one that asked for a place of its own has it.
+                LaunchedEffect(sessions.loaded, sessions.loadFailed) {
+                    if (returned || !sessions.loaded || sessions.loadFailed) return@LaunchedEffect
+                    returned = true
+                    val (_, tab, session, panel) = wasAt ?: return@LaunchedEffect
+                    if (stack.size > 1 || Doors.handed != null || Doors.asked != null || AlertDestination.route != null) return@LaunchedEffect
+                    returnTo(com.waifucave.moss.phone.model.CodeVisit(tab, session.ifEmpty { null }, panel.ifEmpty { null }))
                 }
                 val listed = remember(sessions.rows) { sessions.rows.filter { it.archived != true && it.isListed }.sortedByDescending { it.updatedAt } }
                 fun openRow(row: SessionRow) {

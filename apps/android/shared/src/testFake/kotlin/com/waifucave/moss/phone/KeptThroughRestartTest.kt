@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -12,6 +15,7 @@ import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
 import com.waifucave.moss.phone.vm.HostDraftStore
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -40,6 +44,18 @@ class KeptThroughRestartTest {
     @Test fun aBotsMessageBoxKeepsItsWords() = comesBackWithItsWords(code = false)
 
     @Test fun aSessionsMessageBoxKeepsItsWords() = comesBackWithItsWords(code = true)
+
+    @Test fun mossCodeOpensAgainOnTheSessionThatWasOpen() {
+        val restart = StateRestorationTester(compose)
+        val start = FakeLaunch.of(Screen.home, Scenario.quiet).still()
+        val client = start.client()
+        val title = runBlocking { client.sessions() }.filter { it.isListed && !it.isPrivate && it.archived != true }.maxBy { it.updatedAt }.title!!
+        restart.setContent { MossCodeApp(client, start.launch) }
+        compose.onAllNodesWithText(title).onFirst().performClick()
+        compose.onNodeWithTag("session-top").assertExists()
+        restart.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("session-top").assertExists()
+    }
 
     @Test fun whatIsSavedStaysWithinWhatAndroidHandsOver() {
         val store = HostDraftStore()
