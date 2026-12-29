@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Channel } from "@waifucave/moss-plugin-sdk";
 import { KeptWork, type KeptCopy, type KeptSource } from "../client/kept";
 import { KEPT_MS, KeptCopies, PRIVATE_MS, type FileNow } from "../host/kept-store";
-import type { KeptToHost } from "../shared/kept-wire";
+import { KEPT_MAX, type KeptToHost } from "../shared/kept-wire";
 
 const enc = (s: string) => new TextEncoder().encode(s), dec = (b: Uint8Array | undefined) => new TextDecoder().decode(b);
 const homes: string[] = [];
@@ -303,6 +303,25 @@ test("a document the editor takes long over is copied while the person is away f
   a.on.get("blur")!();
   await a.after(81_000);
   expect(a.doc.takes).toBe(3);
+  a.stop();
+});
+
+test("a document over the largest copy says that there is none, once, and is copied again when it is smaller after a save", async () => {
+  const a = panelOf(host(home()), { tab: "s/t" }), take = a.src.take;
+  let told = 0;
+  a.src.large = () => void told++;
+  a.src.take = async () => ({ ...(await take())!, bytes: new Uint8Array(KEPT_MAX + 1) });
+  a.type("H");
+  await a.after(3_000);
+  a.type("i");
+  await a.after(60_000);
+  expect([told, a.w.kept, a.doc.takes]).toEqual([1, false, 1]);
+  a.src.take = take;
+  a.doc.saved = a.doc.text;
+  a.w.look();
+  a.type("!");
+  await a.after(20_000);
+  expect([told, a.w.kept]).toEqual([1, true]);
   a.stop();
 });
 

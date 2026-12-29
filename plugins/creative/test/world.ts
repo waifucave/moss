@@ -137,6 +137,8 @@ export class FakePdf extends FakeBase {
   saveName?: string;
   /** The editor asks before it saves (whether to lock a placed signature): the save waits until `answer`. */
   asks = false;
+  /** The build has the command for a copy (`file.saveCopy`); an older one doesn't know it. */
+  copies = true;
   #waiting?: () => void;
   answer(save: boolean): void {
     const go = this.#waiting;
@@ -194,6 +196,16 @@ export class FakePdf extends FakeBase {
         if (this.inspect !== "flag") throw new Error("unknown method document.inspect");
         const d = this.shown;
         return d === undefined ? null : { name: d.title, dirty: d.dirty };
+      }
+      case "file.saveCopy": {
+        if (!this.copies) break;
+        const d = this.shown;
+        if (p.path === undefined) return { ok: false, error: "file.saveCopy: missing string parameter path" };
+        if (d === undefined) return { ok: false, error: "no document" };
+        this.calls.push(method);
+        const bytes = pdfFile(d.content);
+        this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:save`, { detail: { name: p.path, id: "asked", saveAs: true, bytes: bytes.buffer } }));
+        return { path: p.path, bytes: bytes.length };
       }
       case "ui.inspect":
         this.#tree = true;
@@ -371,6 +383,8 @@ export class FakePhoto extends FakeBase {
   calls: string[] = [];
   /** An editor that answers a save and gives no file. */
   silent = false;
+  /** The build has the command for a copy (`file.saveCopy`); an older one doesn't know it. */
+  copies = true;
   constructor(app: CreativeApp, canvas: HTMLCanvasElement) {
     super(app, canvas);
     canvas.addEventListener("photocraft:open", (e) => {
@@ -396,9 +410,15 @@ export class FakePhoto extends FakeBase {
       request: async (method: string, params: Record<string, unknown> = {}) => {
         this.calls.push(method);
         const d = this.shown;
-        if (method !== "app.save") throw new Error(`unknown method ${method}`);
+        if (method !== "app.save" && !(method === "file.saveCopy" && this.copies)) throw new Error(`unknown method ${method}`);
+        if (method === "file.saveCopy" && params.path === undefined) return { ok: false, error: "missing `path`" };
         if (d === undefined) throw new Error("no document");
         const path = String(params.path);
+        if (method === "file.saveCopy") {
+          const bytes = photoFile(path.slice(path.lastIndexOf(".") + 1).toLowerCase(), d.content);
+          if (!this.silent) this.#say("save", { name: path, id: "asked", saveAs: true, bytes: bytes.buffer });
+          return { path, bytes: bytes.length, warnings: [] };
+        }
         d.dirty = false;
         d.title = path;
         if (!this.silent) this.#say("save", { name: path, id: "asked", saveAs: true, bytes: photoFile(path.slice(path.lastIndexOf(".") + 1).toLowerCase(), d.content).buffer });
@@ -469,7 +489,7 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number; largeBytes?: number; /** Another page of a world that is there: its engine half goes on. */ of?: World; tab?: string; /** The Photo tools' program, and where its copies live. */ program?: Runner; tmpRoot?: string } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; /** An older build of PDF or Photo, without the command for a copy. */ older?: true; keepReplyMs?: number; eventMs?: number; largeBytes?: number; /** Another page of a world that is there: its engine half goes on. */ of?: World; tab?: string; /** The Photo tools' program, and where its copies live. */ program?: Runner; tmpRoot?: string } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = o.of?.streams ?? fakeStreams();
   const fs = o.of?.fs ?? disk(files);
@@ -490,6 +510,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
   const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : appId === "figcraft" ? new FigEditor(app, document, opts) : appId === "photocraft" ? new PhotoEditor(app, document, opts) : new PdfEditor(app, document, opts);
   const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : appId === "figcraft" ? new FakeFig(app, editor.canvas) : appId === "photocraft" ? new FakePhoto(app, editor.canvas) : new FakePdf(app, editor.canvas);
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;
+  if (o.older === true) (craft as FakePdf | FakePhoto).copies = false;
   const api = fakeApi({
     pluginId: "creative",
     downloads: {

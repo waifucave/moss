@@ -188,14 +188,14 @@ export interface World {
   rest(): Promise<void>;
   reloads: number;
   /** `late`: the press came too late for MOSS's picker. */
-  picks: { save?: FilePickResult; late?: boolean };
+  picks: { save?: FilePickResult; late?: boolean; /** What Import… is given, and the files whose permission still holds. */ open?: string[]; held?: Record<string, Uint8Array> };
   tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
   /** With `holdReady`: lets the editor start (it says ready a moment later) and waits until the panel's frame is ready. */
   release(): Promise<void>;
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(files: Record<string, Uint8Array>, o: { holdReady?: boolean; sequenceFrom?: string; /** Another page of a world that is there: its engine half goes on. */ of?: World; tab?: string; /** In no session, as in MOSS's file tabs. */ aside?: { awaits: boolean } } = {}): Promise<World> {
+export async function world(files: Record<string, Uint8Array>, o: { holdReady?: boolean; sequenceFrom?: string; /** Another page of a world that is there: its engine half goes on. */ of?: World; tab?: string; picks?: World["picks"]; /** In no session, as in MOSS's file tabs. */ aside?: { awaits: boolean } } = {}): Promise<World> {
   const app = appById("filmcraft")!;
   const streams = o.of?.streams ?? fakeStreams();
   const fs = o.of?.fs ?? disk(files);
@@ -204,7 +204,7 @@ export async function world(files: Record<string, Uint8Array>, o: { holdReady?: 
   if (o.of === undefined) acceptChannels({ streams: streams.host }, "media", (ch, meta) => {
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, () => frames, copies);
   });
-  const picks: World["picks"] = {};
+  const picks: World["picks"] = o.picks ?? {};
   // `holdReady`: the editor does not start until `release()`, so the panel's frame is there but not ready (a project opened then waits).
   let go!: () => void;
   const gate = o.holdReady === true ? new Promise<void>((r) => { go = r; }) : Promise.resolve();
@@ -215,7 +215,8 @@ export async function world(files: Record<string, Uint8Array>, o: { holdReady?: 
     pluginId: "media",
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ stat: fs.stat, readBytes: fs.readBytes, pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
+    files: fakeSdkFiles({ stat: fs.stat, readBytes: fs.readBytes, pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : { grants: picks.open.map((name) => ({ token: `g-${name}`, name, kind: "file", access: "read", size: 5 })) }) as never,
+      url: (t) => { const b = picks.held?.[t.slice(2)]; return b === undefined ? "http://127.0.0.1:9/gone" : `data:application/octet-stream;base64,${Buffer.from(b).toString("base64")}`; } }),
   });
   const ctl = new PanelController({ api, app, ...(o.aside !== undefined ? { aside: o.aside } : {}), session: "s1", sequenceFrom: o.sequenceFrom, editor, reconnectMs: 5, now: () => Date.now() + clock.skew, bundle: async () => ({
     base: "http://localhost/_p/media/editors/filmcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm },

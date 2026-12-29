@@ -41,6 +41,8 @@ export interface EditorLike {
   /** The same as a copy named `name` (what a Save as… or a bot's path writes). */
   /** `aside`: a copy that becomes no file of the document (plugins/office/client/kept.ts). */
   copy(format: string, name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }>;
+  /** Whether the editor can give a copy `aside`: asked once it is up. */
+  givesCopies(): Promise<boolean>;
   /** The file was stored under `name`: the editor is told, and its report of the shown document is read again. */
   saved(name: string): Promise<void>;
   /** The document's file has another name now; what is open, and whether it is saved, stays as it is. */
@@ -388,6 +390,8 @@ export abstract class BaseEditor implements EditorLike {
     });
   }
 
+  async givesCopies(): Promise<boolean> { return true; }
+
   copy(format: string, name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       this.checkReady();
@@ -554,6 +558,23 @@ export class VectorEditor extends BaseEditor {
 
 type PdfApi = { request(method: string, params?: unknown): Promise<unknown> };
 
+/** A copy's name in the editor: never the document's own. */
+let asides = 0;
+const asideName = (format: string): string => `moss-copy-${++asides}.${format}`;
+
+/** What `file.saveCopy` without a path says: an editor that has the command asks for the path, an older one doesn't know it. */
+async function knowsCopies(said: Promise<unknown>): Promise<boolean> {
+  const r = await said.catch((e: unknown) => ({ ok: false, error: msg(e) })) as { ok?: unknown; error?: unknown } | null;
+  return r?.ok === false && /path/i.test(String(r.error)) && !/unknown method/i.test(String(r.error));
+}
+
+function checkedCopy(format: string, said: unknown, bytes: Uint8Array): Uint8Array {
+  const r = said as { ok?: unknown; error?: unknown; bytes?: unknown } | null;
+  if (r?.ok === false) throw new Error(String(r.error ?? "the editor made no copy"));
+  if (!looksLike(format, bytes) || (typeof r?.bytes === "number" && r.bytes !== bytes.length)) throw new Error(`the editor's copy isn't a whole .${format} file`);
+  return bytes;
+}
+
 export class PdfEditor extends BaseEditor {
   #asked?: Asked;
   #eventDirty = false;
@@ -594,8 +615,12 @@ export class PdfEditor extends BaseEditor {
     return this.#unwritten?.of !== undefined && this.#unwritten.of === this.bound;
   }
 
+  /** Takes the copy that was asked for (`file.saveCopy`): it comes as a save does, with the id no save has, and changes nothing of the document. */
+  #copied?: (bytes: Uint8Array) => void;
+
   #onSave(detail: unknown): void {
-    const d = (detail ?? {}) as { name?: unknown; bytes?: unknown; saveAs?: unknown };
+    const d = (detail ?? {}) as { name?: unknown; bytes?: unknown; saveAs?: unknown; id?: unknown };
+    if (d.id === ASKED) return this.#copied?.(toBytes(d.bytes) ?? new Uint8Array());
     // A copy or a Save as of a document without unsaved work leaves nothing unwritten.
     if (d.saveAs !== true || this.dirty) this.#unwritten = { of: this.bound };
     // Clean from here on: what its event says next is a change that these bytes haven't.
@@ -773,8 +798,18 @@ export class PdfEditor extends BaseEditor {
     }
   }
 
-  protected async produce(format: string, name: string, own: boolean): Promise<Uint8Array> {
+  givesCopies(): Promise<boolean> { return knowsCopies(this.#ask("file.saveCopy", {}, CALL_MS)); }
+
+  protected async produce(format: string, name: string, own: boolean, aside?: true): Promise<Uint8Array> {
     if (format !== "pdf") throw new Error(`${this.app.title} saves .pdf only`);
+    if (aside === true) {
+      const got = new Promise<Uint8Array>((take) => void (this.#copied = take));
+      try {
+        return checkedCopy(format, await this.#ask("file.saveCopy", { path: asideName(format) }, SAVE_EVENT_MS), await this.within(got, this.o.eventMs ?? SAVE_EVENT_MS, "the copy"));
+      } finally {
+        this.#copied = undefined;
+      }
+    }
     let take!: (e: { bytes: Uint8Array }) => void;
     let other!: () => void;
     const got = new Promise<{ bytes: Uint8Array } | { other: true }>((r) => {
@@ -1270,8 +1305,20 @@ export class PhotoEditor extends BaseEditor {
     }
   }
 
-  protected async produce(format: string, name: string, _own: boolean): Promise<Uint8Array> {
+  givesCopies(): Promise<boolean> { return knowsCopies(this.#ask((api) => api.request("file.saveCopy", {}), PHOTO_CALL_MS, "file.saveCopy")); }
+
+  protected async produce(format: string, name: string, _own: boolean, aside?: true): Promise<Uint8Array> {
     const a = this.app;
+    if (aside === true) {
+      const got = new Promise<Uint8Array>((take) => void (this.#take = take));
+      try {
+        // (The merged picture other programs read isn't in it: the layers are all there, and it is made sooner.)
+        const said = await this.#ask((api) => api.request("file.saveCopy", { path: asideName(format), maximizeCompatibility: false }), PHOTO_SAVE_MS, "file.saveCopy");
+        return checkedCopy(format, said, await this.within(got, this.o.eventMs ?? SAVE_EVENT_MS, "the copy"));
+      } finally {
+        this.#take = undefined;
+      }
+    }
     if (!a.copies.includes(format) && !a.exports.includes(format)) throw new Error(`${a.title} doesn't write .${format} files`);
     const file = extOf(name) === format ? baseName(name) : withExt(name, format);
     const before = await this.#documents(SNAPSHOT_MS);
