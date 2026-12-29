@@ -231,7 +231,8 @@ final class ShopPictures: XCTestCase {
         launch(); enter()
         if code {
             app.buttons["Environments"].firstMatch.tap()
-            app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Screen'")).firstMatch.tap(); try picture("demo-screen-light")
+            let screen = app.buttons["environment-screen"].firstMatch
+            XCTAssertTrue(screen.waitForExistence(timeout: 20)); screen.tap(); try picture("demo-screen-light")
         } else {
             app.buttons["bot-voice"].firstMatch.tap(); try picture("demo-talk-light")
             for place in ["plugins", "computer", "agents", "screen"] {

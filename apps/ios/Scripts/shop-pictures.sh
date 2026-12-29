@@ -24,7 +24,8 @@ for one in "$@"; do
       $(if [ -z "$TEST" ]; then echo "-only-testing:${s}UITests/ShopPictures"; else for t in ${TEST//,/ }; do echo "-only-testing:${s}UITests/ShopPictures/$t"; done; fi) 2>&1 | tee "$RUNNER_TEMP/$s.log" | grep -E "Test Case|error:|Executed|Failed to|^ +t = .*(Tap|Swipe|Press|Type|idle|notification|animation)" | cut -c1-200 || true
     grep -qE "Executed [1-9][0-9]* tests?, with 0 failures" "$RUNNER_TEMP/$s.log" || { echo "::error::$s on $NAME: not every row passed"; bad=1; }
   done
-  xcrun simctl shutdown "$SIM" || true
+  # (Only to make room for the next one: a shutdown that never answered kept a job from printing its pictures.)
+  [ $# = 1 ] || xcrun simctl shutdown "$SIM" || true
 done
 for png in "$OUT"/*.png; do
   [ -f "$png" ] || continue
