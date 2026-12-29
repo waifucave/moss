@@ -75,9 +75,9 @@ jobs:
           cd "$RUNNER_TEMP/walk" || exit 0
           n=0
           for png in *-large.png *-after.png; do
-            [ -f "$png" ] || continue
+            [ -s "$png" ] || continue
             jpg="${png%.png}.jpg"
-            convert "$png" -resize '320x640>' -quality 55 "$jpg"
+            convert "$png" -resize '320x640>' -quality 55 "$jpg" || continue
             echo "@@BEGIN $jpg"; base64 -w 200 "$jpg" | sed 's/^/@@D /'; echo "@@END $jpg"
             n=$((n+1)); [ $n -ge 60 ] && break
           done

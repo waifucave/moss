@@ -19,7 +19,13 @@ check() { # <label>: 1 when the app crashed or hung since the last check
   fi
   return 0
 }
-shot() { adb exec-out screencap -p > "$out/$1.png" 2>/dev/null; }
+# (Taken from the emulator's side: on Android 17 its own `screencap` often dies and leaves an empty file.)
+shot() {
+  local taken="$out/.shot"
+  rm -rf "$taken"; mkdir -p "$taken"
+  adb emu screenrecord screenshot "$taken" >/dev/null 2>&1
+  mv "$taken"/*.png "$out/$1.png" 2>/dev/null || adb exec-out screencap -p > "$out/$1.png" 2>/dev/null
+}
 resume() { adb shell monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 2; }
 look() { adb shell cmd uimode night "$1" >/dev/null 2>&1; sleep 1; }
 text() { adb shell settings put system font_scale "$1"; sleep 1; }
