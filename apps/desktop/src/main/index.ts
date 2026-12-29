@@ -26,7 +26,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
+import { deviceZoneReporter, APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, ScreenUseChangedEvent, type ScreenUse, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -4003,6 +4003,7 @@ function mainState(): MainWindowState {
  *  `PRESENCE_REFRESH_MS`; an engine that doesn't serve it yet is asked again on the next connection. */
 let lastSaid = "";
 let presenceClient: DaemonClient | undefined;
+const reportDeviceZone = deviceZoneReporter();
 const presence = new PresenceReporter({
   read: () => {
     const st = mainState();
@@ -4022,6 +4023,7 @@ const presence = new PresenceReporter({
     if (client === undefined) return "failed";
     if (client !== presenceClient) { presenceClient = client; presence.reconnected(); }
     try {
+      void reportDeviceZone(client, report.windows.some(w => w.focused && w.visible));
       await client.request("presence.report", report, 5_000);
       return "sent";
     } catch (err) {

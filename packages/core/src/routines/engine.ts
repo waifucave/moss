@@ -1551,7 +1551,7 @@ export class RoutineEngine {
       level: l.level, state: off === undefined && didnt === undefined ? l.state : "paused",
       ...(off === undefined ? l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {} : { pausedWhy: off.slice(0, 300) }),
       ...(didnt === undefined ? {} : { pausedWhy: `It didn't run: ${didnt.why}. Its bot is told as soon as it can work.` }),
-      ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.timezone === undefined || l.routine.timezone === (this.#o.userTimeZone?.() ?? "UTC") ? {} : { zone: l.routine.timezone }), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
+      ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.triggers.some(t => t.type === "schedule") ? { zone: this.#timeZone(l.routine) } : {}), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
       ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
       ...(last === undefined ? {} : { lastRunAt: last }),

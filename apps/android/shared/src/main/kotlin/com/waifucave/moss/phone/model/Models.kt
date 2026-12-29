@@ -48,7 +48,7 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The environment that has it. */
     val computer: String? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
-    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words(zone = zone) else it }
     /** Its only time passed without a run: [pausedWhy] says why. Nobody paused it, and it has nothing to resume. */
     val didntRun: Boolean get() = once && pausedWhy != null
     /** "New York time", where its hours are another zone's; every so often is the same everywhere. */

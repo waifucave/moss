@@ -840,6 +840,17 @@ function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOri
 }
 
 describe("Settings from the conversation", () => {
+  test("device reports and the person’s time zone are independent settings", async () => {
+    const { w, set } = conversation();
+    let pin = "auto", device = "UTC";
+    w.sources.zone = { read: () => ({ pin, device }), pin: value => { pin = value; }, report: value => { device = value; } };
+    expect((await set("ui.timeZone", "Asia/Tokyo")).isError).toBe(false);
+    await w.list.set(phone, { computer: "Studio", id: "ui.deviceTimeZone", value: "Europe/London" });
+    expect([pin, device]).toEqual(["Asia/Tokyo", "Europe/London"]);
+    expect((await set("ui.timeZone", "auto")).isError).toBe(false);
+    expect((await w.list.choicesHere("timeZones")).some(c => c.value === "Asia/Tokyo")).toBe(true);
+    expect([pin, device]).toEqual(["auto", "Europe/London"]);
+  });
   test("job models and effort are on both Models pages, with the command check on a card", async () => {
     const { w, set, cards, call, approve } = conversation();
     const writes: unknown[] = [];

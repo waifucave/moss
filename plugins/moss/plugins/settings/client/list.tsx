@@ -60,7 +60,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   useEffect(() => {
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choices(computer, entry.choicesFrom).then((c) => { if (live) setAll(c.map(row => row.value === "auto" && entry.choicesFrom?.startsWith("model.") ? { ...row, title: label(row.title) } : row)); }, () => { if (live) setAll([]); });
+    void door.choices(computer, entry.choicesFrom).then((c) => { if (live) setAll(c.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : row)); }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";

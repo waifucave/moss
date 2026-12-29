@@ -460,7 +460,7 @@ export const RoutineView = z.object({
   once: z.literal(true).optional(),
   /** Where it runs (`ROUTINE_THREADS`). A plain string, so that a later one still reads here. Absent on an environment from before 2026-12-27: `chat` says it. */
   thread: utf16(32).optional(),
-  /** The time zone its schedule is read in, where that isn't the person's (a file from before 2026-12-27 can have its own). */
+  /** The effective time zone for this schedule. Older engines only named a routine’s own override. */
   zone: utf16(64, 1).optional(),
   /** `thread` is `fork`, for an app from before `thread`. */
   chat: z.literal(true).optional(),

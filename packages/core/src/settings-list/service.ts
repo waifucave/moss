@@ -296,6 +296,17 @@ export class SettingsList {
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    // A native foreground report updates only the observed zone. The pin is a
+    // separate, ordinary preference and survives every report.
+    const zone = this.#o.sources.zone;
+    if (zone && e.id === "ui.deviceTimeZone" && !p.byBot && !p.secretOnly && (caller.kind === "phone" || caller.kind === "app") && typeof p.value === "string") {
+      if (e.value !== p.value) {
+        zone.report(p.value);
+        this.invalidate();
+        await this.refresh();
+      }
+      return { applied: true, entry: entryFor({ ...e, value: p.value }, caller, this.#publishedAt) };
+    }
     if (p.byBot && e.section === "telemetry" && p.value === true) {
       throw new ContractError("refused", "Only the person can turn on reporting in Settings.");
     }
@@ -355,6 +366,10 @@ export class SettingsList {
     }
     const field = pluginOfChoiceList(list);
     if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
+    if (list === "timeZones") {
+      const names = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+      return [{ value: "auto", title: "Automatic" }, ...[...names].map(value => ({ value, title: value.replaceAll("_", " ") }))];
+    }
     const job = JOB_MODELS.find(([id]) => id === list);
     if (job && this.#o.sources.jobs) {
       const info = this.#o.sources.jobs.get(job[1]);

@@ -115,6 +115,8 @@ export class CodeRoutines {
     await this.#engine.start();
   }
 
+  async zoneChanged(): Promise<void> { await this.#engine.rescan(); }
+
   close(): void {
     this.#closed = true;
     if (this.#due !== undefined) clearTimeout(this.#due);

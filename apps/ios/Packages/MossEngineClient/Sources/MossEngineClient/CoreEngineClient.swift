@@ -416,8 +416,19 @@ public actor CoreEngineClient: EngineClient {
         if let conn { conn.tryAgain() } else { await start() }
     }
 
+    private func reportZone() async {
+        guard inView, let link = conn, link.state() == .up, link.features().contains("settings.list") else { return }
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        guard let rows = try? await link.settingsList(computer: nil),
+              inView, conn === link, let own = rows.first(where: { $0.isSelf }),
+              let entry = own.entries.first(where: { $0.id == "ui.deviceTimeZone" }),
+              entry.value != .text(zone) else { return }
+        _ = try? await link.settingsSet(computer: own.computer, id: entry.id, value: .text(zone), confirmed: false)
+    }
+
     public func inFront(_ front: Bool) async {
         inView = front
+        if front { Task { await reportZone() } }
         conn?.inFront(front)
         await browserServer?.inFront(front)
         keepLog()
@@ -438,6 +449,7 @@ public actor CoreEngineClient: EngineClient {
             up = true
             lastUp = now()
             emit(.connection(.connected))
+            Task { await reportZone() }
             Task { await registerCurrent(); await learnEnvironments() }
             await afterReconnect()
         case .connecting, .down, .unpaired:

@@ -52,6 +52,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "coding.branchPrefix": code("coding", CODING),
   "coding.notices": code("notifications", CODING),
   "ui.appearance": both("appearance"),
+  "ui.timeZone": both("appearance"),
+  "ui.deviceTimeZone": both("appearance"),
   "ui.theme": code("appearance", LOOK),
   "ui.newSessionKey": code("appearance", CODING),
   "ui.newSessionKeyTaken": code("appearance", CODING),

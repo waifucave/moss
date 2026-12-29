@@ -4,6 +4,7 @@ struct CodeRoutines: View {
     let client: EngineClient
     let sessions: SessionsListModel
     let pick: (SessionRow) -> Void
+    @State private var zone = TimeZone.autoupdatingCurrent
     @State private var found: CodeSchedules?
     @State private var creating = false
     @State private var failed = false
@@ -24,7 +25,7 @@ struct CodeRoutines: View {
                             Text(row.offline == true ? phoneText("Offline") : row.needsYou == true ? phoneText("Needs you") :
                                     row.running != nil ? phoneText("Running") : row.paused ? phoneText("Paused") : phoneText("Active"))
                                 .font(.footnote).foregroundStyle(Theme.subtle)
-                            if let next = row.nextRunAt { Text(Date(timeIntervalSince1970: Double(next) / 1000), format: .dateTime.month().day().hour().minute()).font(.footnote) }
+                            if let next = row.nextRunAt { Text(Date(timeIntervalSince1970: Double(next) / 1000), format: .dateTime.month().day().hour().minute()).environment(\.timeZone, zone).font(.footnote) }
                         }.frame(minHeight: 44)
                     }.disabled(row.offline == true)
                 }
@@ -40,6 +41,14 @@ struct CodeRoutines: View {
     private func load() async {
         do { found = try await client.codeSchedules(); failed = false }
         catch { failed = !Task.isCancelled }
+        if let rows = try? await client.settingsList(computer: nil),
+           let entries = rows.first(where: { $0.isSelf })?.entries {
+            let names = ["ui.timeZone", "ui.deviceTimeZone"]
+            zone = names.compactMap { id -> TimeZone? in
+                guard let value = entries.first(where: { $0.id == id })?.value else { return nil }
+                return TimeZone(identifier: value.displayText)
+            }.first ?? .autoupdatingCurrent
+        }
     }
 }
 

@@ -39,6 +39,22 @@ function setup() {
   return { engine: boot(), boot, clock, state, bots, told, ran, write, pass };
 }
 
+test("an existing morning routine moves to the new eight o’clock, with no run at the old hour", async () => {
+  const { engine, state, write, pass, ran } = setup();
+  write("0 8 * * *");
+  await engine.start();
+  try {
+    expect(engine.get(ID)?.nextRunAt).toBe(START + HOUR);
+    state.zone = "America/New_York";
+    await engine.rescan();
+    expect(engine.get(ID)).toMatchObject({ zone: state.zone, nextRunAt: START + 6 * HOUR });
+    await pass(HOUR);
+    expect(ran).toHaveLength(0);
+    await pass(5 * HOUR);
+    expect(ran).toHaveLength(1);
+  } finally { engine.stop(); }
+});
+
 for (const schedule of ["at 2026-12-28 08:00", "0 8 * * *"]) {
   for (const wake of [true, false]) {
     test(`${schedule}: offline at eight, asleep through the retry, told once after the grace (wake callback: ${wake})`, async () => {
