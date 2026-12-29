@@ -345,8 +345,11 @@ export interface SocketOptions {
 
 /**
  * A scope's socket that stays open: a fresh ticket per connection, a ping every 30 s, and re-opening with backoff
- * after a drop. It stops for good when the scope ends (4003) or another socket of the same member replaces it (4000).
+ * after a drop, or after its pings went unanswered. It stops for good when the scope ends (4003) or another socket of the same member replaces it (4000).
  */
+/** A socket that stays this many ping intervals without anything coming in is taken for dead. */
+const SILENT_PINGS = 2.5;
+
 export class ScopeSocket {
   private ws: SocketLike | null = null;
   private stopped = false;
@@ -414,7 +417,20 @@ export class ScopeSocket {
     }
     this.ws = ws;
     this.backoff = this.minBackoffMs;
+    // When anything last came in on this socket: the hello, a frame, or the pong to a ping.
+    let heardAt = Date.now();
+    const closed = (code: number): void => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+      const final = this.stopped || code === CLOSE.ended || code === CLOSE.replaced;
+      if (final) this.stopped = true;
+      this.handlers.onClose?.(code, final);
+      if (!final) this.later();
+    };
     ws.addEventListener("message", (event) => {
+      heardAt = Date.now();
       if (typeof event.data !== "string" || event.data === PONG) return;
       let frame: ServiceFrame;
       try {
@@ -424,18 +440,20 @@ export class ScopeSocket {
       }
       this.handlers.onFrame(frame);
     });
-    ws.addEventListener("close", (event) => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      if (this.timer) clearInterval(this.timer);
-      this.timer = null;
-      const final = this.stopped || event.code === CLOSE.ended || event.code === CLOSE.replaced;
-      if (final) this.stopped = true;
-      this.handlers.onClose?.(event.code, final);
-      if (!final) this.later();
-    });
+    ws.addEventListener("close", (event) => closed(event.code));
     ws.addEventListener("error", () => undefined);
     this.timer = setInterval(() => {
+      // Two pings in a row went unanswered: the connection died without a close (a network that went away). The
+      // service has taken it for stale by now too, so this one is given up and a new one opened.
+      if (Date.now() - heardAt > this.pingMs * SILENT_PINGS) {
+        closed(CLOSE.stale);
+        try {
+          ws.close(CLOSE.stale, "stale");
+        } catch {
+          // Closed already.
+        }
+        return;
+      }
       try {
         if (ws.readyState === 1) ws.send(PING);
       } catch {
