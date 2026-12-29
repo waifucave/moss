@@ -846,8 +846,10 @@ class FakeEngineClient(
     private var characterOf = ""
     /** Gives one bot a character; null: this environment is from before characters. */
     fun setCharacter(c: SampleCharacter?, of: String, portrait: String?) {
+        val had = characterOf
         character = c; characterOf = of
         botList.replaceAll { if (it.id == of) it.copy(portrait = portrait) else it }
+        for (id in setOf(had, of)) if (id.isNotEmpty()) emit(EngineEvent.BotRecordChanged(id))
     }
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()

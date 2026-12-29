@@ -28,6 +28,8 @@ public final class ConversationModel {
     var workPanel: String?
     func noAnswerToCopy() { errorText = "No answer to copy." }
     var settingsRevision = 0
+    /// The bot's record was told again: its character may be another, or gone.
+    var characterRevision = 0
     var offersWork = false
     var offersTerminal = false
     var offersStartOver = false
@@ -506,12 +508,15 @@ public final class ConversationModel {
             retries(nil)
         case .eventsMissed:
             retries(nil)
+            characterRevision += 1
             behind = true
             toolMarks.removeAll()
             reread()
             refreshBox(asking: true)
             if kind == .bot { Task { [rereadTask] in await rereadTask?.value; await self.refreshQuestion() } }
         case .connection(.connected) where !gone:
+            // (What was told while this phone was away wasn't heard.)
+            characterRevision += 1
             // Back after a failed read: read now what was missed.
             if readAgain || errorText == Self.unreachable {
                 readAgain = false
@@ -588,6 +593,8 @@ public final class ConversationModel {
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
         case .settingsChanged: settingsRevision += 1
+        case .botRecordChanged(let id):
+            if case .bot(let b) = source, b.id == id { characterRevision += 1 }
         case .botRemoved(let id):
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break

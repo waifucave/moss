@@ -101,11 +101,11 @@ struct BringsCharacter: ViewModifier {
     let bot: Bot?
     let model: ConversationModel
     @Binding var figure: BotFigureModel?
-    private struct Key: Hashable { var bot: String?, portrait: String? }
+    private struct Key: Hashable { var bot: String?, portrait: String?, told: Int }
 
     func body(content: Content) -> some View {
         content
-            .task(id: Key(bot: bot?.id, portrait: bot?.portrait)) {
+            .task(id: Key(bot: bot?.id, portrait: bot?.portrait, told: model.characterRevision)) {
                 guard let bot else { leave(); return }
                 if figure?.bot.id != bot.id { leave(); figure = model.character(of: bot) }
                 figure?.open()

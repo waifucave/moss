@@ -140,7 +140,7 @@ internal fun rememberCharacter(bot: Bot, model: ConversationModel): BotFigureMod
         onDispose { context.unregisterComponentCallbacks(low); figure.close() }
     }
     DisposableEffect(scope) { onDispose { scope.cancel() } }
-    LaunchedEffect(figure, bot.portrait) { figure.open() }
+    LaunchedEffect(figure, bot.portrait, model.characterRevision) { figure.open() }
     val state = figure.state
     LaunchedEffect(state::class) { step("now: ${state::class.simpleName}") }
     return figure

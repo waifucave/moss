@@ -645,6 +645,8 @@ public enum EngineEvent: Hashable, Sendable {
     case activity(PhoneActivity)
     case answerFinished
     case botChanged(Bot)
+    /// A bot's record was told again: what stands for it may be another, a character that was removed too.
+    case botRecordChanged(bot: String)
     case botSummaryChanged(BotSummary)
     /// The person moved, pinned or unpinned a bot, here or elsewhere.
     case botOrderChanged(BotOrder)

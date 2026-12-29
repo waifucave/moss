@@ -682,6 +682,8 @@ sealed class EngineEvent {
     data class SessionLink(val from: String, val to: String) : EngineEvent()
     data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
+    /** A bot's record was told again: what stands for it may be another, a character that was removed too. */
+    data class BotRecordChanged(val bot: String) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()

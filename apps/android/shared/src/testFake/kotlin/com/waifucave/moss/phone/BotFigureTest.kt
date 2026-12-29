@@ -238,8 +238,9 @@ class BotFigureTest {
 class BotFigureInTheAppTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val pages = mutableListOf<PageDouble>()
+    private lateinit var client: FakeEngineClient
     private fun open(c: SampleCharacter?, portrait: String? = null, metered: Boolean = false) {
-        val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(); val client = l.client().also { it.setCharacter(c, "alpha", portrait) }
+        val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(); client = l.client().also { it.setCharacter(c, "alpha", portrait) }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalFigureMetered provides { metered }, LocalFigurePages provides { { s, h -> PageDouble(s, h).also(pages::add) } }) { MossApp(client, l.launch, false) }
         }
@@ -258,6 +259,15 @@ class BotFigureInTheAppTest {
         compose.runOnUiThread { pages.last().says.gone() }
         compose.waitUntil(10_000) { count("bot-top-face") == 1 }
         assertEquals(0, count("bot-character"))
+    }
+    @Test fun oneThatIsRemovedWhileItsChatIsOpenGoes() {
+        open(SampleCharacter())
+        compose.waitUntil(20_000) { pages.isNotEmpty() }
+        compose.runOnUiThread { pages.last().stands() }
+        compose.waitUntil(10_000) { count("bot-character") == 1 }
+        client.setCharacter(SampleCharacter(), "juniper", null)
+        compose.waitUntil(20_000) { count("bot-character") == 0 && count("bot-top-face") == 1 }
+        assertTrue(pages.last().closed)
     }
     @Test fun aBotWithoutOneKeepsItsFace() { open(null); compose.waitForIdle(); assertEquals(1 to 0, count("bot-top-face") to count("bot-character")) }
     @Test fun mobileDataIsAskedOnTheScreen() {

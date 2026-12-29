@@ -559,6 +559,10 @@ describe("a bot's picture", () => {
     b.bots.records!.portraitsMayHaveChanged!();
     b.bots.records!.portraitsMayHaveChanged!();
     expect([told, b.bots.records!.get("nova")!.portrait, b.bots.records!.get("luna")!.portrait]).toEqual([[picture(8)], picture(8), undefined]);
+    // What stands for it is another, though its record says the same: told all the same, and nothing for a bot that isn't there.
+    (b.bots.records as unknown as { looksAnew(id: string): void }).looksAnew("nova");
+    (b.bots.records as unknown as { looksAnew(id: string): void }).looksAnew("nobody");
+    expect(told).toEqual([picture(8), picture(8)]);
     // Every bot is in the list with its picture while they fit in one answer of a phone's link.
     expect(BOT_PORTRAIT_MAX * 25).toBeLessThan(BOT_PORTRAITS_MAX);
     for (const id of ["nova", "luna"]) of.set(id, "x".repeat(BOT_PORTRAITS_MAX - 10));

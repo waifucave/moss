@@ -119,6 +119,8 @@ export interface BotRecordStoreOptions {
   /** Ids held for plugin bots the move hasn't moved yet. */
   reserved?: () => Iterable<string>;
   warn?: (message: string) => void;
+  /** A plugin or a setting of one changed: what else shows for the bots may be another too (`looksAnew`). */
+  looksMayHaveChanged?: () => void;
 }
 
 interface Held {
@@ -322,7 +324,10 @@ export class BotRecordStore implements BotRecords {
       this.#portraits.set(id, now);
       this.#emit(id);
     }
+    this.#o.looksMayHaveChanged?.();
   }
+  /** What stands for the bot is another now, though nothing its record holds is (its character's files, or a model of the person's that was removed): it is told. */
+  looksAnew(id: string): void { if (this.#records.has(id)) this.#emit(id); }
 
   /** The bot's whole look: its record's, with any part it leaves out from its name (face.ts), worked out once per record. */
   #look(held: Held): BotFace {

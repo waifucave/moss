@@ -265,8 +265,10 @@ public actor FakeEngineClient: EngineClient {
     private var character: SampleCharacter?
     private var characterOf = ""
     func setCharacter(_ c: SampleCharacter?, of bot: String, portrait: String?) {
+        let had = characterOf
         character = c; characterOf = bot
         if let i = botList.firstIndex(where: { $0.id == bot }) { botList[i].portrait = portrait }
+        for id in Set([had, bot]) where !id.isEmpty { emit(.botRecordChanged(bot: id)) }
     }
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?

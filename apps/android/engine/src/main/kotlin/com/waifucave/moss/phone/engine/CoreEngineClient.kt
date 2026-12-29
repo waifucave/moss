@@ -508,6 +508,7 @@ class CoreEngineClient(
                     events.tryEmit(EngineEvent.SecretPromptsChanged)
                 }
                 if (type == "terminal_output" && app == PhoneApp.code) calls.terminalEvent(event)
+                if (type == "bot_record_changed" && app == PhoneApp.moss) event["bot"]["id"].str()?.let { events.tryEmit(EngineEvent.BotRecordChanged(it)) }
                 if (type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
                 if (type == "session_link" && app == PhoneApp.code) Decode.sessionLink(event)?.let { events.tryEmit(it) }
                 if (type?.startsWith("device_") == true) {

@@ -62,6 +62,27 @@ final class BotFigureTests {
         }
     }
 
+    @Test func oneThatIsRemovedWhileItsChatIsOpenGoes() async throws {
+        let (model, client) = await made(), window = shown(model)
+        defer { window.isHidden = true; window.rootViewController = nil; model.close() }
+        let chat = ConversationModel(source: .bot(alpha()), client: client)
+        chat.start()
+        model.open()
+        try await until(model.state == .stands)
+        #expect(model.state == .stands)
+        // (The chat hears its events a moment after it starts.)
+        for _ in 0..<200 where chat.characterRevision == 0 { await client.setCharacter(SampleCharacter(), of: "alpha", portrait: nil); try await Task.sleep(for: .milliseconds(20)) }
+        let told = chat.characterRevision
+        #expect(told > 0)
+        // It is another bot's now: this chat is told, and asked again there is none here.
+        await client.setCharacter(SampleCharacter(), of: "juniper", portrait: nil)
+        try await until(chat.characterRevision > told)
+        #expect(chat.characterRevision == told + 1)
+        model.open()
+        try await until(model.state == .none)
+        #expect(model.state == .none && model.web == nil)
+    }
+
     @Test func aLargeOneIsAskedForOnceOnMobileData() async throws {
         UserDefaults.standard.removeObject(forKey: "figureOnMobileData")
         defer { UserDefaults.standard.removeObject(forKey: "figureOnMobileData") }

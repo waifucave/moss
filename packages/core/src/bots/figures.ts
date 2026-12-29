@@ -38,6 +38,10 @@ export interface BotFiguresDeps {
   /** MOSS's home, for what a plugin keeps of the person's own characters. */
   home: string;
   log?: (line: string) => void;
+  /** A phone asked for this bot's character, and it is another now, or gone. */
+  changed?: (bot: string) => void;
+  /** How long changes are gathered before a character is looked at again (tests: less). */
+  gatherMs?: number;
 }
 
 interface Stood { dev: number; ino: number; size: number; mtimeMs: number }
@@ -90,13 +94,32 @@ export class BotFigures {
   readonly #hashes = new Map<string, { stood: Stood; sha256: string }>();
   readonly #asked = new Map<string, Promise<BotFigureView | undefined>>();
 
+  /** What a phone was told last of each bot it asked about: what makes the character, in one line, or "" for none. */
+  readonly #told = new Map<string, string>();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
   constructor(o: BotFiguresDeps) { this.#o = o; }
+
+  /** A plugin or one of its settings changed: the bots a phone asked about are looked at again, once for changes that come together. */
+  mayHaveChanged(): void {
+    if (this.#timer !== undefined || this.#told.size === 0) return;
+    // (As told before the change: another phone may ask while the changes gather, and the first is told all the same.)
+    const told = [...this.#told];
+    this.#timer = setTimeout(() => { this.#timer = undefined; void this.#lookAgain(told); }, this.#o.gatherMs ?? 500);
+    this.#timer.unref?.();
+  }
+  async #lookAgain(told: [bot: string, was: string][]): Promise<void> {
+    for (const [bot, was] of told) {
+      await this.figure(bot).catch(() => undefined);
+      if (this.#told.get(bot) !== was) this.#o.changed?.(bot);
+    }
+  }
 
   /** The character `bot` has now, with its files listed and hashed; undefined where it has none or it can't be had. */
   figure(bot: string): Promise<BotFigureView | undefined> {
     const under = this.#asked.get(bot);
     if (under !== undefined) return under;
-    const made = this.#figure(bot).finally(() => { this.#asked.delete(bot); });
+    const made = this.#figure(bot).then((f) => { this.#told.set(bot, f === undefined ? "" : JSON.stringify(f)); return f; }).finally(() => { this.#asked.delete(bot); });
     this.#asked.set(bot, made);
     return made;
   }

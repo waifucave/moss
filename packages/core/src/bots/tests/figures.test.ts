@@ -39,9 +39,10 @@ function home(o: { answer?: unknown; source?: string; files?: Record<string, Uin
     entries: (point: string) => point === "figures" ? [entry("acme/draws", "figures", { id: "phone", page: "phone/page.js", handler: "which", ...(o.part === undefined ? {} : { plugin: o.part }) })]
       : point === PACKS ? [entry("pack", PACKS, { id: "one", file: o.main ?? "model/one.model3.json" })] : [],
   } as unknown as BotFiguresDeps["registry"];
-  const answer = "answer" in o ? o.answer : { point: PACKS, plugin: "pack", entry: "one", field: "file", name: "One", about: { format: "test" } };
-  const figures = new BotFigures({ registry, home: root, host: { invoke: async (r: unknown) => { asked.push(r); return answer; } } as never });
-  return { root, draws, pack, records, figures, asked };
+  const says = { answer: "answer" in o ? o.answer : { point: PACKS, plugin: "pack", entry: "one", field: "file", name: "One", about: { format: "test" } } };
+  const told: string[] = [];
+  const figures = new BotFigures({ registry, home: root, changed: (bot) => told.push(bot), gatherMs: 5, host: { invoke: async (r: unknown) => { asked.push(r); return says.answer; } } as never });
+  return { root, draws, pack, records, figures, asked, told, says };
 }
 
 describe("the list", () => {
@@ -64,6 +65,28 @@ describe("the list", () => {
     const off = home();
     off.records.get("pack")!.enabled = false;
     expect(await off.figures.figure("juniper")).toBeUndefined();
+  });
+  test("a phone that asked is told when the character is another one or gone, and not of a change that leaves it", async () => {
+    const h = home(), settled = () => Bun.sleep(60);
+    h.figures.mayHaveChanged();
+    await settled();
+    expect(h.asked.length).toBe(0); // (No phone asked for anyone yet.)
+    await h.figures.figure("juniper");
+    h.figures.mayHaveChanged();
+    h.figures.mayHaveChanged();
+    await settled();
+    expect([h.asked.length, h.told]).toEqual([2, []]);
+    // The person removed the model: the plugin names none.
+    const had = h.says.answer;
+    h.says.answer = null;
+    h.figures.mayHaveChanged();
+    expect(await h.figures.figure("juniper")).toBeUndefined(); // (Another phone asks at that moment: the first is told all the same.)
+    await settled();
+    expect(h.told).toEqual(["juniper"]);
+    h.says.answer = had;
+    h.figures.mayHaveChanged();
+    await settled();
+    expect(h.told).toEqual(["juniper", "juniper"]);
   });
   test("a part of the same plugin may answer for it, while it runs", async () => {
     const h = home({ part: "avatar" });
