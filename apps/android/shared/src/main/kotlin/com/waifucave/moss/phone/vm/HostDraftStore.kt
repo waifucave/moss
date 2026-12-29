@@ -34,7 +34,8 @@ class HostDraftStore {
     }
 
     /** Words go when their message is sent, their session or bot is deleted, or the phone is unpaired: the last two are heard here. */
-    suspend fun follow(event: EngineEvent, client: EngineClient, hostID: String) {
+    suspend fun follow(event: EngineEvent, client: EngineClient, /** The environment in use, where one is. */ hostID: String?) {
+        if (hostID == null) { if (event is EngineEvent.HostsChanged || event is EngineEvent.HostChanged) dropUnpaired(client); return }
         when (event) {
             is EngineEvent.SessionRemoved -> forget(hostID, event.id)
             is EngineEvent.BotRemoved, is EngineEvent.EventsMissed -> dropGone(client, hostID)
@@ -70,7 +71,10 @@ class HostDraftStore {
         if (asked.isEmpty()) return
         val there = try {
             if (client.connectionState() != ConnectionState.Connected) return
-            (client.sessions().map { it.id } + client.bots().map { it.mainSession }).mapTo(HashSet()) { key(hostID, it) }
+            val listed = (client.sessions().map { it.id } + client.bots().map { it.mainSession }).mapTo(HashSet()) { key(hostID, it) }
+            // Another environment may have been taken up meanwhile: its lists say nothing of this one's words.
+            if (client.hosts().firstOrNull { it.isActive }?.id != hostID) return
+            listed
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
         drop { it in asked && it !in there }
     }

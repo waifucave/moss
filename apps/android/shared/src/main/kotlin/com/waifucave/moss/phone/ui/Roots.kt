@@ -242,7 +242,7 @@ fun MossApp(
     }
 
     // Words held for a session, a bot or an environment that goes, go with it (heard beside the rest, which waits on none of it).
-    LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id ?: "default") } }
+    LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id) } }
 
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
@@ -627,7 +627,7 @@ fun MossCodeApp(
     }
 
     // Words held for a session, a bot or an environment that goes, go with it (heard beside the rest, which waits on none of it).
-    LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id ?: "default") } }
+    LaunchedEffect(client) { client.events().collect { draftStore.follow(it, client, activeHost?.id) } }
 
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
