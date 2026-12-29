@@ -262,17 +262,17 @@ describe("the app's own key dialog (the Plugins page's ui.secret)", () => {
   });
 });
 
-test("the guide reads the local level and leaves higher levels in Settings", async () => {
+test("the guide maps an older choice and sends a raise to the local approval card", async () => {
   const c = client({
-    "computer.list": () => ({ computers: [{ name: "Away", link: "relay", level: "ask" }, { name: "Here", link: "self", level: "ask-risky" }] }),
+    "computer.list": () => ({ computers: [{ name: "Away", link: "relay", level: "ask" }, { name: "Here", link: "self", level: "ask" }] }),
     "computer.setLevel": () => ({ applied: false }),
   });
   const d = deps(c);
   expect(await pageCall("welcome.level", {}, d)).toEqual({ level: "ask-risky" });
-  await expect(pageCall("welcome.level", { level: "automatic" }, d)).rejects.toThrow("Settings");
+  await expect(pageCall("welcome.level", { level: "read-only" }, d)).rejects.toThrow("Settings");
   await pageCall("welcome.level", { level: "ask-risky" }, d);
-  await pageCall("welcome.level", { level: "read-only", name: "Away" }, d);
-  expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "read-only" }]);
+  await pageCall("welcome.level", { level: "automatic", name: "Away" }, d);
+  expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "automatic" }]);
   expect(c.calls.some(x => x.method.startsWith("card."))).toBe(false);
 });
 

@@ -276,7 +276,7 @@
     "moss.bots.allow": "許可…",
     "moss.bots.readOnly": "読み取り専用",
     "moss.bots.askBeforeEveryAction": "操作ごとに確認",
-    "moss.bots.askBeforeRiskyActions": "リスクのある操作の前に確認",
+    "moss.bots.askBeforeRiskyActions": "リスクがある場合に確認",
     "moss.bots.askBeforeRiskyActionsEditsAllowed": "リスクのある操作の前に確認、編集は許可",
     "moss.bots.fullyAutomatic": "全自動",
     "moss.bots.theLookWasnTSaved": "外観を保存できませんでした。",

@@ -372,11 +372,12 @@ describe("settings on the runtime", () => {
     const lv = await mount({ section: "levels" });
     // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
     expect(screen.queryByRole("button", { name: /^Laptop's level/ })).toBeNull();
-    expect(document.querySelector("span[data-level]")?.textContent).toBe("Ask before every action");
+    expect(document.querySelector("span[data-level]")?.textContent).toBe("Ask if risky");
+    expect(screen.getByText(/previous level/)).toBeTruthy();
     expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
-    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
-    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "automatic" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
     fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));

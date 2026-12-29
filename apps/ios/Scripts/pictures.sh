@@ -829,6 +829,8 @@ for AP in light dark; do
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP moss $MOSS settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP moss $MOSS settings-tab-levels-largest -screen settings -settingsTab levels -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE settings-tab-devices -screen settings -settingsTab devices
   shoot $AP code $CODE host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP code $CODE host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'

@@ -276,7 +276,7 @@
     "moss.bots.allow": "Allow…",
     "moss.bots.readOnly": "Read only",
     "moss.bots.askBeforeEveryAction": "Ask before every action",
-    "moss.bots.askBeforeRiskyActions": "Ask before risky actions",
+    "moss.bots.askBeforeRiskyActions": "Ask if risky",
     "moss.bots.askBeforeRiskyActionsEditsAllowed": "Ask before risky actions, edits allowed",
     "moss.bots.fullyAutomatic": "Fully automatic",
     "moss.bots.theLookWasnTSaved": "The look wasn't saved.",

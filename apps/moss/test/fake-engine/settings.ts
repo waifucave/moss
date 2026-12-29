@@ -17,7 +17,7 @@ const BOTH = ["moss", "moss-code"];
 const CODE = ["moss-code"];
 const MOSS = ["moss"];
 const toggle = (id: string, section: string, title: string, value: boolean, more: Partial<FakeEntry> = {}): FakeEntry => ({ id, section, title, apps: BOTH, kind: "toggle", value, belongs: "computer", change: "yes", ...more });
-const LEVELS = [["read-only", "Read only"], ["ask", "Ask before every action"], ["ask-risky", "Ask before risky actions"], ["accept-edits", "Ask before risky actions, edits allowed"], ["automatic", "Fully automatic"]] as const;
+const LEVELS = [["ask-risky", "Ask if risky"], ["automatic", "Fully automatic"]] as const;
 
 const APP = [["always", "Always allow"], ["ask", "Ask"], ["refuse", "Refuse"]];
 const app = (id: string, title: string, value: string): FakeEntry => ({ id: `opensky:${id}`, section: "opensky", title, apps: BOTH, kind: "choice", choices: APP.map(([v, t]) => ({ value: v!, title: t! })), value, belongs: "computer", change: "yes" });
@@ -49,7 +49,7 @@ function localFilesRow(at: LocalFiles): FakeEntry {
 
 export class FakeSettings {
   readonly here: FakeEntry[];
-  readonly laptop: FakeEntry[] = own("Laptop", "ask");
+  readonly laptop: FakeEntry[] = own("Laptop", "ask-risky");
   rules = ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"];
   secrets = [{ name: "calendar", purpose: "Read the calendar", lastUsedHere: 1_780_000_000_000 as number | null }];
   muted: string[] = [];

@@ -503,13 +503,10 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     // A level is the settings list's own entry: read, changed and offered as the list says (off or older: said, not offered).
     levels: computers.map((c) => {
       const entry = environments?.find((e) => e.computer === c.name)?.entries.find((e) => e.id === "computer.level");
-      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: typeof entry?.value === "string" ? entry.value : c.level, ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
+      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: (entry?.value ?? c.level) === "automatic" ? "automatic" : "ask-risky", legacy: c.level !== "automatic" && c.level !== "ask-risky", ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
     }),
     levelOptions: [
-      { id: "read-only", label: windowText("moss.settings.ui.readOnly") },
-      { id: "ask", label: windowText("moss.settings.ui.askBeforeEveryAction") },
       { id: "ask-risky", label: windowText("moss.settings.ui.askBeforeRiskyActions") },
-      { id: "accept-edits", label: windowText("moss.settings.ui.askBeforeRiskyActionsEditsAllowed") },
       { id: "automatic", label: windowText("moss.settings.ui.fullyAutomatic") },
     ],
     ...(botsRun ? { botsRun } : {}),

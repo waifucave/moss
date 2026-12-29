@@ -1531,7 +1531,7 @@ function wireBridge(): void {
   handle("moss:set-level", (w, a) => {
     const computer = str(a.computer, 128);
     const level = str(a.level, 32);
-    if (computer === undefined || level === undefined || !personPressed(w)) return false;
+    if (computer === undefined || (level !== "ask-risky" && level !== "automatic") || !personPressed(w)) return false;
     return engine.setLevel(computer, level);
   });
   // Settings' own calls (settings-calls.ts): a read any time, a change only right after the person's press.

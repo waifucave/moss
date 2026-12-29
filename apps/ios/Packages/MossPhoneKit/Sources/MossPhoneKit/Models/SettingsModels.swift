@@ -108,6 +108,29 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var asOf: Int64
 
     public var downloadBytes: Int64?
+    static let previousBotLevel = "The previous level is no longer available for bots. They now use Ask if risky."
+    var helpInline: Bool { section == "telemetry" || (id == "computer.level" && help == Self.previousBotLevel) }
+
+    // Settings can come from an environment that still sends the earlier list.
+    var forBotSettings: Self {
+        guard id == "computer.level", kind == "choice" else { return self }
+        var result = self
+        if value != .text("automatic") && value != .text("ask-risky") {
+            result.value = .text("ask-risky")
+            result.help = Self.previousBotLevel
+        }
+        result.choices = choices?.compactMap { choice in
+            var shown = choice
+            switch choice.value {
+            case .text("ask-risky"): shown.title = "Ask if risky"
+            case .text("automatic"): shown.confirm = true
+            default: return nil
+            }
+            return shown
+        }
+        return result
+    }
+
     public var knownKind: SettingKind? { SettingKind(rawValue: kind) }
 
     public func shown(in app: PhoneApp) -> Bool {

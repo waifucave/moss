@@ -721,7 +721,7 @@ function LevelRow({ level: l, options, asked, item, onPick, children }: { level:
   const close = (): void => { setOpen(false); button.current?.focus(); };
   return (
     <>
-      <Row label={l.computer} mark={marks(item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+      <Row label={l.computer} mark={marks(item, l.computer)} detail={[l.here ? S.thisDevice : "", l.legacy ? S.previousLevel : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
         {children}
         <button type="button" ref={button} className="cl-settings__button cl-settings__button--menu" data-pick-open data-level={l.level} aria-label={`${S.levelFor(l.computer)}: ${name(l.level)}`} aria-expanded={open} onClick={() => setOpen(!open)}>
           {name(l.level)}<IconChevron />
@@ -912,7 +912,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             const { onRequestLevel } = props;
             if (props.app !== "moss" && onRequestLevel && !l.fixed) return <LevelRow key={l.computer} level={l} options={values.levelOptions} asked={asked} item={props.item} onPick={(v) => onRequestLevel(l.computer, v)}>{watch}</LevelRow>;
             return (
-              <Row stacked={props.onRequestLevel !== undefined && !l.fixed} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+              <Row stacked={props.onRequestLevel !== undefined && !l.fixed} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", l.legacy ? S.previousLevel : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
                 {/* A pick only asks: the level that holds stays marked until the engine has it (in MOSS, once its card is answered).
                     Where a level can't be changed (an environment that is off), it is said, not drawn as a choice. */}
                 {props.onRequestLevel && !l.fixed ? (

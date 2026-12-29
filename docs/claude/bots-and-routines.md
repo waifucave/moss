@@ -43,7 +43,7 @@ A routine is a Markdown file: its triggers and settings in the frontmatter, its 
 - Bots skip runs missed while the engine or environment was off. Once the bot can work again, it gets one notification listing the skipped runs and decides what still matters. A delay of up to five minutes counts as on time.
 - A deliberate pause is silent. On resume, repeating schedules keep their original timing. A one-time reminder whose time passed during the pause stays listed for rescheduling.
 - MOSS Code routines follow the file's `missed` setting for downtime. The default is `run-once`, with `skip` available.
-- A routine can have an approval level of its own. One above its environment's level waits for the person's OK, and one that a routine makes never gets more than that routine has.
+- A bot uses Ask if risky or Fully automatic. A routine can only lower its level, and a routine it makes never gets more than its parent run has.
 - A plugin's trigger looks by itself, without a model: a page (`trigger-page`), a Slack message and a mail (in `slack` and `google`, over the SDK's `message-watch`). It starts a run only for what is new. Where the person added their Slack app's key, Slack tells MOSS itself (`slack/src/line.ts`, Socket Mode): its events are hints alone, each message is read again with the person's own sign-in, one of the person's environments holds the connection for all (`share.ts`), and the look stays as the way without it.
 - A webhook trigger comes in through `services/forwarder`. Its key stays in the secret store and never reaches the model.
 

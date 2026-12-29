@@ -37,10 +37,7 @@ import { Pending, Waiting } from "./card";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
-  { value: "read-only", get label() { return windowText("moss.bots.readOnly"); } },
-  { value: "ask", get label() { return windowText("moss.bots.askBeforeEveryAction"); } },
   { value: "ask-risky", get label() { return windowText("moss.bots.askBeforeRiskyActions"); } },
-  { value: "accept-edits", get label() { return windowText("moss.bots.askBeforeRiskyActionsEditsAllowed"); } },
   { value: "automatic", get label() { return windowText("moss.bots.fullyAutomatic"); } },
 ];
 
@@ -243,7 +240,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     language: { id: active.id, name: active.native },
-    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
+    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level === "automatic" ? "automatic" : "ask-risky", legacy: c.level !== "automatic" && c.level !== "ask-risky", ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       ...filesOf(space, d.name), id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
       ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),

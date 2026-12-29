@@ -439,6 +439,8 @@ val PICTURES = listOf(
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
+    host("bot-levels", "tab-levels"),
+    host("bot-levels-largest", "tab-levels").copy(fontScale = 2f),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("notices-largest", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), fontScale = 2f, waitFor = "Dismiss all"),

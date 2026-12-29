@@ -280,6 +280,8 @@
 "Ask about this in a side chat" = "Ask about this in a side chat";
 "Ask before every action" = "Ask before every action";
 "Ask before every tool" = "Ask before every tool";
+"Ask if risky" = "Ask if risky";
+"The previous level is no longer available for bots. They now use Ask if risky." = "The previous level is no longer available for bots. They now use Ask if risky.";
 "Ask before risky actions" = "Ask before risky actions";
 "Ask before risky actions, edits allowed" = "Ask before risky actions, edits allowed";
 "Ask beside this session" = "Ask beside this session";

@@ -165,4 +165,4 @@ With the [small model MOSS brings](/docs/setup/#the-small-model-moss-brings) you
 
 ## Its approval level
 
-A routine runs at the approval level of its environment, as the bot does in your conversation.
+A routine can only lower its environment’s [approval level](/docs/approvals/). On a **Fully automatic** environment, put `level: ask-risky` in the routine file to run it at **Ask if risky**. A routine cannot raise the level. Older choices are read as **Ask if risky**.

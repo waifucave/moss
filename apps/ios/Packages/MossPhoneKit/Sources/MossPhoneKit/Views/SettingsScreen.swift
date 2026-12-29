@@ -795,7 +795,7 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
-            if entry.section == "telemetry", let help = entry.help {
+            if entry.helpInline, let help = entry.help {
                 Text(phoneText(help)).font(.footnote).foregroundStyle(Theme.subtle)
             }
             // The environment may already have registered another phone. This build
@@ -850,7 +850,7 @@ struct SettingEntryRow: View {
             Text(entry.id.hasPrefix("opensky:") ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if entry.help != nil && entry.section != "telemetry" {
+            if entry.help != nil && !entry.helpInline {
                 Button(action: onHelp) {
                     MossGlyph(.help, size: 20)
                         .font(.footnote)

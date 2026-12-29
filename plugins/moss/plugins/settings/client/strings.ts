@@ -361,6 +361,7 @@ export const S = {
   get appsNone() { return t("moss.settings.appsNone"); },
   get appsHelp() { return t("moss.settings.appsHelp"); },
   get levels() { return t("moss.settings.levels"); },
+  get previousLevel() { return t("moss.settings.previousLevel"); },
   get levelsDetail() { return t("moss.settings.levelsDetail"); },
   /** MOSS Code: a change applies at once, and Fully automatic asks once more. */
   get levelsDetailCode() { return t("moss.settings.levelsDetailCode"); },

@@ -629,7 +629,7 @@ class SettingsModel(
             val list = client.settingsList(null)
             olderMoss = false
             listFailed = false
-            environments = list
+            environments = list.map { it.copy(entries = it.entries.map(SettingsEntry::forBotSettings)) }
             if (selectedEnvironment.isEmpty() || list.none { it.computer == selectedEnvironment }) {
                 selectedEnvironment = list.firstOrNull { it.isSelf }?.computer ?: list.firstOrNull()?.computer ?: ""
             }
@@ -933,7 +933,7 @@ class SettingsModel(
         environments = environments.map { list ->
             if (list.computer != computer) list
             else {
-                val updatedEntries = list.entries.map { if (it.id == entry.id) entry else it }
+                val updatedEntries = list.entries.map { if (it.id == entry.id) entry.forBotSettings() else it }
                 list.copy(entries = updatedEntries, asOf = maxOf(list.asOf ?: 0L, entry.asOf))
             }
         }
