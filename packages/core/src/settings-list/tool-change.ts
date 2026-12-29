@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { ToolPermission } from "../contracts/tool-settings";
-import { confirmChange, type SettingsTools } from "./bot-tools";
+import { confirmChange, refusalOf, type SettingsTools } from "./bot-tools";
 import { TOOLS_ASK } from "./change-words";
 
 export const TOOL_GROUPS = ["read-only", "can-change"] as const;
@@ -60,7 +60,10 @@ export async function setToolPermissions(d: SettingsTools, raw: unknown, signal?
 /** What a coding session's agent gets of it, beside the settings list: reading the tools, and that one change (`agents/bridge/settings.ts`). */
 export function toolPermissionTools(d: SettingsTools): CoreToolDef[] {
   const run = (f: (raw: unknown, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>): CoreToolDef["run"] => async (raw, extra) => {
-    try { return await f(raw, extra?.signal); } catch { return no("It couldn't be read here now."); }
+    try { return await f(raw, extra?.signal); } catch (err) {
+      const why = refusalOf(err);
+      return why === undefined ? { text: "That couldn't be done here now: read the tools again before you try once more.", isError: true } : no(why);
+    }
   };
   return [
     { name: "ToolPermissions", description: "", readOnly: true, inputSchema: {}, run: run(async (raw) => {
