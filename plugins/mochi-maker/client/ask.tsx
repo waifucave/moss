@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 import { appearanceOf } from "../../../vendor/craft/host-theme";
 import { quiet } from "./controls";
 
-export interface Ask { text: string; button: string }
+/** `careful`: a yes loses something, so Cancel has the keyboard. */
+export interface Ask { text: string; button: string; careful?: true }
 
 /** Asks, and does `go` inside the person's press; undefined when they said no. */
 export type PressFor = <T>(ask: Ask, go: () => Promise<T>) => Promise<T | undefined>;
@@ -33,8 +34,8 @@ export function pressFor(show: (asking: Asking | undefined) => void): PressFor {
 }
 
 export function AskCard({ asking, tokens }: { asking: Asking; tokens: Readonly<Record<string, string | number>> }) {
-  const yes = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => yes.current?.focus(), [asking]);
+  const yes = useRef<HTMLButtonElement | null>(null), no = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => (asking.careful ? no : yes).current?.focus(), [asking]);
   const look = quiet(appearanceOf(tokens) === "dark"), ink = (name: keyof typeof look) => String(tokens[look[name]] ?? "");
   const button = { border: 0, borderRadius: 8, height: 30, padding: "0 12px", font: "inherit", cursor: "pointer" } as const;
   return (
@@ -48,7 +49,7 @@ export function AskCard({ asking, tokens }: { asking: Asking; tokens: Readonly<R
       >
         <p style={{ margin: "0 0 14px" }}>{asking.text}</p>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button type="button" onClick={asking.no} style={{ ...button, background: ink("field"), color: ink("text") }}>{viewText("moss.kit.editor.cancel")}</button>
+          <button ref={no} type="button" onClick={asking.no} style={{ ...button, background: ink("field"), color: ink("text") }}>{viewText("moss.kit.editor.cancel")}</button>
           <button ref={yes} type="button" onClick={asking.yes} style={{ ...button, background: ink("main"), color: ink("main-ink"), fontWeight: 600 }}>{asking.button}</button>
         </div>
       </div>

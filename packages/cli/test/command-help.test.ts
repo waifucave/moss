@@ -41,6 +41,11 @@ test("--help inside a person's own text or another program's arguments is theirs
     expect(helpAsked(argv)).toBe(false);
 });
 
+test("moss engine --help names each of its verbs", async () => {
+  const help = await usageOf(["engine", "--help"], "");
+  for (const verb of ["install", "prepare", "reset"]) expect(help).toContain(`engine ${verb}`);
+});
+
 test("a command that isn't one gets no help of its own", () => {
   expect(helpAsked(["statsu", "--help"])).toBe(false);
 });

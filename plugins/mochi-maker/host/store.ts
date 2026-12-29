@@ -1,13 +1,14 @@
 // What the plugin keeps in its own data folder: the recent projects (the folders the person picked, as the grants the app
 // holds for them) and the auto-saved copies of unsaved work, as Mochi Maker's desktop build keeps them: each copy under
 // `autosave/<key>/<time>/`, with `meta.json`, the newest five per project, a save of the project clearing its copies.
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isAutosaveKey, isRelativeInside, KEEP } from "../shared/project-files";
 import type { Files } from "../shared/blobs";
 
 export interface RecentEntry { label: string; token: string; time: number }
-export interface AutosaveMeta { key: string; name: string; dir: string | null; time: number }
+/** `token`: the grant of the folder `dir` names, so that a recovered copy is saved to that folder and no other of its name. */
+export interface AutosaveMeta { key: string; name: string; dir: string | null; token?: string; time: number }
 
 const RECENT_MAX = 12;
 
@@ -60,20 +61,30 @@ export class PluginData {
     if (last !== undefined && time <= last) time = last + 1;
     const dir = join(keyDir, String(time));
     for (const [path] of files) if (!isRelativeInside(path)) throw new Error(`${path} is not a relative path inside the folder.`);
-    for (const [path, bytes] of files) {
-      const target = join(dir, "project", ...path.split("/"));
-      await mkdir(join(target, ".."), { recursive: true });
-      await writeFile(target, bytes);
-    }
     const full: AutosaveMeta = { ...meta, time };
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "meta.json"), JSON.stringify(full));
-    const times = await this.times(meta.key);
-    for (const t of times.slice(0, Math.max(0, times.length - KEEP))) await rm(join(keyDir, String(t)), { recursive: true, force: true });
+    try {
+      for (const [path, bytes] of files) {
+        const target = join(dir, "project", ...path.split("/"));
+        await mkdir(join(target, ".."), { recursive: true });
+        await writeFile(target, bytes);
+      }
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "meta.json"), JSON.stringify(full));
+    } catch (err) {
+      // A copy cut short (a full disk) takes no whole one's place.
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw err;
+    }
+    // Of the older ones, a copy a crash cut short (no meta.json) goes and counts for nothing; the newest whole ones stay.
+    const older = (await this.times(meta.key)).filter((t) => t < time).reverse();
+    const whole: number[] = [];
+    for (const t of older) if ((await stat(join(keyDir, String(t), "meta.json")).catch(() => null)) !== null) whole.push(t);
+    const stay = new Set(whole.slice(0, KEEP - 1));
+    for (const t of older) if (!stay.has(t)) await rm(join(keyDir, String(t)), { recursive: true, force: true });
     return full;
   }
 
-  /** The newest copy of each project. */
+  /** The newest whole copy of each project. */
   async latest(): Promise<AutosaveMeta[]> {
     let keys: string[];
     try {
@@ -84,12 +95,13 @@ export class PluginData {
     const out: AutosaveMeta[] = [];
     for (const key of keys) {
       if (!isAutosaveKey(key)) continue;
-      const t = (await this.times(key)).at(-1);
-      if (t === undefined) continue;
-      try {
-        out.push(JSON.parse(await readFile(join(this.keyDir(key), String(t), "meta.json"), "utf8")) as AutosaveMeta);
-      } catch {
-        // A copy cut short: skipped.
+      for (const t of (await this.times(key)).reverse()) {
+        try {
+          out.push(JSON.parse(await readFile(join(this.keyDir(key), String(t), "meta.json"), "utf8")) as AutosaveMeta);
+          break;
+        } catch {
+          // A copy cut short (its meta.json is written last): the one before it.
+        }
       }
     }
     return out.sort((a, b) => b.time - a.time);

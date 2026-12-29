@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, type Object3D } from "three";
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, PointLight, type Object3D } from "three";
 import { DOC_VERSION, type SceneDoc, type SceneNode } from "../shared/doc";
 import { SceneGraph, applyMaterial, findNodePath, transformOf } from "../client/graph";
 
@@ -252,4 +252,15 @@ describe("a VRM model's spring-bone colliders", () => {
     expect(() => new Box3().setFromObject(graph.objectOf("m1")!, true)).not.toThrow();
     graph.dispose();
   });
+});
+
+test("a scene with only a light has something for glTF and nothing for a format of shapes; hidden, nothing", () => {
+  const graph = new SceneGraph({ loadModel: async () => new Group(), changed: () => {} });
+  graph.apply(doc([node("n1")]));
+  expect(graph.drawn("glb")).toBe(false);
+  graph.objectOf("n1")!.add(new PointLight());
+  expect(["glb", "gltf", "stl", "obj"].map((f) => graph.drawn(f))).toEqual([true, true, false, false]);
+  graph.apply(doc([node("n1", { visible: false })], 2));
+  expect(graph.drawn("glb")).toBe(false);
+  graph.dispose();
 });

@@ -137,7 +137,7 @@ export function hostHello(token: string, version: string, protocolVersion: numbe
     surface: "host",
     release,
     clientName: `MOSS Host ${version}`.slice(0, 128),
-    features: ["app.quit", "layers", "browser"],
+    features: ["app.quit", "layers", "browser", "browser.network"],
   };
 }
 

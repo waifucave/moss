@@ -6,7 +6,8 @@ import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/tes
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { servePanel } from "../host/index";
-import { runTool, TOOLS, type ToolDeps, type ToolResult } from "../host/tools";
+import { serveMcp } from "../host/mcp";
+import { OWN_WORDS, runTool, TOOLS, type ToolDeps, type ToolResult } from "../host/tools";
 import { type AppId } from "../shared/apps";
 import type { PanelState, ToPanel } from "../shared/wire";
 
@@ -73,6 +74,36 @@ describe("the media tools", () => {
     expect(s.exports.motion.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "webm"]);
     expect(s.motion.downloaded).toBe("comes with MOSS");
     expect(s.motion.panels).toEqual([]);
+  });
+
+  test("over the server a format that isn't offered keeps Media's own words, and another wrong value is named", async () => {
+    const frames = new Frames(), said: Record<string, any>[] = [];
+    await panel(frames);
+    const transport = { start: async () => {}, close: async () => {}, send: async (m: Record<string, unknown>) => void said.push(m) } as Parameters<typeof serveMcp>[0];
+    await serveMcp(transport, { name: "media", version: "1", tools: TOOLS, own: OWN_WORDS, call: (name, args) => runTool(deps(frames), name, args) });
+    const call = async (id: number, args: unknown) => {
+      transport.onmessage!({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "MediaExport", arguments: args } });
+      for (let i = 0; i < 200 && !said.some((m) => m.id === id); i++) await new Promise((r) => setTimeout(r, 2));
+      return said.find((m) => m.id === id)!.result.content[0].text as string;
+    };
+    expect(await call(1, { app: "video", format: "h264", path: "home/S/a.mp4" })).toStartWith("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
+    expect(await call(2, { app: "video", format: "png", path: "home/S/a.png" })).toContain("isn't an export Video offers");
+    expect(await call(3, { app: "video", format: "gif", path: "home/S/a.gif", replace: "yes" })).toBe('Nothing was done. MediaExport: `replace` must be true or false, not "yes".');
+  });
+
+  test("a file that came to the path while the export was made is not written over; one that can't be asked about isn't either", async () => {
+    for (const [tool, args, bytes] of [["MediaExport", { format: "gif", path: "home/S/切り抜き 🎬.gif" }, gif], ["MediaSave", { path: "home/S/copy.fcproj" }, PROJECT]] as const) {
+      const files = fakeFiles(), frames = new Frames();
+      await panel(frames, { answer: (m) => { if (m.op !== "export" && m.op !== "copy") return undefined; files.store.set(args.path, new Uint8Array([7])); return bytes; } });
+      const r = await runTool(deps(frames, files), tool, args);
+      expect([r.isError, textOf(r)]).toEqual([true, expect.stringContaining("is already there and isn't the open project")]);
+      expect([...files.store.get(args.path)!]).toEqual([7]);
+    }
+    const files = fakeFiles(), frames = new Frames(), p = await panel(frames, { answer: () => gif });
+    files.stat = async () => { throw new Error("the environment isn't reachable"); };
+    const unknown = await runTool(deps(frames, files), "MediaExport", { format: "gif", path: "home/S/a.gif" });
+    expect([unknown.isError, textOf(unknown)]).toEqual([true, "Nothing was written: it couldn't be checked whether a.gif is already there (the environment isn't reachable). Give a path that can be reached."]);
+    expect([files.store.size, p.asked.some((m) => m.op === "export")]).toEqual([0, false]);
   });
 
   test("no panel open, no editor in this copy of MOSS, still starting, not showing: each said plainly", async () => {
