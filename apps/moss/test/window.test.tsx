@@ -561,6 +561,9 @@ describe("MOSS's window", () => {
     const card = () => r.container.querySelector<HTMLElement>("[data-computer-card]");
     const after = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(card()?.textContent).toBe("Juniper is using Studio");
+    await act(async () => { viewTo.at(-1)!(view({ ...thinking, language: "ja" })); });
+    expect(card()?.textContent).toBe("JuniperがStudioを使っています");
+    await act(async () => { viewTo.at(-1)!(view({ ...thinking, language: "en" })); });
     expect(after(r.container.querySelector("[data-status-line]")!, card()!)).toBe(true);
     await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", at: Date.now(), text: "One moment." } as never); });
     expect([...r.container.querySelectorAll("[data-bubble=bot]")].every((b) => after(b, card()!))).toBe(true);

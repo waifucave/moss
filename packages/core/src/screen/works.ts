@@ -7,7 +7,7 @@
 // * **A link that goes down** takes what was known from there away at once. The list at the next one is the whole truth, not an addition.
 // * **The conversation's environment** says there when its turn is over (`screen.work.over`), so the use ends at once and not after the idle minute.
 import { z } from "zod";
-import { BotId, LINK_FEATURE_SCREEN_WORK, SCREEN_METHODS as M, ScreenWork, SessionId } from "@waifucave/moss-protocol";
+import { BotId, type Caller, LINK_FEATURE_SCREEN_WORK, SCREEN_METHODS as M, ScreenWork, SessionId } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { viewerOf } from "../links/through-here";
@@ -203,6 +203,9 @@ export class ScreenWorks {
 }
 
 const whoOf = (w: Worker): Worker => (w.bot !== undefined ? { bot: w.bot } : { session: w.session! });
+
+/** Who is told what a bot or a session does at a computer: the person's own windows and devices, and MOSS's own parts in them (never another plugin, whatever it was allowed). */
+export const hearsWork = (caller: Caller): boolean => caller.kind !== "plugin" || caller.pluginId === "moss" || caller.pluginId.startsWith("moss/");
 
 /** `screen.works`: the person's own, on this device's link or in their window. */
 export function screenWorksHandlers(works: Pick<ScreenWorks, "list">): Record<string, MethodHandler> {

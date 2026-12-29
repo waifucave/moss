@@ -61,7 +61,7 @@ import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./appro
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
 import { ownerTold } from "./browser/handback";
-import { ScreenWorks, screenWorksHandlers } from "./screen/works";
+import { hearsWork, ScreenWorks, screenWorksHandlers } from "./screen/works";
 import { BotScreens, botScreenHandlers, LOOK_TAKES, LookNotice, screenEndedText, screenHeldLine, shrinkForLink } from "./screen/bot-screen";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
@@ -4457,7 +4457,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     own: () => botScreens.works(), computerOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
     devices: () => (daemonLinks?.links?.registry.list() ?? []).filter((d) => d.revokedAt === undefined),
     changed: (who, computer, now) => {
-      const send = (device: string | undefined, to?: (conn: MossConn) => boolean): void => void mossServer?.coreEvent({ type: "screen_work_changed", ...who, computer, now: now === null ? null : now(device) }, to === undefined ? undefined : { to });
+      const send = (device: string | undefined, to: (conn: MossConn) => boolean = () => true): void => void mossServer?.coreEvent({ type: "screen_work_changed", ...who, computer, now: now === null ? null : now(device) }, { to: (conn) => hearsWork(conn.caller) && to(conn) });
       const deviceOf = (conn: MossConn): string | undefined => conn.caller.kind === "user" ? conn.caller.device : undefined;
       if (now === null) return send(undefined);
       for (const device of new Set((mossServer?.connections() ?? []).map(deviceOf))) send(device, (conn) => deviceOf(conn) === device);

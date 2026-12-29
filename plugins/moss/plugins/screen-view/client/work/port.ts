@@ -1,4 +1,4 @@
-// MOSS Code's way to the computers in use: the app's door for parts (`useCore`), which serves these calls to this plugin alone (tree-calls.ts).
+// MOSS Code's way to the computers in use: the app's door for parts (`useCore`), which serves these calls to MOSS's own parts alone (tree-calls.ts).
 import type { Work, Worker, WorkPicture, WorkPort } from "./work";
 
 interface Door { call(method: string, params?: unknown): Promise<any>; on(event: string, fn: (e: Record<string, unknown>) => void): () => void }

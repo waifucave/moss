@@ -51,7 +51,8 @@ function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { 
       if (line === undefined || end.top < line.bottom) throw new Error("the card isn't under the working line");
       if (!o.open) return;
       card.click();
-      await need("[data-computer-page]");
+      const page = await need("[data-computer-page]"), title = page.querySelector("h2")!.getBoundingClientRect();
+      if (getComputedStyle(page).backgroundColor === "rgba(0, 0, 0, 0)" || !page.contains(document.elementFromPoint(title.left + title.width / 2, title.top + title.height / 2))) throw new Error("the page doesn't cover the chat");
       if (o.held) {
         (await need("[data-take]")).click();
         const canvas = await need(".cl-screen__canvas") as HTMLCanvasElement;

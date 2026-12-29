@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { LINK_FEATURE_SCREEN_WORK, type LinkView, type ScreenWork } from "@waifucave/moss-protocol";
 import type { LinkTransport } from "../../src/contracts/link-transport";
 import { keyOf, type Work, type Worker } from "../../src/screen/bot-screen";
-import { deviceWord, ScreenWorks, WORK_TOLD, type WorkDevice } from "../../src/screen/works";
+import { deviceWord, hearsWork, ScreenWorks, WORK_TOLD, type WorkDevice } from "../../src/screen/works";
 
 const settle = () => Bun.sleep(5);
 const DEVICES: WorkDevice[] = [
@@ -107,6 +107,10 @@ describe("a use on one environment, on the others", () => {
     await settle();
     expect(studio.over).toEqual(["s_1 attic"]);
   });
+});
+
+test("the person's windows and devices are told of it, and MOSS's own parts; another plugin isn't", () => {
+  expect([{ kind: "user" }, { kind: "user", device: "d_phone" }, { kind: "plugin", pluginId: "moss/screen-view" }, { kind: "plugin", pluginId: "acme/screens" }].map((c) => hearsWork(c as never))).toEqual([true, true, true, false]);
 });
 
 describe("who has it", () => {

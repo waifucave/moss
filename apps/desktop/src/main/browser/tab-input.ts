@@ -20,6 +20,8 @@ const MODIFIERS = new Set(["shift", "control", "ctrl", "alt", "meta", "cmd", "co
 export function electronInputs(events: readonly TabInputEvent[]): ElectronInput[] {
   const out: ElectronInput[] = [];
   events.forEach((ev, i) => {
+    // No text at all: the person takes the tab ("Take over") and nothing on the page changes (an empty insert would delete what is selected there).
+    if (ev.kind === "ime" && ev.text === "") return;
     const e = electronInput(ev);
     out.push(e);
     if (ev.kind !== "key" || ev.type !== "down" || ev.key !== "Enter") return;

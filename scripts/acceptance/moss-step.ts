@@ -556,7 +556,9 @@ async function openSide(s: UnitState, entry: string): Promise<void> {
   const at = `.side__rail button[aria-label="${entry}"]`;
   await s.w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false && !!document.querySelector(${JSON.stringify(at)})`, 20_000);
   if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(at)})?.getAttribute("aria-pressed") === "true"`))) await s.w.click(at);
-  await s.w.waitFor(`${entry} open in the strip`, `document.querySelector(".side__page h2, .library-page h1")?.textContent === ${JSON.stringify(entry)}`, 20_000);
+  // The Screen page says whose screen it is ("MOSS's screen"); every other page has its sign's name.
+  const title = `document.querySelector(".side__page h2, .library-page h1")?.textContent`;
+  await s.w.waitFor(`${entry} open in the strip`, entry === "Screen" ? `${title}?.endsWith("'s screen") === true` : `${title} === ${JSON.stringify(entry)}`, 20_000);
 }
 
 async function openBotPanel(s: UnitState, id: string): Promise<void> {
@@ -868,7 +870,7 @@ async function panelRow(s: UnitState): Promise<string> {
   // The strip on the right, opened from her conversation's top.
   await openSide(s, "Screen");
   const shown = await s.w.waitFor<{ src: string; from: string; watch: boolean }>("her live picture drawn in the strip on the right", `(() => {
-    const img = document.querySelector('.side .screen img');
+    const img = document.querySelector('.side .screen__view img');
     if (!img || !img.src.startsWith('data:image/')) return null;
     return { src: img.src.slice(0, 30), from: document.querySelector('.side .screen__view')?.getAttribute('aria-label') ?? '', watch: !!document.querySelector('.side [data-watch-only]') };
   })()`, 30_000);
