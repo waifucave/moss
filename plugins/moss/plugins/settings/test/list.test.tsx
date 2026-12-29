@@ -388,9 +388,9 @@ describe("the rows", () => {
   });
 
   test("where the download stands is said beside its buttons in a few words, and under the row's name when it is a sentence", async () => {
-    const at = (title: string) => mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "stopped", choices: [{ value: "stopped", title }, { value: "on", title: "Try again" }] }) });
-    for (const [title, under] of [["Paused, 42% of 1.2 GB", false], ["It can't be saved in /Users/sam/.moss/run/local-model. See whether that disk works and MOSS may write there.", true]] as const) {
-      at(title);
+    const at = (title: string, button: string) => mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "stopped", choices: [{ value: "stopped", title }, { value: "on", title: button }] }) });
+    for (const [title, under, button] of [["Paused, 42% of 1.2 GB", false, "Try again"], ["On this environment, 1.2 GB", true, "No room for both: remove it and download again"], ["It can't be saved in /Users/sam/.moss/run/local-model. See whether that disk works and MOSS may write there.", true, "Try again"]] as const) {
+      at(title, button);
       await settle();
       const line = document.querySelector<HTMLElement>("[data-item='model.localFiles']")!, said = line.querySelectorAll("[role=status]");
       expect([said.length, said[0]!.textContent, said[0]!.closest(".cl-settings__text") !== null]).toEqual([1, title, under]);
