@@ -153,6 +153,8 @@ struct AttachedKeysField: UIViewRepresentable {
     var queue: (() -> Void)? = nil
     /// Escape, while there is a turn to stop.
     let stop: (() -> Void)?
+    /// Takes the pictures that are pasted; nil where none can be sent.
+    var pictures: PicturePaste? = nil
 
     final class Field: UITextView {
         var send: () -> Void = {}
@@ -242,6 +244,7 @@ struct AttachedKeysField: UIViewRepresentable {
         context.coordinator.field = self
         view.send = send; view.step = step; view.stop = stop; view.queue = queue
         view.accessibilityLabel = label
+        pictures?.serve(view)
         if view.text != text { view.text = text }
         let began = wanted && !view.wanted
         view.wanted = wanted
