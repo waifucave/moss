@@ -85,7 +85,7 @@ struct CodeAttachmentCard: View {
         }
         .padding(.vertical, 12)
         .glassEffect(.regular, in: .rect(cornerRadius: Self.radius, style: .continuous))
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("attachment-card")
     }
 
     private var rows: some View {

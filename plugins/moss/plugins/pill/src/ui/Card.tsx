@@ -160,7 +160,8 @@ export function QuestionCardBody(props: QuestionCardBodyProps): ReactElement {
         disabled={inFlight}
         onChange={(event) => props.onType?.(index, event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && advance.enabled) {
+          // The Return that takes a word from an input method isn't the person's answer.
+          if (event.key === "Enter" && advance.enabled && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault();
             props.onAdvance?.();
           }

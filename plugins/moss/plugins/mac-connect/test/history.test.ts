@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -57,6 +57,15 @@ describe.if(mac)("the message history", () => {
     expect(ask("messages", { words: "harbour" }).messages.map((m: any) => m.from)).toEqual(["me"]);
     expect(ask("messages", { since: "2026-12-21T00:00:00Z" }).messages).toHaveLength(2);
     expect(ask("messages", { unread: true }).messages.map((m: any) => [m.hasFile === true, m.text.length])).toEqual([[true, 18], [false, 300]]);
+  });
+  test("a message whose formatted copy is empty is read past, not the end of the reading", () => {
+    const one = join(dir, "empty-copy.db");
+    copyFileSync(db, one);
+    const d = new Database(one);
+    d.run("INSERT INTO message VALUES (6, NULL, x'', 0, 2, ?, 1, 0, 0)", [at("2026-12-22T08:00:00Z")]);
+    d.run("INSERT INTO chat_message_join VALUES (2, 6)");
+    d.close();
+    expect(ask("messages", { chat: "any;+;chat77" }, one).messages.map((m: any) => m.text.length)).toEqual([18, 300, 0]);
   });
   test("a Mac with no messages says so", () => {
     expect(ask("chats", {}, join(dir, "nothing.db")).error).toContain("hasn't used Messages");

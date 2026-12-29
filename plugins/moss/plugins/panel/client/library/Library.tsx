@@ -232,7 +232,7 @@ export function Library(props: LibraryProps) {
     document.addEventListener("keydown", find);
     return () => document.removeEventListener("keydown", find);
   }, [props.made]);
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
   return (
     <div className="cl-library" data-made={props.made || undefined} data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
       <Page className="cl-library__page" {...(props.made ? {} : { title: L.title, actions: <PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} /> })}>

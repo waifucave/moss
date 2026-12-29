@@ -99,6 +99,15 @@ export const LIMITS = {
   revokedRowKeepMs: 30 * 24 * 3600_000,
   /** Revoked ids kept per account; past it the oldest is forgotten first. */
   maxRevokedIds: 1024,
+  /** How long a revoke's answer waits for the other services to confirm it. */
+  revokeAnswerMs: 2_000,
+  /** When a service that didn't confirm a revoke is told again: past the call's own time limit, then as a deletion's steps are. */
+  revokeFirstRetryMs: 15_000,
+  /** How often a service is told of one removed device before it is given up (`accounts: … never confirmed`, in the log): with the waits between, the 30 days
+   *  the device's own row is kept. By then no token of it has been good for a month. */
+  revokeTries: 124,
+  /** Calls about removed devices made at a time; the rest follow at once. */
+  revokeCallsAtOnce: 30,
 } as const;
 
 export interface AccountDevice {
@@ -118,6 +127,10 @@ export interface AccountDevice {
  *  step only where it runs (`DELETION_SERVICES`, `stepsOf`). */
 export const DELETION_STEPS = ["hooks", "push", "handshake", "cloud", "sign-in"] as const;
 export type DeletionStep = (typeof DELETION_STEPS)[number];
+
+/** The services told of a device the person removed (PROTOCOL.md, "Revocation"), each where it runs (`revokeStepsOf`). */
+export const REVOKE_STEPS = ["hooks", "push", "handshake", "cloud"] as const;
+export type RevokeStep = (typeof REVOKE_STEPS)[number];
 
 export interface DeletionView {
   /** When the deletion was asked for (ms). Everything of the account at this service went then. */

@@ -8,7 +8,7 @@ import { LocaleSchema, localeKeyOwner } from "../formats/locale";
 import { resolveShell, SHELL_NOT_OFFERED, SHELL_NOT_OFFERED_WORDS } from "../formats/shell";
 import { ThemeSchema, setsCardTokens } from "../formats/theme";
 import { parseJsonc } from "../jsonc";
-import { MANIFEST_FILE } from "../version";
+import { FORMATS, MANIFEST_FILE } from "../version";
 import type { Manifest } from "./types";
 import { flattenZodIssues, jsonPointer, manifestPathProblem, refusedReport, validateManifest, type ManifestReport } from "./validate";
 
@@ -216,13 +216,29 @@ async function readFormat(reader: PluginFolderReader, base: string, path: string
   return parsed.value;
 }
 
+/** A theme's or a locale's format key, said as the manifest's is (`validateManifest`): a newer format "needs a newer
+ *  MOSS", anything else that isn't this MOSS's format "must be N". True when it was refused here; the schema, which
+ *  would only say "expected 1", is then not asked. */
+function formatRefused(value: unknown, format: "theme" | "locale", full: string, f: TreeFindings): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const version = (value as Record<string, unknown>)[format];
+  const reads = FORMATS[format];
+  if (version === reads) return false;
+  if (typeof version === "number" && Number.isInteger(version) && version > reads) {
+    f.error(full, "entry", "needs_newer_moss", [format], `${format} format ${version} needs a newer MOSS (this one reads format ${reads})`);
+  } else {
+    f.error(full, "entry", "file_format", [format], `\`${format}\` must be ${reads}`);
+  }
+  return true;
+}
+
 const TOKEN_TYPE = new Map(TOKENS.map((t) => [t.name, t.type] as const));
 
 /** Checks a theme or `style` file; true when it sets `card.*` tokens, which is card styling (§5.5). */
 async function checkTheme(reader: PluginFolderReader, base: string, path: string, topId: string, f: TreeFindings, cards: Cards): Promise<boolean> {
   const full = `${base}${path}`;
   const value = await readFormat(reader, base, path, full, f);
-  if (value === undefined) return false;
+  if (value === undefined || formatRefused(value, "theme", full, f)) return false;
   const parsed = ThemeSchema.safeParse(value);
   if (!parsed.success) {
     for (const i of flattenZodIssues(parsed.error)) f.error(full, "entry", "file_format", i.path, i.message);
@@ -269,7 +285,7 @@ async function checkTheme(reader: PluginFolderReader, base: string, path: string
 async function checkLocale(reader: PluginFolderReader, base: string, path: string, lang: string, topId: string, isBot: boolean, f: TreeFindings): Promise<void> {
   const full = `${base}${path}`;
   const value = await readFormat(reader, base, path, full, f);
-  if (value === undefined) return;
+  if (value === undefined || formatRefused(value, "locale", full, f)) return;
   const parsed = LocaleSchema.safeParse(value);
   if (!parsed.success) {
     for (const i of flattenZodIssues(parsed.error)) f.error(full, "entry", "file_format", i.path, i.message);

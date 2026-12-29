@@ -6,7 +6,7 @@
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 
 export interface CdpCommand {
-  method: "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent" | "Input.insertText";
+  method: "Input.dispatchMouseEvent" | "Input.dispatchTouchEvent" | "Input.dispatchKeyEvent" | "Input.insertText";
   params: Record<string, unknown>;
 }
 

@@ -389,7 +389,7 @@ class CoreEngineClient(
         if (s != ConnectionState.Connected) {
             voiceConnection = Any()
             calls.controls.value = PhoneControls()
-            calls.terminalText.value = emptyMap()
+            calls.forgetTerminals()
         }
         if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))
@@ -1368,6 +1368,7 @@ class CoreEngineClient(
     override suspend fun pins(id: String) = io { calls.pins(id) }
     override suspend fun pin(id: String, seq: Long, on: Boolean) = io { calls.pin(id, seq, on) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
+    override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?) = io { calls.saveFile(id, path, bytes, was) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     private suspend fun <T> moving(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
         if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw EnvironmentRefused("Update MOSS on your environment to move it from here.")

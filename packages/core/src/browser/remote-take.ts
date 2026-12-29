@@ -17,6 +17,7 @@
 //   link dropped, the device revoked), when the tab closes, and when something else lets the tab go (the view hiding it).
 import { BROWSER_INPUT_LINE_MAX, BrowserInputMeta, TabInputEvent } from "@waifucave/moss-protocol";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
+import { touchCdp } from "./device-view";
 import { tabInputsToCdp } from "./input-cdp";
 import { BrowserError } from "./policy";
 import type { BrowserEvent, BrowserService } from "./service";
@@ -33,6 +34,8 @@ export interface RemoteTakeOptions {
   /** The events to the program that runs the pages (`host.tab.input` through the host door): true when it took them, false
    *  when no such program runs here (the events then go as DevTools input). */
   hostInput?(tab: string, events: TabInputEvent[]): Promise<boolean>;
+  /** Whether the tab is shown as a phone's or a tablet's page (`device-view.ts`): the person's finger is a touch there. */
+  asDevice?(tab: string): boolean;
   log?(line: string): void;
 }
 
@@ -171,7 +174,25 @@ export class RemoteTake {
     stream.onEnd(() => { offData(); queue.length = 0; });
   }
 
+  /** The tabs shown as a device where a finger is down now. */
+  readonly #touching = new Set<string>();
+
   private async forward(tab: string, events: TabInputEvent[]): Promise<void> {
+    if (this.o.asDevice?.(tab) === true) {
+      // In order, each kind of event by its own way: a touch through DevTools, the rest as on any page.
+      for (const ev of events) {
+        if (ev.kind !== "mouse") { await this.#asOnAnyPage(tab, [ev]); continue; }
+        const { commands, touching } = touchCdp(ev, this.#touching.has(tab));
+        if (touching) this.#touching.add(tab); else this.#touching.delete(tab);
+        for (const c of commands) await this.o.service.cdp({ kind: "user" }, tab, c.method, c.params);
+      }
+      return;
+    }
+    this.#touching.delete(tab);
+    await this.#asOnAnyPage(tab, events);
+  }
+
+  async #asOnAnyPage(tab: string, events: TabInputEvent[]): Promise<void> {
     if (await this.o.hostInput?.(tab, events) === true) return;
     for (const c of tabInputsToCdp(events)) await this.o.service.cdp({ kind: "user" }, tab, c.method, c.params);
   }

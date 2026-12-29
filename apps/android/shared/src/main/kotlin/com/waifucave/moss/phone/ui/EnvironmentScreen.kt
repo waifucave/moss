@@ -63,6 +63,8 @@ private fun EnvironmentScreenPage(model: EnvironmentScreenModel, client: EngineC
     val scope = rememberCoroutineScope()
     var pairing by remember(model) { mutableStateOf<PairingModel?>(null) }
     LaunchedEffect(model) { model.start() }
+    // An attached keyboard's keys are the environment's, not the hidden app's.
+    Shortcuts("", emptyList(), covers = true)
     BackHandler { if (pairing != null) pairing = null else onDone() }
     Box(Modifier.fillMaxSize().background(c.background).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
         val pair = pairing

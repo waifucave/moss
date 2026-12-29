@@ -24,7 +24,8 @@ class FakeEngineClient(
     override suspend fun phoneTalk() = voice
     override val code = FakeCodeTools().also { tools ->
         tools.createInLibrary = ::makeLibraryFile
-        tools.privateStart = { computer, model, effort -> startSession(StartRequest("moss-code", computer, "", model, effort, chat = true)) }
+        // (As an environment does: no list has it, and no event tells of it.)
+        tools.privateStart = { _, _, _ -> "private-${++privateChats}".also { conversations[it] = mutableListOf() } }
         tools.privateClose = { id -> removePrivate(id) }
     }
     enum class Scenario {
@@ -1088,12 +1089,22 @@ class FakeEngineClient(
             "" -> return SessionFilePage(entries = listOf(FolderItem("src", true), FolderItem("notes.md", false)))
             "src" -> return SessionFilePage(entries = listOf(FolderItem("theme.kt", false)))
         }
-        val bytes = when (path) {
-            "notes.md" -> "Ready for review"
-            "src/theme.kt" -> "val padding = 16"
-            else -> error("Unavailable")
-        }.toByteArray()
-        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = 1L)
+        val (bytes, modified) = files[path] ?: error("Unavailable")
+        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = modified)
+    }
+    /** The sample folder's files, each with when it was last changed; a test changes one here as an agent would. */
+    val files = mutableMapOf("notes.md" to ("Ready for review".toByteArray() to 1L), "src/theme.kt" to ("val padding = 16".toByteArray() to 1L))
+    var saveWaits: CompletableDeferred<Unit>? = null
+    override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
+        maybeFail()
+        // Judged on another environment, which asks the person first.
+        saveWaits?.await()
+        val now = files[path]
+        if (was != null && now == null) return FileSaved.Not(gone = true)
+        if (was != null && now != null && FileStamp(now.first.size.toLong(), now.second) != was) return FileSaved.Not(gone = false)
+        val at = (now?.second ?: 0) + 1
+        files[path] = bytes to at
+        return FileSaved.Yes(FileStamp(bytes.size.toLong(), at))
     }
 
     // Moving a session
@@ -1553,7 +1564,8 @@ class FakeEngineClient(
     }
 
     /** Tests: a session was deleted on the computer. */
-    private fun removePrivate(id: String) { conversations.remove(id); removeSession(id) }
+    private var privateChats = 0
+    private fun removePrivate(id: String) { conversations.remove(id) }
 
     fun removeSession(id: String) {
         sessionList.removeAll { it.id == id }
@@ -1931,6 +1943,11 @@ class FakeEngineClient(
 /** A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped. */
 class FakeTabWatch(pieces: List<TabPiece>, override val relayed: Boolean = false) : TabWatching {
     private val channel = Channel<TabPiece>(Channel.UNLIMITED)
+    override val stream = "tab-stream"
+    /** The page's size changed: the stream says the new one, and brings a picture of it. */
+    fun resize(width: Int, height: Int, picture: ByteArray) {
+        channel.trySend(TabPiece.Config(TabVideoCodec.jpeg, width, height, "jpeg")); channel.trySend(TabPiece.Frame(true, 9_000, picture))
+    }
     /** What was acknowledged, in order. */
     val acked = mutableListOf<Long>()
     var stopped = false

@@ -107,6 +107,15 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
     follow(id, title, true);
   };
 
+  // Another terminal beside those that run: one that can't be opened is said under them.
+  const another = () => {
+    setFailed(false);
+    const mine = generation.current;
+    void open().catch(() => {
+      if (mine === generation.current) setFailed(true);
+    });
+  };
+
   const start = () => {
     setFailed(false);
     const mine = generation.current;
@@ -172,13 +181,14 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
   // As a host's tab, the tab is titled with what this terminal shows.
   useTabTitle(props.single !== undefined && active !== undefined ? shows[active] : undefined);
 
-  if (!active && !away && failed) return <div className="cl-term__hint" role="status">{S.failed} <button type="button" onClick={start}>{S.retry}</button></div>;
+  const notOpened = (again: () => void) => <div className="cl-term__hint" data-about="failed" role="status">{S.failed} <button type="button" onClick={again}>{S.retry}</button></div>;
+  if (!active && !away && failed) return notOpened(start);
   if (!active) return away === undefined ? null : <TerminalAway environment={away} />;
   return (
     <>
       {props.single === undefined && (
         <Header slot={props.header}>
-          <TerminalTabs tabs={tabs} active={active} onSelect={setActive} onNew={() => void open()} onClose={close} />
+          <TerminalTabs tabs={tabs} active={active} onSelect={setActive} onNew={another} onClose={close} />
         </Header>
       )}
       <TerminalPanel
@@ -187,6 +197,7 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
         chunks={chunks}
         {...(away === undefined ? {} : { away })}
         {...(props.typeAsk === undefined ? {} : { typeAsk: props.typeAsk })}
+        {...(failed ? { note: notOpened(another) } : {})}
         onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)?.catch(() => undefined)}
       />
     </>

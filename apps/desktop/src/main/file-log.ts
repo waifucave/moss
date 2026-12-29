@@ -95,7 +95,11 @@ export const KEEP: RegExp[] = [
   kp(String.raw`sealed: refusing a sealed load \((?:bad host|bad token|no channel)\)`),
   kp(String.raw`card: ${N} card\(s\) resolved while the connection was down, dropped`),
   // layers and plugins' parts (a plugin or mount is named by its id, one token)
-  kp(String.raw`layers: (?:${N} plugin\(s\) with UI|a plugin server's page asked for its first files before its frame's address was known here \(they load\)|stopping a hung layer's process \(${N}\)|${N} frame\(s\) lost their process: (?:${REF}(?:, ${REF})*)?|command ${REF} to window ${N}: ${N} document\(s\) told, ${N} not bound yet|refused a document load \(an address no mount holds\))`),
+  kp(String.raw`layers: (?:${N} plugin\(s\) with UI|a plugin server's page asked for its first files before its frame's address was known here \(they load\)|stopping a hung layer's process \(${N}\)|window ${N}'s page was loaded anew|command ${REF} to window ${N}: ${N} document\(s\) told, ${N} not bound yet|refused a document load \(an address no mount holds\))`),
+  // A part whose page is gone (ui/runtime.ts `comesBack`): which one, why (Electron's own word and code for a window's page, the memory a process last had), and what comes of it.
+  kp(String.raw`layers: ${REF} \(${REF}\) in window ${N} stopped \((?:it answered nothing, so its process was ended|it never answered after its start|its page went, its process runs|its process ended(?:; [a-z-]{1,24}, exit code -?\d{1,10})?(?:; ${N} MB a moment before)?)\): (?:it is loaded again, \d of \d|it stopped ${N} times, its place says so|its place says so)`),
+  kp(String.raw`layers: unsaved work went with ${REF} \(${REF}\): ${N} part\(s\)`),
+  kp(String.raw`surface: ${REF} keeps stopping; it is opened again in ${N} minutes, or when it is asked for`),
   kp(String.raw`layers: cancelled (?:a request for another layer's own data from|${REF}'s icon for) (?:a frame main doesn't know|the ${REF} layer's frame)`),
   kp(String.raw`layers: props for ${REF} were too large and were dropped`),
   // A layer's own connection to the core (the acceptance run reads these two as evidence: scripts/acceptance/evidence-lines.ts).

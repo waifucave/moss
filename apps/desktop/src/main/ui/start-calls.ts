@@ -157,13 +157,13 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     if (raw.private !== undefined && (raw.private !== true || !chat)) throw r.refuse("only a chat is private");
     if (raw.private === true && r.privateChats?.() !== true) return { refused: { about: "agent", why: "The MOSS that runs here is older than private chats. Update it first." } };
     // The person's first message: the same right as a send of its own.
+    // One request carries a picture to the engine: a larger one is said before anything starts.
+    if (Array.isArray(raw.images) && raw.images.some((i) => (obj(i).data as { length?: number } | undefined)?.length! > STAGE_IMAGE_MAX_BYTES)) return { refused: { about: "message", why: `A picture can be at most ${Math.floor(STAGE_IMAGE_MAX_BYTES / 104_857.6) / 10} MB.` } };
     const images = sendImages(raw.images, SESSION_PICTURES_MAX);
     const files = sentFiles(raw.files);
     if ((images as { error?: string }).error !== undefined) return { refused: { about: "message", why: `Attach ${(images as { error: string }).error}.` } };
     if ("error" in files) return { refused: { about: "message", why: files.error } };
     const pictures = images as { mediaType: string; data: string }[];
-    // One request carries a picture to the engine: a larger one is said before anything starts.
-    if (pictures.some((p) => Buffer.byteLength(p.data, "base64") > STAGE_IMAGE_MAX_BYTES)) return { refused: { about: "message", why: `A picture can be at most ${Math.floor(STAGE_IMAGE_MAX_BYTES / 104_857.6) / 10} MB.` } };
     if ((pictures.length > 0 || files.length > 0) && !has(USER_SEND)) throw r.refuse("a first message takes the user.send capability as well as sessions.start");
     let checked: Record<string, unknown>;
     try { checked = await startParams(r, c, raw, computer); } catch (err) {

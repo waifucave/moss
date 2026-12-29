@@ -285,7 +285,7 @@ export const COMPUTERS_METHODS = {
   computerPeerFoldersClear: defineMethod({
     name: "computer.peerFolders.clear", owner: "J", roles: ["cli"], userOnly: true, change: "sensitive",
     chat: NOT_A_SETTING.noControl,
-    params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
+    params: z.object({ path: utf16(4096, 1) }), result: z.object({ cleared: z.boolean() }),
     doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
   }),
   computerPeerFoldersReview: defineMethod({
@@ -476,7 +476,7 @@ export const COMPUTERS_METHODS = {
     params: z.object({
       session: SessionId, callId: utf16(128, 1),
       /** Base64 of at most `TOOL_INPUT_MAX_BYTES` bytes for the running command's stdin. May be empty with `eof`. */
-      data: z.string().max(TOOL_INPUT_BASE64_MAX),
+      data: utf16(TOOL_INPUT_BASE64_MAX),
       /** Close the command's stdin after this data. */
       eof: z.boolean().optional(),
     }),

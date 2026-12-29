@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phonecore.CoreException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
@@ -291,6 +293,23 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
         check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
     }
+    override suspend fun pointAt(tab: String, on: String?): PageReading {
+        val o = call("browser.point", p("id" to tab, "computer" to on))
+        fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)
+        val width = number(o["width"]); val height = number(o["height"])
+        require(width > 0 && height > 0)
+        return PageReading(clean(o["title"].str().orEmpty()), clean(o["url"].str().orEmpty()), width, height,
+            o["parts"].arr().map { PagePart(PageArea(number(it["x"]), number(it["y"]), number(it["width"]), number(it["height"])), it["kind"].str().orEmpty(), clean(it["name"].str().orEmpty())) },
+            java.util.Base64.getDecoder().decode(requireNotNull(o["picture"]["data"].str())))
+    }
+    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords {
+        val what = when (of) { is PageChoice.Part -> JsonPrimitive(of.index); is PageChoice.Marked -> p("x" to of.at.x, "y" to of.at.y, "width" to of.at.width, "height" to of.at.height) }
+        val o = call("browser.point", p("id" to tab, "of" to what, "computer" to on))
+        return PartWords(requireNotNull(o["words"].str()), o["place"].str().orEmpty())
+    }
+    override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) {
+        check(call("browser.device", p("id" to tab, "stream" to stream, "device" to device?.let { p("kind" to it.kind.name, "width" to it.width, "height" to it.height) }, "computer" to on))["ok"].bool() == true)
+    }
     private fun routineOf(o: JsonElement?) = CodingRoutine(requireNotNull(o["id"].str()), clean(requireNotNull(o["computer"].str())),
         clean(o["name"].str().orEmpty()), clean(o["schedule"].str().orEmpty()), clean(o["root"].str().orEmpty()),
         clean(o["backend"].str().orEmpty()), o["model"].str()?.let(clean), o["effort"].str()?.let(clean), paused = o["state"].str() == "paused",
@@ -310,8 +329,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val details = p("name" to row.name, "schedule" to row.schedule, "instructions" to row.instructions, "root" to row.root,
             "backend" to row.backend, "model" to if (row.id == null) row.model else JsonPrimitive(row.model),
             "effort" to if (row.id == null) row.effort else JsonPrimitive(row.effort))
-        val answer = if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
+        // Why one is refused (a schedule it can't read, a folder that isn't there) is the environment's own sentence.
+        val answer = try {
+            if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
             else call("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to details))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
         check(answer["routine"]["id"].str() != null)
     }
     override suspend fun pauseRoutine(row: CodingRoutine, paused: Boolean) {
@@ -372,23 +394,38 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return UsagePage(amounts(o["rows"]), o["next"].str())
     }
     override val terminalText = kotlinx.coroutines.flow.MutableStateFlow<Map<String, TerminalText>>(emptyMap())
-    private fun terminalData(o: JsonElement?): TerminalText {
-        val data = o["data"].str().orEmpty().takeLast(128000)
-            .replace(Regex("\\u001b\\[[0-?]*[ -/]*[@-~]"), "").replace("\r\n", "\n").replace('\r', '\n')
-        return TerminalText(clean(data), o["exited"].obj() != null, o["exited"]["code"].long(), o["pipes"].bool() == true)
+    /** The size an agent's terminal has, whoever looks at it (core computers/agent-terminals.ts). */
+    private val AGENTS_SIZE = 100 to 30
+    /** The screen of each terminal this phone looks at, and the size it was given from here. */
+    private val screens = mutableMapOf<String, TerminalScreen>()
+    private val sizes = mutableMapOf<String, Pair<Int, Int>>()
+    private fun screenOf(tab: String) = TerminalScreen(clean).also { s -> (sizes[tab] ?: AGENTS_SIZE).let { (cols, rows) -> s.resize(cols, rows) } }
+    private fun shown(tab: String, screen: TerminalScreen, old: TerminalText, o: JsonElement?) {
+        val look = screen.look()
+        val exited = o["exited"].obj()
+        val now = TerminalText(look.text, exited != null || old.ended, exited["code"].long() ?: old.exitCode, old.pipes || o["pipes"].bool() == true, look)
+        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to now)).toMap()
+        screens.keys.retainAll(terminalText.value.keys)
     }
     @Synchronized fun terminalEvent(o: JsonElement?) {
         val tab = o["terminalId"].str() ?: return
-        val old = terminalText.value[tab] ?: TerminalText()
-        val got = terminalData(o)
-        val current = got.copy(data = (old.data + got.data).takeLast(128000), pipes = old.pipes || got.pipes)
-        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to current)).toMap()
+        val screen = screens.getOrPut(tab) { screenOf(tab) }
+        screen.write(o["data"].str().orEmpty())
+        shown(tab, screen, terminalText.value[tab] ?: TerminalText(), o)
     }
+    /** Nothing of a terminal stays when the link ends: it is joined again. */
+    @Synchronized fun forgetTerminals() { screens.clear(); terminalText.value = emptyMap() }
     override suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int) =
-        requireNotNull(call("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str())
+        requireNotNull(call("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str()).also { sized(it, cols, rows) }
+    /** Only a terminal opened from here takes this phone's size. */
+    @Synchronized private fun sized(tab: String, cols: Int, rows: Int) { sizes[tab] = cols to rows; screens[tab]?.resize(cols, rows) }
     override suspend fun joinTerminal(id: String, tab: String) {
-        val kept = terminalData(call("terminal.join", p("session" to id, "terminalId" to tab)))
-        synchronized(this) { terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to kept)).toMap() }
+        val kept = call("terminal.join", p("session" to id, "terminalId" to tab))
+        synchronized(this) {
+            val screen = screenOf(tab).also { screens[tab] = it }
+            screen.write(kept["data"].str().orEmpty())
+            shown(tab, screen, TerminalText(), kept)
+        }
     }
     override suspend fun pauseTerminal(id: String, tab: String) {
         call("terminal.join", p("session" to id, "terminalId" to tab, "watch" to false))
@@ -400,10 +437,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int) {
         check(call("terminal.resize", p("session" to id, "terminalId" to tab, "cols" to cols, "rows" to rows))["ok"].bool() == true)
+        if (synchronized(this) { tab in sizes }) sized(tab, cols, rows)
     }
     override suspend fun closeTerminal(id: String, tab: String) {
         check(call("terminal.close", p("session" to id, "terminalId" to tab))["ok"].bool() == true)
-        synchronized(this) { terminalText.value = terminalText.value - tab }
+        synchronized(this) { terminalText.value = terminalText.value - tab; screens.remove(tab); sizes.remove(tab) }
     }
     override suspend fun previews(id: String, callId: String, after: Long) =
         call("session.toolPreview", p("id" to id, "call" to callId, "after" to after))["items"].arr().take(8).mapNotNull { image ->
@@ -708,6 +746,17 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             result["target"].str(), result["targets"].arr().mapNotNull { it.str() })
     }
 
+    suspend fun saveFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
+        // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
+        val o = try {
+            call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
+                "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
+        // It may still wait for the person's answer to a card there, and be written after it.
+        catch (_: CoreException.Timeout) { return FileSaved.Unanswered }
+        return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
+            else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
+    }
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
         val result = call("session.files", p("id" to id, "path" to path, "offset" to offset))
         val entries = (result["entries"] as? JsonArray)?.mapNotNull { item ->

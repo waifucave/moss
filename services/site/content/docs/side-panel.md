@@ -26,10 +26,10 @@ The [notes the bot keeps](/docs/memory/) are in its settings, under **Memory**.
 
 ## The library
 
-**Library** has the files your bots and agents made and sent, and those you sent them, from all your environments. Search by name, or show one bot’s or one type alone. Press a file to look at it here. **Open** opens it in its own app, and **Show in folder** finds it. [The library](/docs/reply-files/#the-library) says how long files stay.
+**Library** has the files your bots and agents made and sent, and those you sent them, from all your environments. Search by name, or show one bot’s or one type alone. Press a file to look at it here. **Open** opens it in its own app. Your own files and those of coding sessions also have **Show in folder**. [The library](/docs/reply-files/#the-library) says how long files stay.
 
-A file you press in the conversation opens beside it: on a Mac in a tab at the top of the window, on Windows and Linux in the strip.
+A file you press in the conversation opens in a tab at the top of the window. Press the tab again to go back to the conversation.
 
 ## Use the full window
 
-Choose **Fill the window** for more room. Choose **Back beside the chat** to see both again.
+Choose **Fill the window** for more room. Choose **Back beside the chat** to see both again. The library always fills the window; its close button goes back to the chat.

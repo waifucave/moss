@@ -294,8 +294,8 @@ export type HandedRoutine = z.infer<typeof HandedRoutine>;
 export const PhonePush = z.object({
   v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
   registration: z.object({
-    app: PhoneApp, env: z.enum(["sandbox", "production", "fcm"]), token: z.string().min(64).max(4096),
-    publicKey: z.string().length(43), at: Timestamp, signature: z.string().length(86),
+    app: PhoneApp, env: z.enum(["sandbox", "production", "fcm"]), token: utf16(4096, 64),
+    publicKey: utf16(43, 43), at: Timestamp, signature: utf16(86, 86),
   }).optional(),
 });
 export type PhonePush = z.infer<typeof PhonePush>;
@@ -308,7 +308,7 @@ export const DEVICES_METHODS = {
     result: z.object({
       v: z.literal(1), status: z.enum(["setup", "ready", "registered", "off"]),
       account: z.string().optional(), device: DeviceId.optional(), phone: DeviceId.optional(),
-      kid: z.string().length(22).optional(), key: z.string().length(43).optional(),
+      kid: utf16(22, 22).optional(), key: utf16(43, 43).optional(),
     }),
     doc: "A paired phone reports presence, requests the signing context, registers for sealed alerts or withdraws.",
   }),
@@ -441,7 +441,7 @@ export const DEVICES_METHODS = {
      *  the engine's caller check, not the typing. */
     name: "account.delete", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: { action: "account.delete" },
-    params: z.object({ confirm: z.literal(true).optional(), typed: z.string().max(16).optional() }),
+    params: z.object({ confirm: z.literal(true).optional(), typed: utf16(16).optional() }),
     result: z.union([
       z.object({ applied: z.literal(true), pending: z.array(AccountDeletionStep).max(5) }),
       z.object({ applied: z.literal(false), card: CardId }),

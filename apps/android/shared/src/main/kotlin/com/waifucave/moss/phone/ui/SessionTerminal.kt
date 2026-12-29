@@ -12,10 +12,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import com.waifucave.moss.phone.vm.*
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -58,11 +54,22 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
     val id = row.id
     val all by code.terminalText.collectAsState()
     val active = model.terminal
-    val scroll = rememberScrollState()
     val density = LocalDensity.current
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val cols = (minOf(580, configuration.screenWidthDp - 48) / (8.5f * density.fontScale)).toInt().coerceIn(2, 1000)
-    val rows = (300 / (19f * density.fontScale)).toInt().coerceAtLeast(1)
+    // As much as the sheet has room for beside its title and the keys; less while the phone's keyboard is up.
+    val typing = WindowInsets.ime.getBottom(density) > 0
+    val height = (configuration.screenHeightDp - if (typing) 560 else 380).coerceIn(if (typing) 180 else 240, 400)
+    // Measured, not guessed: a program that draws the whole screen needs each place where it is.
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val family = LocalCodeAppearance.current?.font ?: FontFamily.Monospace
+    val style = MossType.footnote.copy(fontFamily = family)
+    val (cols, rows) = remember(style, height, configuration.screenWidthDp, density) {
+        val ten = measurer.measure("0123456789\n0123456789", style)
+        val line = ten.getLineBottom(1) - ten.getLineTop(1)
+        val wide = with(density) { (minOf(640, configuration.screenWidthDp) - 32 - 20).dp.toPx() }
+        val high = with(density) { (height - 20).dp.toPx() }
+        (wide / (ten.size.width / 10f)).toInt().coerceIn(2, 1000) to (high / line).toInt().coerceIn(1, 1000)
+    }
     if (active == null) {
         TextButton(enabled = !op.busy, onClick = {
             op.run(phoneText("Couldn’t open a terminal on {0}.", row.computer)) {
@@ -94,7 +101,6 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
         catch (_: Exception) { failed = true }
     }
     val output = all[active] ?: TerminalText()
-    var line by remember(active) { mutableStateOf("") }
     TextButton({ model.terminal = null }) { Text(phoneText("All terminals")) }
     if (!ready) {
         if (failed) CodeNote(phoneText("Couldn’t join this terminal. Choose another tab or check the environment."))
@@ -102,31 +108,15 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
         return
     }
     if (output.pipes) CodeNote(phoneText("This program uses plain text input and output."))
-    SelectionContainer {
-        Text(output.data, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), softWrap = false,
-            modifier = Modifier.fillMaxWidth().height(300.dp).verticalScroll(scroll).horizontalScroll(rememberScrollState()).testTag("terminal-output"))
+    if (!output.ended) LaunchedEffect(active, cols, rows) {
+        // (The keyboard comes up in steps.)
+        kotlinx.coroutines.delay(150)
+        if (workReply { code.resizeTerminal(id, active, cols, rows) } == null) op.notice = phoneText("Couldn’t resize the terminal.")
     }
-    LaunchedEffect(output.data) { scroll.scrollTo(scroll.maxValue) }
-    if (!output.ended) {
-        LaunchedEffect(active, cols, rows) {
-            if (workReply { code.resizeTerminal(id, active, cols, rows) } == null) op.notice = phoneText("Couldn’t resize the terminal.")
-        }
-        CodeField(phoneText("Terminal input"), line, "terminal-input", false) { line = it }
-        fun write(text: String, paste: Boolean, enter: Boolean = false) {
-            op.run(phoneText("Input wasn’t confirmed. Check the terminal before sending again.")) {
-                if (text.isNotEmpty()) code.writeTerminal(id, active, text, paste)
-                if (enter) code.writeTerminal(id, active, "\r", false)
-                if (paste && line == text) line = ""
-            }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton({ write(line, true, true) }, enabled = !op.busy && line.length <= 65536) { Text(phoneText("Enter")) }
-            TextButton({ write(line, true) }, enabled = !op.busy && line.length in 1..65536) { Text(phoneText("Paste")) }
-            listOf("Ctrl+C" to "\u0003", "Tab" to "\t", "Esc" to "\u001b", "Up" to "\u001b[A", "Down" to "\u001b[B").forEach { (title, key) ->
-                TextButton({ write(key, false) }, enabled = !op.busy) { Text(title) }
-            }
-        }
-    } else CodeNote(output.exitCode?.let { phoneText("Exit code {0}", it) } ?: phoneText("Ended"))
+    val scope = rememberCoroutineScope()
+    val keys = remember(active) { TerminalKeys(scope) { text, paste -> code.writeTerminal(id, active, text, paste) } }
+    TerminalView(output, keys, height.dp, !output.ended)
+    if (output.ended) CodeNote(output.exitCode?.let { phoneText("Exit code {0}", it) } ?: phoneText("Ended"))
     TextButton(enabled = !op.busy, onClick = {
         op.run {
             code.closeTerminal(id, active)

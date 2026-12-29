@@ -129,7 +129,7 @@ export class PrivateChats {
         if (!isPhoneCaller(user) || !user.device || !ctx.stream) throw new ContractError("refused", "A phone connection is needed.");
         this.hold(user.device, ctx.stream);
         return {
-          features: ["private", "terminals", "archive", "outside", "plugins", "toolPreview", "worktree", "indexApproval", "fileSearch", "libraryCreate", "designFile", "pluginLog", "talk", "deleteSession", ...(process.platform === "darwin" ? ["simulator", "simulatorInput"] : [])],
+          features: ["private", "terminals", "archive", "outside", "plugins", "toolPreview", "worktree", "indexApproval", "fileSearch", "libraryCreate", "designFile", "pluginLog", "talk", "deleteSession", "saveFile", "browserPoint", "browserDevice", ...(process.platform === "darwin" ? ["simulator", "simulatorInput"] : [])],
           privateChats: [...this.#owner].filter(([id, owner]) => owner === user.device && this.o.host.get(id)?.private === true).map(([id]) => id),
         };
       }),

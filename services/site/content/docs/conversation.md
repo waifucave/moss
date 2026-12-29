@@ -23,7 +23,7 @@ Type in the box that says *Message* and the bot's name, and press Return.
 
 ## Your message interrupts
 
-A message from you stops what the bot is doing at once: its answer in progress is cancelled, a tool it was running is stopped and marked as interrupted, and a card waiting for that step is withdrawn. Then it reads your message. Work it has running in the background, such as a dev server or a routine, carries on.
+A message from you stops what the bot is doing at once: its answer in progress is cancelled, a tool it was running is stopped and marked as interrupted, and a card waiting for that step is withdrawn. A card that asks to run a command or use an app stays until you [answer it](/docs/approvals/). Then it reads your message. Work it has running in the background, such as a dev server or a routine, carries on.
 
 While it works, the **Stop** button stops it without a message.
 
@@ -35,7 +35,7 @@ While a bot works, a bubble at the end of the conversation says what it is doing
 
 A longer answer comes the way a person writes: one message after the other, each as soon as it is written. While more is on its way and takes a moment, the bubble with the current step is there again. It is the same on your phone. If your device is set to reduce motion, the messages appear without moving and the words stand still.
 
-A step is what the bot says it is thinking about, such as *Comparing two recipes*, or the tool it is using: *Searching for trains to Porto*, *Reading notes.txt*, *Running commands*, *Listing OpenCode's models*, *Starting OpenCode*, *Making a routine*. When a tool is done and the bot has nothing new to say yet, it says *Reading what came back*, and *Writing* once it writes. It names a file, a website or what a web search looks for at most, never a folder or a command.
+A step is what the bot says it is thinking about, such as *Comparing two recipes*, or the tool it is using: *Searching for trains to Porto*, *Reading notes.txt*, *Running commands*, *Listing OpenCode's models*, *Starting OpenCode*, *Making a routine*. Once the bot writes its answer, it says *Writing*. It names a file, a website or what a web search looks for at most, never a folder or a command.
 
 Rest the pointer on its face in the strip of bots, and a small card says the same in short, without what is searched for.
 
@@ -43,7 +43,7 @@ Its face shows it too: [Faces and moods](/docs/faces/).
 
 ## Its questions
 
-When a bot needs a choice from you, it asks a question in the conversation: the question, a few answers to pick from, each with a line about it, and a box for your own words. Some questions take more than one answer. Once answered, your answer stands in the conversation as your own message, with the question small above it.
+When a bot needs a choice from you, it asks a question in the conversation: the question and a few answers to pick from. To answer in your own words, write them in the message box. Some questions take more than one answer. Once answered, the question stays in the conversation with your pick marked; words of your own stand there as your message.
 
 ## Maths in replies
 

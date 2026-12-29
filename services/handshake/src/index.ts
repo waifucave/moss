@@ -17,7 +17,7 @@
 import { bearerToken } from "../../shared/account-token";
 import { b64u, fromB64u, sha256 } from "../../shared/encoding";
 import { errorResponse, json, readBodyCapped, TooLarge } from "../../shared/http";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
 import { addressKey, originsFrom, preflight, withCors } from "../../shared/web";
 import {
   admitStatement,
@@ -410,7 +410,7 @@ function accountOp(method: string, rest: string[], body: Record<string, unknown>
 async function accountCall(request: Request, env: Env, rest: string[]): Promise<Response> {
   const token = bearerToken(request);
   const identity = token ? await verifyAccountTokenFrom(token, env, env.HANDSHAKE_AUDIENCE) : null;
-  if (!identity) return errorResponse(401, "unauthorized");
+  if (!identity) return (token && request.method === "DELETE" && rest.length === 2 && rest[0] === "devices" ? await toldOfRevoke(token, env, rest[1]!) : null) ?? errorResponse(401, "unauthorized");
   if (!(await env.API_RATE.limit({ key: `account:${identity.account}|${identity.device}` })).success) rateLimited();
   const { op, args } = accountOp(request.method, rest, await readJson(request));
   const call: Call = { scope: "account", id: identity.account, member: identity.device, op, ...(args ? { args } : {}) };
@@ -424,6 +424,15 @@ async function eraseAccount(request: Request, env: Env): Promise<Response> {
   const identity = token ? await verifyEraseTokenFrom(token, env, env.HANDSHAKE_AUDIENCE) : null;
   if (!identity) return errorResponse(401, "unauthorized");
   return reply(await stubFor(env, "account", identity.account).eraseAccount());
+}
+
+/** A device the person removed, told by the account service itself with a revoke token for that device (services/accounts PROTOCOL.md,
+ *  "Revocation"); null for any other token. */
+async function toldOfRevoke(token: string, env: Env, id: string): Promise<Response | null> {
+  if (!DEVICE_ID_RE.test(id)) return null;
+  const identity = await verifyRevokeTokenFrom(token, env, env.HANDSHAKE_AUDIENCE, id);
+  if (!identity) return null;
+  return reply(await stubFor(env, "account", identity.account).removedByAccount(identity.account, id));
 }
 
 // ---- rendezvous: a short pairing code's slot ----

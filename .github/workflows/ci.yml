@@ -105,6 +105,10 @@ permissions:
 
 # The Rust the link sidecar (native/link) builds with: the link job, the macos job's link leg and the packages.
 env:
+  # A fetch that brings nothing for a minute ends and is tried again (the checkout tries three times): one stood still for 17 minutes, until the job's limit
+  # (run 52518807772).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: never
 

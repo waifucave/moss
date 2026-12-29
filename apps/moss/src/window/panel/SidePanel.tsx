@@ -14,6 +14,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
 import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/PanelHost";
+import { unsaved } from "../../../../../plugins/moss/plugins/settings/client/unsaved";
 import * as T from "../../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plugins/moss/plugins/shell/client/icons";
 import { fileSign } from "../fileSign";
@@ -272,8 +273,10 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     let live = true;
     void bridge().routines(id).then((r) => {
       if (!live) return;
-      setRoutines("waiting" in r ? "waiting" : r.rows);
-      setAway("waiting" in r ? [] : r.away);
+      // A list that can't be read again leaves what is shown, and a form open in it, as they were.
+      if ("waiting" in r) { setRoutines((now) => Array.isArray(now) ? now : "waiting"); return; }
+      setRoutines(r.rows);
+      setAway(r.away);
     });
     return () => { live = false; };
   }, [id, reload, props.cardsKey, props.readAgain, props.front]);
@@ -344,7 +347,9 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
 /** When it runs: at a time on some days, every so often, once, or, for what these can't say, as the engine's own line. */
 function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => void }) {
   const [when, setWhen] = useState<When>(() => whenOf(spec));
-  const set = (w: When): void => { setWhen(w); onSpec(specOf(w)); };
+  /** "Every N" as it is being typed: the field may be empty on the way to another number, and nothing is saved meanwhile. */
+  const [count, setCount] = useState<string>();
+  const set = (w: When): void => { setCount(undefined); setWhen(w); onSpec(specOf(w)); };
   const pick = (form: string): void => set(form === when.form ? when
     : form === "at" ? { form, hour: 9, minute: 0, days: [0, 1, 2, 3, 4, 5, 6] } : form === "every" ? { form, count: 1, unit: "h" } : form === "once" ? { form, day: tomorrow(), hour: 9, minute: 0 } : { form: "written", line: specOf(when) });
   return <div className="routine__when-field" role="group" aria-label={windowText("moss.bots.pages.whenRuns")}>
@@ -354,7 +359,7 @@ function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => v
         <option value="at">{windowText("moss.bots.pages.atTime")}</option><option value="every">{windowText("moss.bots.pages.every")}</option><option value="once">{windowText("moss.bots.named.once")}</option><option value="written">{windowText("moss.bots.pages.written")}</option>
       </select>
       {when.form === "at" || when.form === "once" ? <input type="time" data-routine-time aria-label={windowText("moss.bots.pages.time")} value={clockOf(when)} onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (h !== undefined && m !== undefined && !Number.isNaN(h + m)) set({ ...when, hour: h, minute: m }); }} />
-        : when.form === "every" ? <><input type="number" data-routine-count aria-label={windowText("moss.bots.pages.amount")} min={1} max={999} value={when.count} onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1 && n <= 999) set({ ...when, count: n }); }} />
+        : when.form === "every" ? <><input type="number" data-routine-count aria-label={windowText("moss.bots.pages.amount")} min={1} max={999} value={count ?? when.count} onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1 && n <= 999) set({ ...when, count: n }); else { setCount(e.target.value); onSpec(""); } }} />
           <select data-routine-unit aria-label={windowText("moss.bots.pages.unit")} value={when.unit} onChange={(e) => set({ ...when, unit: e.target.value as "m" | "h" | "d" })}><option value="m">{windowText("moss.bots.pages.minutes")}</option><option value="h">{windowText("moss.bots.pages.hours")}</option><option value="d">{windowText("moss.bots.pages.days")}</option></select></>
         : <input data-routine-schedule aria-label={windowText("moss.bots.schedule")} value={when.line} maxLength={200} placeholder={windowText("moss.bots.every6h0815Or")} onChange={(e) => set({ form: "written", line: e.target.value })} />}
     </div>
@@ -542,7 +547,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   };
   return (
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <label>{windowText("moss.bots.name")}<input data-routine-name autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
+      <label>{windowText("moss.bots.name")}<input data-routine-name {...unsaved(name !== r.name)} autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       {fresh && (props.starts.length > 0 || missing) ? <label>{windowText("moss.bots.routine.starts")}
         <select data-routine-start disabled={saving} value={kind} onChange={e => { setKind(e.target.value); setWhy(undefined); }}>
           <option value="schedule">{windowText("moss.bots.schedule")}</option>
@@ -565,7 +570,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
       {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
-          : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
+          : <textarea data-routine-instructions {...unsaved(instructions !== (loaded ?? ""))} rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
       </label>
       <fieldset className="routine__thread" data-routine-thread>
         <legend>{windowText("moss.bots.pages.thread")}</legend>

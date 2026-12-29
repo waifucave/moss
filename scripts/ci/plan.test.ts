@@ -562,3 +562,12 @@ describe("ios.yml", () => {
     for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
   });
 });
+
+describe("the workflows a version waits for", () => {
+  test("end a fetch that brings nothing for a minute, so the checkout tries it again", () => {
+    for (const name of ["ci", "round", "ios", "ios-engine", "android", "android-engine", "windows-fence", "deb-mount", "fedora-mount", "local-ports-apparmor", "services-dry-run", "nightly-lane-int", "release"]) {
+      const { env } = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", `${name}.yml`), "utf8")) as { env?: Record<string, string> };
+      expect([name, env?.GIT_HTTP_LOW_SPEED_LIMIT, env?.GIT_HTTP_LOW_SPEED_TIME]).toEqual([name, "1000", "60"]);
+    }
+  });
+});

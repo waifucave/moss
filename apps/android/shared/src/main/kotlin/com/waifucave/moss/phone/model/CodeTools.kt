@@ -77,7 +77,8 @@ data class TokenAmount(val title: String, val input: Long, val output: Long, val
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
 
 data class TerminalTab(val id: String, val title: String, val running: Boolean, val away: Boolean)
-data class TerminalText(val data: String = "", val ended: Boolean = false, val exitCode: Long? = null, val pipes: Boolean = false)
+/** [look]: the same words with their colours and the cursor. */
+data class TerminalText(val data: String = "", val ended: Boolean = false, val exitCode: Long? = null, val pipes: Boolean = false, val look: TerminalLook? = null)
 data class TerminalLine(val seq: Long, val at: Int, val text: String)
 data class PanelRequest(val at: Long, val what: String, val tab: String?, val path: String?, val url: String?)
 data class PreviewImage(val name: String, val bytes: ByteArray)
@@ -167,6 +168,11 @@ interface CodeTools {
     suspend fun openRun(computer: String, session: String)
     suspend fun stopRoutine(row: CodingRoutine)
     suspend fun deleteRoutine(row: CodingRoutine)
+    /** `browser.point`: the parts of a page the phone watches, with the picture they are chosen in; then what the chosen one says. It only reads. */
+    suspend fun pointAt(tab: String, on: String?): PageReading = throw UnsupportedOperationException()
+    suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords = throw UnsupportedOperationException()
+    /** `browser.device`: the page this phone watches as [stream], as a phone's or a tablet's; null as it was. */
+    suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?): Unit = throw UnsupportedOperationException()
     val controls: kotlinx.coroutines.flow.StateFlow<PhoneControls>
     suspend fun startPrivate(computer: String, model: String?, effort: String?): String
     suspend fun closePrivate(id: String)

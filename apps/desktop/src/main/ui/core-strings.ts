@@ -58,6 +58,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.notices.since": "since {time}",
   "moss.core.notices.side": "In a side chat",
   "moss.core.notices.untitled": "Untitled session",
+  "moss.core.notices.work-lost": "{which} stopped. Changes that weren't saved in it are lost, unless it offers you a copy.",
   "moss.core.root.empty-safe": "Nothing fills this window, even in safe mode.",
   "moss.core.root.failed": "The window could not be drawn: {error}",
   "moss.core.root.stopped": "MOSS's window stopped drawing. Its layer will start again when you reload.",

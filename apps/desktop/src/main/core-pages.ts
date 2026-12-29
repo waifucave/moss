@@ -164,6 +164,8 @@ export interface PageDeps {
   /** The sessions that wait for the person (waiting.ts), the first rows of the bell's list, and going to one of them. */
   waiting?(): readonly WaitingRow[];
   openSession?(id: string): void;
+  /** The app's own notices (lost-work.ts), beside the engine's, and one of them or all seen or put away: true for an id that is one of these. */
+  ownNotices?: { rows(): readonly { seen: boolean }[]; take(what: "seen" | "dismiss", id?: string): boolean };
   /** The bell's list was read: whether it holds anything (the shell leaves the bell room), and a notice nobody has seen. */
   noticesRead?(any: boolean, unseen: boolean): void;
   closePage(): void;
@@ -242,11 +244,13 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (client === undefined) throw new Error("MOSS Code isn't running");
   // The engine's notices (the root's small pill): the person's own window, on the app's connection. An id is a short plain string; none means every notice.
   if (name === "notices.list") {
-    const answer = await client.request("notices.list", {});
-    const list = (answer as { notices?: unknown } | undefined)?.notices;
+    const said = await client.request("notices.list", {});
+    const engine = (said as { notices?: unknown } | undefined)?.notices, own = deps.ownNotices?.rows() ?? [];
+    const list = Array.isArray(engine) ? [...engine, ...own] : engine;
+    const answer = own.length === 0 || !Array.isArray(engine) ? said : { ...(said as object), notices: list };
     const waiting = deps.waiting?.() ?? [];
     if (Array.isArray(list)) deps.noticesRead?.(list.length + waiting.length > 0, list.some((n) => (n as { seen?: unknown } | null)?.seen !== true));
-    const windows = process.platform === "win32" && Array.isArray(list) && list.length > 0;
+    const windows = process.platform === "win32" && Array.isArray(engine) && engine.length > 0;
     return waiting.length === 0 && !windows ? answer : { ...(answer as object), ...(waiting.length ? { waiting } : {}), ...(windows ? { windows } : {}) };
   }
   if (name === "notices.reviewFolder") {
@@ -261,6 +265,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "notices.seen" || name === "notices.dismiss") {
     const nid = typeof p.id === "string" && p.id.length > 0 && p.id.length <= 64 ? p.id : undefined;
+    if (deps.ownNotices?.take(name === "notices.seen" ? "seen" : "dismiss", nid) === true) return { ok: true };
     return client.request(name, nid === undefined ? {} : { id: nid });
   }
   if (name === "welcome.skip") {

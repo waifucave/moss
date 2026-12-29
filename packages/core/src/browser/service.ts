@@ -28,6 +28,7 @@ import { type ElsewhereOptions, TabsElsewhere } from "./elsewhere";
 import { PhoneBrowsers, type PhoneBrowsersOptions, type PhonePlace } from "./phone";
 import { TabStreams, type TabStreamsOptions } from "./stream";
 import type { StreamChunk, StreamCodec } from "./contract";
+import { DEVICE_RESETS, deviceCalls, majorOf } from "./device-calls";
 
 /** Who is calling. The transport decides it (lane B's caller check): a layer acting for the person is `user`, a
  *  session's call is `agent`, and so is a plugin's call made while it serves a session's tool call (ruling R7: the core
@@ -558,6 +559,28 @@ export class BrowserService {
     const { view: _gone, ...rest } = entry.view;
     entry.view = rest;
     return this.update(entry.view.id, { place: "headless", viewport: { ...AGENT_VIEWPORT }, heldByUser: false });
+  }
+
+  /** `browser.device` (`device-view.ts`): the tab laid out as a phone's or a tablet's page, drawn for no window; or, with none, a desktop's page again.
+   *  A window that showed it shows its last picture, as for a tab shown in another view, until it is used there again. Who holds it keeps it. */
+  async present(id: string, as: { kind: "phone" | "tablet"; width: number; height: number } | undefined): Promise<void> {
+    const person: BrowserCaller = { kind: "user" }, entry = this.entry(person, id, { lookOnly: false });
+    if (entry.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${entry.view.computer} is shown only on the phone`);
+    // Shown in a window here meanwhile: that window has its size, and the device is off already.
+    if (as === undefined && entry.view.place === "shown") return;
+    const viewport = as === undefined ? { ...AGENT_VIEWPORT } : { width: as.width, height: as.height };
+    checkViewport(viewport);
+    await this.command(id, { kind: "place", place: "headless", viewport });
+    const { view: _gone, ...rest } = entry.view;
+    entry.view = rest;
+    this.update(id, { place: "headless", viewport });
+    if (as === undefined) {
+      // (The app undid them with the change of place; the headless shell doesn't.)
+      for (const [method, params] of DEVICE_RESETS) await this.command(id, { kind: "cdp", method, params });
+      return;
+    }
+    const said = (await this.command(id, { kind: "cdp", method: "Runtime.evaluate", params: { expression: "navigator.userAgent", returnByValue: true, silent: true } })) as { result?: { value?: unknown } } | null;
+    for (const [method, params] of deviceCalls(as.kind, majorOf(said?.result?.value))) await this.command(id, { kind: "cdp", method, params });
   }
 
   /** `browser.hold`, from the app only: the person took the tab in the view, or gave it back. */

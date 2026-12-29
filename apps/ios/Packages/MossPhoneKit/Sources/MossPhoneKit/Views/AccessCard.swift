@@ -246,7 +246,7 @@ struct AccessCard: View {
         }
         .disabled(busy)
         .onChange(of: phase) { _, state in if state != .active { input.clear() } }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 
     private func press(_ option: CardOption) {
