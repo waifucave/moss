@@ -386,6 +386,31 @@ describe("a service that lets only registered apps in, reached with the person's
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
   }, 60_000);
 
+  // Slack, Canva and Meta give one port to the way back. A person who closed the page and presses again gets a new page.
+  test("one broken off in the browser is started again at once, on its app's one port, and the second page signs in", async () => {
+    const w = await ready({ appId: "own-app", secret });
+    await until("its sign-in", async () => ((await w.auth.list(w.id)).length > 0 ? true : undefined));
+    await w.auth.signIn(w.id, 0);
+    const second = await w.auth.signIn(w.id, 0);
+    // The first one's end is not the second's: the row waits on, and nothing says it failed.
+    await Bun.sleep(100);
+    expect(await w.auth.list(w.id)).toEqual([{ index: 0, method: "oauth-pkce", state: "refreshing" }]);
+    expect(w.events.filter((e) => e.state === "failed")).toEqual([]);
+    await w.browser(second.authorizeUrl!);
+    expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+    expect(await w.auth.list(w.id)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-in" }]);
+  }, 60_000);
+
+  test("signing out while its page is still open leaves it waiting, with no failure said", async () => {
+    const w = await ready({ appId: "own-app", secret });
+    await until("its sign-in", async () => ((await w.auth.list(w.id)).length > 0 ? true : undefined));
+    await w.auth.signIn(w.id, 0);
+    await w.auth.signOut(w.id, 0);
+    await Bun.sleep(100);
+    expect(await w.auth.list(w.id)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-out" }]);
+    expect(w.events.filter((e) => e.state === "failed")).toEqual([]);
+  }, 60_000);
+
   test("a service that takes no way back but localhost is given that one", async () => {
     const w = await ready({ appId: "own-app", secret, host: "localhost" });
     const { authorizeUrl } = await w.signIns.signIn(w.id, "notes");
