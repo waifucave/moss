@@ -331,6 +331,8 @@ export interface Scene {
   replies?: true | "report";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
   cards?: Exclude<CardSet, "default">;
+  /** Those cards come once the scene's page is open, not before. */
+  cardsLater?: true;
   /** Page script run in the showing card's own page (its "More options" opened), before the picture. */
   card?: string;
   /** A refusal line under this card, as main sends one when a press is refused. */
@@ -945,8 +947,8 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // A plugin added in a terminal (MOSS_RENDER_SCENES=own-card-): its card over Settings, which stays, over a bot's panel, and in the strip with the bell's list open.
-  { name: "own-card-settings", cards: "added-plugin", go: { page: "settings", section: "plugins" }, run: OWN_CARD("[data-settings-layer]") },
-  { name: "own-card-panel", cards: "added-plugin", go: { page: "settings", bot: "juniper" }, run: OWN_CARD("[data-bot-panel-layer]") },
+  { name: "own-card-settings", cards: "added-plugin", cardsLater: true, go: { page: "settings", section: "plugins" }, run: OWN_CARD("[data-settings-layer]") },
+  { name: "own-card-panel", cards: "added-plugin", cardsLater: true, go: { page: "settings", bot: "juniper" }, run: OWN_CARD("[data-bot-panel-layer]") },
   { name: "own-card-chat", cards: "added-plugin", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; await until(".strip iframe[data-card-frame]"); (await until('.bell > button')).click(); await until(".notification__title"); await new Promise((r) => setTimeout(r, 1200)); })()` },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector('[data-item="links.relay"]'); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
@@ -1738,12 +1740,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.localFiles !== undefined) { writeFileSync(join(o.dir, LOCAL_FILES_FILE), scene.localFiles); await sleep(1_000); }
           // The long model list: read by the bot panel when it opens (the scene's `go`), so no reload is needed first.
           if (scene.models === "long") writeFileSync(join(o.dir, LONG_MODELS_FILE), "long");
-          const wantCards = scene.cards ?? "default";
-          if (wantCards !== cardSetNow) {
+          const setCards = async (wantCards: string) => {
+            if (wantCards === cardSetNow) return;
             writeFileSync(join(o.dir, CARD_SET_FILE), wantCards);
             cardSetNow = wantCards;
             await sleep(1_500);
-          }
+          };
+          await setCards(scene.cardsLater === true ? "none" : scene.cards ?? "default");
           {
             // A runner may ask for less transparency: the pictures are of a computer that asks for nothing the scene doesn't say. Only the bar's backing is
             // read as the runner draws it.
@@ -1772,6 +1775,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // Sample once after a full opening interval. A blank card fails the picture.
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          if (scene.cardsLater === true) await setCards(scene.cards ?? "default");
           if (only === "pair-one") {
             // The same app, bot and DOM node throughout. Only the fake engine
             // changes state. The test does not press either sealed button.

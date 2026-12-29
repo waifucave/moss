@@ -153,7 +153,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The 
     // At its ordinary level a coding session writes without asking; at "Ask always" its write raises a card.
     await rpc.request("session.setLevel", { id: asking, level: "ask" });
     await ctx.inspectTurn(asking, "ACCEPTANCE-WRITE: write the file", 200_000, async () => {
-    const card = (await rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => c.kind === "tool" && c.session === asking);
+    const card = (await rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => (c.kind === "tool" || c.kind === "agent-permission") && c.session === asking);
     if (card === undefined || looked) return;
     looked = true;
     fixtureCard = card.id;

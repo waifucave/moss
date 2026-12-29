@@ -431,10 +431,12 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     lines.push("the app's own card closed with the answer");
     if (process.env.MOSS_ACCEPT_RENDERS) writeFileSync(join(process.env.MOSS_ACCEPT_RENDERS, "third-party-tab-ok-card.json"), okText);
     lines.push(`third-party tab OK card says: ${okText.replace(/\s+/g, " ").slice(0, 600)}`);
+    const islandLook = { done: false };
     /** What the island does with a session's card while a person reads it: its window's size, its buttons, and one place at a time. */
     const cardOnIsland = async (): Promise<void> => {
     const toolCard = (await ctx.rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => c.kind === "tool" && c.session === session);
     if (toolCard === undefined) return;
+    islandLook.done = true;
     let okHold: Hold | undefined;
     try {
     // The card on the island's top, the pointer on it: the window it sits in keeps the size it was given (a hovered card is drawn
@@ -477,13 +479,12 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const settingsProblem = settingsDrawnProblem(settings);
     if (settingsProblem !== undefined) fail(`the Settings Usage section drew, but ${settingsProblem}`);
     // (The page opened again and read is the look's own small use: its turns are what Today counts.)
-    let heldOnce = false;
     const { seen: { island, islandError }, again } = await lookAtToday(async () => {
       const otherButton = await buttonRef(fixture.otherUrl);
       let island: string | undefined;
       let islandError: string | undefined;
       await ctx.inspectTurn!(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: `await fixtureTab.click({ element_index: ${otherButton} }); nodeRepl.write(await fixtureTab.snapshot());` })}`, 150_000, async () => {
-        if (!heldOnce) { heldOnce = true; await cardOnIsland(); }
+        if (!islandLook.done) await cardOnIsland();
         const renders = process.env.MOSS_ACCEPT_RENDERS;
         const shooter = renders ? islandShooter(islandCdp, renders, ctx.setAppearance) : undefined;
         try { island = await islandUsageText(islandCdp, shooter?.shoot, { label: "Weather · Acceptance tab", words: "21 degrees and clear", say: (line) => ctx.rpc.request("command.run", { name: "acceptance-tab.say", args: line }, 30_000) }); } catch (e) { islandError = (e as Error).message; }
@@ -492,6 +493,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       return { island, islandError };
     }, (r) => r.islandError !== undefined || r.island === undefined || usageDrawnProblem(r.island) !== undefined);
     if (again) lines.push("the day changed while the island's Usage tab was looked at: one more small use was made and the tab was looked at again");
+    if (!islandLook.done) fail("the click raised no card of the session to look at on the island");
     if (islandError !== undefined || island === undefined) fail(`the island's Usage tab: ${islandError ?? "the click raised no card to hold the island open"}`);
     const islandProblem = usageDrawnProblem(island!);
     if (islandProblem !== undefined) fail(`the island's Usage tab drew, but ${islandProblem}`);
