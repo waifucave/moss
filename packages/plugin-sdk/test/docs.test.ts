@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { parseJsonc, validateManifest } from "../src/index";
 import { RETIRED_CAPABILITIES, RETIRED_POINTS } from "../src/catalogs/retired";
 
-const DOCS = join(import.meta.dir, "../docs");
+// (Written so that the scan of what tests read takes it for this package's own folder, not the repository's `docs/`.)
+const DOCS = `${import.meta.dir}/../docs`;
 const names = readdirSync(DOCS).filter((f) => f.endsWith(".md"));
 const read = (f: string) => readFileSync(join(DOCS, f), "utf8");
 const DOWNLOAD = { url: "https://example.com/tools.tar.gz", sha256: "0".repeat(64), size: 1234, unpack: "tar.gz" };
