@@ -87,6 +87,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     try {
       const r = await call<ApplyResult>("apply", { ...scope, op });
       if (r.ok) {
+        got.current = true;
         setDoc((prev) => (r.doc.rev >= prev.rev ? r.doc : prev));
         setMessage(r.dropped !== undefined ? S.dropped : r.note ?? null);
       } else setMessage(S.refused(r.error));
@@ -189,7 +190,10 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     const offs = [
       api.host.on(EVENT_CHANGED, (d) => {
         const m = d as ChangedMessage;
-        if (live && sameScope(m.scope, scope)) setDoc((prev) => (m.doc.rev >= prev.rev ? m.doc : prev));
+        if (!live || !sameScope(m.scope, scope)) return;
+        // It carries the whole scene: a first read that failed is made good by it.
+        got.current = true;
+        setDoc((prev) => (m.doc.rev >= prev.rev ? m.doc : prev));
       }),
       api.host.on(EVENT_SNAPSHOT, (d) => {
         const req = d as SnapshotRequest;
@@ -292,7 +296,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       }
       const gone = graph.notLoaded;
       if (gone.length > 0) return void (await done({ ok: false, error: S.notLoaded(gone.join(", ")) }));
-      if (!graph.drawn) return void (await done({ ok: false, error: S.nothing }));
+      if (!graph.drawn(req.format)) return void (await done({ ok: false, error: S.nothing }));
       const bytes = await exportObject(graph.root, req.format);
       const r = await writeOut(writer, req.id, req.path, bytes, 10, true);
       await done(r.ok ? { ok: true, bytes: r.bytes } : { ok: false, error: r.error });

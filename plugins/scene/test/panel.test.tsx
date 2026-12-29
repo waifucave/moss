@@ -109,6 +109,17 @@ describe("a scene as a file", () => {
     expect(await exported(f, "x1")).toEqual({ id: "x1", ok: true, bytes: 134 });
   }, SLOW);
 
+  test("a first read that failed keeps no export back once a change went through", async () => {
+    const f = fakes(), call = f.api.host.call;
+    f.api.host.call = async (name: string, args: unknown) => { if (name === "get") throw new Error("no answer"); return call(name, args); };
+    mount(f);
+    await flush();
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "The 3D plugin didn't answer." });
+    fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+    await flush();
+    expect(await exported(f, "x2")).toEqual({ id: "x2", ok: true, bytes: 684 });
+  }, SLOW);
+
   test("an empty scene says there is nothing to save", async () => {
     const f = fakes();
     mount(f);

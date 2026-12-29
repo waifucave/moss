@@ -169,10 +169,11 @@ export class SceneGraph {
     return [...this.entries.values()].filter((e) => e.path !== undefined && !e.loading && e.model === undefined && shown(e.object)).map((e) => e.object.name);
   }
 
-  /** Whether anything is to be seen. */
-  get drawn(): boolean {
+  /** Whether a file of `format` has anything to hold: shapes, and in glTF a model's lights and cameras too. */
+  drawn(format: string): boolean {
+    const kinds = ["isMesh", "isPoints", "isLine", ...(format === "glb" || format === "gltf" ? ["isLight", "isCamera"] : [])];
     let any = false;
-    this.root.traverseVisible((o) => { any ||= (o as Mesh).isMesh === true || (o as { isPoints?: boolean }).isPoints === true || (o as { isLine?: boolean }).isLine === true; });
+    this.root.traverseVisible((o) => { any ||= kinds.some((k) => (o as unknown as Record<string, unknown>)[k] === true); });
     return any;
   }
 
