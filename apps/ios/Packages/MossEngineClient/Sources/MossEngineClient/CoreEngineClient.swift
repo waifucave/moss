@@ -1636,7 +1636,7 @@ public actor CoreEngineClient: EngineClient {
         try JSONDecoder().decode(FilePoints.self, from: try await boxCall("session.points", ["id": id], link()))
     }
     public func restorePreview(_ id: String, point: String) async throws -> RestorePreview {
-        try JSONDecoder().decode(RestorePreview.self, from: try await boxCall("session.pointLook", ["id": id, "point": point], link()))
+        try JSONDecoder().decode(RestorePreview.self, from: try await saidWhy("session.pointLook", ["id": id, "point": point], link()))
     }
     public func repositoryAction(_ id: String, _ action: RepositoryAction) async throws {
         let c = try await link()
@@ -1644,17 +1644,17 @@ public actor CoreEngineClient: EngineClient {
         case .seen(let path, let mark, let seen):
             _ = try await boxCall("session.markSeen", ["id": id, "path": path, "mark": mark, "seen": seen], c)
         case .branch(let name, let create):
-            _ = try await boxCall("session.switchBranch", ["id": id, "branch": name, "create": create], c)
+            _ = try await saidWhy("session.switchBranch", ["id": id, "branch": name, "create": create], c)
         case .createPR(let title, let body, let base, let draft):
             var params: [String: Any] = ["id": id, "draft": draft]
             if let title { params["title"] = title }
             if let base { params["base"] = base }
             if !body.isEmpty { params["body"] = body }
-            _ = try await boxCall("session.createPr", params, c)
+            _ = try await saidWhy("session.createPr", params, c)
         case .unlinkPR(let url):
             _ = try await boxCall("session.unlinkPr", ["id": id, "url": url], c)
         case .restore(let point, let now):
-            _ = try await boxCall("session.goBack", ["id": id, "point": point, "now": now], c)
+            _ = try await saidWhy("session.goBack", ["id": id, "point": point, "now": now], c)
         }
     }
     public func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches {
@@ -2067,6 +2067,15 @@ public actor CoreEngineClient: EngineClient {
     private func boxCall(_ method: String, _ params: [String: Any], _ c: ConnectionLink) async throws -> Data {
         let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
         do { return Data(try await c.hostCall(method: method, params: body).utf8) } catch let e as LinkError where e.isNotOffered { throw MessageBoxNotOffered() }
+    }
+
+    /// As `boxCall`, for what a person presses in a session's repository: why it wasn't done is the environment's own sentence, where it sends one.
+    private func saidWhy(_ method: String, _ params: [String: Any], _ c: ConnectionLink) async throws -> Data {
+        do { return try await boxCall(method, params, c) }
+        catch LinkError.rpc(let code, let words, let data) {
+            if words.isEmpty || code == -32602 { throw LinkError.rpc(code: code, words: words, dataJSON: data) }
+            throw EnvironmentRefused(words: words)
+        } catch LinkError.refused(let words) where !words.isEmpty { throw EnvironmentRefused(words: words) }
     }
 
     public func messageBox(session: String) async throws -> MessageBox {
