@@ -4122,7 +4122,9 @@ function stopWork(id: string): void {
 /** The plugins' lines in the tray's menu, as the surfaces' states say. A surface that keeps stopping (`gaveUp`) and has no line gets one while it is away:
  *  its Show is the person's way to have it back. */
 function trayLines(): TrayLine[] {
-  const lines = runtime.trayEntries().map((t) => {
+  // A surface that a setting keeps closed has no line: there is nothing to put away or call back.
+  const gated = new Set(runtime.surfaceEntries().filter((e) => e.setting !== undefined && !surfaces.has(e.ref)).map((e) => e.ref));
+  const lines = runtime.trayEntries().filter((t) => t.surface === undefined || !gated.has(t.surface)).map((t) => {
     // A command's line says whose it is (a plugin's own words are not the menu's); a toggle's verb is MOSS's.
     if (t.surface === undefined) return { ref: t.ref, title: `${t.title} (${t.pluginName})` };
     const s = [...surfaces.values()].find((x) => x.ref === t.surface);

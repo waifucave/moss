@@ -1389,9 +1389,11 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(mine("copy-island")).toMatchObject({ floats: true, cards: true, stepsAside: true, tap: true });
     expect(mine("plain-island")).toMatchObject({ floats: false, cards: false, stepsAside: true, tap: true });
     // Tray lines need `tray`; a toggle names the plugin's own surface that is there; each plugin has a few lines.
-    expect(s.rt.trayEntries().filter((t) => t.pluginId !== "moss/pill").map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
+    expect(s.rt.trayEntries().filter((t) => !t.pluginId.startsWith("moss/")).map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
       ["copy-island", "Hide me", "copy-island#island"], ["copy-island", "Run it", "mine.run"],
     ]);
+    // The avatar plugin's, for the character on the screen.
+    expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/character")).toMatchObject({ title: "Character on the Screen", surface: "moss/character#on-screen" });
     // The bundled pill's own line is read the same way (its manifest says so: a toggle of its own surface).
     expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/pill")).toMatchObject({ title: "Dispatch Pill", surface: "moss/pill#pill" });
     const many = view("loud", ["tray"], { more: [1, 2, 3, 4].map((n) => ({ spot: "app.tray", id: `c${n}`, title: `C${n}`, command: `loud.c${n}` })) });

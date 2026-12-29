@@ -57,6 +57,8 @@ const KEPT: string[] = [
   "host: stop everything: no-engine",
   "host: ready",
   "host: ready (safe mode)",
+  "host: MOSS or MOSS Code runs",
+  "host: neither MOSS nor MOSS Code runs",
   "host: a window is in front",
   "host: a window is no longer in front",
   "host: the engine gave up starting the host (the notice not shown: headless)",
@@ -239,6 +241,8 @@ const KEPT: string[] = [
   "touches: four-finger tap turned on",
   "menu: 3 item(s) at 10,20 (not shown: headless)",
   "open: settings network for moss/shell",
+  "open: a bot's conversation for moss/character",
+  "surface: acme/pet#pet wasn't moved (no primary-button press of the user's just before)",
   "quit (tray): MOSS Code only (the engine and the host keep working)",
   "quit (signal): the system ends the app (the engine is not told to quit)",
   "quit (os): the system ends the app (the engine is not told to quit)",
@@ -522,7 +526,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 227, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 230, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

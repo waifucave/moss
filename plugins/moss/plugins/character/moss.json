@@ -224,7 +224,7 @@
       {
         "spot": "app.tray",
         "id": "put-away",
-        "title": "Avatar",
+        "title": "Character on the Screen",
         "toggles": "on-screen"
       },
       {

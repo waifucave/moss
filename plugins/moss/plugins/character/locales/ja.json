@@ -39,6 +39,6 @@
     "moss.character.menu.off": "画面上の表示をオフにする",
     "moss.character.menu.where": "MOSSのメニューバーまたはトレイのアイコンから呼び戻せます",
     "moss.character.onScreenLabel": "画面上の{name}。ドラッグで移動、右クリックでメニューを表示します。",
-    "moss.character.entry.put-away.title": "アバター"
+    "moss.character.entry.put-away.title": "画面上のキャラクター"
   }
 }
