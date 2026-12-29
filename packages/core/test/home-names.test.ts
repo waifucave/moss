@@ -3,15 +3,18 @@
 // starts it. (A person called Jo Smith had no plugin at all: Bun's options, which carry both, were taken for unable to hold a space.)
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
-import { spawnPlan } from "../src/agents/process/spawn-plan";
+import { launchContained } from "../src/agents/process/launch";
+import { programPlan } from "../src/agents/program-path";
+import { runCapture } from "../src/agents/backend";
 import { launcherText } from "../src/browser/own-browser";
 import { linkPath, placeLink } from "../src/cli-path/link";
+import { outsideApi } from "../src/plugin-host/api/outside";
 import { HookRunner } from "../src/plugins/hook-runner";
 import { pluginFenceAvailable } from "../src/registry/plugin-fence";
 import { bunOptions, ensurePluginRunFiles, guardedPluginEnv, pluginBunFlags } from "../src/registry/plugin-run";
@@ -19,7 +22,14 @@ import { onDarwin } from "./helpers/darwin-only"; // so the macOS job runs this 
 
 setDefaultTimeout(120_000);
 const win = process.platform === "win32";
-const NAMES = ["jo", "Jo Smith", "Zoë Müller", "山田 太郎", "Conor O'Brien", "Team [A] (1)", "R&D 100% x"];
+const NAMES = ["jo", "Jo Smith", "Zoë Müller", "山田 太郎", "Conor O'Brien", "Team [A] (1)", "R&D 100% x", "Class 100% x", "Up ^ down"];
+
+/** npm's own `.cmd` for a program that is a script (cmd-shim 8), byte for byte. */
+const npmShim = (entry: string): string => [
+  "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+  'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ") ELSE (", '  SET "_prog=node"', "  SET PATHEXT=%PATHEXT:;.JS;=;%", ")", "",
+  `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${entry}" %*`, "",
+].join("\r\n");
 
 const made: string[] = [];
 let engine: { process: Bun.Subprocess<"ignore", "pipe", "inherit">; stop: string } | undefined;
@@ -85,7 +95,7 @@ describe.each(NAMES)("a person called %s", (name) => {
     expect([r.status, r.stdout.trim(), r.reason]).toEqual(["ok", "the hook ran, another file refused", undefined]);
   });
 
-  test("the program a browser starts for OpenSky's extension, and the moss command; on Windows an agent's .cmd too", () => {
+  test("the program a browser starts for OpenSky's extension, and the moss command; on Windows an agent of npm's too", async () => {
     const { user, home } = person(name);
     const script = join(home, "sky folder", "host.mjs"), launcher = join(home, "bin", win ? "moss-browser-host.cmd" : "moss-browser-host"), socket = join(home, "run", "browser.sock");
     mkdirSync(dirname(script), { recursive: true });
@@ -101,12 +111,36 @@ describe.each(NAMES)("a person called %s", (name) => {
     writeFileSync(engine, readFileSync(process.execPath));
     expect(placeLink(home, engine, "windows")).toBe(true);
     expect(run(linkPath(home, "windows"), ["--version"]).stdout.toString().trim()).toBe(Bun.version);
-    // A coding agent's own .cmd among the person's npm programs.
-    const agent = join(user, "AppData", "Roaming", "npm", "agent.cmd");
-    mkdirSync(dirname(agent), { recursive: true });
-    writeFileSync(agent, "@echo agent %*\r\n");
-    const plan = spawnPlan(agent, ["acp", "two words"]);
-    expect(spawnSync(plan.file, plan.args, { windowsHide: true, windowsVerbatimArguments: plan.verbatim, encoding: "utf8" }).stdout.trim()).toBe('agent "acp" "two words"');
+    // A coding agent among the person's npm programs: npm's own .cmd, on the node.exe beside it, then on the one on the PATH. A single "%" is only
+    // the path's, so cmd.exe runs the .cmd there; with an "&" or a "^" what the .cmd runs is started without it. Nothing else runs either way: the
+    // .cmd names its folder without quotes, and what stands after an "&" would be a program `D` of the working folder.
+    const npm = join(user, "AppData", "Roaming", "npm"), entry = join(npm, "node_modules", "agent", "cli.js"), nodejs = join(user, "nodejs"), work = join(user, "work");
+    for (const d of [dirname(entry), nodejs, work]) mkdirSync(d, { recursive: true });
+    writeFileSync(entry, "console.log(JSON.stringify(process.argv.slice(2)));\n");
+    writeFileSync(join(npm, "agent.cmd"), npmShim("node_modules\\agent\\cli.js"));
+    writeFileSync(join(work, "D.cmd"), "@echo ran> ran.txt\r\n");
+    linkSync(engine, join(npm, "node.exe"));
+    linkSync(engine, join(nodejs, "node.exe"));
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")), PATH: `${nodejs};${dirname(process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe")}` };
+    for (const where of ["beside", "on the PATH"]) {
+      if (where === "on the PATH") rmSync(join(npm, "node.exe"));
+      const plan = programPlan(join(npm, "agent.cmd"), ["acp", "two words"], env);
+      expect([where, plan.verbatim]).toEqual([where, !/[&^]/.test(name)]);
+      const r = spawnSync(plan.file, plan.args, { cwd: work, env, windowsHide: true, windowsVerbatimArguments: plan.verbatim, encoding: "utf8" });
+      expect([where, r.stdout.trim(), r.stderr, existsSync(join(work, "ran.txt"))]).toEqual([where, JSON.stringify(["acp", "two words"]), "", false]);
+      expect((await runCapture(join(npm, "agent.cmd"), ["--version"], env, 20_000)).trim()).toBe('["--version"]');
+      const agent = launchContained({ command: join(npm, "agent.cmd"), args: ["acp"], cwd: work, env });
+      let said = "";
+      agent.onData((c) => { said += Buffer.from(c).toString(); });
+      expect([(await agent.exited).code, said.trim(), existsSync(join(work, "ran.txt"))]).toEqual([0, '["acp"]', false]);
+    }
+    // A plugin's own call for a program of the person's: the same start, and where there is none its answer says that it is the place.
+    writeFileSync(join(npm, "other.cmd"), "@echo other\r\n");
+    const api = outsideApi({ userHome: user, mossHome: home, path: () => env.PATH.concat(`;${npm}`) });
+    const ctx = { pluginId: "p", record: { manifest: { host: { outside: { programs: ["agent", "other"] } } } } } as never;
+    const outside = (program: string, args: string[] = []) => (api["outside.run"]!(ctx, [program, args]) as Promise<{ stdout: string }>).then((x) => x.stdout.trim(), (e: Error) => e.message);
+    expect(await outside("agent", ["acp"])).toBe('["acp"]');
+    expect(await outside("other")).toStartWith(/[&^]/.test(name) ? "outside.run can't start other from where it is: a .cmd's path holds" : "other");
   });
 });
 
