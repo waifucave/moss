@@ -32,8 +32,8 @@ object PhoneKeys {
     internal fun show(layer: Layer) { layers += layer }
     internal fun leave(layer: Layer) { layers -= layer }
 
-    /** From the top down to one that covers the rest. */
-    private fun reached(): List<Layer> { val top = layers.asReversed(); val end = top.indexOfFirst { it.covers }; return if (end < 0) top else top.take(end + 1) }
+    /** From the top down. One that covers the rest answers alone, whatever came under it since. */
+    private fun reached(): List<Layer> = layers.lastOrNull { it.covers }?.let(::listOf) ?: layers.asReversed()
 
     fun handle(e: KeyEvent): Boolean = run(e) { layer, key -> key.with != 0 || layer.covers }
     /** What no view took. */
@@ -64,7 +64,7 @@ object PhoneKeys {
     internal const val CTRL_SHIFT = KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON
 }
 
-/** The shortcuts of a part of the screen, while it is shown. [covers]: nothing below it answers. */
+/** The shortcuts of a part of the screen, while it is shown. [covers]: nothing else answers; with no [keys], every key goes to what is shown. */
 @Composable
 internal fun Shortcuts(title: String, keys: List<PhoneKey>, covers: Boolean = false) {
     val layer = remember(title, covers) { PhoneKeys.Layer(title, covers) }
