@@ -912,7 +912,7 @@ describe("a session on another environment", () => {
       oneKeeper(w, what, "Laptop");
       await rest(w.host, w.there.host);
     };
-    const ask = (host: DurableSessionHost) => host.deliver(child, { from: "session", session: id, text: "And the docs.", depth: 1 });
+    const ask = (host: DurableSessionHost) => host.deliver(child, { from: "session", session: id, text: "And the docs." });
     return { w, id, child, told, rest, move, ask };
   }
 

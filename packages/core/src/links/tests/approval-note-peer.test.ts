@@ -59,7 +59,7 @@ describe("a notice's approval field and an older environment", () => {
       z.strictObject({ from: z.literal("bot"), bot: z.string(), session: z.string(), text: z.string(), depth: z.number().optional() }),
       z.strictObject({ from: z.literal("agent"), agent: z.string(), text: z.string(), depth: z.number().optional() }),
     ]);
-    const plain: DeliveredInput[] = [{ from: "session", session: "c_1", text: "Hi.", depth: 1 }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi.", depth: 1 }, { from: "agent", agent: "s_1", text: "Hi.", depth: 1 }];
+    const plain: DeliveredInput[] = [{ from: "session", session: "c_1", text: "Hi." }, { from: "bot", bot: "luna", session: "b_luna", text: "Hi." }, { from: "agent", agent: "s_1", text: "Hi." }];
     for (const input of plain) {
       const withLine = { ...input, summary: "A greeting" } as DeliveredInput;
       const newer = peer([LINK_FEATURE_SUMMARY]);
@@ -117,8 +117,9 @@ describe("a notice's approval field and an older environment", () => {
   test("anything but a notice with the field goes as it is", () => {
     const plain: DeliveredInput = { from: "notice", label: "Not delivered", text: "x" };
     expect(inputForPeer(plain, [])).toBe(plain);
-    const bot: DeliveredInput = { from: "bot", bot: "alpha", session: "b_alpha", text: "hi" } as DeliveredInput;
-    expect(inputForPeer(bot, undefined)).toBe(bot);
+    // (A MOSS from before 2026-12-29 takes a message between sessions that says no count as the last one it lets through.)
+    const bot: DeliveredInput = { from: "bot", bot: "alpha", session: "b_alpha", text: "hi" };
+    expect(inputForPeer(bot, undefined)).toEqual({ ...bot, depth: 0 } as DeliveredInput);
     expect(inputForPeer(notice, [LINK_FEATURE_APPROVAL_NOTE])).toBe(notice);
   });
 });

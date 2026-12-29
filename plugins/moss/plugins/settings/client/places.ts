@@ -90,7 +90,6 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "bot:*.material": moss("bot"),
   "bot:*.toolType": moss("bot"),
   "bot:*.visualAnswers": moss("bot"),
-  "bot:*.ownWork": moss("bot"),
   "bot:*.plugin:*": moss("bot"),
 };
 

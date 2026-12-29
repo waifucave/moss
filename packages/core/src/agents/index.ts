@@ -194,8 +194,6 @@ export interface AgentsOptions {
   /** `Suggest`, for the same sessions. */
   suggest?: AgentManagerOptions["suggest"];
   getFile?: AgentManagerOptions["getFile"];
-  /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
-  depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
 }
 
@@ -308,7 +306,6 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.suggest ? { suggest: o.suggest } : {}),
     ...(o.getFile ? { getFile: o.getFile } : {}),
-    ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
       if (b instanceof AcpAgentBackend) lists.noteSession(b.id, reportedModels(s.configOptions?.(), b.quirks.config), s.ownModel?.());

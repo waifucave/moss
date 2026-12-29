@@ -1,4 +1,4 @@
-// Whether a session's running turn is one the bot began by itself (`own-work.ts`): its first words, a look, what a look found to do, and what those set going
+// Whether a session's running turn is one the bot began by itself (`own-work.ts`): its first words, a run of a routine it made by itself, and what those set going
 // (a command or an agent they started that ends later). Such a turn is judged as at "ask if risky" at most, whatever the environment's level, and nothing in it
 // shows a card: what would need the person's yes is refused, and the bot asks for it in its message (the owner, 2026-12-24: anything that can be undone; money,
 // sending in their name, deleting and accounts are asked first). The person's own word in the turn makes it theirs, at the level they set.

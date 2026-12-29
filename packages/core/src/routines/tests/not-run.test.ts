@@ -22,7 +22,7 @@ async function world(o: { home?: string; clock?: FakeClock; online?: boolean; us
     routines: { watchFiles: false, userTimeZone: () => "UTC", watchSleep: (on: () => void) => { woke = on; return () => {}; },
       triggers: { entries: (point: string) => (point === "triggers" ? [{ pluginId: "moss/trigger-page", entryId: "page", state: "active", value: { type: "page" } }] : []) } },
     offline: { mayStart: () => true, routines: { local: () => false, none: async () => !now.online } },
-    ownWork: { random: () => 0.5, lightOf: () => undefined, usedUp: () => now.usedUp, plans: async () => [] },
+    ownWork: { usedUp: () => now.usedUp, plans: async () => [] },
   } as never);
   const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
   const id = b.bots.records!.list()[0]?.id ?? (await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" })).id;
@@ -188,23 +188,18 @@ describe("runs that didn't happen", () => {
     await w.b.shutdown();
   });
 
-  test("nothing is told of one that is paused, was taken away, or whose bot starts nothing by itself", async () => {
+  test("nothing is told of one that is paused or was taken away", async () => {
     const w = await world();
     await w.three();
     const call = (tool: string, input: Record<string, unknown>) => w.b.side.tools(w.main).find((t) => t.name === tool)!.run(input), id = (name: string) => w.engine.list(w.id).find((r) => r.name === name)!.id;
-    const own = routineFilePath(w.home, w.id, "parcel");
-    mkdirSync(dirname(own), { recursive: true });
-    writeFileSync(own, "---\nid: r_7k2m9q4x1c8v\nname: Parcel\nbyItself: true\ntriggers:\n  - schedule: every 1h\n---\nLook.\n");
-    await w.engine.rescan();
     w.now.online = false;
     await w.passes(3 * HOUR);
     await call("EditRoutine", { id: id("Mail"), paused: true });
     await call("DeleteRoutine", { id: id("Prices") });
-    await w.b.bots.records!.edit(w.id, { ownWork: false });
     w.now.online = true;
     await w.passes(2 * MIN);
     expect(w.told()).toHaveLength(1);
-    expect(["Mail", "Prices", "Parcel", "Dentist"].filter((n) => w.told()[0]!.includes(`"${n}"`))).toEqual(["Dentist"]);
+    expect(["Mail", "Prices", "Dentist"].filter((n) => w.told()[0]!.includes(`"${n}"`))).toEqual(["Dentist"]);
     await w.b.shutdown();
   });
 

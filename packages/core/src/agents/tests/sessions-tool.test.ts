@@ -2,7 +2,6 @@
 // the person's alone isn't among them.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { NOT_BEFORE_THE_PERSON, SESSIONS, SESSIONS_CALLS, sessionsCall, type SessionBegin, type SessionsCall } from "../bridge/sessions";
-import { brakeRefusal, EXCHANGE_DEPTH_LIMIT, ExchangeDepths } from "../../sessions/exchange-depth";
 import { World } from "./world";
 
 setDefaultTimeout(60_000);
@@ -134,11 +133,3 @@ test("watch: a message when another session is done; its own, one at rest and on
   expect(asked).toEqual([["s_two", false], ["s_two", true], ["s_two", false]]);
 });
 
-test("a watch counts as a message does: where the exchange has gone as far as it may without the person, it is refused in the brake's words", async () => {
-  const depths = new ExchangeDepths(), w = world = new World({ durableHost: true, notices: true, depths, sessionCalls: async () => ({ sessions: VIEWS }) });
-  const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1" });
-  const watch = async () => (((await w.manager.bridgeHandlers().call(sessionId, { callId: "c1", tool: SESSIONS.name, input: { do: "watch", session: "s_two" } })).content[0]) as { text: string }).text;
-  expect(await watch()).toContain("at rest already");
-  depths.turnStarted(sessionId, { from: "session", session: "s_two", text: "x", depth: EXCHANGE_DEPTH_LIMIT });
-  expect(await watch()).toBe(brakeRefusal(EXCHANGE_DEPTH_LIMIT));
-});

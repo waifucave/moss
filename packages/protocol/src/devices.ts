@@ -540,8 +540,8 @@ export const DEVICES_METHODS = {
        *  receiver takes a delivery once, and answers a repeat with the first answer. Absent from an older sender. */
       deliveryId: DeliveryId.optional(),
       input: z.discriminatedUnion("from", [
-        // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
-        // reads one beyond its limit as the limit.
+        // `depth`: a MOSS from before 2026-12-29 counted there how many messages had gone without the person. Taken and not read; what goes out
+        // says 0 (`inputForPeer`).
         z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
         z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional() }),
         /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it

@@ -629,8 +629,8 @@ describe("removing MOSS, as the page says", () => {
   test("a bot's settings by tab, as the first-bot page says them", () => {
     const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
     const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
-    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;');
-    const titles = { model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "instructions", "memory", "archive"] as const;');
+    const titles = { model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
     for (const [tab, title] of Object.entries(titles)) {
       const key = `moss.bots.bot_tab_titles.${tab}`;
       expect(panel).toContain(`get ${tab.includes("-") ? JSON.stringify(tab) : tab}() { return windowText("${key}"); }`);

@@ -65,7 +65,7 @@ interface SessionInfo {
   private?: true;
   bot?: string;
   model?: string;
-  /** A side thread of a bot's look (bots/own-work.ts): all of it is counted as what the bot did by itself. */
+  /** A side thread of one of the looks a bot had until 2026-12-29 (bots/own-work.ts): all of it is counted as what the bot did by itself. */
   own?: true;
 }
 const infoOf = (view: { bot?: string; model?: string; routine?: string; private?: boolean }): SessionInfo => ({

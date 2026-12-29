@@ -32,7 +32,6 @@ const { scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
-const { lookDay, lookLines, nextLookLine } = await import("../src/window/bots/OwnWork");
 const { BotLook } = await import("../src/window/bots/BotLook");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 
@@ -89,7 +88,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
     send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {}, placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (b) => engine.routines(b), routineStarts: (b) => engine.routineStarts(b), connectPart: (p) => engine.connectPart(p), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
-    createRoutine: (b, r) => engine.createRoutine(b, r), editRoutine: (b, id, p) => engine.editRoutine(b, id, p), copyRoutineAddress: (_b, id, again) => engine.copyRoutineAddress(id, again, (text) => { clip.push(text); }), removeRoutine: (b, id) => engine.removeRoutine(b, id), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
+    createRoutine: (b, r) => engine.createRoutine(b, r), editRoutine: (b, id, p) => engine.editRoutine(b, id, p), copyRoutineAddress: (_b, id, again) => engine.copyRoutineAddress(id, again, (text) => { clip.push(text); }), removeRoutine: (b, id) => engine.removeRoutine(b, id), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
@@ -1229,50 +1228,6 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("what a bot does on its own: the switch, on unless the record says false, and its last looks with what came of them", async () => {
-    const { e, engine } = await setup();
-    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
-    await botTab(r, "own-work");
-    await until(() => r.container.querySelectorAll("[data-looks] > li").length === 5);
-    const lines = () => [...r.container.querySelectorAll("[data-looks] > li")];
-    // The last one didn't finish: by itself at the top. What it did, with its day and what came of it; the others are one line between.
-    expect(lines().map((l) => l.getAttribute("data-look") ?? `quiet ${l.getAttribute("data-quiet-looks")}`)).toEqual(["failed", "did", "quiet 1", "did", "quiet 9"]);
-    expect(lines()[1]!.textContent).toContain("Three routes to Lisbon for March");
-    expect(lines()[1]!.textContent).toContain("Wrote: I looked at March");
-    expect(lines()[2]!.textContent).toBe("Looked once more, nothing to do");
-    expect(lines()[3]!.textContent).toContain("Done, without a message to you");
-    expect(lines()[4]!.textContent).toBe("Looked 9 more times, nothing to do");
-    expect(r.container.querySelector("[data-next-look]")!.textContent).toStartWith("Next look ");
-    await act(async () => { fireEvent.click(lines()[4]!.querySelector("button")!); });
-    expect(lines()[4]!.querySelectorAll("[data-look]").length).toBe(9);
-    expect(lines()[4]!.textContent).toContain("Stopped at its limit");
-    await act(async () => { fireEvent.click(lines()[4]!.querySelector("button")!); });
-    expect(lines()[4]!.querySelectorAll("[data-look]").length).toBe(0);
-    expect(callsOf(e, "bot.looks")[0]).toEqual({ id: "bot:juniper" });
-    const sw = r.container.querySelector("[data-own-work]") as HTMLInputElement;
-    expect(sw.checked).toBe(true);
-    await act(async () => { fireEvent.click(sw); });
-    await until(() => callsOf(e, "bot.edit").length === 1);
-    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { ownWork: false } });
-    r.unmount();
-  });
-
-  test("the list of what a bot did: what is folded, what stands by itself, and its days", () => {
-    const at = (outcome: string, more: object = {}) => ({ at: 1, outcome, ...more }) as never;
-    const shown = (...looks: never[]) => lookLines(looks).map((l) => ("look" in l ? l.look.outcome : l.words));
-    expect(shown()).toEqual([]);
-    expect(shown(at("nothing"), at("stopped"), at("failed"))).toEqual(["Looked 3 times, nothing to do"]);
-    expect(shown(at("nothing"))).toEqual(["Looked once, nothing to do"]);
-    expect(shown(at("running"), at("failed"), at("did"))).toEqual(["running", "Looked once more, nothing to do", "did"]);
-    expect(shown(at("stopped"), at("nothing"), at("nothing"))).toEqual(["stopped", "Looked 2 times, nothing to do"]);
-    // One that didn't finish but had written to the person already is something it did.
-    expect(shown(at("did"), at("failed", { found: "x", said: "y" }), at("failed", { found: "x" }))).toEqual(["did", "failed", "Looked once more, nothing to do"]);
-    const now = new Date(2026, 11, 24, 17, 0).getTime(), h = 3_600_000;
-    expect(lookDay(now - h / 2, now)).toStartWith("Today 4:30");
-    expect([lookDay(now - 24 * h, now), lookDay(now - 6 * 24 * h, now)]).toEqual(["Wed", "Dec 18"]);
-    expect([nextLookLine(now + 1.1 * h, now), nextLookLine(now + 16 * h, now), nextLookLine(now + 40 * h, now)].map((l) => l.replace("\u202f", " "))).toEqual(["Next look around 6 PM", "Next look tomorrow around 9 AM", "Next look Sat around 9 AM"]);
-  });
-
   test("a bot's visual answers: its own card with the short line, on unless the record says false; each press is a bot.edit with the field", async () => {
     const { e, engine, bridge } = await setup();
     const bots = engine.view().bots;
@@ -1977,7 +1932,7 @@ describe("a bot's own settings panel", () => {
     const { r } = await panelWith();
     await until(() => tabsOf(r).length === 7);
     const tabs = tabsOf(r);
-    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "own-work", "instructions", "memory", "archive", "plugin:moss/voice"]);
+    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive", "plugin:moss/voice"]);
     expect(tabs.slice(0, 6).map((t) => t.textContent)).toEqual(["Model", "Visual answers", "On its own", "Instructions", "Memory", "Archive and delete"]);
     // Settings' own list: the same classes, a list of tabs for assistive tech, the line under MOSS's last tab only.
     const list = r.container.querySelector("[data-bot-panel] [role=tablist]")!;
@@ -1999,7 +1954,7 @@ describe("a bot's own settings panel", () => {
   test("with no plugin that has a setting for the bot, there is no line and no second group", async () => {
     const { r } = await panelWith([]);
     await settle(100);
-    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "own-work", "instructions", "memory", "archive"]);
+    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive"]);
     expect(r.container.querySelectorAll("[data-bot-panel] li[data-group-end]").length).toBe(0);
     expect(r.container.textContent).not.toContain("No plugin has a setting");
     r.unmount();

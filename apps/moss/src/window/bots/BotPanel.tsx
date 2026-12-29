@@ -18,13 +18,12 @@ import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/S
 import { unsaved } from "../../../../../plugins/moss/plugins/settings/client/unsaved";
 import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
-import { OwnWork } from "./OwnWork";
 import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRow, type BotSetting, type MemoryFileRow, type ModelRow } from "../../shared/view";
 
 /** MOSS's own tabs of a bot's panel, in their order; every open starts at the first. */
-export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;
+export const BOT_TABS = ["model", "visual-answers", "instructions", "memory", "archive"] as const;
 export type BuiltInTab = (typeof BOT_TABS)[number];
-export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get "own-work"() { return windowText("moss.bots.bot_tab_titles.own-work"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
 /** A plugin's tab: `plugin:` and the plugin's id. */
 export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
@@ -108,7 +107,6 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const help: Partial<Record<BuiltInTab, string>> = {
     model: next,
     "visual-answers": windowText("moss.bots.dynamic.visual", { next }),
-    "own-work": windowText("moss.bots.dynamic.ownWork", { name }),
     instructions: windowText("moss.bots.dynamic.instructions", { next }),
     memory: windowText("moss.bots.dynamic.memory", { name }),
   };
@@ -177,8 +175,6 @@ function BuiltIn(props: {
           </div>
         </section>
       );
-    case "own-work":
-      return <OwnWork rec={rec} edit={edit} />;
     case "instructions":
       return (
         <section className="settings-section" data-settings="instructions">

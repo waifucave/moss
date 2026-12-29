@@ -19,7 +19,7 @@ async function world(o: { plan?: () => number } = {}) {
   const clock = new FakeClock({ start: NOON }), home = tempDir();
   const b = await boot({
     home, clock, plugins: [], botSource: "records", defaultBot: false, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => true, modelOffer: () => "offered" as never,
-    ownWork: { random: () => 0.5, lightOf: () => ({ model: "fireworks/kimi-light" }), plans: async () => [{ source: "fireworks", plan: "pro", window: "5h", usedPercent: o.plan?.() ?? 10 }] },
+    ownWork: { plans: async () => [{ source: "fireworks", plan: "pro", window: "5h", usedPercent: o.plan?.() ?? 10 }] },
   } as never);
   const settle = async (): Promise<void> => { for (let i = 0; i < 4; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
   const v = await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" });
@@ -28,7 +28,7 @@ async function world(o: { plan?: () => number } = {}) {
   const as = (session = main) => async (tool: "CreateRoutine" | "EditRoutine" | "ListRoutines" | "DeleteRoutine", input: Record<string, unknown> = {}) => { const r = await b.side.tools(session).find((t) => t.name === tool)!.run(input) as { text: string; isError?: boolean }; await settle(); return r; };
   const tells = async (text: string) => { await b.host.sendUser(main, { text, device: "d_1", sentAt: clock.now(), clientMessageId: crypto.randomUUID() }); await settle(); };
   const ends = async (text = "") => { b.drivers.for(main).end({ text }); await settle(); };
-  /** The runs of a routine, by its name. (Its looks run beside the conversation too.) */
+  /** The runs of a routine, by its name. */
   const sides = (name: string) => b.host.list({ bot: v.id, kind: "side-thread" }).filter((s) => s.title === name);
   /** Until a run of it is over; what it was told. */
   const run = async (id: string, text: string): Promise<string> => {
@@ -59,7 +59,7 @@ describe("a routine a bot makes by itself", () => {
     await w.b.shutdown();
   });
 
-  test("five at most, a quarter of an hour apart at the closest, and none where the person turned it off", async () => {
+  test("five at most, a quarter of an hour apart at the closest; one the person asked for is no matter of that", async () => {
     const w = await world();
     for (const schedule of ["every 5m", "*/5 * * * *"]) expect((await w.call("CreateRoutine", { ...WATCH, schedule })).text).toContain("every 15 minutes at most");
     for (let n = 1; n <= 5; n++) expect((await w.call("CreateRoutine", { ...WATCH, name: `Parcel ${n}` })).isError).toBe(false);
@@ -68,10 +68,6 @@ describe("a routine a bot makes by itself", () => {
     // One the person asked for is no matter of that.
     await w.tells("Look every five minutes.");
     expect((await w.call("CreateRoutine", { ...WATCH, name: "Asked", schedule: "every 5m" })).isError).toBe(false);
-    await w.ends();
-    await w.b.bots.records!.edit(w.id, { ownWork: false });
-    expect(w.mine().filter((r) => r.name.startsWith("Parcel")).map((r) => [r.state, r.nextRunAt])).toEqual(Array(5).fill(["paused", undefined]));
-    expect(w.mine().find((r) => r.name === "Asked")!.state).toBe("active");
     await w.b.shutdown();
   });
 
@@ -102,8 +98,7 @@ describe("a routine a bot makes by itself", () => {
     writeFileSync(file, "---\nid: r_7k2m9q4x1c8v\nname: Parcel\nchat: true\nown: You are waiting for a parcel\ntriggers:\n  - schedule: every 6h\n---\nLook where the parcel is.\n");
     await w.engine.rescan();
     expect(w.mine()[0]).toMatchObject({ state: "active", thread: "fork" });
-    await w.b.bots.records!.edit(w.id, { ownWork: false });
-    expect(w.mine()[0]).toMatchObject({ state: "paused" });
+    expect(w.engine.file("r_7k2m9q4x1c8v")!.byItself).toBe(true);
     await w.b.shutdown();
   });
 

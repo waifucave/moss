@@ -139,7 +139,6 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     createRoutine: (bot, routine) => ipcRenderer.invoke("moss:create-routine", { bot, routine }),
     editRoutine: (bot, id, patch) => ipcRenderer.invoke("moss:edit-routine", { bot, id, patch }),
     memory: (bot) => ipcRenderer.invoke("moss:memory", { bot }),
-    botLooks: (bot) => ipcRenderer.invoke("moss:bot-looks", { bot }),
     memoryFile: (bot, path) => ipcRenderer.invoke("moss:memory-file", { bot, path }),
     pictures: (bot) => ipcRenderer.invoke("moss:pictures", { bot }),
     openPicture: (id) => ipcRenderer.invoke("moss:picture-open", { id }),

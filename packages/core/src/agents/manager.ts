@@ -107,10 +107,9 @@ import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
-import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, sendSlots, type SendSlots } from "./bridge/messenger";
+import { EngineSessionMessenger } from "./bridge/messenger";
 import { filesNamedLine, GET_FILE_TOOL, givenTo } from "../sessions/get-file-tool";
 import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
-import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
 import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
@@ -303,12 +302,6 @@ export interface AgentManagerOptions {
   turnStarted?: (sessionId: string, input: TurnInput, origin: TurnOrigin | undefined) => void;
   /** The device line due before a user's message to this session (`sessions/device-line.ts`), or none. */
   deviceLine?: (sessionId: string, input: TurnInput) => string | undefined;
-  /** The host's exchange depths (`DurableSessionHost.depths`), shared with the bots' `SendMessage`; else the manager keeps its own. */
-  depths?: ExchangeDepths;
-  /** Counts each session's `SendMessage`s (spec §9.5: at most 20 a minute per sending session, refused sends counting); the
-   *  manager's own when absent. A session sends through the bridge alone, over the socket or in process, so one counter
-   *  here covers both; the bots' own tools have theirs. */
-  sendSlots?: SendSlots;
   log?: (line: string) => void;
 }
 
@@ -419,8 +412,6 @@ export interface AgentRequest {
   visual?: boolean;
   /** Its id, from the start's own (started-id.ts): a session here that has it is the one this start made before. */
   id?: string;
-  /** How deep in a chain of messages between sessions its task is, as the environment that asks counts it (exchange-depth.ts). */
-  depth?: number;
   /** The session whose whole conversation it begins with (begins-knowing.ts), and whether its folder is a worktree made for it. */
   copyOf?: string;
   inWorktree?: true;
@@ -645,7 +636,6 @@ export class AgentManager {
 
   readonly #unpause: (() => void) | undefined;
   readonly #unwatchLevels: (() => void) | undefined;
-  readonly #unwatchCards: (() => void) | undefined;
   readonly #unwatchParts: (() => void) | undefined;
   #partsTimer: ReturnType<typeof setTimeout> | undefined;
   #refreshing: Promise<void> = Promise.resolve();
@@ -668,14 +658,6 @@ export class AgentManager {
       reportsTo: (session, by, disposition) => (opts.host as Partial<Pick<DurableSessionHost, "reportsTo">>).reportsTo?.(session, by, disposition) ?? false,
       runsElsewhere: (session) => (opts.host as { runsElsewhere?(id: string): boolean }).runsElsewhere?.(session) === true,
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
-      now: () => opts.clock.now(),
-    }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
-    // The person's answer to a session's card puts that session back to depth 0 (the loop brake): only an answer they gave counts,
-    // never a card that expired or was cancelled.
-    this.#unwatchCards = opts.approvals.watch?.((e) => {
-      if (e.type !== "resolved" || (e.outcome !== "approved" && e.outcome !== "denied")) return;
-      const session = opts.approvals.get(e.cardId)?.card.session;
-      if (session !== undefined) this.#messenger.personSpoke(session);
     });
     // The ruling (K-M2 review 4): the moment the switch says paused, a busy agent that acts without asking is cancelled,
     // since MOSS can't hold what it isn't asked about. Without `watch`, it is cancelled at its next tool call.
@@ -1390,8 +1372,8 @@ export class AgentManager {
     const up = req.caller.kind === "bot" ? this.#cameUp(id) : undefined;
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: req.depth ?? this.#spawnDepth(req.caller.session) });
-      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: req.depth ?? this.#spawnDepth(req.caller.session) });
+      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt });
+      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt });
       else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
@@ -1416,7 +1398,7 @@ export class AgentManager {
    *  every session does. Undefined where that environment's MOSS is older: the agent is then this one's, run there (remote.ts). */
   async #startThere(req: AgentRequest, caller: Extract<AgentCaller, { kind: "bot" | "project" }>, project: { id: string; name: string } | undefined, computer: string): Promise<StartedAgent | undefined> {
     const id = await this.#agentThere?.(computer, {
-      backend: req.backend, root: req.root, session: caller.session, task: req.prompt, depth: this.#spawnDepth(caller.session),
+      backend: req.backend, root: req.root, session: caller.session, task: req.prompt,
       ...(caller.kind === "bot" ? { bot: caller.bot, ...(caller.level === undefined ? {} : { level: caller.level }) } : { project: { id: project!.id, name: project!.name } }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...(req.title === undefined ? {} : { title: req.title.slice(0, 120) }), ...(req.definition === undefined ? {} : { definition: req.definition }),
     });
@@ -1488,8 +1470,8 @@ export class AgentManager {
     } else this.#o.host.open(spec, r.driver);
     const up = bot === undefined ? undefined : this.#cameUp(id);
     try {
-      if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
-      else if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt });
+      else if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
     } catch (err) {
       await this.#o.host.stop(id, "failed to start").catch(() => {});
@@ -2081,9 +2063,6 @@ export class AgentManager {
         this.#followLevel(entry);
       },
       turnStarted: (input, origin) => {
-        // The loop brake's depth of this turn (agents/bridge/messenger.ts): the host sets it too as the turn starts (the same store
-        // when `depths` is the host's), so this only matters to a manager given no host store.
-        this.#messenger.turnStarted(id, input);
         // The person wrote on: a plan that still waits is out of date.
         if (entry.bot === undefined && this.#o.host.get(id)?.planning !== undefined) this.#o.plans?.()?.endPlans(id);
         entry.began = input;
@@ -3824,7 +3803,6 @@ export class AgentManager {
     this.#closed = true;
     this.#unpause?.();
     this.#unwatchLevels?.();
-    this.#unwatchCards?.();
     this.#unwatchParts?.();
     if (this.#partsTimer !== undefined) clearTimeout(this.#partsTimer);
     if (this.#reattachTimer !== undefined) this.#o.clock.clearTimeout(this.#reattachTimer);
@@ -3920,10 +3898,7 @@ export class AgentManager {
               ...(e.bot !== undefined && !this.#o.host.personWrote(e.id) ? { looksOnly: true } : {}),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
               ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => {
-                if (off === true) return w.unwatch(e.id, session);
-                // It counts as the notice of `SendMessage` does.
-                const depth = this.#messenger.depthOf(e.id);
-                return depth + 1 > EXCHANGE_DEPTH_LIMIT ? { refused: brakeRefusal(depth) } : w.watch(e.id, session, depth + 1);
+                return off === true ? w.unwatch(e.id, session) : w.watch(e.id, session);
               } }))(this.#o.sessionWatches?.()),
               propose: async (p, task) => {
                 const start = this.#startOf(e, p), at = this.#o.proposals?.();
@@ -3932,8 +3907,6 @@ export class AgentManager {
               },
               ...(this.#o.sessionStart === undefined ? {} : {
                 begin: async (p, task) => {
-                  const depth = this.#messenger.depthOf(e.id);
-                  if (depth + 1 > EXCHANGE_DEPTH_LIMIT) return { refused: brakeRefusal(depth) };
                   if ((this.#o.host.get(e.id)?.waiting?.children ?? 0) >= STARTED_AT_ONCE) return { refused: `${STARTED_AT_ONCE} sessions you started are still at work. Start another once one is done.` };
                   const start = this.#startOf(e, p);
                   if ("refused" in start) return start;
@@ -4420,12 +4393,6 @@ export class AgentManager {
     return {
       ...(p.knows === true ? { copyOf: e.id } : {}), backend: p.agent ?? e.backend.id, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
     };
-  }
-
-  /** The depth an agent a bot starts begins at: the starting session's own depth + 1 (its first prompt is that session's message),
-   *  never beyond the limit. So a spawn does not buy the exchange a fresh 8: a chain of spawns is braked as a chain of messages. */
-  #spawnDepth(session: string): number {
-    return Math.min(this.#messenger.depthOf(session) + 1, EXCHANGE_DEPTH_LIMIT);
   }
 
   /** The approval a bot's agent's `SendMessage` waits for (spec §9.2: "messaging the bot's own sessions or a session whose level is no wider

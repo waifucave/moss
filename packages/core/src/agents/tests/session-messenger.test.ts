@@ -1,7 +1,7 @@
 // The engine's SessionMessenger (lane CM): the contract's conformance suite on the real class, the property that the
 // listing equals the rule and the send delivers exactly there, and what a guess at a session learns.
 import { describe, expect, test } from "bun:test";
-import { LIST_SESSIONS_MAX, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, reachRefusal, type SessionKind, type SessionView } from "@waifucave/moss-protocol";
+import { LIST_SESSIONS_MAX, reachRefusal, type SessionKind, type SessionView } from "@waifucave/moss-protocol";
 import { runSessionMessengerConformance } from "../../contracts/conformance/session-reach";
 import type { DeliveredInput } from "../../contracts/session-host";
 import { ContractError } from "../../contracts/common";
@@ -75,7 +75,7 @@ describe("the property: ListSessions is the rule, and SendMessage delivers exact
       // The engine's record of which bots have messaged each session: generated too (the rule's third input).
       const rr = rng(seed * 7919);
       const wrote = new Map(all.map((t) => [t.id, new Set(["moss", "luna", "sora"].filter(() => rr.next() < 0.3))]));
-      const world: EngineMessengerWorld = { sessions: () => all, deliver: (to, input) => void delivered.push({ to, input }), now: () => 0, botsThatWrote: (id) => [...(wrote.get(id) ?? [])] };
+      const world: EngineMessengerWorld = { sessions: () => all, deliver: (to, input) => void delivered.push({ to, input }), botsThatWrote: (id) => [...(wrote.get(id) ?? [])] };
       const m = new EngineSessionMessenger(world, { take: () => true });
       for (const s of all) {
         const me = { id: s.id, kind: s.kind, bot: botOf(all, s) };
@@ -105,7 +105,7 @@ describe("the property: ListSessions is the rule, and SendMessage delivers exact
 
   test("a listing is at most LIST_SESSIONS_MAX long, and a stranger's id lists nothing", () => {
     const many: SessionView[] = Array.from({ length: LIST_SESSIONS_MAX + 30 }, (_, i) => ({ id: `s_${i}`, kind: "coding", computer: "Studio", status: "idle", startedAt: i, updatedAt: i }));
-    const m = new EngineSessionMessenger({ sessions: () => many, deliver: () => {}, now: () => 0 });
+    const m = new EngineSessionMessenger({ sessions: () => many, deliver: () => {} });
     expect(m.reachable("s_0").length).toBe(LIST_SESSIONS_MAX);
     expect(m.reachable("s_stranger")).toEqual([]);
   });
@@ -117,7 +117,7 @@ describe("what the real messenger does that the contract's fake does not", () =>
   test("a child of a bot's session that carries no bot itself is the bot's: a session the person created reaches it as any session, and not the bot", async () => {
     const sessions = [v("s_me"), v("s_moss", { kind: "bot", bot: "moss" }), v("s_kid", { kind: "agent", parent: "s_moss", title: "Kid" }), v("s_grand", { kind: "agent", parent: "s_kid", title: "Grand" })];
     const delivered: string[] = [];
-    const m = new EngineSessionMessenger({ sessions: () => sessions, deliver: (to) => void delivered.push(to), now: () => 0 });
+    const m = new EngineSessionMessenger({ sessions: () => sessions, deliver: (to) => void delivered.push(to) });
     // Any session (the owner's rule of 2026-11-22), the bot's conversation not (it has not written to it).
     expect(m.reachable("s_me").map((s) => s.id).sort()).toEqual(["s_grand", "s_kid"]);
     expect("refused" in (await m.send("s_me", { message: "x", to: "s_moss" }))).toBe(true);
@@ -127,29 +127,17 @@ describe("what the real messenger does that the contract's fake does not", () =>
     expect(delivered).toEqual(["s_kid", "s_kid", "s_grand", "s_grand"]);
   });
 
-  test("a refused send counts toward the limit, before anything is read", async () => {
-    let t = 0;
-    const sessions = [v("s_a"), v("s_b")];
-    const delivered: string[] = [];
-    const m = new EngineSessionMessenger({ sessions: () => sessions, deliver: (to) => void delivered.push(to), now: () => t });
-    for (let i = 0; i < SESSION_SEND_LIMIT; i++) expect("refused" in (await m.send("s_a", { message: "x", to: `s_nobody${i}` }))).toBe(true);
-    expect(await m.send("s_a", { message: "x", to: "s_b" })).toMatchObject({ refused: expect.stringContaining("Too many") });
-    expect(delivered).toEqual([]);
-    t += SESSION_SEND_WINDOW_MS;
-    expect(await m.send("s_a", { message: "x", to: "s_b" })).toEqual({ delivered: "s_b" });
-  });
-
   test("a delivery the host refuses is a refusal that names nothing more, and no link is told", async () => {
     const links: string[] = [];
     const m = new EngineSessionMessenger({
-      sessions: () => [v("s_a"), v("s_b")], deliver: () => { throw new Error("session s_b is closing"); }, link: (f, t) => void links.push(`${f}>${t}`), now: () => 0,
+      sessions: () => [v("s_a"), v("s_b")], deliver: () => { throw new Error("session s_b is closing"); }, link: (f, t) => void links.push(`${f}>${t}`),
     });
     expect(await m.send("s_a", { message: "x", to: "s_b" })).toEqual({ refused: "The message wasn't sent: session s_b is closing" });
     expect(links).toEqual([]);
   });
 
   test("an over-long message and a message that is not one are refused", async () => {
-    const m = new EngineSessionMessenger({ sessions: () => [v("s_a"), v("s_b")], deliver: () => {}, now: () => 0 });
+    const m = new EngineSessionMessenger({ sessions: () => [v("s_a"), v("s_b")], deliver: () => {} });
     expect(await m.send("s_a", { message: "x".repeat(100_001), to: "s_b" })).toMatchObject({ refused: expect.stringContaining("at most 100000") });
     expect("refused" in (await m.send("s_a", { message: "", to: "s_b" }))).toBe(true);
   });
@@ -163,7 +151,6 @@ describe("a send says only what is true", () => {
     const world: EngineMessengerWorld = {
       sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: o.parentStopped === true ? "stopped" : "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
       deliver: (_to, input) => { sent.push(input); return Promise.resolve(o.answer); },
-      now: () => 0,
       ...(o.drivenFrom === undefined ? {} : { drivenFrom: () => o.drivenFrom }),
       ...(o.endedWhy === undefined ? {} : { endedWhy: () => o.endedWhy }),
     };
@@ -186,7 +173,6 @@ describe("a send says only what is true", () => {
     const m = new EngineSessionMessenger({
       sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
       deliver: () => { throw notDeliveredOff("Laptop", new ContractError("offline", "no path")); },
-      now: () => 0,
     });
     expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ refused: "Not delivered: Laptop is off." });
     // An agent placed on a computer that is off: refused before anything is delivered or asked.
@@ -196,7 +182,6 @@ describe("a send says only what is true", () => {
       sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
       deliver: (to) => void sent.push(to),
       placedOff: async (s) => (s === "c_theirs" ? "Laptop is off" : undefined),
-      now: () => 0,
     });
     expect(await placed.send("a_mine", { message: "hi", to: "c_theirs" }, async () => { asked++; return undefined; })).toEqual({ refused: "Not delivered: Laptop is off." });
     expect(sent).toEqual([]);

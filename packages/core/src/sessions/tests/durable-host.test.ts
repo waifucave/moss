@@ -87,7 +87,7 @@ describe("a coding session another's agent started", () => {
     host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake", startedBy: { kind: "session", session: "s_mine" }, reports: true }, one);
     host.open({ id: "s_theirs", kind: "coding", computer: "Studio", backend: "fake" }, theirs);
     const told = () => host.history("s_mine").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [[r.input.agent, r.input.text]] : []));
-    const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests.", depth: 1 } as DeliveredInput;
+    const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests." } as DeliveredInput;
     for (const [id, driver] of [["s_one", one], ["s_theirs", theirs]] as const) {
       await host.deliver(id, from);
       await flush();
@@ -113,7 +113,7 @@ describe("a coding session another's agent started", () => {
 });
 
 describe("where the session that started one doesn't take its report now", () => {
-  const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests.", depth: 1 } as DeliveredInput;
+  const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests." } as DeliveredInput;
   const told = (host: DurableSessionHost) => host.history("s_mine").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [r.input.text] : []));
   const open = (host: DurableSessionHost, one: FakeSessionDriver, more: object = {}) => {
     host.open({ id: "s_mine", kind: "coding", computer: "Studio", backend: "fake" }, new FakeSessionDriver());

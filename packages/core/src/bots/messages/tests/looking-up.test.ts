@@ -9,7 +9,7 @@ import { removeTemps, tempDir } from "../../tests/fixtures";
 import { recordsAsTheyStand } from "../host";
 import { messageIdOf } from "../ledger";
 import { momentOf } from "../tools";
-import { BOT_SENDING, BOT_WORKING_OWN, inOwnThread, ROUTINE_REPORT_OWN } from "../ways";
+import { BOT_SENDING, inOwnThread, ROUTINE_REPORT_OWN } from "../ways";
 import { WordsOfCall } from "../writing";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
@@ -165,8 +165,8 @@ describe("the small parts", () => {
       expect(withoutBotReplies(before)).toBe("You are Luna.");
     }
     expect(inOwnThread("A plugin's own words.")).toBe(`A plugin's own words.\n\n${BOT_SENDING}`);
-    expect(BOT_WORKING_OWN.length).not.toBe(BOT_WORKING.length);
-    expect(BOT_WORKING_OWN).toContain("What you then tell the person");
+    // How it works is one text for both.
+    for (const forms of [true, false]) expect(inOwnThread(withBotReplies("You are Luna.", forms))).toContain(BOT_WORKING);
     expect(ROUTINE_REPORT_OWN).not.toBe(ROUTINE_REPORT_FRAME);
     expect(ROUTINE_REPORT_OWN).toContain("end your turn without a message instead");
   });

@@ -16,14 +16,57 @@ import {
 import { COMMAND_HOOK_STDIN_MAX, commandHookEnv, pluginHooks, turnOutcomeOf, type HookSession } from "../../../src/runtime-sdk/turn-loop/hooks";
 import { glossaryIndex, glossaryTool, parseFrontmatter, searchGlossary } from "../../../src/runtime-sdk/turn-loop/glossary";
 import { formatTurnInput, INPUT_TAGS, TASK_NOTIFICATION_FRAME } from "../../../src/runtime-sdk/turn-loop/input";
-import { ASK_FROM_BESIDE, HARNESS_TAG_NAMES, THROUGH_LINE } from "../../../src/runtime-sdk/turn-loop/prompt";
+import { DEFAULT_BOT_INSTRUCTIONS } from "../../../src/bots/default-bot";
+import { BOT_TURN_LINE, withBotReplies } from "../../../src/bots/basic-replies";
+import { inOwnThread } from "../../../src/bots/messages/ways";
+import { aloneWords, copyWords, taskWords } from "../../../src/runtime-sdk/turn-loop/copied-chat";
+import { ASK_FROM_BESIDE, HARNESS_TAG_NAMES, ROUTINES_LINE, THROUGH_LINE } from "../../../src/runtime-sdk/turn-loop/prompt";
 import { defuseTagNames } from "../../../src/runtime-sdk/turn-loop/defuse";
 
 const caller: Caller = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" };
 const session: HookSession = { id: "b_luna", kind: "bot", caller, bot: "luna", computer: "Studio" };
 
+/** Every text a bot is given to work by, as it is built: its own conversation with its tools and without them, a side thread, what each kind of run is told, and the default
+ *  bot's own instructions. */
+const given = (): [string, string][] => {
+  const said = withBotReplies(DEFAULT_BOT_INSTRUCTIONS), base = { computer: "Studio", proposes: true, forks: true, routines: true } as const;
+  const bot = (instructions: string) => ({ id: "nova", name: "Nova", instructions });
+  return [
+    ["its conversation", harnessPrompt({ ...base, bot: bot(inOwnThread(said)), kind: "bot", open: true })],
+    ["its conversation in the sandbox, without visual answers", harnessPrompt({ ...base, bot: bot(inOwnThread(withBotReplies("", false))), kind: "bot" })],
+    ["a conversation without the messaging tools", harnessPrompt({ computer: "Studio", bot: bot(said), kind: "bot" })],
+    ["a side thread", harnessPrompt({ computer: "Studio", bot: bot(said), kind: "side-thread", routine: "r" })],
+    ["a copy's run", copyWords("r")], ["a run that knows nothing", aloneWords("r", "Studio")], ["a task", taskWords("t")], ["beside a message", BOT_TURN_LINE],
+  ];
+};
+
+describe("what a bot is told of how it works", () => {
+  test("one thing: on until it truly can't be done, asking and going on meanwhile; no place where it may give up sooner or wait for an answer", () => {
+    for (const [where, text] of given()) {
+      for (const sooner of [/several honest|honest tries/i, /stop and say what/i, /all that is left needs/i, /or end your turn/i, /keep at it much longer/i]) expect([where, String(sooner), sooner.test(text)]).toEqual([where, String(sooner), false]);
+    }
+    for (const [where, text] of given().slice(0, 4)) {
+      expect([where, text.split("See a task through").length - 1, text.includes("keep working while you wait")]).toEqual([where, 1, true]);
+      expect([where, /carry a task to its end/i.test(text)]).toEqual([where, false]);
+    }
+  });
+
+  test("no recipe: no case worked out, no order of steps", () => {
+    for (const [where, text] of given()) {
+      for (const recipe of [/one after the other/i, /the whole map|every building|every page/i, /other search words|another source|a smaller step/i, /^\s*(?:\d+[.)]|step \d)/im, /\bstart with\b[^.]*\. then\b/i, /\bfirst\b[^.\n]*[.,;] then\b/i]) {
+        expect([where, String(recipe), recipe.exec(text)?.[0]]).toEqual([where, String(recipe), undefined]);
+      }
+    }
+  });
+
+  test("that it sets its routines itself, where it can make them, and that nothing else wakes it", () => {
+    expect(ROUTINES_LINE).toMatch(/only your routines do.*set routines yourself, without being asked.*Delete those that have no use any more/);
+    expect(given().map(([, text]) => text.includes(ROUTINES_LINE))).toEqual([true, true, false, false, false, false, false, false]);
+  });
+});
+
 describe("the harness prompt", () => {
-  test("a bot and its side threads are told to search to the end before they report or ask", () => {
+  test("a bot and its side threads are told to see a task through, and a side thread whom it asks", () => {
     const of = (kind: "bot" | "side-thread") => harnessPrompt({ bot: { id: "luna", name: "Luna", instructions: "" }, kind, computer: "Studio" });
     for (const kind of ["bot", "side-thread"] as const) expect(of(kind)).toContain(THROUGH_LINE);
     expect(of("side-thread")).toContain(ASK_FROM_BESIDE);
@@ -53,8 +96,6 @@ describe("the harness prompt", () => {
     // Only a bot that has Suggest is told to propose a connector.
     expect(p).not.toContain(PROPOSE_LINE);
     expect(harnessPrompt({ bot: { id: "luna", name: "Luna", instructions: "" }, kind: "bot", computer: "Studio", proposes: true })).toContain(PROPOSE_LINE);
-    expect(p).toContain("Your memory lives at home/memory");
-    expect(p).toContain("home/memory/MEMORY.md");
     expect(p).toContain("\"morning news\"");
   });
 
