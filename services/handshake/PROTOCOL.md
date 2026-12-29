@@ -41,6 +41,7 @@ This file is the contract between the service (lane I, `services/handshake/`) an
   | 410 | `ended`: a revoked pair or a deleted group |
   | 413 | `too_large` |
   | 429 | `rate_limited`, with `retry-after` in seconds |
+  | 503 | `auth_unavailable` (the account channel only): the account service's keys can't be had now, with `retry-after` in seconds; the token may be good |
 
 ## Statements: proving a key at registration
 
