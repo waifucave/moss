@@ -7,6 +7,7 @@ describe("the labels a plugin shows for what it brings", () => {
   test("a contribution on another plugin's point names what it brings", () => {
     for (const [point, label] of Object.entries({
       "moss.voice.providers": "Voice", "moss.voice.modes": "Voice", "moss.voice.conversations": "Voice",
+      "moss.narration.providers": "Narration", "moss.narration.modes": "Narration",
       "moss.character.packs": "Avatar pack", "moss.character.renderer": "Avatar renderer",
       "island.line": "Island line", "usage.sources": "Usage source",
     })) {

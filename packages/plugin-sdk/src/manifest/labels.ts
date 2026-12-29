@@ -28,7 +28,7 @@ const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser
 export const CONTRIBUTION_LABEL_ORDER = [
   "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "Island tab", "App page", "Background", "Pill target", "Settings section",
   "Editor section", "Status line", "File preview", "Message look", "Message action", "Tool result look", "Commands", "Hooks",
-  "Trigger", "Notifier", "Relay", "Companion", "Computer", "Voice", "Avatar pack", "Avatar renderer", "Island line",
+  "Trigger", "Notifier", "Relay", "Companion", "Computer", "Avatar pack", "Avatar renderer", "Island line",
   "Usage source", "Open files", "Show files", "Edit files", "Translation",
 ] as const;
 
@@ -38,6 +38,7 @@ const nonEmpty = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !
  *  `CONTRIBUTION_LABEL_ORDER`. Anything unrecognised adds nothing. */
 export function contributionLabels(manifests: readonly unknown[]): string[] {
   const found = new Set<string>();
+  const services = new Set<string>();
   for (const manifest of manifests) {
     const c = (manifest as { contributes?: Record<string, unknown> } | null | undefined)?.contributes;
     if (c === undefined || c === null || typeof c !== "object") continue;
@@ -55,7 +56,12 @@ export function contributionLabels(manifests: readonly unknown[]): string[] {
     if (nonEmpty(c.relays)) found.add("Relay");
     if (nonEmpty(c.companions)) found.add("Companion");
     if (nonEmpty(c.computerProviders) || nonEmpty(c.computer)) found.add("Computer");
-    if (nonEmpty(c["moss.voice.providers"]) || nonEmpty(c["moss.voice.modes"]) || nonEmpty(c["moss.voice.conversations"])) found.add("Voice");
+    // A provider, mode and conversation on the same service all bring
+    // that service. The middle part of its declared point names it.
+    for (const [point, entries] of Object.entries(c)) {
+      const service = /^moss\.([a-z][a-z-]{0,39})\.(?:providers|modes|conversations)$/.exec(point)?.[1];
+      if (service && nonEmpty(entries)) services.add(service[0]!.toUpperCase() + service.slice(1).replaceAll("-", " "));
+    }
     if (nonEmpty(c["moss.character.packs"])) found.add("Avatar pack");
     if (nonEmpty(c["moss.character.renderer"])) found.add("Avatar renderer");
     if (nonEmpty(c["island.line"])) found.add("Island line");
@@ -72,5 +78,8 @@ export function contributionLabels(manifests: readonly unknown[]): string[] {
       }
     }
   }
-  return CONTRIBUTION_LABEL_ORDER.filter((l) => found.has(l));
+  const labels = CONTRIBUTION_LABEL_ORDER.filter(l => found.has(l));
+  const extra = [...services].filter(label => !found.has(label)).sort().slice(0, 40 - labels.length);
+  const at = labels.indexOf("Translation");
+  return at < 0 ? [...labels, ...extra] : [...labels.slice(0, at), ...extra, ...labels.slice(at)];
 }
