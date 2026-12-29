@@ -1,5 +1,6 @@
 // MOSS's own git commands start no xcodebuild: on a Mac they run the git of the person's developer folder, not Apple's stand-in for it.
 import { expect, test } from "bun:test";
+import diffWords from "../../../../plugins/moss/plugins/panel-diff/locales/en.json" with { type: "json" };
 import { findGit, gitIsHere, noRepository, runtimeGit, type GitWorld } from "../../src/platform/git-program";
 
 const CHOSEN = "/Applications/Xcode-26.app/Contents/Developer", TOOLS = "/Library/Developer/CommandLineTools";
@@ -21,7 +22,8 @@ test("with Apple's stand-in alone the tools' own place is asked, where nothing i
   expect(findGit(mac([], { first: undefined }))).toBe("git");
   expect(gitIsHere("/nowhere/usr/bin/git")).toBe(false);
   expect(noRepository("This folder isn't a git repository.", true)).toBe("This folder isn't a git repository.");
-  expect(noRepository("This folder isn't a git repository.", false)).toBe("Git isn't installed on this environment. Install it from git-scm.com, then try again.");
+  // The sentence the Diff panel knows in other languages.
+  expect(noRepository("This folder isn't a git repository.", false)).toBe(diffWords.strings["moss.panel-diff.noGit"]);
 });
 
 test("the agent runtime is told the same git by its place; where none was found so, it is told nothing and runs the PATH's", () => {
