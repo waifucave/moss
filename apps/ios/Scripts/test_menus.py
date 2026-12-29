@@ -37,7 +37,7 @@ MENUS = {
     "RailReorder.swift": ["short"],
     "ScreenClipboardButton.swift": ["opens testTheWatchedScreensMore"],
     "ScreenWatchScreen.swift": ["list"],
-    "SessionTerminal.swift": ["list", "list", "short"],
+    "SessionTerminal.swift": ["list", "opens testTheTerminalsFunctionKeys", "short"],
     "SessionsSidebar.swift": ["opens testTheListsMenu", "opens testTheListsView", "opens testTheListsMenu", "opens testTheListsMenu"],
     "SettingsScreen.swift": ["list"],
     "WorkOverview.swift": ["short", "list"],

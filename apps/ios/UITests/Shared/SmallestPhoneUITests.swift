@@ -147,14 +147,14 @@ final class SmallestPhoneUITests: XCTestCase {
         press(app.buttons["sessions-more"].firstMatch)
     }
     func testTheListsMenu() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         list()
         try reach("list", holds: "New session", ends: ["New session", "Back", "Search", "Settings"], then: "More")
         try reach("list-more", holds: "Library", ends: ["Library", "Account"], then: "Account")
         try reach("list-account", holds: "Usage", ends: ["Usage", "Phone apps"])
     }
     func testTheListsView() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         list()
         try bring("View", known: ["New session"])
         try reach("list-view", holds: "Priority", ends: ["Priority", "Session tabs"])
@@ -162,7 +162,7 @@ final class SmallestPhoneUITests: XCTestCase {
 
     /// With every entry there is, the ways back and forward too, and what its rows open.
     func testTheSessionsMenu() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         open(["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace"])
         press(app.buttons["sidebar-open"].firstMatch)
         see("Move the settings page")
@@ -178,7 +178,7 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     func testAHeldAnswer() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         open(["-screen", "session", "-scenario", "branches", "-open", "c2", "-everyPlace"])
         let answer = labelled("Starting with profile")
         XCTAssertTrue(answer.waitForExistence(timeout: 40))
@@ -188,10 +188,26 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     func testANewSessionsChoices() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         open(["-screen", "home", "-scenario", "chats"])
         press(app.buttons["Permission mode"].firstMatch)
         try reach("permission", holds: "Use environment settings", ends: ["Use environment settings", "Fully automatic"])
+    }
+
+    /// The function keys, at the end of the row over the keyboard: twelve, whatever the person has.
+    func testTheTerminalsFunctionKeys() throws {
+        try XCTSkipUnless(code, "a menu of MOSS Code")
+        open(["-screen", "session", "-open", "c3", "-scenario", "work"])
+        press(app.buttons["session-more"].firstMatch)
+        try bring("More", known: ["Files"])
+        try bring("Terminal", known: ["Terminal", "Browser"])
+        press(app.buttons["New terminal"].firstMatch)
+        XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10))
+        let keys = item("terminal-keys"), all = app.buttons["F1–F12"].firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: 10))
+        for _ in 0..<25 where !(all.exists && all.isHittable && screen.contains(all.frame)) { keys.swipeLeft(velocity: .slow) }
+        press(all)
+        try reach("function-keys", holds: "F1", ends: ["F1", "F12"])
     }
 
     // MARK: Both
@@ -228,7 +244,7 @@ final class SmallestPhoneUITests: XCTestCase {
 
     /// A held message: the reactions over it and what can be done with it stand on the screen whole. It doesn't scroll.
     func testAHeldMessage() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a menu of MOSS")
         open(["-screen", "conversation", "-open", "ember"])
         press(labelled("platform 3, not 5"), for: 1)
         XCTAssertTrue(app.buttons["Another reaction"].waitForExistence(timeout: 10))
@@ -241,7 +257,7 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     func testAHeldPlace() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a menu of MOSS")
         open(["-screen", "conversation", "-open", "alpha"])
         press(app.buttons["More"].firstMatch)
         press(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'place-'")).firstMatch, for: 1)
