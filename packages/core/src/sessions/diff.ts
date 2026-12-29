@@ -59,8 +59,12 @@ function unquoted(name: string): string {
   return name.slice(1, -1).replace(/\\(?:([0-7]{3})|(.))/g, (_all, octal: string | undefined, c: string) => (octal === undefined ? as[c] ?? c : String.fromCharCode(Number.parseInt(octal, 8))));
 }
 
-/** The file a heading `diff --git a/<name> b/<name>` is about; a rename's own lines say its new name. */
-const headed = (line: string): string => { const both = line.slice("diff --git ".length); return unquoted(both.slice((both.length + 1) / 2)).slice(2); };
+/** The file a heading `diff --git a/<name> b/<name>` is about; undefined where the two differ: a rename's own lines say its new name. */
+function headed(line: string): string | undefined {
+  const both = line.slice("diff --git ".length), half = (both.length - 1) / 2;
+  const [a, b] = [unquoted(both.slice(0, half)).slice(2), unquoted(both.slice(half + 1)).slice(2)];
+  return a === b ? a : undefined;
+}
 
 /** The patch's files by their names, never by their places: a file that became a link has two headings there and one line of counts, and one
  *  with a conflict the other way round. */
@@ -73,11 +77,11 @@ function parsePatch(out: string): Map<string, Section> {
   let newNo = 0;
   for (const line of out.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      const path = headed(line), had = sections.get(path);
+      const path = headed(line), had = path === undefined ? undefined : sections.get(path);
       // Away and new again under the same name, as another kind of file: one change.
       cur = had ?? { status: undefined, binary: false, hunks: [], bytes: 0, lines: 0 };
       again = had !== undefined;
-      sections.set(path, cur);
+      if (path !== undefined) sections.set(path, cur);
       hunk = undefined;
       continue;
     }

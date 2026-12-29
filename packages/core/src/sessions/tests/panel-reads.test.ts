@@ -98,6 +98,17 @@ describe("session.diff's folder read", () => {
     expect(of("a")).toEqual(["modified", ["del 1 - a", "del 2 - ", "del 3 - end", "add - 1 c"]]);
     expect(of("both")[1]).toContain("add - 4 theirs");
   });
+  test("a renamed file keeps to its own lines beside another whose name is the end of its new one", async () => {
+    const dir = temp("renamed"), text = Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join("");
+    git(dir, "init", "-q", "-b", "main");
+    mkdirSync(join(dir, "src")); mkdirSync(join(dir, "web", "src"), { recursive: true });
+    writeFileSync(join(dir, "util.ts"), text); writeFileSync(join(dir, "src", "util.ts"), "one\n");
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first");
+    git(dir, "mv", "util.ts", "web/src/util.ts");
+    writeFileSync(join(dir, "web", "src", "util.ts"), text.replace("line 0", "first")); writeFileSync(join(dir, "src", "util.ts"), "two\n");
+    const files = (await folderDiff(dir)).files.map((f) => [f.path, f.status, f.hunks?.flatMap((h) => h.lines.filter((l) => l.kind !== "context").map((l) => l.text))]);
+    expect(files).toEqual([["src/util.ts", "modified", ["one", "two"]], ["web/src/util.ts", "renamed", ["line 0", "first"]]]);
+  });
   test("a new symlink is shown as its target's path, never followed; a file past the bound is listed without lines and said", async () => {
     const dir = repo();
     const secret = join(temp("outside"), "secret.txt");
