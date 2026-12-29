@@ -124,19 +124,19 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     if (picked.folder) { search = false; path = picked.path; file = false }
                     else hit = picked
                 } else CodeNote(phoneText("Search is unavailable on this connection."))
-                search -> hit?.let { FilePreview(id, it.path, sessions, it.line, close) }
+                search -> hit?.let { FilePreview(id, it.path, sessions, it.line, close, ::back) }
                 action == CodeAction.Files -> key(path, file) {
                     if (file) {
                         val tabs = sessions.recentFiles(id)
                         if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
                             tabs.forEach { tab -> FilterChip(path == tab, { if (path != tab) leave { path = tab } }, { Text(tab.substringAfterLast('/')) }) }
                         }
-                        FilePreview(id, path, sessions, toSession = close)
+                        FilePreview(id, path, sessions, toSession = close, away = ::back)
                     }
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)
-                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions, toSession = close) }
+                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions, toSession = close, away = ::back) }
                 shown != null -> {
                     op.Status()
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -352,7 +352,8 @@ private fun render(bytes: ByteArray, cache: File, page: Int, line: Int?): Previe
 }
 
 @Composable
-private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null, /** Back to the session behind this page. */ toSession: (() -> Unit)? = null) {
+private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null, /** Back to the session behind this page. */ toSession: (() -> Unit)? = null,
+                        /** Back to where the file was opened. */ away: () -> Unit) {
     val cache = LocalContext.current.cacheDir
     var read by remember { mutableStateOf<SessionFile?>(null) }
     val bytes = read?.bytes
@@ -378,7 +379,7 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
     if (edit != null) {
         // Read again once it is done: what is shown is what the environment has.
         val waits = (sessions.sessions.firstOrNull { it.id == id }?.needsYou?.total ?: 0) > 0
-        FileEditor(edit, toSession.takeIf { waits }) { sessions.endEdit(id, path); read = null; retry++ }
+        FileEditor(edit, toSession.takeIf { waits }, away) { sessions.endEdit(id, path); read = null; retry++ }
         return
     }
     bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }

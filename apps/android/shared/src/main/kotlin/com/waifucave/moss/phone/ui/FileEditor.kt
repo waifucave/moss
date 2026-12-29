@@ -33,7 +33,8 @@ import kotlinx.coroutines.launch
 
 /** A text file being changed, in its colours, with Save. A file that changed on the environment meanwhile is asked about, never written over unseen. */
 @Composable
-internal fun FileEditor(edit: FileEdit, /** The session has a card for the person: goes to it, the words kept. */ answer: (() -> Unit)? = null, done: () -> Unit) {
+internal fun FileEditor(edit: FileEdit, /** The session has a card for the person: goes to it, the words kept. */ answer: (() -> Unit)? = null,
+                        /** Goes away from the file while it is being saved, which goes on. */ away: () -> Unit = {}, done: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val look = LocalCodeAppearance.current
@@ -42,7 +43,9 @@ internal fun FileEditor(edit: FileEdit, /** The session has a card for the perso
     fun save() { if (may) edit.saveNow() }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ if (edit.dirty) leaving = true else done() }, Modifier.testTag("edit-close")) { Text(phoneText(if (edit.dirty) "Cancel" else "Close")) }
+            // What is on its way can't be called back: nothing is asked then.
+            TextButton({ if (edit.saving) away() else if (edit.dirty) leaving = true else done() }, Modifier.testTag("edit-close")) {
+                Text(phoneText(if (edit.dirty && !edit.saving) "Cancel" else "Close")) }
             Text(if (edit.dirty) phoneText("Unsaved changes") else "", style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             Button(::save, enabled = may, modifier = Modifier.testTag("edit-save")) { Text(phoneText("Save")) }
         }
