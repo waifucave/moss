@@ -51,7 +51,7 @@ import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken } from "./a
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
-import { appMenuTemplate, runAppShortcut } from "./app-menu";
+import { appMenuTemplate, closesMenuPanel, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
 import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
@@ -796,7 +796,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     }
   });
   win.webContents.on("before-input-event", (event, input) => {
-    if (panel && input.type === "keyDown" && input.key === "Escape") { event.preventDefault(); menuPanel?.close(); return; }
+    if (panel && closesMenuPanel(input)) { event.preventDefault(); menuPanel?.close(); return; }
     if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => { if (!panel && fileInFront) win.webContents.send("moss:close-file"); else win.close(); }, settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
