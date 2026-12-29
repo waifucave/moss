@@ -1,7 +1,8 @@
 // An installed MOSS's own program does a bot's work, on a GitHub-hosted runner: the engine of an install (a deb, an AppImage, the app
 // out of a dmg, an NSIS install) is started as it is on a throwaway MOSS home, given the acceptance's stand-in model on 127.0.0.1
-// (a provider's address is an ordinary setting), and asked for one OfficeOpen of a .docx with no panel. What proves it is the tool's
-// answer as the model gets it: the file was opened by the command-line program that came in the installer, and nothing was downloaded.
+// (a provider's address is an ordinary setting), and its own `moss task` starts a coding session that calls OfficeOpen on a .docx with
+// no panel. What proves it is the tool's answer as the model gets it: the file was opened by the command-line program that came in the
+// installer, and nothing was downloaded.
 //
 //   bun scripts/release/installed-office-check.ts <label> <the install's moss-core>
 import { spawn } from "node:child_process";
@@ -50,8 +51,14 @@ async function main(label: string, core: string): Promise<void> {
     const set = await ask(["credentials", "set", "anthropic"], { input: key, ms: 60_000 });
     if (set.code !== 0) throw new Error(`the stand-in model's key wasn't taken: ${set.out.slice(0, 400)}`);
     const path = `home/${computerNameFor(defaultDeviceName(machineName())) || "Computer"}/${basename(folder)}/Report.docx`;
+    // A session started before the plugin has said which tools it has would be asked for one it can't see yet.
+    for (let i = 0; i < 120 && !log.includes("plugin MCP office/office: listed"); i++) await Bun.sleep(1000);
+    if (!log.includes("plugin MCP office/office: listed")) throw new Error("the Office plugin listed no tools in two minutes");
     const began = Date.now();
-    const said = await ask(["-p", `ACCEPTANCE-CALL OfficeOpen ${JSON.stringify({ path, app: "documents" })}`, "--auto"], { ms: 300_000 });
+    const started = await ask(["task", "start", "--agent", "moss-code", "--folder", folder, "--json", `ACCEPTANCE-CALL OfficeOpen ${JSON.stringify({ path, app: "documents" })}`], { ms: 120_000 });
+    const task = /"task":"([^"]+)"/.exec(started.out)?.[1];
+    if (task === undefined) throw new Error(`no coding session started: ${started.out.slice(-600)}`);
+    const said = await ask(["task", "wait", task, "--timeout", "240"], { ms: 300_000 });
     const answers = fake.requests.flatMap((r) => (r.toolResult === undefined ? [] : [r.toolResult.text]));
     if (!answers.some(openedByProgram)) {
       throw new Error(`OfficeOpen of ${path} answered ${JSON.stringify(answers).slice(0, 900) || "nothing"}\n  the turn (exit ${said.code}): ${said.out.slice(-900)}\n  tools offered: ${fake.requests.at(-1)?.tools.filter((t) => /office|glossary/i.test(t)).join(", ") ?? "no request came"}`);
