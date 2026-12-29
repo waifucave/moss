@@ -80,6 +80,12 @@ internal abstract class Walk(private val start: Start) {
     /** A file opened from a test resumes off the main thread, where this JVM can't show the toast that no app opens it: not walked. */
     private val opensAFile = Regex("""(File|Picture|Video): |\.(pdf|md|zip|jpg|png|mp4|xlsx|txt)\b""")
 
+    /**
+     * This JVM never lays out the window of MOSS Code's question for a session's name, so the walk would wait on it for ever. It is
+     * not walked; `RenameFromSessionTest` asks it on an emulator.
+     */
+    private val renamesASession = Regex("""^(tap|tap twice) (Rename|名前を変更)$|^own action (Rename|名前を変更) """)
+
     private var japanese: Set<String> = emptySet()
     private val untranslated = mutableSetOf<String>()
 
@@ -154,7 +160,7 @@ internal abstract class Walk(private val start: Start) {
             c.getOrNull(SemanticsActions.CustomActions)?.forEach { own -> add(Move("own action ${own.label} on $name") { own.action() }) }
             c.getOrNull(SemanticsActions.Expand)?.action?.let { open -> add(Move("expand $name") { open() }) }
             c.getOrNull(SemanticsActions.Collapse)?.action?.let { shut -> add(Move("collapse $name") { shut() }) }
-        }.filterNot { opensAFile.containsMatchIn(it.key) }
+        }.filterNot { opensAFile.containsMatchIn(it.key) || start.app == PhoneApp.code && renamesASession.containsMatchIn(it.key) }
     }
 
     private fun content(fresh: () -> EngineClient) {

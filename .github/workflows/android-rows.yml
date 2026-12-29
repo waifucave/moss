@@ -44,7 +44,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
-          script: gradle --no-daemon --continue -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.code.android.RenameProbe :code:connectedFakeDebugAndroidTest
+          script: gradle --no-daemon --continue :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest
       - name: What failed
         if: failure()
         working-directory: apps/android

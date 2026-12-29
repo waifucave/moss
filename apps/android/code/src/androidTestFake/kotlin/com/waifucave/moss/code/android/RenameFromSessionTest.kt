@@ -17,12 +17,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** A probe: does the rename question come to rest on a real window system. */
+/** A session is renamed from its own screen. */
 @RunWith(AndroidJUnit4::class)
-class RenameProbe {
+class RenameFromSessionTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun renamingFromASessionComesToRest() {
+    @Test fun aSessionIsRenamedFromItsScreen() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent().setClassName(context, context.packageName + ".MainActivity").putExtra("screen", "session").putExtra("scenario", "quiet")
         ActivityScenario.launch<MainActivity>(intent).use {
