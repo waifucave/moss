@@ -9,7 +9,7 @@ import { memoryKeys, type ForwarderKeys } from "../src/keys";
 import { b64u, fromUtf8 } from "../src/wire/bytes";
 import { keyId } from "../src/wire/envelope";
 import { generateX25519 } from "../src/wire/hpke";
-import { CLOSE_REAUTH, CLOSE_REPLACED, hookKeyHash, PING, PONG } from "../src/wire/protocol";
+import { CLOSE_REAUTH, CLOSE_REPLACED, CLOSE_STALE, hookKeyHash, PING, PONG } from "../src/wire/protocol";
 import { FakeClock, FakeService, settle, until } from "./fakes";
 
 /** The core's key store, in memory; `unavailable` makes publicKey throw as a locked store would. */
@@ -194,6 +194,52 @@ describe("the connection", () => {
     expect(t.client.state).toBe("open");
     await t.clock.advance(100 + 2_000);
     expect(t.service.sockets[0]!.closedBy?.code).toBe(4000);
+  });
+
+  test("an answer counts as it arrives, while a webhook before it is still being opened too", async () => {
+    const t = setup();
+    await connected(t);
+    const open = t.keys.open;
+    let go = () => {};
+    const held = new Promise<void>((r) => { go = r; });
+    t.keys.open = async (input) => { await held; return open(input); };
+    t.service.socket.receive((await t.service.frame("deploy", "slow to open")).frame);
+    await t.clock.advance(30_000);
+    t.service.socket.receive(PONG);
+    await t.clock.advance(20_000);
+    expect(t.service.sockets).toHaveLength(1);
+    expect(t.client.state).toBe("open");
+    go();
+    await settle();
+    expect(t.deliveries.map((d) => fromUtf8(d.request.body))).toEqual(["slow to open"]);
+  });
+
+  test("a process that stood still reads the answer that came meanwhile before it gives the connection up", async () => {
+    const t = setup();
+    await connected(t);
+    await t.clock.advance(30_000);
+    // The wait is over and the answer there at the same moment: the timer runs first, then what has arrived is read.
+    t.clock.setTimeout(() => t.service.socket.receive(PONG), 10_000);
+    await t.clock.advance(10_000);
+    expect(t.service.sockets[0]!.closedBy).toBeNull();
+    expect(t.client.state).toBe("open");
+    await t.clock.advance(20_000 + 10_000);
+    expect(t.service.sockets[0]!.closedBy?.code).toBe(4000);
+  });
+
+  test("says why a connection ended: no answer in time, or closed from the other side, with its code", async () => {
+    const t = setup();
+    await connected(t);
+    await t.clock.advance(30_000 + 10_000);
+    expect(t.logs).toContain("warn: reconnecting: no keep-alive answer in 10000 ms");
+    await t.clock.advance(1_000);
+    t.service.socket.open();
+    await settle();
+    t.service.socket.receive(JSON.stringify({ t: "bye", reason: "stale" }));
+    await settle();
+    t.service.socket.serverClose(CLOSE_STALE);
+    await settle();
+    expect(t.logs).toContain("warn: the connection was closed from the other side (code 4009, stale)");
   });
 
   test("an unanswered ping drops the socket and reconnects", async () => {

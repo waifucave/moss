@@ -224,6 +224,7 @@
 // `/`-separated, without `.`, `..`, empty or NUL parts; `""` is the root. A file's `id` is stable for the file's life on
 // its computer (the same file under a new name keeps it), and different for every live file there.
 import { z } from "zod";
+import { utf16 } from "./strings";
 
 /** The mount link's version, `major.minor`; a helper and an engine of different majors don't talk. */
 export const MOUNT_PROTOCOL = { major: 1, minor: 3 } as const;
@@ -278,11 +279,11 @@ export const MountErrno = z.enum([
 ]);
 export type MountErrno = z.infer<typeof MountErrno>;
 /** A refused request's JSON-RPC error `data`. */
-export const MountErrorData = z.object({ errno: MountErrno, message: z.string().max(1000) });
+export const MountErrorData = z.object({ errno: MountErrno, message: utf16(1000) });
 export type MountErrorData = z.infer<typeof MountErrorData>;
 
 /** A path inside the mount: relative, `/`-separated, no `.`, `..`, empty or NUL part; `""` is the root. */
-export const MountPath = z.string().max(4096).refine(
+export const MountPath = utf16(4096).refine(
   (p) => p === "" || p.split("/").every((s) => s !== "" && s !== "." && s !== ".." && !s.includes("\0")),
   "a mount path is relative, with no empty, `.` or `..` part",
 );
@@ -303,15 +304,15 @@ export const MountAttr = z.object({
 export type MountAttr = z.infer<typeof MountAttr>;
 
 const Ok = z.object({ ok: z.literal(true) });
-const Data = z.string().max(Math.ceil(MOUNT_IO_MAX / 3) * 4); // base64
+const Data = utf16(Math.ceil(MOUNT_IO_MAX / 3) * 4); // base64
 
 /** Every request, its params and its result. Helper → engine. */
 /** The lease that opened the file a change request is about (Windows: `<account SID>/<logon SID>`, the helper reads it
  *  from the opener's token): the engine judges the change by THAT command's grant, not the narrowest of the bot's
  *  sessions. Optional: a helper that can't tell (or another system's) leaves it out. */
-export const MountOpener = z.string().max(256).regex(/^S-1-[0-9]+(?:-[0-9]+)+\/S-1-5-5-[0-9]+-[0-9]+$/);
+export const MountOpener = utf16(256).regex(/^S-1-[0-9]+(?:-[0-9]+)+\/S-1-5-5-[0-9]+-[0-9]+$/);
 /** A lease the engine names on Windows: an opener's key, or `<account SID>/*` (every logon of that sandbox account). */
-export const MountLease = z.string().max(256).regex(/^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\/(?:\*|S-1-5-5-[0-9]+-[0-9]+)$/);
+export const MountLease = utf16(256).regex(/^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\/(?:\*|S-1-5-5-[0-9]+-[0-9]+)$/);
 
 export const MOUNT_METHODS = {
   "mount.hello": {
@@ -324,7 +325,7 @@ export const MOUNT_METHODS = {
     result: z.object({
       mountId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
       /** The other computer, as the folder tree names it (`home/<computer>/`). */
-      computer: z.string().min(1).max(128),
+      computer: utf16(128, 1),
       /** Whether any write may succeed (a settled grant, `MountGrant`); false: the helper may present the mount read-only. */
       writable: z.boolean(),
       /** What the engine watches on the holder (CACHING above). */
@@ -338,26 +339,26 @@ export const MOUNT_METHODS = {
   /** A subtree's metadata, depth first in name order, links not followed, fenced entries left out; `cookie` when there
    *  are more. `watched`: the engine holds a watch over `path` on the holder (CACHING above). */
   "mount.tree": {
-    params: z.object({ path: MountPath, depth: z.number().int().min(1).max(64).optional(), cookie: z.string().max(4096).optional(), limit: z.number().int().min(1).max(MOUNT_TREE_MAX).optional() }),
-    result: z.object({ entries: z.array(z.object({ path: MountPath, attr: MountAttr })), cookie: z.string().max(4096).optional(), watched: z.boolean() }),
+    params: z.object({ path: MountPath, depth: z.number().int().min(1).max(64).optional(), cookie: utf16(4096).optional(), limit: z.number().int().min(1).max(MOUNT_TREE_MAX).optional() }),
+    result: z.object({ entries: z.array(z.object({ path: MountPath, attr: MountAttr })), cookie: utf16(4096).optional(), watched: z.boolean() }),
   },
   /** A file's attributes and its first bytes, one round trip (an open, and most small files whole). */
   "mount.open": {
     params: z.object({ path: MountPath, length: z.number().int().min(0).max(MOUNT_OPEN_INLINE).optional() }),
-    result: z.object({ attr: MountAttr, data: z.string().max(Math.ceil(MOUNT_OPEN_INLINE / 3) * 4), eof: z.boolean() }),
+    result: z.object({ attr: MountAttr, data: utf16(Math.ceil(MOUNT_OPEN_INLINE / 3) * 4), eof: z.boolean() }),
   },
   "mount.getattr": { params: z.object({ path: MountPath }), result: z.object({ attr: MountAttr.nullable() }) },
   "mount.readdir": {
     params: z.object({
-      path: MountPath, cookie: z.string().max(256).optional(), limit: z.number().int().min(1).max(MOUNT_READDIR_MAX).optional(),
+      path: MountPath, cookie: utf16(256).optional(), limit: z.number().int().min(1).max(MOUNT_READDIR_MAX).optional(),
       /** Files up to this size come with their whole data (base64). */
       inlineMax: z.number().int().min(0).max(MOUNT_READDIR_INLINE_MAX).optional(),
     }),
     /** A page of entries (each with its attributes, `readdirplus`); `cookie` when there are more. `data`: a small file's
      *  whole content; `refused`: listed, but not to be read (no data). */
     result: z.object({
-      entries: z.array(z.object({ name: z.string().min(1).max(255), attr: MountAttr, data: z.string().optional(), refused: z.literal(true).optional() })),
-      cookie: z.string().max(256).optional(),
+      entries: z.array(z.object({ name: utf16(255, 1), attr: MountAttr, data: z.string().optional(), refused: z.literal(true).optional() })),
+      cookie: utf16(256).optional(),
     }),
   },
   "mount.read": {
@@ -384,8 +385,8 @@ export const MOUNT_METHODS = {
     params: z.object({ path: MountPath, size: z.number().int().nonnegative().optional(), mtimeMs: z.number().nonnegative().optional(), atimeMs: z.number().nonnegative().optional(), executable: z.boolean().optional(), as: MountOpener.optional() }),
     result: z.object({ attr: MountAttr }),
   },
-  "mount.symlink": { params: z.object({ path: MountPath, target: z.string().min(1).max(4096), as: MountOpener.optional() }), result: z.object({ attr: MountAttr }) },
-  "mount.readlink": { params: z.object({ path: MountPath }), result: z.object({ target: z.string().max(4096) }) },
+  "mount.symlink": { params: z.object({ path: MountPath, target: utf16(4096, 1), as: MountOpener.optional() }), result: z.object({ attr: MountAttr }) },
+  "mount.readlink": { params: z.object({ path: MountPath }), result: z.object({ target: utf16(4096) }) },
   /** macOS waits for a full sync of the existing file on its holder, under the write grant. */
   "mount.fsync": { params: z.object({ path: MountPath }), result: Ok },
   /** 1.3, LINUX ONLY (Form A): the launcher's word that the mount is made, sent once, after the hello and before it
@@ -398,9 +399,9 @@ export const MOUNT_METHODS = {
    *  `localhost:/<the one-time export path>`, which carries the mount id); Windows' form is lane FS's WinFsp slice. */
   "mount.mounted": {
     params: z.union([
-      z.object({ mountPoint: z.string().min(1).max(4096), fstype: z.literal("fuse.host-mount"), source: z.string().regex(/^host-mount:[A-Za-z0-9_-]{8,64}$/) }),
+      z.object({ mountPoint: utf16(4096, 1), fstype: z.literal("fuse.host-mount"), source: z.string().regex(/^host-mount:[A-Za-z0-9_-]{8,64}$/) }),
       // Windows: the WinFsp volume the helper's junction at the point leads to.
-      z.object({ mountPoint: z.string().min(1).max(4096), fstype: z.literal("winfsp"), source: z.string().regex(/^\\Device\\Volume\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}\\$/) }),
+      z.object({ mountPoint: utf16(4096, 1), fstype: z.literal("winfsp"), source: z.string().regex(/^\\Device\\Volume\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}\\$/) }),
     ]),
     result: Ok,
   },
@@ -420,7 +421,7 @@ export const MOUNT_NOTIFICATIONS = {
   /** The write window opened or closed (WRITES above). */
   "mount.writable": z.object({ writable: z.boolean() }),
   /** The mount ends (the command or session ended, the computer was unpaired, main moved): unmount and exit. */
-  "mount.end": z.object({ reason: z.string().max(500) }),
+  "mount.end": z.object({ reason: utf16(500) }),
   /** Windows: the leases that may open from now on, whole (`generation` grows with each set). */
   "mount.callers": z.object({ generation: z.number().int().nonnegative(), callers: z.array(z.object({ sid: MountLease, access: z.enum(["r", "rw"]) })).max(256) }),
 } as const;

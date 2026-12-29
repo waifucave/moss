@@ -7,6 +7,9 @@
 //   next sync; then its row is cut down to its id and the time (`revoked_ids`), which is all it takes to refuse the
 //   device's key if it ever tries to register again (its Supabase session may outlive the revoke: the project's refresh
 //   tokens don't end on their own).
+// * The other services that run hear of a revoke from here (`deletion.ts`): at once, then retried by the alarm until each confirms,
+//   for a month at most (`revoke_calls`), so a device of this list is off at each of them whoever removed it, and whether or not that computer reached
+//   them itself. (A phone is never on the list: `revoke` answers 404 for it and tells nobody.)
 // * A device leaves at sign-out (`leave`): its row goes, so it can register again at its next sign-in.
 // * The account's deletion (`deleteAccount`): every row here goes at once and a mark (`meta.deleting`) refuses every call
 //   of the account; the other services and the sign-in are told by `deletion.ts`, retried by the alarm until each
@@ -16,9 +19,9 @@ import { DurableObject } from "cloudflare:workers";
 
 import { fromB64, fromB64u } from "../../shared/encoding";
 import type { Env } from "./env";
-import { retryDelayMs, runDeletionStep, stepsOf } from "./deletion";
+import { retryDelayMs, revokeStepsOf, runDeletionStep, runRevokeStep, stepsOf } from "./deletion";
 import { verifyEd25519 } from "./verify";
-import { type AccountDevice, type DeletionStep, type DeletionView, deleteStatement, type DeviceKind, leaveStatement, LIMITS, mintStatement, type Os } from "./wire";
+import { type AccountDevice, type DeletionStep, type DeletionView, deleteStatement, type DeviceKind, leaveStatement, LIMITS, mintStatement, type Os, type RevokeStep } from "./wire";
 
 interface Deleting {
   /** The account (the object's name), for the alarm's retries. */
@@ -84,6 +87,9 @@ export class AccountDO extends DurableObject<Env> {
       device TEXT NOT NULL, aud TEXT NOT NULL, last_t INTEGER NOT NULL, PRIMARY KEY (device, aud)
     ) WITHOUT ROWID`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS revoked_ids (id TEXT PRIMARY KEY, revoked_at INTEGER NOT NULL) WITHOUT ROWID");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS revoke_calls (
+      device TEXT NOT NULL, service TEXT NOT NULL, account TEXT NOT NULL, tries INTEGER NOT NULL, next INTEGER NOT NULL, PRIMARY KEY (device, service)
+    ) WITHOUT ROWID`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID");
   }
 
@@ -142,6 +148,7 @@ export class AccountDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM devices");
     this.sql.exec("DELETE FROM mints");
     this.sql.exec("DELETE FROM revoked_ids");
+    this.sql.exec("DELETE FROM revoke_calls");
     const d: Deleting = { account, since: now, done: [], tries: 0, next: now };
     this.setDeleting(d);
     await this.runDeletion(account);
@@ -198,11 +205,37 @@ export class AccountDO extends DurableObject<Env> {
     if (over > 0) this.sql.exec("DELETE FROM revoked_ids WHERE id IN (SELECT id FROM revoked_ids ORDER BY revoked_at LIMIT ?)", over);
   }
 
-  /** The alarm: the deletion's next try, or the next revoked row's trim, whichever is first. */
+  /** Tells the services that run of each removed device they haven't confirmed yet and whose turn it is. */
+  private async tellRevoked(): Promise<void> {
+    const running: readonly string[] = revokeStepsOf(this.env), now = Date.now();
+    const due = this.sql.exec<{ device: string; service: string; account: string; tries: number }>(
+      "SELECT device, service, account, tries FROM revoke_calls WHERE next <= ? ORDER BY next LIMIT ?", now, LIMITS.revokeCallsAtOnce).toArray();
+    const done = (c: { device: string; service: string }) => this.sql.exec("DELETE FROM revoke_calls WHERE device = ? AND service = ?", c.device, c.service);
+    const calls = due.filter((c) => {
+      // A service that no longer runs has nothing to be told.
+      if (!running.includes(c.service)) { done(c); return false; }
+      if (c.tries >= LIMITS.revokeTries) {
+        console.error(`accounts: ${c.service} never confirmed a removed device`);
+        done(c);
+        return false;
+      }
+      // The next try stands before the call goes out: the object can go away during it.
+      this.sql.exec("UPDATE revoke_calls SET tries = tries + 1, next = ? WHERE device = ? AND service = ?", now + (c.tries === 0 ? LIMITS.revokeFirstRetryMs : retryDelayMs(c.tries - 1)), c.device, c.service);
+      return true;
+    });
+    await this.schedule();
+    await Promise.all(calls.map(async (c) => {
+      if (await runRevokeStep(this.env, c.account, c.device, c.service as RevokeStep)) done(c);
+    }));
+    await this.schedule();
+  }
+
+  /** The alarm: the deletion's next try, the next call about a removed device, or the next revoked row's trim, whichever is first. */
   private async schedule(): Promise<void> {
     const d = this.deleting();
     const oldest = this.sql.exec<{ at: number | null }>("SELECT MIN(revoked_at) AS at FROM devices WHERE revoked_at IS NOT NULL").one().at;
-    const times = [d?.next, oldest === null ? undefined : oldest + LIMITS.revokedRowKeepMs].filter((x): x is number => x !== undefined);
+    const call = this.sql.exec<{ next: number | null }>("SELECT MIN(next) AS next FROM revoke_calls").one().next;
+    const times = [d?.next, call ?? undefined, oldest === null ? undefined : oldest + LIMITS.revokedRowKeepMs].filter((x): x is number => x !== undefined);
     if (times.length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
@@ -217,7 +250,7 @@ export class AccountDO extends DurableObject<Env> {
       return;
     }
     this.trimRevoked(Date.now());
-    await this.schedule();
+    await this.tellRevoked();
   }
 
   /** A device leaving at sign-out: its own signature over the leave statement, with a `t` newer than its registration's.
@@ -277,14 +310,18 @@ export class AccountDO extends DurableObject<Env> {
     return { status: 200, body: { devices: this.sql.exec<DeviceRow>("SELECT * FROM devices ORDER BY added_at, id").toArray().map(view) } };
   }
 
-  /** Revokes a device of the account; revoking again changes nothing. One whose row was trimmed is still revoked. */
-  async revoke(id: string, now: number): Promise<Reply> {
+  /** Revokes a device of the account; revoking again changes nothing. One whose row was trimmed is still revoked. The other services are told
+   *  before the answer where they are quick (`revokeAnswerMs`); the revoke itself waits on none of them. */
+  async revoke(account: string, id: string, now: number): Promise<Reply> {
     if (this.gone()) return AccountDO.GONE;
     const existing = this.row(id);
     if (!existing) return this.sql.exec("SELECT 1 AS x FROM revoked_ids WHERE id = ?", id).toArray().length > 0 ? { status: 204 } : { status: 404, error: "not_found" };
-    if (existing.revoked_at === null) this.sql.exec("UPDATE devices SET revoked_at = ? WHERE id = ?", now, id);
+    if (existing.revoked_at === null) {
+      this.sql.exec("UPDATE devices SET revoked_at = ? WHERE id = ?", now, id);
+      for (const service of revokeStepsOf(this.env)) this.sql.exec("INSERT OR REPLACE INTO revoke_calls (device, service, account, tries, next) VALUES (?, ?, ?, 0, 0)", id, service, account);
+    }
     this.sql.exec("DELETE FROM mints WHERE device = ?", id);
-    await this.schedule();
+    await Promise.race([this.tellRevoked(), scheduler.wait(LIMITS.revokeAnswerMs)]);
     return { status: 204 };
   }
 

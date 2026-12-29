@@ -34,7 +34,7 @@ You need Windows 11 on an x64 PC.
 
 At first the installer isn't code-signed, so Windows may warn that it doesn't know the publisher.
 
-**Git for Windows is optional.** On Windows, coding agents' commands, and an agent's commands on a Windows environment it is attached to, run in Windows PowerShell; one that names bash runs in Git for Windows' bash. A bot's **Bash** on Windows is Git for Windows' bash too, and MOSS doesn't install it: install it from its makers' site, git-scm.com, for that. Without it, a command that asks for bash is refused with *Git for Windows' bash isn't installed*; a bot's **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
+**Git for Windows is optional.** On Windows, coding agents' commands, and an agent's commands on a Windows environment it is attached to, run in Windows PowerShell; one that names bash runs in Git for Windows' bash. A bot's **Bash** on Windows is Git for Windows' bash too, and MOSS doesn't install it: install it from its makers' site, git-scm.com, for that. Without it, a command that asks for bash is refused with *Git for Windows' bash isn't installed*; a bot's **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, MOSS finds it at the next command, with no restart. [The command sandbox](/docs/sandbox/) has more.
 
 ## Linux
 
@@ -88,4 +88,4 @@ You can skip the guide and come back to it later: **Settings**, **Account**, **S
 
 ## Until the release: from source
 
-If you're a developer, you can run the engine, the `moss` command and MOSS Code from the repository today. You need Bun, at the version the repository pins, and a GitHub token that can read packages, since some of MOSS's own packages are published on GitHub Packages. The repository's [CONTRIBUTING.md](https://github.com/waifucave/moss/blob/main/CONTRIBUTING.md) has the steps.
+If you're a developer, you can run the engine, the `moss` command and both apps from the repository today. You need Bun, at the version the repository pins, and a GitHub token that can read packages, since some of MOSS's own packages are published on GitHub Packages. On macOS the development apps and engine also need a signing identity on MOSS's team. The repository's [CONTRIBUTING.md](https://github.com/waifucave/moss/blob/main/CONTRIBUTING.md) has the steps.

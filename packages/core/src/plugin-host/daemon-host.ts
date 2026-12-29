@@ -15,9 +15,10 @@
 //   nothing else, so no reference to the core's, the user's or another plugin's items passes through (#322's review, S3).
 import type { CardOpener } from "../devices/rpc";
 import { wrapperOpensNetwork } from "../registry/wrap";
-import { appendFileSync, mkdirSync, realpathSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
+import { realPathSync } from "../real-path";
 import { stagedBundledDir } from "../registry/bundled-stage";
 import { PluginHelpers, type HelperApp, type HelperLauncher, type HelperWorld, type PluginHelperAccess } from "../registry/plugin-helper";
 import { API_CALLS, reachesPublicNetwork, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
@@ -429,7 +430,7 @@ function stagedProgramsOf(registry: Pick<PluginRegistry, "get">, dir: string, di
 function verifiedTree(verified: ReadonlyMap<string, string> | undefined, tree: string): VerifiedFiles {
   let root: string;
   try {
-    root = realpathSync(tree);
+    root = realPathSync(tree);
   } catch {
     return { root: tree, files: {} };
   }

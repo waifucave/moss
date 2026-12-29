@@ -6607,6 +6607,113 @@
         "additionalProperties": false
       }
     },
+    "session.saveFile": {
+      "doc": "Writes a file under a coding session's folder that the person changed on a paired phone, with the same access as session.files. A file that changed since it was opened is not written over unless the person chose it.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 699052
+          },
+          "was": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "modified": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "size",
+              "modified"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "saved": {
+                "type": "boolean",
+                "const": true
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "modified": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "saved",
+              "size",
+              "modified"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "saved": {
+                "type": "boolean",
+                "const": false
+              },
+              "why": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "gone"
+                ]
+              }
+            },
+            "required": [
+              "saved",
+              "why"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
     "session.outputs": {
       "doc": "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content. A coding session kept on another environment is asked there.",
       "owner": "D",

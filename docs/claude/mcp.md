@@ -15,7 +15,9 @@ A **connector** a person adds is a plugin with an MCP server in it. The same goe
 | "Sign in", asked for where it is missed | `approvals/connector-sign-in-card.ts` |
 | Sign-ins kept alike on the person's computers | `sync/sign-ins.ts` (one computer renews each) |
 
-A connector that waits for a sign-in says so in the session, and never blocks a turn.
+A connector that waits for a sign-in says so in the session, and never blocks a turn. One that names the person's own app (`oauth`) waits from
+the start, since some such servers greet and list to anybody; any other waits once its server answers 401. A remote server is listed once while
+the engine runs, and again when it says that a tool it listed isn't there; new tools show after a restart or a sign-in.
 
 The rest is about servers in the engine's own configuration, `moss mcp` and the older kinds of session. The permission store, the sign-in code and the rules for a server's link serve both. Paths are under `packages/core/src`.
 
