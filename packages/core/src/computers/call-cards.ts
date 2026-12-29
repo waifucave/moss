@@ -8,16 +8,17 @@
 // tables build the same card. Each binds exactly its call (`binds`: the computer that runs it, the method, and SHA-256
 // over the call's canonical JSON; for `tree.transfer` both computers). Names and paths lose characters that hide or
 // reorder text (`plainOf`).
-// What is written (a file's text, a link's target) is there to be read (`writtenText`): the characters it is, and as an escape only one
-// that can't be shown safely (it shows nothing, turns the text round, or passes for a Latin letter in a word with Latin ones: a file may be a
-// script that runs later), which the card then says. One too long for a card shows its beginning and its end and says how much lies between.
-// What runs (a command, a tool's input, Mirror's setup) shows every character that isn't ASCII as an escape, so a Cyrillic `а` can't pass for a
-// Latin `a`, and a backslash doubled; one too long isn't shown, and the card says how long it is.
+// A file's text is there to be read (`writtenText`): the characters it is, and as an escape only one that can't be shown safely (it shows
+// nothing, turns the text round, or is of a script with Latin look-alikes in a word with Latin letters: a file may be a script that runs later),
+// which the card then says. One too long for a card says so first, then shows its beginning and its end.
+// What runs (a command, a tool's input, Mirror's setup) and where a link points (a path, which must not read as another one) show every character
+// that isn't ASCII as an escape, so a Cyrillic `а` can't pass for a Latin `a`, and a backslash doubled; one too long isn't shown, and the card says
+// how long it is.
 // In both a long run of spaces or of blank lines is a marker saying how long it is, so nothing hides off to the side or below (#368's
 // review), in brackets that can't come from the text. A long path goes whole into code, and a long name shows its beginning and its end with
 // its length.
 import {
-  TREE_TRANSFER, callBindingInput, canonicalJson, cutText, joinerInName,
+  TREE_TRANSFER, UNSHOWN_CHAR, callBindingInput, canonicalJson, cutText,
   type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreeTransferParams,
 } from "@waifucave/moss-protocol";
 import { hides, plainOf } from "../approvals/strings";
@@ -77,21 +78,45 @@ const TEXT_SHOWN_MAX = 63_000;
 const INDENT_MAX = 32;
 const WORD = /[\p{L}\p{M}\p{N}_]/u;
 const LATIN = /\p{Script=Latin}/u;
-/** Letters that pass for Latin ones. */
+/** Letters of scripts with look-alikes of Latin ones; of Greek only the look-alikes. */
 const LOOKS_LATIN = /[\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Cherokee}ΑΒΕΖΗΙΚΜΝΟΡΤΥΧανορυϲϳ]/u;
 
+/** An emoji of several characters as Unicode lists them: its joiners and marks are part of what shows (a flag's tag characters stay codes, as the
+ *  phones draw them). */
+const EMOJI = /\p{RGI_Emoji}/gv;
+/** The signs that make the Indian scripts' letters join, where a joiner chooses how they do. */
+const JOINS_LETTERS = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0C4D\u0CCD\u0D4D\u0DCA]/;
+const ARABIC = /[\u0620-\u063F\u0641-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FC\u06FF\u0750-\u077F]/;
+/** Arabic letters that never join the next one: a non-joiner after one changes nothing. */
+const ENDS_JOIN = /[\u0621-\u0625\u0627\u0629\u062F-\u0632\u0648\u0671-\u0677\u0688-\u0699\u06C0\u06C3-\u06CB\u06CD\u06CF\u06D2\u06D3\u06D5\u06EE\u06EF\u0759-\u075B\u076B\u076C\u0771\u0773\u0774\u0778\u0779]/;
+
+/** Whether the joiner or non-joiner at `chars[i]` changes how the letters beside it show: after an Indian script's joining sign, or a non-joiner between
+ *  two Arabic letters that would join. */
+function joinerShows(chars: readonly string[], i: number): boolean {
+  const next = chars[i + 1];
+  let j = i - 1;
+  if (next === undefined || j < 0 || !/\p{L}/u.test(next)) return false;
+  if (JOINS_LETTERS.test(chars[j]!)) return next.codePointAt(0)! >> 7 === chars[j]!.codePointAt(0)! >> 7;
+  while (j >= 0 && /\p{M}/u.test(chars[j]!)) j--;
+  const before = chars[j] ?? "";
+  return chars[i] === "\u200C" && ARABIC.test(before) && !ENDS_JOIN.test(before) && ARABIC.test(next) && next !== "\u0621" && next !== "\u0674";
+}
+
 /** The characters of a text that can't be shown safely as they are: one that shows nothing or turns the text round (unless it is a real part of an
- *  emoji, of a name's character or of a joined word), a half of a pair, one with no meaning, a blank that isn't a space, the card's own brackets, and in a
- *  word with Latin letters one that passes for them. */
+ *  emoji, of a Han character or of a joined word), a half of a pair, one with no meaning, a blank that isn't a space, the card's own brackets, and in a
+ *  word with Latin letters one of a script that has look-alikes of them. */
 function unsafeIn(chars: readonly string[]): boolean[] {
+  const inEmoji = new Set<number>();
+  for (const m of chars.join("").matchAll(EMOJI)) for (let at = m.index; at < m.index + m[0].length; at++) inEmoji.add(at);
+  let offset = 0;
   const out = chars.map((c, i) => {
+    const at = c.codePointAt(0)!, start = offset;
+    offset += c.length;
     if (c === "\n" || c === "\t" || c === " " || c === "\u3000") return false;
     if (c === "⟦" || c === "⟧" || /[\p{Cs}\p{Co}\p{Cn}\p{Zs}]/u.test(c)) return true;
-    if (!hides(c)) return false;
-    const before = chars[i - 1] ?? "", at = c.codePointAt(0)!;
-    if (at === 0xfe0e || at === 0xfe0f) return !/[\p{Extended_Pictographic}0-9#*]/u.test(before);
-    if ((at >= 0xfe00 && at <= 0xfe0d) || (at >= 0xe0100 && at <= 0xe01ef)) return !/\p{Script=Han}/u.test(before);
-    return !((at === 0x200c || at === 0x200d) && joinerInName(chars, i));
+    if ((!hides(c) && !UNSHOWN_CHAR.test(c)) || (inEmoji.has(start) && at < 0xe0000)) return false;
+    if ((at >= 0xfe00 && at <= 0xfe02) || (at >= 0xe0100 && at <= 0xe01ef)) return !/\p{Script=Han}/u.test(chars[i - 1] ?? "");
+    return !((at === 0x200c || at === 0x200d) && joinerShows(chars, i));
   });
   for (let from = 0; from < chars.length; from++) {
     let to = from;
@@ -103,8 +128,8 @@ function unsafeIn(chars: readonly string[]): boolean[] {
   return out;
 }
 
-/** A text as its card shows it: the characters it is, those that can't be shown safely as `\u{…}`, and one display for one text but for its line ends,
- *  which are told apart. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. */
+/** A text as its card shows it: the characters it is, those that can't be shown safely as `\u{…}`, with how many such codes it holds, and how many line
+ *  ends are CRLF. A backslash is doubled only where it would read as such a code; long runs of blanks and of blank lines are marked. */
 function readable(text: string): { shown: string; codes: number; crlf: number } {
   const chars = [...text], unsafe = unsafeIn(chars);
   let out = "", codes = 0, crlf = 0;
@@ -121,13 +146,19 @@ function readable(text: string): { shown: string; codes: number; crlf: number } 
     else out += c;
   }
   out = out.replace(new RegExp(`[ \\t\\u3000]{${WHITESPACE_RUN},}`, "g"), (run, at: number, all: string) =>
-    (at === 0 || all[at - 1] === "\n") && run.length + 3 * (run.split("\t").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
-  out = out.replace(new RegExp(`\\n(?:[ \\t]*\\n){${BLANK_LINES},}`, "g"), (run) => `\n⟦${run.split("\n").length - 2} blank lines⟧\n`);
+    (at === 0 || all[at - 1] === "\n") && run.length + 3 * (run.split("\t").length - 1) + (run.split("\u3000").length - 1) <= INDENT_MAX ? run : ` ⟦${run.length} spaces⟧ `);
+  // (A line of braille blanks looks as blank as one of spaces: in a run of such lines the marker says so, and its codes are gone from the count.)
+  out = out.replace(new RegExp(`\\n(?:(?:[ \\t\\u3000]|\\\\u\\{2800\\})*\\n){${BLANK_LINES},}`, "g"), (run) => {
+    codes -= run.split("\\u{2800}").length - 1;
+    return `\n⟦${run.split("\n").length - 2} blank lines⟧\n`;
+  });
   return { shown: out, codes, crlf };
 }
 
-/** What a write puts there, to be read before it is allowed: the whole text, or for one longer than a card holds its beginning and its end and how much
- *  lies between. What the yes binds is the whole text either way (`bindingOf`). */
+const count = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+
+/** What a write puts there, to be read before it is allowed: the whole text, or for one longer than a card holds first how much of it isn't shown, then
+ *  its beginning and its end. What the yes binds is the whole text either way (`bindingOf`). */
 function writtenText(text: string, what: string): { command: SealedValue; detail?: SealedValue } {
   const rows: { label: string; value: string }[] = [];
   let parts = [readable(text.length <= CALL_CARD_CODE_MAX ? text : "")], code = parts[0]!.shown;
@@ -136,15 +167,15 @@ function writtenText(text: string, what: string): { command: SealedValue; detail
       const head = cutText(text, Math.floor(half)).replace(/\r$/, ""), tail = text.slice(-Math.floor(half)).replace(/^[\uDC00-\uDFFF]/, "");
       const between = text.length - head.length - tail.length;
       parts = [readable(head), readable(tail)];
-      code = `${parts[0]!.shown}\n⟦${between} characters not shown⟧\n${parts[1]!.shown}`;
+      code = `⟦${count(between)} of ${count(text.length)} characters ${between === 1 ? "isn't" : "aren't"} shown⟧\n${parts[0]!.shown}\n⟦${count(between)} characters not shown⟧\n${parts[1]!.shown}`;
       if (code.length > TEXT_SHOWN_MAX) continue;
-      rows.push({ label: what, value: `${text.length} characters. The first ${head.length} and the last ${tail.length} are shown; ${between} between them ${between === 1 ? "is" : "are"} not` });
+      rows.push({ label: what, value: `${count(text.length)} characters. The first ${count(head.length)} and the last ${count(tail.length)} are shown; ${count(between)} between them ${between === 1 ? "is" : "are"} not` });
       break;
     }
   }
   const codes = parts.reduce((n, p) => n + p.codes, 0), crlf = parts.reduce((n, p) => n + p.crlf, 0);
-  if (codes > 0) rows.push({ label: "Written as codes", value: `${codes} ${codes === 1 ? "character" : "characters"} that can't be seen or can pass for another, each as \\u{…}` });
-  if (crlf > 0) rows.push({ label: "Line ends", value: `${crlf} ${crlf === 1 ? "line ends" : "lines end"} the Windows way (CRLF)` });
+  if (codes > 0) rows.push({ label: "Written as codes", value: `${count(codes)} of the characters shown here ${codes === 1 ? "is" : "are"} written as \\u{…}. That is done for what doesn't show, unusual blanks, ⟦ and ⟧, and in a word with Latin letters for Cyrillic, Armenian and Cherokee letters and the Greek ones that look Latin` });
+  if (crlf > 0) rows.push({ label: "Line ends", value: `${count(crlf)} ${crlf === 1 ? "line ends" : "lines end"} the Windows way (CRLF)` });
   return { command: { type: "code", code }, ...(rows.length === 0 ? {} : { detail: { type: "rows", rows } }) };
 }
 
@@ -206,7 +237,7 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
     case "tree.symlink":
       return { kind: "tool", fields: {
         title: text("Make a link from another environment"), what: text("Make this link?"), computer: on,
-        paths: pathsField([str(p.path)]), ...writtenText(str(p.target) ?? "", "Points to"),
+        paths: pathsField([str(p.path)]), ...codeOr(str(p.target) ?? "", "Points to"),
       } };
     case TREE_TRANSFER: {
       const move = p.operation === "move";

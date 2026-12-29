@@ -3,7 +3,7 @@
 // answer counts once, across a restart too, and only while it is fresh.
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callBindingInput, cardContentInput, type SignedCardAnswer } from "@waifucave/moss-protocol";
@@ -14,6 +14,7 @@ import { FileAnswerLedger, usedAnswersPath } from "../../src/computers/store";
 import { verifySignedAnswer } from "../../src/contracts/approval-broker";
 import { MemoryAnswerLedger } from "../../src/contracts/fakes/approval-broker";
 import { answerFresh, judgePeer, SIGNED_ANSWER_MAX_AGE_MS, type AnswerAsker } from "../../src/tree/judge";
+import { RemoteHolder } from "../../src/tree/remote";
 import { makePhone, sign, type Phone } from "../tree/answer-support";
 import { Cluster } from "../tree/cluster-support";
 
@@ -33,7 +34,7 @@ describe("the call cards", () => {
     expect(card.fields.command).toEqual({ type: "code", code: "rm -rf ~\\u{202E}" });
     expect(card.binds).toEqual({ computer: "Studio", method: "tree.write", params: sha256(callBindingInput("tree.write", { path: "home/Studio/a‮b.md", data: utf8("rm -rf ~‮") })) });
     const long = render({ computer: "Studio", method: "tree.write", params: { path: "home/Studio/big.txt", data: utf8("x".repeat(CALL_CARD_CODE_MAX + 1)) } })!;
-    expect(long.fields.detail).toEqual({ type: "rows", rows: [{ label: "Content", value: `${CALL_CARD_CODE_MAX + 1} characters. The first 24000 and the last 24000 are shown; 1 between them is not` }] });
+    expect(long.fields.detail).toEqual({ type: "rows", rows: [{ label: "Content", value: "48,001 characters. The first 24,000 and the last 24,000 are shown; 1 between them is not" }] });
   });
 
   test("a write whose text came as base64 (a phone's save) shows it as any other write does; one that is no text says how large it is", () => {
@@ -51,7 +52,7 @@ describe("the call cards", () => {
   const shownOf = (text: string) => { const c = written(text).fields; return { code: (c.command as { code: string }).code, detail: (c.detail as { rows: { label: string; value: string }[] } | undefined)?.rows }; };
 
   test("a file's text is read on its card as it is: Japanese, accents, emoji, Hebrew, Russian; a note of 6,000 and one of 40,000 Japanese characters whole", () => {
-    for (const text of ["日本語のメモです。\n「確認」　お願いします。\n", "Crème brûlée – “ok” …", "👩‍👩‍👧 ❤️ 1️⃣ 葛󠄀城", "שלום עולם", "Привет, мир. Готово!", "C:\\Users\\Anna", "μm, Δx"]) expect(shownOf(text)).toEqual({ code: text, detail: undefined });
+    for (const text of ["日本語のメモです。\n「確認」　お願いします。\n", "Crème brûlée – “ok” …", "👩‍👩‍👧 ❤️ 1️⃣ 葛󠄀城", "שלום עולם", "Привет, мир. Готово!", "C:\\Users\\Anna", "μm, Δx", "می\u200Cخواهم", "क्\u200Dष"]) expect(shownOf(text)).toEqual({ code: text, detail: undefined });
     for (const count of [6_000, 40_000]) {
       const note = "今日の予定を確認する。".repeat(Math.ceil(count / 11)).slice(0, count);
       expect(shownOf(note)).toEqual({ code: note, detail: undefined });
@@ -59,7 +60,7 @@ describe("the call cards", () => {
   });
 
   test("what can't be seen, turns the text round or passes for another letter is written as its code, and the card says so", () => {
-    const said = (n: number) => [{ label: "Written as codes", value: `${n} ${n === 1 ? "character" : "characters"} that can't be seen or can pass for another, each as \\u{…}` }];
+    const said = (n: number) => [{ label: "Written as codes", value: `${n} of the characters shown here ${n === 1 ? "is" : "are"} written as \\u{…}. That is done for what doesn't show, unusual blanks, ⟦ and ⟧, and in a word with Latin letters for Cyrillic, Armenian and Cherokee letters and the Greek ones that look Latin` }];
     expect(shownOf("rm -rf ~\u202E txt")).toEqual({ code: "rm -rf ~\\u{202E} txt", detail: said(1) });
     expect(shownOf("a\u0007b\u200Bc\rd\uD800")).toEqual({ code: "a\\u{0007}b\\u{200B}c\\u{000D}d\\u{D800}", detail: said(4) });
     // A Cyrillic letter in a word of Latin ones.
@@ -69,6 +70,10 @@ describe("the call cards", () => {
     expect(shownOf("\\\u202E").code).toBe("\\\\\\u{202E}");
     expect(shownOf("⟦40 spaces⟧").code).toBe("\\u{27E6}40 spaces\\u{27E7}");
     expect(shownOf(`a${" ".repeat(40)}b\n\n\n\n\nc`).code).toBe("a ⟦40 spaces⟧ b\n⟦4 blank lines⟧\nc");
+    // Joiners and marks that change nothing where they stand, and the braille blank: each a code, each counted.
+    for (const [text, code, n] of [["日\u200D本", "日\\u{200D}本", 1], ["د\u200Cر", "د\\u{200C}ر", 1], ["5\uFE0F", "5\\u{FE0F}", 1], ["a\u2800b\u2800", "a\\u{2800}b\\u{2800}", 2], ["😀\u200D😀", "😀\\u{200D}😀", 1]] as const) expect(shownOf(text)).toEqual({ code, detail: said(n) });
+    // Lines of Japanese spaces or of braille blanks are blank lines, as those of spaces are.
+    for (const blank of [" ", "\u3000", "\u2800", "\u3000 \u2800"]) expect(shownOf(`a\n${`${blank}\n`.repeat(50)}b`)).toEqual({ code: "a\n⟦50 blank lines⟧\nb", detail: undefined });
     // Lines that end the Windows way read as lines, and the card says which they are.
     expect(shownOf("one\r\ntwo\r\n")).toEqual({ code: "one\ntwo\n", detail: [{ label: "Line ends", value: "2 lines end the Windows way (CRLF)" }] });
   });
@@ -77,10 +82,11 @@ describe("the call cards", () => {
     const text = (middle: string) => `First line\n${"a".repeat(200_000)}${middle}${"b".repeat(200_000)}\nLast line`;
     const card = written(text("one")), other = written(text("two"));
     const { code, detail } = shownOf(text("one"));
-    expect(code.startsWith("First line\naaa")).toBe(true);
+    // The first thing read is that it isn't all there.
+    expect(code.startsWith("⟦352,024 of 400,024 characters aren't shown⟧\nFirst line\naaa")).toBe(true);
     expect(code.endsWith("bbb\nLast line")).toBe(true);
-    expect(code).toContain("a\n⟦352024 characters not shown⟧\nb");
-    expect(detail).toEqual([{ label: "Content", value: "400024 characters. The first 24000 and the last 24000 are shown; 352024 between them are not" }]);
+    expect(code).toContain("a\n⟦352,024 characters not shown⟧\nb");
+    expect(detail).toEqual([{ label: "Content", value: "400,024 characters. The first 24,000 and the last 24,000 are shown; 352,024 between them are not" }]);
     // The two cards read the same; what each yes is for doesn't.
     expect(card.fields).toEqual(other.fields);
     expect(card.binds!.params).not.toBe(other.binds!.params);
@@ -95,6 +101,12 @@ describe("the call cards", () => {
       expect(shown.isWellFormed()).toBe(true);
       expect(shown.length).toBeLessThanOrEqual(64_000);
     }
+  });
+
+  test("where a link points is a path: every character that isn't ASCII is a code, so it reads as no other path", () => {
+    const points = (target: string) => (render({ computer: "Studio", method: "tree.symlink", params: { path: "home/Studio/link", target } })!.fields);
+    expect(points("docs/notes.md")).toMatchObject({ paths: { type: "list", items: ["home/Studio/link"] }, command: { type: "code", code: "docs/notes.md" } });
+    for (const [target, code] of [["home/א/1", "home/\\u{05D0}/1"], ["docs\u2215notes", "docs\\u{2215}notes"], ["docs\u2044notes", "docs\\u{2044}notes"], ["\u2025/x", "\\u{2025}/x"], ["home/Studio/сору", "home/Studio/\\u{0441}\\u{043E}\\u{0440}\\u{0443}"], ["日本", "\\u{65E5}\\u{672C}"]] as const) expect(points(target).command).toEqual({ type: "code", code });
   });
 
   test("a long path goes whole into code; a long name shows its beginning and its end; a command shows what hides", () => {
@@ -242,5 +254,14 @@ describe("through two environments on the real tables", () => {
     // The same signed answer again, as a replay: the ledger on disk refuses it, also as a new ledger on the same file.
     const replay = answered[0]!;
     expect(new FileAnswerLedger(usedAnswersPath(join(ledgerHome, "Laptop1")), { now: () => Date.now() }).claim(replay.card.id)).toBe(false);
+  }, 30_000);
+
+  test.if(process.platform !== "win32")("a link asked for on another environment shows the link's own card, where it points in codes, and the yes makes that link", async () => {
+    const phone = await makePhone();
+    const { studio, laptop } = await two(phone, temp("lane-j-link-"));
+    const there = new RemoteHolder({ transport: cluster!.net.endpoint(studio.device), device: laptop.device, computer: () => "Laptop1", ask: phone.ask });
+    await there.symlink("home/Laptop1/link", "docs\u2215notes", { as: BOT, level: "ask" });
+    expect(phone.shown.map((s) => [s.method, s.card?.fields.command])).toEqual([["tree.symlink", { type: "code", code: "docs\\u{2215}notes" }]]);
+    expect(readlinkSync(join(laptop.home, "link"))).toBe("docs\u2215notes");
   }, 30_000);
 });
