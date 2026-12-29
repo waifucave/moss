@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { bringWindowForward, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -296,4 +296,20 @@ test("a card's notification: said again it takes the older one's place; it goes 
   expect(closed.sort()).toEqual(["1", "1 again", "7"]);
   notices.settle((card) => card !== "card_7");
   expect(closed).toHaveLength(3);
+});
+
+describe("the person's own card in the window it is docked in", () => {
+  test("it stands in the middle, as over Settings; a second one a little lower; in a window lower than the card its top stays in view", () => {
+    expect(ownCardPlace({ x: 100, y: 50, width: 1240, height: 820 }, { width: 440, height: 420 })).toEqual({ x: 500, y: 250 });
+    expect(ownCardPlace({ x: 100, y: 50, width: 1240, height: 820 }, { width: 440, height: 420 }, 1)).toEqual({ x: 500, y: 274 });
+    expect(ownCardPlace({ x: 0, y: 0, width: 400, height: 300 }, { width: 440, height: 420 })).toEqual({ x: 0, y: 12 });
+  });
+
+  test("the window is dimmed under it, but not while a session's card stands in a window too: its buttons stay in view", () => {
+    expect(dimsUnderOwnCard(true, [])).toBe(true);
+    expect(dimsUnderOwnCard(true, ["island", undefined])).toBe(true);
+    expect(dimsUnderOwnCard(true, ["conversation"])).toBe(false);
+    expect(dimsUnderOwnCard(true, ["window"])).toBe(false);
+    expect(dimsUnderOwnCard(false, [])).toBe(false);
+  });
 });

@@ -343,6 +343,7 @@ function onMessage(m: LayerMessage): void {
     if (page !== null) void showPage(page);
   }
   if (m.type === "core-notices") { void personColour(); void notices?.refresh(); }
+  if (m.type === "core-dim") document.getElementById("moss-dim")!.hidden = !m.on;
   if (m.type === "core-notices-placement") {
     placementReceived = true;
     placeBell(m.floating);

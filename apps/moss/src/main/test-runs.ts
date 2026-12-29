@@ -956,10 +956,10 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-chat-start", go: { bot: "fern", panel: false } },
   { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
-  // A plugin added in a terminal (MOSS_RENDER_SCENES=own-card-): its card over Settings, which stays, over a bot's panel, and in the strip with the bell's list open.
+  // A plugin added in a terminal (MOSS_RENDER_SCENES=own-card-): its card over Settings, which stays, over a bot's panel, and over the window with neither open.
   { name: "own-card-settings", cards: "added-plugin", cardsLater: true, go: { page: "settings", section: "plugins" }, run: OWN_CARD("[data-settings-layer]") },
   { name: "own-card-panel", cards: "added-plugin", cardsLater: true, go: { page: "settings", bot: "juniper" }, run: OWN_CARD("[data-bot-panel-layer]") },
-  { name: "own-card-chat", cards: "added-plugin", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; await until(".strip iframe[data-card-frame]"); (await until('.bell > button')).click(); await until(".notification__title"); await new Promise((r) => setTimeout(r, 1200)); })()` },
+  { name: "own-card-chat", cards: "added-plugin", go: { bot: "maple", panel: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-dialog-cards=window] iframe[data-card-frame]"); i++) await new Promise((r) => setTimeout(r, 100)); if (!document.querySelector("[data-dialog-cards=window] iframe[data-card-frame]")) throw new Error("the card is not over the window"); await new Promise((r) => setTimeout(r, 1200)); })()` },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector('[data-item="links.relay"]'); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
   // Settings as MOSS Code's dialog, one scene per tab, and a bot's own panel and menu (MOSS_RENDER_SCENES=settings-tab-).

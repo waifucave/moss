@@ -222,6 +222,8 @@ export type LayerMessage =
   | { type: "core-notices" }
   /** Root only. Even a corner overlay can invalidate visibility of a sealed frame. */
   | { type: "core-notices-placement"; floating: boolean }
+  /** The core root only: the person's own card stands over this window, which is dimmed under it. */
+  | { type: "core-dim"; on: boolean }
   /** The core root only: a key's origin or a sign-in changed (key sync): the setup guide's rows read again. */
   | { type: "core-keys" }
   /** The core root only: a card waits in this window (or the old home's copy does): the core's page steps aside, kept as

@@ -1035,14 +1035,11 @@ describe("MOSS's window", () => {
     }
   });
 
-  test("a plugin added in a terminal is in the strip and behind the bell; with Settings open it is asked there, and Settings stays", async () => {
+  test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {
     const card = { id: "card_plug", kind: "plugin-ok", mine: true as const, place: "strip" as const, title: "Add this plugin?" };
     const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
-    const bell = () => r.container.querySelector<HTMLButtonElement>(".bell > button")!;
-    expect(r.container.querySelector(".strip [data-card=card_plug]")).not.toBeNull();
-    expect(bell().querySelector("[data-new]")).not.toBeNull();
-    await act(async () => { bell().click(); });
-    expect(r.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
+    expect(r.container.querySelectorAll("[data-dialog-cards=window] [data-card=card_plug]").length).toBe(1);
+    expect([r.container.querySelectorAll("[data-card=card_plug]").length, r.container.querySelector(".conversation .strip")]).toEqual([1, null]);
     // Settings and a bot's panel stay as they are and ask it themselves, once; another bot's card in the strip is not theirs.
     viewTo = [];
     r.unmount();
@@ -1055,12 +1052,16 @@ describe("MOSS's window", () => {
     await at([]);
     expect([layer.hidden, layer.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
     s.unmount();
-    // One that waited already never stands in the way of Settings: it stays in the strip under it.
+    // One that waited already never stands in the way of Settings: it waits behind the bell, and is over the window again when they close them.
     viewTo = [];
     const w = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
     await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
     expect([w.container.querySelector<HTMLElement>("[data-settings-layer]")!.hidden, w.container.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
-    expect(w.container.querySelector(".strip [data-card=card_plug]")).not.toBeNull();
+    expect(w.container.querySelector("[data-card=card_plug]")).toBeNull();
+    const bell = w.container.querySelector<HTMLButtonElement>(".bell > button")!;
+    expect(bell.querySelector("[data-new]")).not.toBeNull();
+    await act(async () => { bell.click(); });
+    expect(w.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
     w.unmount();
   });
 

@@ -140,7 +140,7 @@ import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
-import { bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
+import { bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -776,7 +776,7 @@ async function ready(): Promise<void> {
     },
     rootCall: (id, name, params) => {
       // A root that loads begins with a window nothing dims; its shell says so again where something does.
-      if (name === "page.current") dimmedWindows.delete(id);
+      if (name === "page.current") { dimmedWindows.delete(id); if (cardDims.delete(id)) queueMicrotask(dimUnderCards); }
       return pageCall(name, params, pageDeps);
     },
     surface: (id, request) => steerSurface(id, request),
@@ -1979,6 +1979,7 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
+  dimUnderCards();
   if (isOwnChange(cardId)) {
     if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
     tellBell();
@@ -2053,6 +2054,19 @@ function disarmFallback(cardId: string): void {
 // lane HS: start. R12's host half (host-stacking.ts).
 /** The surfaces standing down for a pending card, by ref (said once each way). */
 const stoodDown = new Set<string>();
+/** The windows that are dimmed under the person's own card. */
+const cardDims = new Set<number>();
+function dimUnderCards(): void {
+  if (program !== "code") return;
+  // The person's own that Settings draws inside the window counts as another's: it must not be covered either.
+  const others = sealed.pendingIds().filter((id) => !(isOwnChange(id) && cardPlaces.get(id) === "window")).map((id) => cardPlaces.get(id));
+  for (const w of appWindows()) {
+    const on = dimsUnderOwnCard([...fallbacks.values()].some((f) => f.over === w.id && f.win !== undefined && !f.win.isDestroyed()), others);
+    if (on === cardDims.has(w.id)) continue;
+    if (on) cardDims.add(w.id); else cardDims.delete(w.id);
+    runtime.rootMessage(w.id, { type: "core-dim", on });
+  }
+}
 /** Every surface follows the stacking rule again (a card came, was answered, or its own card showed or went). */
 let noticesFloating: boolean | undefined;
 function restack(): void {
@@ -2063,6 +2077,7 @@ function restack(): void {
       for (const w of appWindows()) placeBell(w.id);
       tellNotices();
     }
+    dimUnderCards();
   }
   for (const s of surfaces.values()) applyVisibility(s);
   tellGuideAside();
@@ -2147,7 +2162,7 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   // (no strip) stands at the screen's top corner away from the cursor, as before.
   // A headless or test run's card is never docked (nothing there is on a screen, and the press runs offscreen).
   // The window in front among the app's own (the main window or a session window): the strip is that window's.
-  const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
+  const front = strip ? frontAppWindow() : undefined, dock = headless || offscreenPress ? undefined : front;
   // The card is drawn at MOSS Code's text size, in a window as much larger or smaller.
   const points = (page: number): number => Math.round(page * textFactor());
   const win = new BrowserWindow({
@@ -2163,8 +2178,9 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   followTextSize(win);
   watchWindow(win);
   win.on("closed", () => {
-    const own = fallbacks.get(cardId);
-    if (own?.win === win) fallbacks.delete(cardId);
+    const held = fallbacks.get(cardId);
+    if (held?.win === win) fallbacks.delete(cardId);
+    dimUnderCards();
     followFront();
   });
   // The card window counts as MOSS's own: clicking from the main window onto it, or back, is not leaving MOSS.
@@ -2174,7 +2190,15 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   // where the page grows from as it fits), before showing it, never after, so it never appears first in its default place.
   try {
     const bounds = win.getBounds();
-    if (dock !== undefined) {
+    if (dock !== undefined && own) {
+      // The person's own: in the middle of the window, and it stays there when the window or the card changes its size.
+      const before = [...fallbacks.values()].filter((f) => f.over === dock.id && f.win !== undefined && !f.win.isDestroyed() && f.win !== win).length;
+      const middle = () => { if (!win.isDestroyed() && !dock.isDestroyed()) win.setBounds({ ...win.getBounds(), ...ownCardPlace(dock.getContentBounds(), win.getBounds(), before) }); };
+      middle();
+      win.on("resize", middle);
+      for (const ev of ["resize", "move"] as const) dock.on(ev as "resize", middle);
+      win.once("closed", () => { if (!dock.isDestroyed()) for (const ev of ["resize", "move"] as const) dock.removeListener(ev as "resize", middle); });
+    } else if (dock !== undefined) {
       // The strip: at the top of the window's content, centred, each further strip card below the one before.
       const content = dock.getContentBounds();
       const below = [...fallbacks.values()].filter((f) => f.strip === true && f.win !== undefined && !f.win.isDestroyed() && f.win !== win).length;
@@ -2190,6 +2214,7 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
   } catch { /* best effort */ }
   // Bind the fallback's channel to its window's main frame once the page loads (B3): a plugin can't guess the
   // window's frame ids, and a frame from another window can't answer with this token.
+  const overWindow = () => { const e = fallbacks.get(cardId); if (own && front !== undefined && e?.win === win) { e.over = front.id; dimUnderCards(); } };
   win.loadURL(url).then(async () => {
     const ours = () => fallbacks.get(cardId)?.win === win;
     const putAway = () => log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} was put away before it was shown`);
@@ -2201,6 +2226,7 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
     const shown = await readThenShow(win, { ours, fit: (height) => fitFallback(cardId, win, height), show: () => {
       if (offscreenPress) {
         log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
+        overWindow();
         return;
       }
       if (!headless && strip && !mainWindowFront(mainState())) {
@@ -2213,6 +2239,7 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
         showInvisible(win);
         log(`window: shown invisible while headless (the sealed smoke's fallback card ${cardId}: opacity 0, ignores the mouse)`);
       } else win.showInactive();
+      overWindow();
       restack();
     } });
     if (!shown) putAway();
@@ -3598,6 +3625,7 @@ async function openRenderWindow(size: { width: number; height: number }, deps: C
     shellStates.delete(id);
     shellTabCounts.delete(id);
     dimmedWindows.delete(id);
+    cardDims.delete(id);
     renderWindows.delete(win);
   });
   try {
@@ -3812,6 +3840,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     shellStates.delete(id);
     shellTabCounts.delete(id);
     dimmedWindows.delete(id);
+    cardDims.delete(id);
     if (lastFocusedWindow === name) lastFocusedWindow = undefined;
     // At quit every window closes: the list stays as it was, and these windows open again at the next start.
     if (sessionWindows.windowOf(session) === win) {

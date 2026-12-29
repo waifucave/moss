@@ -32,6 +32,20 @@ export function ownChangeMayDock(program: "code" | "host", card: { kind: string;
   return program === "code" && !isPairingCard(card) && (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }
 
+/** Where the person's own card stands in the window it is docked in: in the middle, as over Settings; one more at the same time a little lower. In a window
+ *  lower than the card its top stays in view (the page keeps its buttons in view). */
+export function ownCardPlace(window: { x: number; y: number; width: number; height: number }, card: { width: number; height: number }, before = 0): { x: number; y: number } {
+  return {
+    x: Math.round(window.x + Math.max(0, (window.width - card.width) / 2)),
+    y: Math.round(window.y + Math.max(12, (window.height - card.height) / 2) + before * 24),
+  };
+}
+
+/** Whether the window is dimmed under the person's own card. Not while a session's card stands in one of the windows too: its buttons would count as covered. */
+export function dimsUnderOwnCard(shown: boolean, others: readonly (string | undefined)[]): boolean {
+  return shown && !others.some((place) => place === "conversation" || place === "window");
+}
+
 /** Whether the notifier's `needsYou` switch is on. Off means no notification; with no answer
  *  from the engine the notification shows, so a card is never left unseen because a read failed. */
 export async function needsYouSwitch(
