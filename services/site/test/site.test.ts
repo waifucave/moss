@@ -626,6 +626,27 @@ describe("removing MOSS, as the page says", () => {
     expect(archiving).toContain("after you type DELETE");
   });
 
+  test("what the pages say of bots, routines and agents is what the engine and the plugins do", () => {
+    const doc = (name: string) => readFileSync(join(SITE_DIR, "content", "docs", `${name}.md`), "utf8");
+    const repo = (...parts: string[]) => readFileSync(join(REPO_ROOT, ...parts), "utf8");
+    // Among bots only MOSS changes settings: no page offers that choice for another bot.
+    expect(repo("packages", "core", "src", "settings-list", "bot-tools.ts")).toContain("No other bot can be given that access.");
+    expect(doc("first-bot")).not.toContain("choose whether it can");
+    expect(doc("first-bot")).toContain("no other bot can be given that");
+    // A routine's level is never above the environment's: a higher one in its file is ignored, as the routines page says.
+    expect(repo("packages", "core", "src", "routines", "engine.ts")).toContain("return want === undefined || levelAbove(want, computer) ? computer : want;");
+    expect(doc("first-bot")).not.toContain("A higher level needs your approval");
+    expect(doc("first-bot")).toContain("a higher one is ignored");
+    // The manifest printed as OpenCode's is the one that ships, and each agent's program is started as its plugin starts it.
+    const shipped = (agent: string) => JSON.parse(repo("plugins", "moss", "plugins", `agent-${agent}`, "moss.json")) as { description: string; contributes: { agentBackends: { command: string; args: string[] }[] } };
+    expect(doc("moss-code")).toContain(`"description": ${JSON.stringify(shipped("opencode").description)},`);
+    const agy = shipped("antigravity").contributes.agentBackends[0]!;
+    expect(doc("moss-code")).toContain(`| Antigravity CLI | \`${[agy.command, ...agy.args].join(" ")}\` |`);
+    // The button that adds a folder, by the name MOSS Code gives it.
+    const label = (JSON.parse(repo("plugins", "moss", "plugins", "plugin-index", "locales", "en.json")) as { strings: Record<string, string> }).strings["moss.plugin-index.addFrom.folder"];
+    expect(doc("wrapping")).toContain(`**Add**, **${label}**, as`);
+  });
+
   test("a bot's settings by tab, as the first-bot page says them", () => {
     const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
     const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");

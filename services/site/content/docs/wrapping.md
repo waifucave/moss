@@ -13,7 +13,7 @@ In MOSS, everything that adds to your bots and agents comes as a plugin. You don
 | :- | :- |
 | **An MCP server's configuration**: an `.mcp.json`, or its `mcpServers` | Paste it in MOSS Code's Plugins page, under **Add**, **An MCP server**. Each server becomes a plugin of its own. |
 | **An MCP server's address** | The same place: paste its address. |
-| **A skill folder**, a folder with a `SKILL.md` | MOSS Code's Plugins page, **Add**, **From a folder on this environment**, as *A skill folder*. |
+| **A skill folder**, a folder with a `SKILL.md` | MOSS Code's Plugins page, **Add**, **From a folder**, as *A skill folder*. |
 | **An agent file** | The same, as *An agent file*. |
 | **A Claude Code plugin**, a folder with `.claude-plugin/plugin.json` | The same, as *A Claude Code plugin*. |
 
