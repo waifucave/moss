@@ -748,6 +748,8 @@ describe("review S2-S4: what the prompt and the servers can't be made to do", ()
     const { embeddedSessionOptions, fillProvider, PROVIDER_FILL_KEYS } = await import("../../../src/runtime-sdk/turn-loop/embedded-session");
     const seam = embeddedSessionOptions({ home: "/tmp/moss-a3-none", spawn: (() => { throw new Error("unused"); }) as never }, { model: "anthropic/claude-x", cwd: "/tmp" });
     expect(seam.settingSources).toEqual([]);
+    expect(seam.permissionMode).toBe("default");
+    expect(seam.allowDangerouslySkipPermissions).not.toBe(true);
     expect("hostMessaging" in seam || "allowedTools" in seam || "permissions" in seam).toBe(false);
     // Its hooks say nothing of a call, or refuse one to a tool the session doesn't have: never an allow.
     expect(Object.keys(seam.hooks ?? {})).toEqual(["PreToolUse"]);

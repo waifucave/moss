@@ -106,6 +106,9 @@ export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | 
     cwd: s.cwd,
     env,
     spawnClaudeCodeProcess: deps.spawn,
+    // MOSS owns the saved level and judges tools in the host. A query must
+    // never inherit a different permission mode from an SDK settings file.
+    permissionMode: "default",
     settingSources: [],
     // The person's own read rules (the runtime's managed tier): see `EmbeddedSessionDeps.readRules`.
     ...(managed === undefined ? {} : { managedSettings: managed }),
