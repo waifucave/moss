@@ -85,6 +85,7 @@ class MoveTest {
         compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Organize").performClick()
         compose.onNodeWithText("Move").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("move-to-Laptop").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("move-to-Workstation").assertIsNotEnabled()

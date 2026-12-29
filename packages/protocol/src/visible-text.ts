@@ -68,3 +68,13 @@ export function sealedEscape(text: string, name = false): string {
   }
   return out;
 }
+
+/** `text` cut to at most `max` UTF-16 code units, never between the two halves of one character: a cut that would
+ *  leave the first half of a surrogate pair at the end leaves the whole character out. A bare `.slice(0, max)` there
+ *  ends the text in a lone surrogate, which JSON carries as an escape that a strict reader (Swift's, a phone's)
+ *  refuses with the whole message. */
+export function cutText(text: string, max: number): string {
+  const cut = text.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return cut.length < text.length && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}

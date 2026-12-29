@@ -122,7 +122,7 @@ async function currentJwks(env: JwksEnv, kid: string | null, fetcher: typeof fet
  * Verifies an account token against the service's configured keys (see the top of this file). Returns the identity,
  * or null for any token that isn't valid for this service.
  */
-/** A device's account token: an erase token is refused here, so no ordinary call takes one. */
+/** A device's account token: an erase token and a revoke token are refused here, so no ordinary call takes one. */
 export async function verifyAccountTokenFrom(
   token: string,
   env: JwksEnv,
@@ -130,7 +130,7 @@ export async function verifyAccountTokenFrom(
   fetcher: typeof fetch = fetch,
 ): Promise<AccountIdentity | null> {
   const identity = await verifyAnyTokenFrom(token, env, audience, fetcher);
-  return identity && !identity.erase ? identity : null;
+  return identity && !identity.erase && identity.revoke === undefined ? identity : null;
 }
 
 /** The account service's erase token, and nothing else: the one token a service's account wipe takes. */
@@ -141,7 +141,19 @@ export async function verifyEraseTokenFrom(
   fetcher: typeof fetch = fetch,
 ): Promise<AccountIdentity | null> {
   const identity = await verifyAnyTokenFrom(token, env, audience, fetcher);
-  return identity?.erase ? identity : null;
+  return identity?.erase && identity.revoke === undefined ? identity : null;
+}
+
+/** The account service's revoke token for `device`, and nothing else: what a service's `DELETE …/devices/:id` takes beside a device's own token. */
+export async function verifyRevokeTokenFrom(
+  token: string,
+  env: JwksEnv,
+  audience: string,
+  device: string,
+  fetcher: typeof fetch = fetch,
+): Promise<AccountIdentity | null> {
+  const identity = await verifyAnyTokenFrom(token, env, audience, fetcher);
+  return identity && !identity.erase && identity.revoke === device ? identity : null;
 }
 
 async function verifyAnyTokenFrom(

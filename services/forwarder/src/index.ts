@@ -10,7 +10,7 @@
 // Object, which seals and holds it. Nothing here logs a payload, a key or a token.
 
 import { bearerToken } from "../../shared/account-token";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
 import { b64u, fromB64u } from "../../shared/encoding";
 import { errorResponse, json, readBodyCapped, readJsonObject, TooLarge } from "../../shared/http";
 import { encodeRequestRecord, ROUTINE_ID_RE } from "../../../plugins/moss/plugins/forwarder/src/wire/envelope";
@@ -134,7 +134,7 @@ async function api(request: Request, env: Env, url: URL, path: string[]): Promis
   const identity = token
     ? await verifyAccountTokenFrom(token, env, env.HOOKS_AUDIENCE)
     : null;
-  if (!identity) return errorResponse(401, "unauthorized");
+  if (!identity) return (token && request.method === "DELETE" && path.length === 2 && path[0] === "devices" ? await toldOfRevoke(token, env, path[1]!) : null) ?? errorResponse(401, "unauthorized");
   const { success } = await env.API_RATE.limit({ key: identity.account });
   if (!success) return errorResponse(429, "rate_limited", {}, { "retry-after": "60" });
 
@@ -223,6 +223,17 @@ async function eraseAccount(request: Request, env: Env): Promise<Response> {
   if (!identity) return errorResponse(401, "unauthorized");
   const stub: DurableObjectStub<ForwarderDO> = env.FORWARDER.getByName(await accountObject(env.ACCOUNT_ID_KEY, identity.account));
   const result = await stub.eraseAccount(await ownerHash(identity.account));
+  return result.ok ? new Response(null, { status: 204 }) : refusal(result);
+}
+
+/** A device the person removed, told by the account service itself with a revoke token for that device (services/accounts PROTOCOL.md,
+ *  "Revocation"); null for any other token. */
+async function toldOfRevoke(token: string, env: Env, id: string): Promise<Response | null> {
+  if (!DEVICE_ID_RE.test(id)) return null;
+  const identity = await verifyRevokeTokenFrom(token, env, env.HOOKS_AUDIENCE, id);
+  if (!identity) return null;
+  const stub: DurableObjectStub<ForwarderDO> = env.FORWARDER.getByName(await accountObject(env.ACCOUNT_ID_KEY, identity.account));
+  const result = await stub.revokeDevice({ owner: await ownerHash(identity.account), device: identity.device }, id);
   return result.ok ? new Response(null, { status: 204 }) : refusal(result);
 }
 

@@ -32,6 +32,7 @@ import { useEdges } from "./edges";
 import { MAC, messageBox, useWindowKeys } from "./keys";
 import type { Attached, Attachment, MossView, ShowWhat } from "../shared/view";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { keptOpen } from "../../../../plugins/moss/plugins/settings/client/unsaved";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -295,6 +296,8 @@ export function App() {
     onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
     onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = tabs.files.map((f) => f.key), at = tabs.front === undefined ? (by > 0 ? -1 : 0) : all.indexOf(tabs.front.key); tabs.show(all[(at + by + all.length) % all.length]); },
     onClose: library ? () => setSide({ open: true }) : side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => {
+      // Escape doesn't throw away what is typed and not saved (a new routine's words): the panel stays, at that field.
+      if (keptOpen(document.getElementById("bot-sidebar"))) return;
       if (document.activeElement?.closest("#bot-sidebar")) document.querySelector<HTMLElement>('[aria-controls="bot-sidebar"]')?.focus({ preventScroll: true });
       setSide({ open: false });
     } : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
@@ -345,7 +348,7 @@ export function App() {
         {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
-        {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
+        {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} rev={view.settingsRev ?? 0} />
           : bot !== undefined ? <>
             <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onCustomize={() => { fromMenu.current = false; setLook(bot.id); }} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC && front === undefined ? corner : undefined}
             pairing={pairing}

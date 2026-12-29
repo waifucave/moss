@@ -62,6 +62,10 @@ import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
 import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, SERVER_INFO_META, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
 
+/** Whether a server's words say that a tool it listed isn't there any more. A remote server is listed once while the engine runs, for
+ *  weeks, and its maker changes its tools when they like: that answer is the moment to ask it for its list again. */
+const saysToolGone = (words: string): boolean => /unknown tool|no such tool|\btool \S{1,80} (not found|does not exist)\b|\b\S{1,80} tool has been removed\b/i.test(words.slice(0, 2_000));
+
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
 const CLIENT_INFO = { name: "moss", version: "1" };
@@ -2154,6 +2158,7 @@ export class PluginMcp {
       r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(until === undefined ? {} : { signal: until }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS });
     } catch (err) {
       if (end?.signal.reason instanceof EndedOnScreen && signal?.aborted !== true) return { content: [{ type: "text", text: end.signal.reason.message }], isError: true };
+      if (l.entry.type === "http" && saysToolGone(err instanceof Error ? err.message : "")) void this.#listOne(server);
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
@@ -2168,6 +2173,7 @@ export class PluginMcp {
       return later?.hold({ session: session!, plugin: l.plugin, server: l.name, params, result: r }) ?? { content: [{ type: "text", text: "The connector answered later than this call can wait." }], isError: true };
     }
     const answered: McpResult = { ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] };
+    if (l.entry.type === "http" && answered.isError === true && answered.content.some((c) => c.type === "text" && saysToolGone(String(c.text)))) void this.#listOne(server);
     if (session !== undefined && running !== undefined && actsOnScreen(l)) this.#o.appAccess?.answered?.({ as, session, content: answered.content });
     const capped = capResult(running === undefined ? answered : withOwnWindow(withRefusals(answered, running.refusals)));
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
