@@ -21,7 +21,7 @@
 // * Runs are kept per routine in `<home>/transcripts/routines/runs/<id>.ndjson`, newest last; the engine's own state
 //   (last fires, last runs) in `<home>/transcripts/routines/state.json`.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineStart, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
@@ -82,7 +82,8 @@ function replaceFile(path: string, text: string): void {
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
     // (All of it or an error: one `writeSync` may write a part of it on a full disk, which the rename would keep.)
-    writeFileSync(fd, text);
+    const data = Buffer.from(text);
+    for (let at = 0; at < data.length;) at += writeSync(fd, data, at, data.length - at);
   } finally {
     closeSync(fd);
   }

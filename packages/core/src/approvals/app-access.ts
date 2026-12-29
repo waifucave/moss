@@ -20,7 +20,7 @@
 // * **The file** (`<home>/rules/app-access.json`) lies in the fenced set beside the saved rules, so no bot writes itself an
 //   answer. It is this environment's own and never travels. One that can't be read counts as no answers: every app asks.
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER, type AccessKind, type AppAccessAnswer, type Level } from "@waifucave/moss-protocol";
@@ -182,7 +182,10 @@ export function writeOwnerOnly(dir: string, path: string, data: string | Uint8Ar
   if (process.platform !== "win32") chmodSync(dir, 0o700);
   const tmp = join(dir, `.app-access.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
-  try { writeFileSync(fd, data); } finally { closeSync(fd); }
+  try {
+    const bytes = typeof data === "string" ? Buffer.from(data) : data;
+    for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at, bytes.length - at);
+  } finally { closeSync(fd); }
   try { renameOverSync(tmp, path); } catch (err) {
     try { unlinkSync(tmp); } catch { /* best effort */ }
     throw err;

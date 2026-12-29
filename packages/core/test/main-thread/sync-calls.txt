@@ -260,7 +260,7 @@ approvals/app-access.ts | openSync | 2 | kept sync: the answers' file (200 rows 
 approvals/app-access.ts | readFileSync | 1 | kept sync: one icon of at most 48 KB, when a card or the list in Settings shows it
 approvals/app-access.ts | readSync | 1 | kept sync: the answers' file, once at start
 approvals/app-access.ts | unlinkSync | 1 | kept sync: a write that failed, its temporary file
-approvals/app-access.ts | writeFileSync | 1 | kept sync: the answers' file when the person answers, or one icon the first time
+approvals/app-access.ts | writeSync | 1 | kept sync: the answers' file when the person answers, or one icon the first time
 approvals/bot-check.ts | lstatSync | 2 | TO FIX (LS)
 approvals/bot-check.ts | realpathSync | 2 | TO FIX (LS)
 approvals/edit-folders.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -289,7 +289,7 @@ approvals/rule-store.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 approvals/rule-store.ts | openSync | 2 | NOT YET JUDGED (LS)
 approvals/rule-store.ts | readSync | 1 | NOT YET JUDGED (LS)
 approvals/rule-store.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-approvals/rule-store.ts | writeFileSync | 1 | kept sync: the saved rules' temporary file in the MOSS home, when the person saves or removes a rule
+approvals/rule-store.ts | writeSync | 1 | NOT YET JUDGED (LS)
 approvals/sandbox-grants.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 approvals/sandbox-grants.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 approvals/sandbox-grants.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -332,8 +332,7 @@ bots/approved-run.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 bots/approved-run.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 bots/approved-run.ts | openSync | 4 | NOT YET JUDGED (LS)
 bots/approved-run.ts | readSync | 4 | NOT YET JUDGED (LS)
-bots/approved-run.ts | writeFileSync | 1 | kept sync: the copy of an approved command's log into its bot's folder, once as the command ends, as the writeSync it replaces
-bots/approved-run.ts | writeSync | 2 | NOT YET JUDGED (LS)
+bots/approved-run.ts | writeSync | 3 | NOT YET JUDGED (LS)
 bots/default-bot-refresh.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 bots/default-bot.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bots/default-bot.ts | lstatSync | 1 | NOT YET JUDGED (LS)
@@ -530,7 +529,7 @@ computer-use/browser/upload-paths.ts | readSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/upload-paths.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/upload-paths.ts | rmSync | 2 | NOT YET JUDGED (LS)
 computer-use/browser/upload-paths.ts | statSync | 1 | NOT YET JUDGED (LS)
-computer-use/browser/upload-paths.ts | writeFileSync | 1 | kept sync: each piece of a file staged for an upload, as the writeSync it replaces
+computer-use/browser/upload-paths.ts | writeSync | 1 | NOT YET JUDGED (LS)
 computer-use/helper-client.ts | existsSync | 1 | NOT YET JUDGED (LS)
 computer-use/recent-apps.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 computer-use/recent-apps.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1634,7 +1633,7 @@ routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | rmSync | 7 | kept sync: once per press of Delete or once as a one-time routine is over, or as one goes to the main environment, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
-routines/engine.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | closeSync | 2 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | existsSync | 4 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | fstatSync | 1 | NOT YET JUDGED (LS)
@@ -1840,7 +1839,7 @@ sdk-files.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | statSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-sdk-files.ts | writeFileSync | 1 | kept sync: the temporary file of the sdk's small settings files in the MOSS home, when a setting or a grant is saved
+sdk-files.ts | writeSync | 1 | NOT YET JUDGED (LS)
 secrets/moss-secret-store.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 secrets/moss-secret-store.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 secrets/moss-secret-store.ts | readFileSync | 2 | NOT YET JUDGED (LS)
