@@ -123,12 +123,19 @@ export class Suggestions {
     const could = looked.filter((x) => x.in !== "parts" || elsewhere.has(x.id) || here.has(x.id));
     const named = byBrowser(words);
     const fits = fitting(words, could.map((x) => x.said), named.length > 0);
-    const found = could.map((x, i) => ({ ...x, n: fits[i]! })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+    // A named but unavailable service must not produce an unrelated match on a generic word
+    // such as "messages". Keep other services the person explicitly named.
+    const matches = could.map((x, i) => ({ ...x, n: fits[i]! })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+    const held = new Set(byBrowser(wordsOf(matches.map((x) => x.said.name).join(" "), Infinity)));
+    const unavailable = named.some((name) => !held.has(name));
+    const found = matches.filter(x => {
+      if (!unavailable) return true;
+      const title = x.in === "own" ? x.c.name : x.in === "by-hand" ? x.p.name : MAC_PARTS.find(p => p.id === x.id)?.name;
+      return wordsOf(x.id + " " + (title ?? ""), Infinity).some(w => words.includes(w));
+    });
     const apps = found.flatMap((x) => (x.in === "parts" ? [x] : [])), own = found.flatMap((x) => (x.in === "own" ? [x] : [])), byHand = found.flatMap((x) => (x.in === "by-hand" ? [x] : []));
     const away = apps.filter((x) => elsewhere.has(x.id)), parts = apps.filter((x) => !elsewhere.has(x.id)).map((x) => ({ p: here.get(x.id)!, n: x.n }));
-    // A service that one of these apps holds the account of is reached there.
-    const held = new Set(byBrowser(wordsOf(found.map((x) => x.said.name).join(" "), Infinity)));
-    if (named.some((name) => !held.has(name)) || found.length === 0) return { text: "No connector fits. Suggest nothing.", isError: false };
+    if (found.length === 0) return { text: "No connector fits. Suggest nothing.", isError: false };
     const best = (of: readonly { n: number }[]) => of[0]?.n ?? 0;
     const appsFirst = best(apps) > 0 && best(apps) >= Math.max(best(own), best(byHand));
 

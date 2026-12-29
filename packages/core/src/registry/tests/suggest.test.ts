@@ -50,6 +50,16 @@ describe("finding", () => {
     expect(text).not.toMatch(/registry:|index:/);
   });
 
+  test("one missing service leaves the other named service available", async () => {
+    for (const words of ["Slack and Notion", "Notion and Slack", "WhatsApp and Linear"]) {
+      const w = world();
+      const { text } = await w.s.run("s", { words });
+      expect(text).toContain(words.includes("Linear") ? 'id "linear"' : 'id "notion"');
+      expect(text).not.toContain('id "slack"');
+      expect(w.installed).toEqual([]);
+    }
+  });
+
   test("nothing fits, so nothing is proposed", async () => {
     const w = world();
     for (const words of ["moonquartz", "unsplash"]) {
