@@ -1837,6 +1837,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
   };
   return {
     ...(relay ? { relay } : {}),
+    ...(links === null ? {} : { others: () => links.registry.list().flatMap((d) => (d.runsCore && d.revokedAt === undefined && d.computer !== undefined && d.computer !== o.computer ? [d.computer] : [])) }),
     routines,
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
