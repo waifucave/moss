@@ -1,7 +1,8 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
 import { makeV1CliCall } from "./v1-call";
 import { askLine, askYes } from "./ask";
-import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
+import { readSecret } from "./read-secret";
+import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, ENGINE_PREPARE_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
 import { heardHello, LOST, nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
@@ -153,31 +154,6 @@ function makeKeyListener(onChunk: (chunk: Buffer) => void): KeyListener {
       process.stdin.pause();
     },
   };
-}
-
-async function readSecret(promptText: string): Promise<string> {
-  if (process.stdin.isTTY) process.stderr.write(promptText);
-  const stdin = process.stdin;
-  const wasRaw = stdin.isRaw;
-  if (stdin.isTTY) stdin.setRawMode(true);
-  stdin.resume();
-  let buf = "";
-  try {
-    for await (const chunk of stdin) {
-      const s = chunk.toString("utf8");
-      for (const ch of s) {
-        if (ch === "\r" || ch === "\n") { process.stdout.write("\n"); return buf; }
-        if (ch === "\x03") { process.stdout.write("\n"); process.exit(130); } // Ctrl-C
-        if (ch === "\x04") { process.stdout.write("\n"); return buf; } // Ctrl-D: the end of the input, never a character of the key
-        if (ch === "\x7f" || ch === "\b") { if (buf.length) { buf = buf.slice(0, -1); } continue; }
-        buf += ch;
-      }
-    }
-    return buf;
-  } finally {
-    if (stdin.isTTY) stdin.setRawMode(wasRaw ?? false);
-    stdin.pause();
-  }
 }
 
 // Single y/N question on stdin, reusing the same non-raw "read a chunk, check for a leading y"
@@ -1732,8 +1708,6 @@ export async function waitForOsStart(d: { result: "started" | "failed"; answers:
   }
   return "timeout";
 }
-
-const ENGINE_PREPARE_USAGE = "usage: moss-core engine prepare --app <the app's bundle path> [--build <id>] [--start]";
 
 /**
  * `moss-core engine prepare --app <bundle> [--build <id>] [--start]`: what an app did with three or four runs of this binary at every
