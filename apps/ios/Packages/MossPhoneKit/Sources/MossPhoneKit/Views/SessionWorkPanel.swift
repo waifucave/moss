@@ -688,7 +688,7 @@ private struct WorkDetail: View {
                     ForEach(steps.steps) { step in
                         VStack(alignment: .leading) {
                             Text(verbatim: Sealed.visible(step.title))
-                            Text(Sealed.visible(step.state.capitalized)).font(.caption).foregroundStyle(Theme.subtle)
+                            Text(phoneText(Sealed.visible(step.state.capitalized))).font(.caption).foregroundStyle(Theme.subtle)
                         }
                     }
                 }

@@ -44,7 +44,7 @@ struct RepositorySection: View {
                                 if let url = URL(string: pull.url), url.scheme?.lowercased() == "https" {
                                     Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url)
                                 } else { Text(Sealed.visible(pull.title)) }
-                                Text([pull.state.capitalized, pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
+                                Text([phoneText(pull.state.capitalized), pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(Theme.subtle)
                                 if let counts = pull.counts {
                                     Text(phoneText("{0} of {1} checks finished · {2} failed", counts.done, counts.total, counts.failed)).font(.footnote)

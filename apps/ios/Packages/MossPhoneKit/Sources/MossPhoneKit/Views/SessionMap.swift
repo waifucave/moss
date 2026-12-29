@@ -77,7 +77,7 @@ struct SessionMap: View {
         }
         .background(Color(uiColor: .systemBackground))
         .overlay {
-            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(sessions.errorText ?? phoneText("No sessions"), moss: .grid, size: 48) } }
+            if sessions.loaded && blocks.isEmpty { ContentUnavailableView { Label(phoneText(sessions.errorText ?? "No sessions"), moss: .grid, size: 48) } }
         }
         .navigationTitle("Canvas").navigationBarTitleDisplayMode(.inline)
         .toolbar {
