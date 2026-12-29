@@ -95,7 +95,7 @@ import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
-import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
+import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, syncCodeTray, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
@@ -135,7 +135,7 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
-import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
+import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
@@ -1511,10 +1511,7 @@ async function ready(): Promise<void> {
       },
       onNone: () => installs.gone(),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
-    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
-    trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
-    syncFourFingerTap();
-    refreshTray();
+    takeCodeTray();
   }
   // A test-marked build's feed seam (packages/app-release/src/test-feed.ts; compiled out of a real build, the module with it):
   // with both of the try's variables set, the real updater reads the try's own feed on 127.0.0.1 under the try's own key, headless
@@ -2575,7 +2572,13 @@ function hostDeps(): HostRuntimeDeps {
     client: () => pair?.client,
     leave: () => { hostLock?.release(); exitApp(); },
     tabInput: (id, events) => browserHost().input(id, events),
-    front: (front) => { if (front === engineFront) return; engineFront = front; log(`host: a window ${front ? "is" : "is no longer"} in front`); tellSurfaces(); },
+    front: (front) => {
+      if (front === engineFront) return;
+      engineFront = front;
+      log(`host: a window ${front ? "is" : "is no longer"} in front`);
+      for (const s of surfaces.values()) if (s.stepsAside) applyVisibility(s);
+      tellSurfaces();
+    },
     log,
   };
 }
@@ -2674,8 +2677,10 @@ const newSessionKey = new SystemKey({
   press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
 });
 /** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
+let wantedKey: string | undefined;
 function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
-  if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
+  wantedKey = systemKey(settings.newSessionKey, process.platform);
+  if (tray !== undefined && !quiet) newSessionKey.set(wantedKey);
 }
 
 let codePanel: CodePanel | undefined;
@@ -2686,7 +2691,26 @@ function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   });
   codePanel.language = () => runtime.language;
   codePanel.stopWork = stopWork;
+  codePanel.atWork = atWorkRows;
   return item.withPanel(codePanel);
+}
+
+function takeCodeTray(): void {
+  if (quiet || typeof __MOSS_TEST_BUILD__ === "string" || leaving || shuttingDown) return;
+  tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
+  trayState = { safeMode: runtime.safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
+  syncFourFingerTap();
+  refreshTray();
+  newSessionKey.set(wantedKey);
+  const client = pair?.client;
+  if (client !== undefined) { void refreshMenuShard(client); void readAtWork(client); }
+}
+
+function releaseCodeTray(): void {
+  tray?.destroy();
+  tray = trayState = codePanel = undefined;
+  newSessionKey.close();
+  fourFingerTap?.stop();
 }
 
 function hostTrayActions(): HostTrayActions {
@@ -2891,7 +2915,7 @@ function applyMount(): void {
     try { browser.shutdown(); } catch (err) { log(`browser: shutdown failed: ${why(err)}`); }
     browser = undefined;
   }
-  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; newSessionKey.close(); }
+  if (program === "code") syncCodeTray(next, tray !== undefined, takeCodeTray, releaseCodeTray);
   // The window half of the browser: with no pages here, the panel shows the host's tabs (their list read once now).
   if (program === "code") {
     const remote = !next.browser;
@@ -3830,11 +3854,12 @@ async function restoreSessionWindows(client: { request<T = unknown>(method: stri
   if (kept.length === 0) { sessionWindowsRestored = true; return; }
   let ids: Set<string> | undefined;
   try {
-    const r = await client.request<{ sessions?: { sessionId?: unknown }[] }>("session.list", {}, 10_000);
-    ids = Array.isArray(r.sessions) ? new Set(r.sessions.flatMap((x) => (typeof x.sessionId === "string" ? [x.sessionId] : []))) : undefined;
+    const r = await client.request<{ sessions: SessionView[] }>("session.list", {}, 10_000);
+    ids = listedSessions(r);
   } catch {
     ids = undefined;
   }
+  if (pair.client !== client || leaving || shuttingDown) return;
   const plan = restorePlan(kept, ids, screen.getAllDisplays().map((d) => d.workArea));
   if (ids === undefined) { log("window: the kept session windows wait (the session list could not be read)"); return; }
   sessionWindowsRestored = true;
@@ -4133,7 +4158,7 @@ function syncFourFingerTapUnguarded(): void {
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
     fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), { stepsAside: s.stepsAside }, surfaceWants(s), mainState()), "by the four-finger tap");
+      for (const s of surfaces.values()) if (s.tap) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
     }, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());
@@ -4172,6 +4197,10 @@ function hideSurface(s: Surface): void {
   log(`focus: ${s.ref} folded while key: key back to the window it took it from`);
 }
 
+function frontRule(s: Surface) {
+  return { stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard(), hostFront: program === "host" ? engineFront : undefined };
+}
+
 function applyVisibility(s: Surface): void {
   if (s.win.isDestroyed()) return;
   // lane HS (R12): a plugin's overlay stands down while a card is pending here, so nothing it draws is over a sealed button
@@ -4183,7 +4212,7 @@ function applyVisibility(s: Surface): void {
   }
   if (down && s.win.isVisible()) hideSurface(s);
   if (s.wantsVisible === undefined) return;
-  const show = !down && surfaceShown({ stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard() }, s.wantsVisible, mainState(), modeOf(s));
+  const show = !down && surfaceShown(frontRule(s), s.wantsVisible, mainState(), modeOf(s));
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
   else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
@@ -4765,7 +4794,7 @@ const hangs = new HangWatch((windowId) => {
 async function diagnoseHang(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return;
   const docs = runtime.documents().filter((d) => d.windowId === win.id);
-  const results: (PingResult & { mount: string; layer: string })[] = await Promise.all(docs.map(async (d) => {
+  const results = await hangs.check<PingResult & { mount: string; layer: string }>(win.id, docs.map(async (d) => {
     const f = webFrameMain.fromId(d.frame.processId, d.frame.routingId);
     const base = { kind: d.layer === "core" ? "root" as const : "layer" as const, mount: d.mount, layer: d.layer, ...(d.frame.osPid !== undefined ? { osPid: d.frame.osPid } : {}) };
     if (f === undefined || f === null || f.detached) return { ...base, answered: true };
@@ -4775,6 +4804,7 @@ async function diagnoseHang(win: BrowserWindow): Promise<void> {
     ]);
     return { ...base, answered };
   }));
+  if (results === undefined || win.isDestroyed()) return;
   const verdict = hangVerdict(results, process.pid);
   const silent = results.filter((r) => !r.answered).map((r) => `${r.layer} (${r.mount})`);
   log(`window ${win.id} went unresponsive; not answering: ${silent.length === 0 ? "none" : silent.join(", ")}`);

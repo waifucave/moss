@@ -1,7 +1,31 @@
 // What each program runs from its mount list (lane HS).
 import { expect, test } from "bun:test";
 import { LEGACY_CODE_MOUNTS, SURFACE_MOUNTS } from "@waifucave/moss-protocol";
-import { fallbackHere, fallbackMayDraw, mountPlan } from "../src/main/mount-plan";
+import { fallbackHere, fallbackMayDraw, mountPlan, syncCodeTray } from "../src/main/mount-plan";
+import { SystemKey } from "../src/main/system-key";
+
+test("after the host goes away MOSS Code takes its icon and new-session key back exactly once", () => {
+  const calls: string[] = [];
+  const key = new SystemKey({ register: (k) => { calls.push("+" + k); return true; }, unregister: (k) => calls.push("-" + k), press() {} });
+  let tray = true;
+  let wanted = "N";
+  key.set(wanted);
+  const sync = (state: "running" | "stopped" | "absent") => syncCodeTray(
+    mountPlan("code", SURFACE_MOUNTS.code, state, state === "absent"), tray,
+    () => { calls.push("show"); tray = true; key.set(wanted); },
+    () => { calls.push("remove"); tray = false; key.close(); },
+  );
+  sync("running");
+  wanted = "J";
+  sync("running");
+  sync("absent");
+  sync("stopped");
+  expect(calls).toEqual(["+N", "remove", "-N", "show", "+J"]);
+  expect(tray).toBe(true);
+  sync("running");
+  expect(tray).toBe(false);
+  expect(calls.at(-1)).toBe("-J");
+});
 
 test("the host: no window, the screen's parts, the pages and the one menu-bar icon", () => {
   expect(mountPlan("host", SURFACE_MOUNTS.host)).toEqual({ mainWindow: false, surfaces: true, background: true, tray: "host", browser: true, drawsCards: true });

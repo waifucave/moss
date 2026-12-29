@@ -29,6 +29,8 @@ export type PutAway = "auto" | "hidden" | "summoned";
 
 /** What a surface's manifest says about the main window in front (`window.front`). */
 export interface FrontRule {
+  /** The background host has no app windows. The engine tells it when one is in front. */
+  hostFront?: boolean;
   /** `front: "steps-aside"`: the surface leaves the screen while the main window is in front. */
   stepsAside: boolean;
   /** The router has placed a pending card on this surface (one that draws cards, `window.cards`): it stays. */
@@ -40,7 +42,7 @@ export interface FrontRule {
 export function surfaceShown(rule: FrontRule, wantsVisible: boolean, main: MainWindowState, mode: PutAway = "auto"): boolean {
   if (mode === "hidden") return false;
   if (mode === "summoned") return wantsVisible;
-  return wantsVisible && !(rule.stepsAside && rule.holdsPlacedCard !== true && mainWindowFront(main));
+  return wantsVisible && !(rule.stepsAside && rule.holdsPlacedCard !== true && (rule.hostFront ?? mainWindowFront(main)));
 }
 
 /** A four-finger tap toggles what the person sees: a surface on screen is put away, one that is not (put away, or stepped aside

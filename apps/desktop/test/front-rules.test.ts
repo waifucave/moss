@@ -8,6 +8,16 @@ const ISLAND: FrontRule = { stepsAside: false };
 const FRONT: MainWindowState = { exists: true, visible: true, minimized: false, focused: true };
 
 describe("the pill steps aside while MOSS's own window is in front", () => {
+  test("the background host has no window of its own and follows the engine's focus report", () => {
+    const none = { exists: false, visible: false, minimized: false, focused: false };
+    const rule = { ...PILL, hostFront: true };
+    expect(surfaceShown(rule, true, none)).toBe(false);
+    expect(afterTap("auto", rule, true, none)).toBe("summoned");
+    expect(surfaceShown(rule, true, none, "summoned")).toBe(true);
+    expect(surfaceShown({ ...rule, hostFront: false }, true, none)).toBe(true);
+    expect(surfaceShown({ ...ISLAND, hostFront: true }, true, none)).toBe(true);
+    expect(surfaceShown({ ...rule, holdsPlacedCard: true }, true, none)).toBe(true);
+  });
   test("window focused and visible: the pill is hidden, the island stays", () => {
     expect(mainWindowFront(FRONT)).toBe(true);
     expect(surfaceShown(PILL, true, FRONT)).toBe(false);

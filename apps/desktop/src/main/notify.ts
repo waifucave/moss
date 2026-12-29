@@ -68,10 +68,10 @@ export class Notifications {
   ) {}
 
   notify(req: NotifyRequest, front: Front): { shown: boolean } {
-    if (!shouldShow(req, front)) return { shown: false };
     this.close(req.id);
+    if (!shouldShow(req, front)) return { shown: false };
     const n = this.show(req, () => {
-      this.shown.delete(req.id);
+      if (this.shown.get(req.id) === n) this.shown.delete(req.id);
       this.open(req.session, req.id);
     });
     if (n === undefined) return { shown: false };

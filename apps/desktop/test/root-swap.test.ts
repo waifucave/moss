@@ -15,6 +15,31 @@ afterAll(async () => {
   console.error = consoleError;
 });
 
+test("a stopped shell keeps its reload button through a registry update, until a fresh document is requested", async () => {
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(readFileSync(join(import.meta.dir, "../src/core/index.html"), "utf8"))![1]!;
+  let tell: (m: unknown) => void = () => {};
+  let url = "about:blank?first";
+  const w = window as unknown as Record<string, unknown>;
+  w.mossLayer = {
+    describe: async () => ({ mount: "root", spot: "app.root", tokens: {}, context: { os: "linux", material: "none" } }),
+    resolve: async () => ({ items: [{ kind: "frame", mount: "shell", url, ref: "shell", layer: "moss" }] }),
+    onMessage: (cb: typeof tell) => { tell = cb; },
+    reload: async () => (url = "about:blank?fresh"),
+  };
+  w.mossRoot = { call: async () => ({ notices: [] }) };
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  await import(`../src/core/root${"?stopped"}`);
+  await settle();
+  tell({ type: "child-gone", child: "shell" });
+  tell({ type: "respot" });
+  await settle();
+  expect(document.querySelector("#moss-stage iframe")).toBeNull();
+  expect(document.getElementById("moss-focus-stop")!.tabIndex).toBe(0);
+  document.querySelector<HTMLButtonElement>("#moss-stage button")!.click();
+  await settle();
+  expect(document.querySelector<HTMLIFrameElement>("#moss-stage iframe")!.src).toBe("about:blank?fresh");
+});
+
 test("the old document stays until the new one has drawn, a second load takes the first's place unseen, and an overdue one waits only for its load", async () => {
   document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(readFileSync(join(import.meta.dir, "../src/core/index.html"), "utf8"))![1]!;
   let tell: (m: unknown) => void = () => undefined;

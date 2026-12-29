@@ -18,6 +18,24 @@ function setup() {
 }
 
 describe("desktop notifications", () => {
+  test("a late click on the previous banner cannot drop its replacement", () => {
+    const { n, shown } = setup();
+    n.notify({ id: "a", title: "First", session: "one" }, { focused: false });
+    n.notify({ id: "a", title: "Next", session: "two" }, { focused: false });
+    shown[0]!.click();
+    n.close("a");
+    expect(shown[1]!.closed).toBe(true);
+  });
+
+  test("a replacement already in view takes the old banner down", () => {
+    const { n, shown } = setup();
+    const req = { id: "a", title: "Update", session: "one" };
+    n.notify(req, { focused: false });
+    expect(n.notify(req, { focused: true, session: "one" })).toEqual({ shown: false });
+    expect(shown[0]!.closed).toBe(true);
+    expect(n.count).toBe(0);
+  });
+
   test("not while the app is in front showing that session; otherwise shown", () => {
     expect(shouldShow({ session: "alpha:main" }, { focused: true, session: "alpha:main" })).toBe(false);
     expect(shouldShow({ session: "alpha:main" }, { focused: true, session: "luna:main" })).toBe(true);

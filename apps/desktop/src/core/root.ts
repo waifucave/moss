@@ -149,6 +149,7 @@ async function drawRelease(): Promise<void> {
 
 let info: MountInfo;
 let shown: { mount: string; url: string } | undefined;
+let stopped: string | undefined;
 let strings: StringTable = EMPTY_STRINGS;
 /** The core's own text, in the app's language (`moss.core.…`, core-strings.ts). */
 const t = (key: string, params?: Record<string, string | number>) => translate(strings, `moss.core.${key}`, params);
@@ -259,6 +260,9 @@ async function render(): Promise<void> {
     return;
   }
   const item = view.items.find((i) => i.kind === "frame");
+  // Resolving a stopped child returns its spent address. Only Reload asks for a fresh one.
+  if (stopped !== undefined && item?.mount === stopped) return;
+  stopped = undefined;
   if (item === undefined || item.kind !== "frame") {
     shown = undefined;
     syncDrag();
@@ -357,14 +361,19 @@ function onMessage(m: LayerMessage): void {
   }
   if (m.type === "child-gone" && m.child === shown?.mount) {
     const child = m.child;
+    stopped = child;
+    rendered.delete(child);
+    stage.style.cursor = "";
     note([t("root.stopped")], {
       label: t("root.reload"),
       run: () => void bridge.reload(child).then((url) => {
-        if (url === undefined) return;
+        if (url === undefined || stopped !== child) return;
+        stopped = undefined;
         shown = undefined;
         void render();
       }),
     });
+    syncDrag();
   }
 }
 

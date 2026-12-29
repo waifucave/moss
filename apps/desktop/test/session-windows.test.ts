@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { cleanAsk, clampTo, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, placeOnDisplays, readKept, restorePlan, SessionWindowBook, sessionWindowTitle } from "../src/main/session-windows";
+import { cleanAsk, clampTo, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, placeOnDisplays, readKept, restorePlan, SessionWindowBook, sessionWindowTitle } from "../src/main/session-windows";
+import { SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import { focusedWindowOf, mossFront, presenceOf, pressMayBeTaken, PresenceReporter, MAIN_WINDOW, type WatchedWindow } from "../src/main/card-place";
 import { readPrefs, writePrefs } from "../src/main/prefs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -69,6 +70,15 @@ describe("move back", () => {
 });
 
 describe("the kept state across a restart", () => {
+  test("a session.list reply reopens the surviving window, without discarding places on a broken reply", () => {
+    const kept = [{ session: "s_1", bounds: MAIN }, { session: "s_gone", bounds: MAIN }];
+    const reply = SESSIONS_METHODS.sessionList.result.parse({ sessions: [
+      { id: "s_1", kind: "coding", computer: "desk", status: "idle", startedAt: 1, updatedAt: 2 },
+    ] });
+    expect(restorePlan(kept, listedSessions(reply), [AREA]).open).toEqual([kept[0]!]);
+    expect(restorePlan(kept, listedSessions({ sessions: [{}] }), [AREA])).toEqual({ open: [], keep: kept });
+    expect(restorePlan(kept, listedSessions({ sessions: [] }), [AREA]).keep).toEqual([]);
+  });
   test("each open session window is kept with its place, and opens again where it was", () => {
     const book = new SessionWindowBook<string>();
     book.add("s_1", "w1", { x: 200, y: 200, width: 900, height: 700 });
