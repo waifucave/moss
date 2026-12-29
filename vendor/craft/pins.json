@@ -25,7 +25,7 @@
       "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b",
       "0019-brush-tip.patch": "c9c737f318b9d906cc850007e369bf2cdfd6b26dae16b0e50f42bafe7b57b8d2",
       "0020-photo-pdf-name.patch": "7a0e7cdd7bd2ab389c1b7223d01b8ea719235dfbb6eaa9a76876a2b556652e61",
-      "0021-program-names-out.patch": "346acd289c2b293ba600b92dc9691fcd8070c287662ca9c07dddb1fde17758e6"
+      "0021-program-names-out.patch": "ba65860e39fa1e6cc3747075eadd4f8bd61e7aad989e345a55b8f5a98c95cf40"
     },
     "apply": [
       "0001-web-host-theme-message.patch",

@@ -91,8 +91,9 @@ the paint, crop, shape and text tools then go on in new lines piece by
 piece, each label with its field, and a bar on several lines shows no rules between its groups.
 
 `libs/patches/0021-program-names-out.patch` (Documents and Photo, for their command-line programs), in `crates/control/src/agents`
-(`folders.rs`, `live.rs`) and `crates/flags/src/lib.rs`: the folder an agent's files default to is `Documents/MOSS/Agents`, a message
-says "the launcher", and the suite's flags are looked for in a folder named `MOSS Editors`.
+(`folders.rs`, `live.rs`, `switch.rs`) and `crates/flags/src/lib.rs`: the folder an agent's files default to is `Documents/MOSS/Agents`,
+a message says "the launcher", the suite's flags are looked for in a folder named `MOSS Editors`, and the makers' launcher is not
+looked for (MOSS has none, so it lets no agent into an open window).
 
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).

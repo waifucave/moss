@@ -80,6 +80,65 @@ index 5df4f98..239ea0d 100644
                      timeout.as_secs()
                  ));
              }
+diff --git a/crates/control/src/agents/switch.rs b/crates/control/src/agents/switch.rs
+index b5cabcc..ff7294b 100644
+--- a/crates/control/src/agents/switch.rs
++++ b/crates/control/src/agents/switch.rs
+@@ -1,4 +1,4 @@
+-//! The ArtCraft Launcher's switch for one app, behind the suite's `AI-MCP` flag.
++//! The launcher's switch for one app, behind the suite's `AI-MCP` flag.
+ 
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Weak};
+@@ -9,7 +9,7 @@ use super::agents_allowed;
+ /// How often [`AgentSwitch::watch`] reads the launcher's app list.
+ pub const POLL: Duration = Duration::from_secs(2);
+ 
+-/// The suite's `AI-MCP` flag (`ArtCraft/flags.toml` or `CRAFT_FLAGS`). Reads the flags file;
++/// The suite's `AI-MCP` flag (`MOSS Editors/flags.toml` or `CRAFT_FLAGS`). Reads the flags file;
+ /// what could not be read is logged.
+ pub fn mcp_flag() -> bool {
+     let flags = craft_flags::load();
+@@ -23,7 +23,12 @@ pub fn mcp_flag() -> bool {
+ /// the app `app_id`: the `AI-MCP` flag is on and the launcher's app list names the app. Reads two
+ /// small files; ask from a timer or a command, not every frame ([`AgentSwitch`] does that).
+ pub fn launcher_allows(app_id: &str) -> bool {
+-    mcp_flag() && craft_ai_agents::allowed(app_id)
++    mcp_flag() && listed(app_id)
++}
++
++/// MOSS: there is no launcher here, so no list of its names an app.
++fn listed(_app_id: &str) -> bool {
++    false
+ }
+ 
+ /// The launcher's switch for one app, watched on a thread so a frame can ask without touching the
+@@ -48,7 +53,7 @@ impl AgentSwitch {
+             std::thread::sleep(POLL);
+             true
+         };
+-        Self::watch_with(flag, move || craft_ai_agents::allowed(app_id), tick, wake)
++        Self::watch_with(flag, move || listed(app_id), tick, wake)
+     }
+ 
+     /// A switch that never changes: tests, the web, an app without agents.
+@@ -73,14 +78,14 @@ impl AgentSwitch {
+                 let now = probe();
+                 let Some(seen) = seen.upgrade() else { return };
+                 if seen.swap(now, Ordering::Relaxed) != now {
+-                    log::info!("ArtCraft Launcher: agents {}", if now { "on" } else { "off" });
++                    log::info!("The launcher: agents {}", if now { "on" } else { "off" });
+                     wake();
+                 }
+             }
+         });
+         // Without a thread a later "off" in the launcher would never be seen: agents stay out.
+         if let Err(e) = started {
+-            log::warn!("couldn't watch the ArtCraft Launcher's agents switch, so agents stay off: {e}");
++            log::warn!("couldn't watch the launcher's agents switch, so agents stay off: {e}");
+             on.store(false, Ordering::Relaxed);
+         }
+         Self { mcp_flag, on }
 diff --git a/crates/flags/src/lib.rs b/crates/flags/src/lib.rs
 index 8552bab..8c437d6 100644
 --- a/crates/flags/src/lib.rs

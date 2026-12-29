@@ -60,7 +60,8 @@ function around(bytes: Uint8Array, at: number, len: number): string {
 }
 
 /** Every forbidden name in the files under `dirs` (binary files read as Latin-1, so a string in a wasm or an
- *  executable is found where it sits), notice files left out. */
+ *  executable is found where it sits; a Windows program also as UTF-16, as its version details and system calls
+ *  hold their text), notice files left out. */
 export function nameHits(dirs: readonly string[]): Hit[] {
   const hits: Hit[] = [];
   for (const dir of dirs) {
@@ -71,6 +72,13 @@ export function nameHits(dirs: readonly string[]): Hit[] {
       const text = bytes.toString("latin1");
       for (const f of forbidden) {
         for (const m of text.matchAll(f.re)) hits.push({ file, offset: m.index ?? 0, name: f.name, context: around(bytes, m.index ?? 0, m[0].length) });
+      }
+      // A UTF-16 string may begin at an even or an odd place in the file.
+      for (const from of file.endsWith(".exe") ? [0, 1] : []) {
+        const wide = bytes.subarray(from).toString("utf16le");
+        for (const f of forbidden) {
+          for (const m of wide.matchAll(f.re)) hits.push({ file, offset: from + 2 * (m.index ?? 0), name: f.name, context: `${m[0]} (UTF-16)` });
+        }
       }
     }
   }
