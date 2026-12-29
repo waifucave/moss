@@ -36,6 +36,23 @@ function world(opts: { settleMs?: number; catchUpMs?: number; now?: () => number
 }
 
 describe("PluginFolders", () => {
+  test("the idle look checks each folder without copying whole plugin records", async () => {
+    const w = world({ catchUpMs: 0 });
+    try {
+      for (let i = 0; i < 12; i++) w.write(join(w.pluginsDir, "sample" + i), { "moss.json": manifest("sample" + i) });
+      await w.folders.scan();
+      expect(w.core.list()).toHaveLength(12);
+      let copies = 0;
+      const get = w.core.get.bind(w.core);
+      w.core.get = id => { copies++; return get(id); };
+      w.folders.start();
+      expect(copies).toBe(0);
+    } finally {
+      w.folders.stop();
+      rmSync(w.home, { recursive: true, force: true });
+    }
+  });
+
   test("a found folder waits for its OK; after it, a data edit applies and a code change asks again", async () => {
     const w = world();
     const tarot = join(w.pluginsDir, "tarot");

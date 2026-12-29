@@ -1808,6 +1808,23 @@ test("plugins listed by the time a session takes them are not named", async () =
   }
 }, 20_000);
 
+test("the first turn copies the server list once per look and checks each plugin's origin once in it", async () => {
+  const servers = Array.from({ length: 20 }, (_, i) => entry("acme", "tool-" + i, { type: "host" }));
+  const source = fakeRegistry(servers, { acme: "/nonexistent" });
+  let lists = 0, records = 0;
+  const registry = {
+    ...source,
+    entries(point: string) { lists++; return source.entries(point); },
+    get(id: string) { records++; return source.get(id); },
+  };
+  const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio" });
+  try {
+    await mcp.settled(5_000);
+    // At demand, before waiting, then at handoff. Each still checks all twenty unlisted servers.
+    expect({ lists, records }).toEqual({ lists: 3, records: 63 });
+  } finally { mcp.close(); }
+});
+
 test("a first turn with no bundled plugin unlisted is not held", async () => {
   const registry = fakeRegistry([entry("acme/tool", "tool", { type: "host" })], { "acme/tool": "/nonexistent" });
   const fake = fakeHost();

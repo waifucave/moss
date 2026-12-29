@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import type { PluginRegistry } from "../../contracts/plugin-registry";
 import type { SecretStore } from "../../contracts/secret-store";
-import { settingHost, settingHostTemplates, settingTemplated, type Setting } from "@waifucave/moss-plugin-sdk";
+import { settingFeeds, settingHost, settingHostTemplates, settingTemplated, type Setting } from "@waifucave/moss-plugin-sdk";
 import type { CardOpener } from "../../devices/rpc";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import { isPhoneCaller } from "../../rpc/phone-door";
@@ -328,8 +328,9 @@ export class PluginSettings {
     const fields = this.fields(pluginId);
     const stored = new Set((this.#o.secrets && fields.some(([, f]) => f.type === "secret")
       ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
-    const manifest = this.#o.registry.get(pluginId)?.manifest;
-    // The mapping itself (each field's templated check walks the manifest): named, so a slow read says so in the loop records.
+    // The same scan as settingTemplated, once for this view. A later view may have a different manifest.
+    let templated: Set<string> | undefined;
+    const asks = (key: string) => (templated ??= new Set(settingFeeds(this.#o.registry.get(pluginId)?.manifest).map((feed) => feed.key))).has(key);
     const result = blocking("plugin settings: views", () => fields.map(([key, f]) => {
       const scope = f.scope ?? "account";
       // Its title and description as the manifest has them (a language map included); an enum's choices and a number's
@@ -341,7 +342,7 @@ export class PluginSettings {
         ...(f.type === "string" && f.choices !== undefined ? { choices: true as const } : {}),
         ...(f.type === "number" && f.min !== undefined ? { min: f.min } : {}),
         ...(f.type === "number" && f.max !== undefined ? { max: f.max } : {}),
-        ...(f.type !== "secret" && settingTemplated(manifest, key) ? { asks: true as const } : {}),
+        ...(f.type !== "secret" && asks(key) ? { asks: true as const } : {}),
       };
       if (f.type === "secret") return { ...base, set: stored.has(key) };
       const slot = scope === "bot" ? (bot === undefined ? undefined : values.bot[bot]) : scope === "device" ? values.device : values.account;

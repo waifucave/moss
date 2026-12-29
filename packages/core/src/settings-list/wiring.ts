@@ -101,7 +101,7 @@ export interface SettingsListWiringOptions extends Pick<SettingsSources, "teleme
 export interface SettingsListWiring {
   list: SettingsList;
   /** A core event went out: builds again when its handler owns a listed value. */
-  heard(type: string): void;
+  heard(type: string, pluginId?: unknown): void;
   /** settings.json changed. */
   settingsChanged(): void;
   /** The links and the node are up: the stream and the link methods. */
@@ -165,11 +165,11 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   // a burst of answers settles into, instead of re-reading the plugin's file and re-walking its manifest on every
   // build. Cleared when a settings or plugin event says a value may have moved, and for that plugin after a set
   // through the list's own setters. A failed read is never kept.
-  const viewsCache = new Map<string, Promise<unknown>>();
+  const viewsCache = new Map<string, Map<string, Promise<unknown>>>();
   let appearanceCache: ReturnType<NonNullable<SettingsListWiringOptions["appearance"]>> | undefined;
-  const viewsKey = (params: unknown): string => {
-    const p = params as { id?: unknown; bot?: unknown } | null;
-    return `${typeof p?.id === "string" ? p.id : ""}\0${typeof p?.bot === "string" ? p.bot : ""}`;
+  const forgetViews = (id: unknown) => {
+    if (typeof id === "string" && id !== "") viewsCache.delete(id);
+    else viewsCache.clear();
   };
 
   const node = () => {
@@ -205,20 +205,20 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
         return ask();
       }
       if (method === "plugin.settings.get") {
-        const key = viewsKey(params);
-        const hit = viewsCache.get(key);
+        const { id, bot = "" } = params as { id: string; bot?: string };
+        let views = viewsCache.get(id);
+        if (views === undefined) viewsCache.set(id, views = new Map());
+        const hit = views.get(bot);
         if (hit !== undefined) return hit;
         const asked = o.dispatch(method, params);
-        viewsCache.set(key, asked);
-        void asked.catch(() => { if (viewsCache.get(key) === asked) viewsCache.delete(key); });
+        views.set(bot, asked);
+        void asked.catch(() => { if (views.get(bot) === asked) views.delete(bot); });
         return asked;
       }
       if (method === "plugin.settings.set") {
         const done = o.dispatch(method, params);
         const id = (params as { id?: unknown } | null)?.id;
-        void done.then(() => {
-          if (typeof id === "string") for (const k of [...viewsCache.keys()]) if (k.startsWith(`${id}\0`)) viewsCache.delete(k);
-        }, () => undefined);
+        void done.then(() => forgetViews(id), () => undefined);
         return done;
       }
       if (method === "device.relay.set" || method === "plugin.auth.signIn" || method === "plugin.auth.signOut") {
@@ -309,12 +309,12 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
 
   return {
     list,
-    heard(type) {
+    heard(type, pluginId) {
       if (type === "plugin_auth_changed" || type === "plugin_changed" || type === "plugin_removed") keys = undefined;
-      // A plugin's own settings or lifecycle may have moved its shown fields or the appearance snapshot: read them again.
-      // Other rebuilds (tool permissions, a bot record, the level) reuse the cached views.
+      // The named plugin owns all its fields (including every bot's). The plugin lists themselves
+      // can change across the whole registry. An event with no id still drops every view.
       if (type === "plugin_settings_changed" || type === "plugin_changed" || type === "plugin_removed" || type === "plugin_found") {
-        viewsCache.clear();
+        forgetViews(pluginId);
         appearanceCache = undefined;
         if (type !== "plugin_settings_changed") facts = undefined;
       }
@@ -358,6 +358,8 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       keys = undefined;
       askKeys.forget();
       facts = undefined;
+      viewsCache.clear();
+      appearanceCache = undefined;
       outside.clear();
       lastRegistry = undefined;
       list.stop();
