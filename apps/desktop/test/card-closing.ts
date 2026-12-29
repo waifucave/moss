@@ -10,7 +10,7 @@ export interface Closing { status: number | null; signal: string | null; rounds:
 export async function closingRun(electron: string, rounds: number): Promise<Closing> {
   const dir = mkdtempSync(join(tmpdir(), "moss-card-closing-"));
   try {
-    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "card-closing", "main.ts")], outdir: dir, target: "node", format: "cjs", external: ["electron"], naming: "main.cjs" });
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "card-closing", "main.ts")], outdir: dir, target: "node", format: "cjs", external: ["electron"], naming: "main.cjs", ...{ macros: false } });
     if (!built.success) throw new Error(built.logs.map(String).join("\n"));
     const out = join(dir, "rounds.txt");
     const env: NodeJS.ProcessEnv = { ...process.env, MOSS_CLOSING_OUT: out, MOSS_CLOSING_ROUNDS: String(rounds) };
