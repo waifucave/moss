@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { LinkView, TabInputEvent, TabView } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream } from "../../src/contracts/link-transport";
 import { BrowserService } from "../../src/browser";
+import { ContractError } from "../../src/contracts/common";
 import { browserTakeHandlers, browserViewerHandlers } from "../../src/browser/methods";
 import { serveBrowserPeers } from "../../src/browser/peers";
 import { RemoteTake } from "../../src/browser/remote-take";
@@ -114,7 +115,7 @@ async function pair(o: { noPictures?: true } = {}) {
   const take = new RemoteTake({ service: there, transport: wire.transport("notebook", "studio"), hostInput: async (_tab, events) => { input.push(...events); return true; } });
   disposers.push(() => take.dispose());
   const doors = { ...browserViewerHandlers({ service: there }), ...browserTakeHandlers({ take }) } as Record<string, MethodHandler>;
-  if (o.noPictures) delete doors["browser.picture"];
+  if (o.noPictures) doors["browser.picture"] = async () => { throw new ContractError("refused", "browser.picture can't be called from another environment as remote"); };
   servesPerson(wire.transport("notebook", "studio"), doors, { older });
   const events: string[] = [];
   const asks: string[] = [];
