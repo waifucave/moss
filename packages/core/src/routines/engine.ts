@@ -444,7 +444,7 @@ export class RoutineEngine {
   #track(l: Loaded): string {
     const id = l.routine.id, now = this.lately(id), others = this.list(l.bot).filter((r) => r.id !== id && r.state === "active");
     const how = onceOf(l.routine) !== undefined ? "It was a routine that runs once, and is gone from your list." : `In the last 30 days it ran ${now.runs + 1} times and ${now.brought + 1} brought something.`;
-    return `${how}${others.length === 0 ? "" : ` You also have running: ${others.slice(0, 10).map((r) => { const o = this.lately(r.id); return `${JSON.stringify(r.name)} (${r.triggers.map((t) => t.summary).join(", ")}${o.runs === 0 ? "" : `; ${o.brought} of ${o.runs} runs brought something`})`; }).join(", ")}${others.length > 10 ? ` and ${others.length - 10} more` : ""}. Remove with Routine what you made yourself and nobody needs any more.`}`;
+    return `${how}${others.length === 0 ? "" : ` You also have running: ${others.slice(0, 10).map((r) => { const o = this.lately(r.id); return `${JSON.stringify(r.name)} (${r.triggers.map((t) => t.summary).join(", ")}${o.runs === 0 ? "" : `; ${o.brought} of ${o.runs} runs brought something`})`; }).join(", ")}${others.length > 10 ? ` and ${others.length - 10} more` : ""}. Remove with DeleteRoutine what you made yourself and nobody needs any more.`}`;
   }
 
   /** Whether a run of it is going on. */
