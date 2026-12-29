@@ -437,6 +437,15 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     setNote(undefined);
   }, [session, letGo]);
 
+  // Nobody writes it down any more (a key taken away, a provider turned off): the button that would end it goes, so what is on ends now, a dictation with its last
+  // words, a hold dropped.
+  const hears = listens === true;
+  useEffect(() => {
+    if (hears) return;
+    dictation.current?.stop();
+    letGo();
+  }, [hears, letGo]);
+
   // Escape stops a dictation wherever the focus is, and nothing else then: the composer's own Escape would stop the session's work.
   const dictating = mode === "dictate" && phase === "listening";
   useEffect(() => {

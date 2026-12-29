@@ -538,4 +538,28 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(state()).toEqual(["idle", undefined]);
     expect(w.sent).toEqual([]);
   });
+
+  test("nobody can write it down any more while he dictates or holds: the microphone closes, and what was said still comes", async () => {
+    let can: boolean | { why: string } = true;
+    const mic = speaker();
+    const w = world({ code: "session", listens: async () => can });
+    await act(() => settle(6));
+    await click();
+    await act(async () => { mic.word(); await settle(4); });
+    expect(mic.stops()).toBe(0);
+    can = { why: "Add your key." };
+    await act(async () => { w.settingsChanged(); await settle(12); });
+    expect(mic.stops()).toBe(1);
+    expect(w.done).toEqual(["device/microphone"]);
+    expect(w.box.filter((x) => x !== "")).toEqual(["hello from the clip"]);
+    expect(screen.getByRole("button", { name: "Dictate (off)" })).toBeDefined();
+    can = true;
+    await act(async () => { w.settingsChanged(); await settle(6); });
+    const button = screen.getByRole("button", { name: "Click to dictate, hold to talk" });
+    await act(async () => { fireEvent.pointerDown(button, { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 40)); });
+    expect(w.turns.length).toBe(2);
+    can = false;
+    await act(async () => { w.settingsChanged(); await settle(8); });
+    expect([mic.stops(), w.done.length, w.sent]).toEqual([2, 2, []]);
+  });
 });
