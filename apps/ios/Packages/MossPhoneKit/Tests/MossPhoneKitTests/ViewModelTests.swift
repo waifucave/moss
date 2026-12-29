@@ -878,13 +878,13 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
     }
 
-    /// A TIFF or a BMP from Files has no name the environment takes for it: it is written again as a JPEG, however small.
+    /// A HEIC can be shown to a model by a Mac alone, and a TIFF or BMP has no name the phone gives it: each goes as a JPEG.
     func testAPictureOfAnotherKindGoesAsAJPEG() throws {
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).image { ctx in
             UIColor.gray.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
         }
-        for type in ["public.tiff", "com.microsoft.bmp"] {
+        for type in ["public.tiff", "com.microsoft.bmp", "public.heic"] {
             let other = NSMutableData()
             let destination = try XCTUnwrap(CGImageDestinationCreateWithData(other, type as CFString, 1, nil))
             CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage), nil)
