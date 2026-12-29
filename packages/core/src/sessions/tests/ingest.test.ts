@@ -1,6 +1,6 @@
 // Records copied from the computer running a session (lane H's SessionRecordSync) land in this computer's log through
 // `head` and `ingest`: in seq order, a repeat skipped, a gap refused, no driver run, and a copied grant granting nothing.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { isContractError } from "../../contracts/common";
 import { DurableSessionHost } from "../durable-host";
+import { SessionLogFile } from "../event-log";
 import { SessionGrants, USER_BROWSER_PARTITION_GRANT } from "../grants";
 import { projectRecords } from "../wire";
 import { MossUsageCounter } from "../../usage/counter";
@@ -45,6 +46,25 @@ async function pair() {
 }
 
 describe("ingest: a session's records copied from the environment running it", () => {
+  test("a disk that fills up between two records: the message that came is waiting here as after a restart, and the rest comes later", async () => {
+    const { studio, laptop, view } = await pair();
+    const records = studio.history("b_alpha"), at = records.findIndex((r) => r.type === "turn_started");
+    const real = SessionLogFile.prototype.append;
+    const full = spyOn(SessionLogFile.prototype, "append").mockImplementation(function (this: SessionLogFile, ...a: Parameters<typeof real>) {
+      if (a[0].type === "turn_started") throw new Error("ENOSPC: no space left on device");
+      return real.apply(this, a);
+    });
+    try { expect(() => laptop.ingest(view, records, { from: "studio-device", late: false })).toThrow("ENOSPC"); } finally { full.mockRestore(); }
+    await flush();
+    expect(laptop.head("b_alpha")).toBe(at);
+    expect(laptop.waiting("b_alpha")).toBe(1);
+    expect(laptop.sentAs("b_alpha", "m1")).toBeDefined();
+    laptop.ingest(view, records, { from: "studio-device", late: false });
+    await flush();
+    expect(bare(laptop.history("b_alpha"))).toEqual(records);
+    expect(laptop.waiting("b_alpha")).toBe(0);
+  });
+
   test("in order: a dormant copy opens, its log matches, its view follows, and no driver runs", async () => {
     const { studio, laptop, view } = await pair();
     const records = studio.history("b_alpha");

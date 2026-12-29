@@ -1,7 +1,8 @@
 import { expect, mock, test } from "bun:test";
 import type { DaemonClient } from "../src/main/client";
 
-mock.module("electron", () => ({ dialog: {}, ipcMain: {} }));
+// Bun shares the first mock's export names across the whole test process.
+mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { Editors } = await import("../src/main/editors");
 
 test("a local editor opens in its own document with a shared SDK and bridge", async () => {

@@ -124,3 +124,12 @@ describe("RegistryCore: its records", () => {
     expect(reg.get("pack")?.state).toBe("running");
   });
 });
+
+test("a point owner supplies the installed filler’s label, even on a catalog point", () => {
+  const reg = new RegistryCore({ catalog: catalogPointDecl, store: memoryRegistryStore() });
+  reg.putAll([
+    { id: "meter", approved: true, treeHash: "sha256:m", manifest: m({ host: { entry: "host.js", declares: { "usage.sources": { shape: "list", label: { en: "Reading", ja: "測定値" } } } } }) },
+    { id: "report", approved: true, treeHash: "sha256:r", manifest: m({ contributes: { "usage.sources": [{ id: "x" }] } as Manifest["contributes"] }) },
+  ]);
+  expect(reg.get("report")?.labels).toEqual(["Reading"]);
+});

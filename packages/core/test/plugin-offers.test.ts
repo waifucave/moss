@@ -1,7 +1,7 @@
 import { NotifyService } from "../src/notify/service";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { desktopNotifier, spotInfo, contributionLabels } from "@waifucave/moss-plugin-sdk";
+import { desktopNotifier, spotInfo, contributionLabels, declaredPointWords } from "@waifucave/moss-plugin-sdk";
 import { commandListMethods, oneAtATimeViews } from "../src/commands/views";
 import { expect, test } from "bun:test";
 import { phoneSpeakers, simulatorOffer, planSender } from "../src/plugin-host/offers";
@@ -60,8 +60,9 @@ test("the shipping manifests offer each built-in route", async () => {
   expect(simulatorOffer(registryOf([plugin("preview", read("preview").contributes.ui)]))?.handlers)
     .toEqual({ status: "status", open: "phoneOpen", input: "phoneInput", close: "close" });
   expect(child("conversation").capabilities).toContain("audio");
-  for (const [folder, label] of [["moss/plugins/fish-audio", "Voice"], ["moss/plugins/alpha-figure", "Avatar pack"], ["alpha", "Island line"], ["usage-codex", "Usage source"]] as const)
-    expect(contributionLabels([read(folder)])).toContain(label);
+  const points = declaredPointWords(["voice", "character", "island", "usage"].map(child));
+  for (const [folder, label] of [["moss/plugins/vrm", "Avatar renderer"], ["moss/plugins/live2d", "Avatar renderer"], ["moss/plugins/fish-audio", "Voice"], ["moss/plugins/alpha-figure", "Avatar pack"], ["alpha", "Island line"], ["usage-codex", "Usage source"]] as const)
+    expect(contributionLabels([read(folder)], points)).toContain(label);
 });
 
 test("Settings chooses each competing provider and restores the bundled default when the choice is off", async () => {
@@ -81,13 +82,13 @@ test("Settings chooses each competing provider and restores the bundled default 
   };
   const api = registry as unknown as PluginRegistry;
   const pick = commandListMethods(api)["point.active.set"]!;
-  for (const point of ["desktop.notifier", "phone.simulator", "phone.voice"]) {
+  for (const point of ["desktop.notifier", "phone.simulator", "phone.conversation"]) {
     const current = () => oneAtATimeViews(api).find(p => p.point === point);
     expect(current()?.active?.pluginId).toBe("shipped");
     const { pluginId, entryId } = current()!.fillers.find(f => f.pluginId === "other")!;
     await pick({ point, entry: { pluginId, entryId } }, { caller: { kind: "user", client: "app" } });
     expect(current()?.active?.pluginId).toBe("other");
-    if (point === "phone.voice") expect(phoneSpeakers(api)[0]).toBe("other");
+    if (point === "phone.conversation") expect(phoneSpeakers(api)[0]).toBe("other");
     if (point === "phone.simulator") expect(simulatorOffer(api)?.pluginId).toBe("other");
     if (point === "desktop.notifier") {
       const sent: string[] = [];

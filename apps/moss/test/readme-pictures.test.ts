@@ -3,7 +3,8 @@
 import { describe, expect, mock, test } from "bun:test";
 
 // test-runs.ts is main-process code: Electron's own module stands in empty here (nothing of it runs in these rows).
-mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
+// Bun shares the first mock's export names across the whole test process.
+mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { README_LEAK, SCENES, partOf, sceneFile, scenesFor } = await import("../src/main/test-runs");
 import { BOTS, cardsAt, MODELS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, README_QUESTION, readmeCardsAt } from "./fake-engine/fixtures";
 
