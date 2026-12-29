@@ -1148,11 +1148,11 @@ function renamed(r: SessionRecord, id: string, as: string): SessionRecord {
 
 const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMeta, "moved"> => (moved === undefined ? {} : { moved: [...(meta.moved ?? []), moved].slice(-MOVES_KEPT) });
 
-/** Why a session being handed over takes nothing here, with what the person can do. */
-function refuseArchived(s: Hosted): void {
-  if (s.meta.archived) throw new ContractError("closed", archivedMessage());
+function refuseArchived(s: Hosted, person = false): void {
+  if (s.meta.archived) throw new ContractError("closed", person ? "This session is archived. Restore it first." : archivedMessage(), { archived: true });
 }
 
+/** Why a session being handed over takes nothing here, with what the person can do. */
 function handingRefusal(h: SessionHanding): ContractError {
   if (h.quiet === true) return awayError(h.to, { out: undefined, there: "this session is there" }); // (Out, it is here again: `SessionMoves.settle`.)
   return new ContractError("refused", h.copy === undefined
@@ -1540,9 +1540,9 @@ export class DurableSessionHost implements SessionHost {
       this.#logOf(stopped);
       const seen = stopped.clientIds.get(input.clientMessageId);
       if (seen) return this.#answered(stopped, seen);
-      refuseArchived(stopped);
+      refuseArchived(stopped, true);
       await this.#resume(stopped);
-      refuseArchived(stopped);
+      refuseArchived(stopped, true);
     }
     // A synced copy of a session another computer runs takes no message from the person: it would sit in the copy and never reach
     // the session. Said where it runs, so it is sent there; nothing is written.

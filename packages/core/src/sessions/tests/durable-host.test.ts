@@ -1749,7 +1749,7 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
       if (stopped) await host.stop(id, "stopped");
       const before = host.history(id).length;
       await expect(send()).rejects.toThrow(/archived.*[Rr]estore/);
-      await expect(host.sendUser(id, user("hello"))).rejects.toThrow(/archived.*[Rr]estore/);
+      await expect(host.sendUser(id, user("hello"))).rejects.toThrow("This session is archived. Restore it first.");
       expect(host.history(id)).toHaveLength(before);
       expect(host.canResume(id)).toBe(false);
       expect(starts).toBe(0);

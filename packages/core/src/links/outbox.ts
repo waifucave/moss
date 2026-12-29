@@ -209,6 +209,7 @@ export function wireDeliveryId(hostId: string): string {
 /** Words for a final answer the sender reads: an ended or unknown session plainly, anything else as the receiver said. */
 function finalReason(err: unknown, session: string): string {
   if (isNotDeliveredOff(err)) return String(err.detail?.["why"]);
+  if (err instanceof ContractError && err.code === "closed" && err.detail?.["archived"] === true) return err.message;
   if (err instanceof ContractError && (err.code === "closed" || err.code === "not_found")) return `${session} has ended`;
   return err instanceof Error ? err.message : String(err);
 }

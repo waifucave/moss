@@ -264,6 +264,23 @@ describe("the outbox for other environments' sessions", () => {
     expect(entries(dir)).toEqual([]);
   });
 
+  test("a late archived refusal tells the sender how to restore the session", async () => {
+    let open = false;
+    const why = "This session is archived. Restore it first.";
+    const send: DeliverySender = {
+      deliver: async () => { throw open ? new ContractError("closed", why, { archived: true }) : new ContractError("offline", "away"); },
+      stop: async () => ({ stopped: true }),
+    };
+    const told: string[] = [];
+    const box = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20 });
+    stops.push(() => box.close());
+    box.attach({ onUndeliverable: (_, reason) => told.push(reason) });
+    expect(await box.deliver("Studio", "c_studio1", report("x"))).toMatchObject({ waitingFor: "Studio" });
+    open = true;
+    await until("the refusal", () => told.length === 1);
+    expect(told).toEqual([why]);
+  });
+
   test("an ended session's answer that comes after a report's sender was told it waits is said to the sending session", async () => {
     let open = false;
     const send: DeliverySender = {
