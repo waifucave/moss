@@ -147,7 +147,7 @@ final class CodeRoutineForm {
         saving = true; problem = nil
         defer { saving = false }
         do { _ = try await client.saveSchedule(draft, editing: original); return true }
-        catch let refused as EnvironmentRefused { problem = Sealed.visible(refused.words) }
+        catch let refused as EnvironmentRefused { problem = Sealed.visible(routineWords(refused.words)) }
         catch { problem = phoneText("Couldn’t save. Check the environment, folder, agent and schedule.") }
         return false
     }

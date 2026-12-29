@@ -81,4 +81,16 @@ final class CodeRoutineFormTests: XCTestCase {
         form.choose(.day)
         XCTAssertTrue(form.canSave)
     }
+
+    func testWhyARoutineIsntKeptIsSaidInThePhonesLanguage() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "code-routine-words"))
+        defer { store.removePersistentDomain(forName: "code-routine-words") }
+        let japanese = PhoneWords(defaults: store)
+        japanese.choose("ja")
+        for said in ["A coding routine runs every five minutes at most.", "MOSS can't read when this should run.", "There is a routine named {0} on {1} already."] {
+            XCTAssertNotEqual(japanese.text(said), said)
+        }
+        XCTAssertEqual(routineWords("There is a routine named check the shop on Studio already."), phoneText("There is a routine named {0} on {1} already.", "check the shop", "Studio"))
+        XCTAssertEqual(routineWords("Something else."), "Something else.")
+    }
 }

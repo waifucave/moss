@@ -1120,7 +1120,7 @@ public final class ConversationModel {
     }
     /// A part of a page the person pointed at: its picture and the page's words about it, both or neither. False: the message has no room for them.
     func stagePointed(_ part: PointedPart) async throws -> Bool {
-        if let offers, !offers.pictures || !offers.files { return false }
+        if let offers, !offers.pictures || !offers.files { throw PointedNotTaken() }
         guard stagedFiles.count < offers?.maxFiles ?? StagingLimits.maxFilesPerMessage else { return false }
         let said = errorText, pictures = staged
         await stagePicture(part.picture)

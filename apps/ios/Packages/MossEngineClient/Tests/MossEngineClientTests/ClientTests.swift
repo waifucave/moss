@@ -896,6 +896,9 @@ final class ClientTests: XCTestCase {
         conn.answers["session.saveFile"] = #"{"saved":false,"why":"gone"}"#
         let gone = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: FileStamp(size: 2, modified: 5))
         XCTAssertEqual(gone, .gone)
+        conn.hostRefusal = .timeout("no answer")
+        let unanswered = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)
+        XCTAssertEqual(unanswered, .unanswered)
         conn.hostRefusal = .rpc(code: -32001, words: "Laptop doesn't let another environment do this at its level", dataJSON: nil)
         do {
             _ = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)

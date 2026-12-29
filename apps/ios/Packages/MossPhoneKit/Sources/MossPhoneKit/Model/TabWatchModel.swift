@@ -119,7 +119,8 @@ public final class TabWatchModel {
             let there = try await into(PointedPart(picture: cut, file: phoneText("What the page says.txt"), words: page.wordsFile(part, at: at, said: said)))
             if there { stopPointing() } else { pointNote = "Your message has no room for this. Send it first." }
             return there
-        } catch { if pointing == page { pointNote = "This part couldn't be read. Choose it again." } }
+        } catch is PointedNotTaken { if pointing == page { pointNote = "This session’s agent takes no pictures or files." } }
+        catch { if pointing == page { pointNote = "This part couldn't be read. Choose it again." } }
         return false
     }
 

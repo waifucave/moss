@@ -5,8 +5,12 @@ import UIKit
 /// and unsaved words are asked about before they go.
 struct FileEditor: View {
     @Bindable var edit: FileEdit
+    /// Leaves the page while a save is on its way: it goes on.
+    let away: () -> Void
     /// Back to the file as it is read.
     let done: () -> Void
+    @Environment(\.waitingCards) private var cards
+    @Environment(SessionsListModel.self) private var sessions
     @Environment(\.codeAppearance) private var appearance
     @Environment(\.scenePhase) private var scene
     @State private var leaving = false
@@ -15,6 +19,15 @@ struct FileEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if edit.failed { note(phoneText("The environment didn’t confirm the save. Your changes are still here.")) }
+                if edit.saving || edit.unanswered, cards.contains(where: { $0.asksToWrite(edit.path, in: edit.session) }) {
+                    HStack {
+                        note(phoneText("This save waits for your answer."))
+                        Spacer(minLength: 0)
+                        // The card stands in the session, under this page.
+                        Button("Show") { sessions.showCard() }.buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).padding(.trailing, 16)
+                            .accessibilityIdentifier("edit-answer")
+                    }
+                } else if edit.unanswered { note(phoneText("No answer came yet: this save may still wait for yours. Your changes are still here.")) }
                 if let why = edit.refused { note(phoneText(Sealed.visible(why))) }
                 if edit.tooLarge { note(phoneText("This file is too large to save from here.")) }
                 if edit.hidden { note(phoneText("Has hidden characters")) }
@@ -27,7 +40,8 @@ struct FileEditor: View {
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(edit.dirty ? phoneText("Cancel") : phoneText("Close")) { if edit.dirty { leaving = true } else { done() } }
+                // What is on its way can't be called back: nothing is asked then.
+                Button(edit.dirty && !edit.saving ? phoneText("Cancel") : phoneText("Close")) { if edit.saving { away() } else if edit.dirty { leaving = true } else { done() } }
                     .accessibilityIdentifier("edit-close")
                     .confirmationDialog(phoneText("Save your changes to {0}?", Sealed.visible(edit.name)), isPresented: $leaving, titleVisibility: .visible) {
                         Button("Save") { Task { if await edit.save() { done() } } }.disabled(edit.tooLarge)
@@ -41,7 +55,7 @@ struct FileEditor: View {
             }
         }
         // A pull on the sheet never takes unsaved words with it.
-        .interactiveDismissDisabled(edit.dirty)
+        .interactiveDismissDisabled(edit.dirty && !edit.saving)
         .alert(phoneText(edit.clash == .gone ? "This file isn’t there any more" : "This file changed since you opened it"),
                isPresented: Binding(get: { edit.clash != nil }, set: { if !$0 { edit.clash = nil } }), presenting: edit.clash) { clash in
             if clash == .gone { Button("Save it again") { Task { await edit.save(replace: true) } } }
@@ -63,6 +77,18 @@ struct FileEditor: View {
         Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16).padding(.vertical, 6)
     }
+}
+
+extension EnvironmentValues {
+    /// The cards that wait for the person now.
+    @Entry var waitingCards: [Card] = []
+}
+
+/// A panel over a session leaves when the person asks for the card that stands in it.
+struct LeavesForCard: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(SessionsListModel.self) private var sessions
+    func body(content: Content) -> some View { content.onChange(of: sessions.cardAsked) { dismiss() } }
 }
 
 /// The system's text view for code: nothing is corrected or replaced as it is typed, and Command-F finds in it.

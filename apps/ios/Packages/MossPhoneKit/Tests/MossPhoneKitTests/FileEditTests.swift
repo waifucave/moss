@@ -84,6 +84,30 @@ final class FileEditTests: XCTestCase {
         XCTAssertNil(edit.refused)
     }
 
+    /// A save into another environment's folder may wait for a card; the card is known by the file it asks about.
+    func testASaveThatWaitsKnowsItsCard() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let edit = try await opened(client)
+        edit.text = "mine"
+        await client.answerNoSaves(true)
+        let saved = await edit.save()
+        XCTAssertFalse(saved)
+        XCTAssertTrue(edit.unanswered && edit.dirty)
+        XCTAssertFalse(edit.failed)
+        await client.answerNoSaves(false)
+        let again = await edit.save()
+        XCTAssertTrue(again)
+        XCTAssertFalse(edit.unanswered)
+        func card(_ kind: String, _ session: String, _ paths: SealedValue) -> Card {
+            Card(id: "card_a", kind: kind, session: session, issuedAt: 1, expiresAt: 2, hash: "h", fields: ["paths": paths], options: [])
+        }
+        XCTAssertTrue(card("tool", "c3", .list(["home/Laptop/shop/Sources/Retry.swift"])).asksToWrite(path, in: "c3"))
+        XCTAssertTrue(card("tool", "c3", .code("home/Laptop/shop/Sources/Retry.swift", language: nil)).asksToWrite(path, in: "c3"))
+        XCTAssertFalse(card("tool", "c1", .list(["home/Laptop/shop/Sources/Retry.swift"])).asksToWrite(path, in: "c3"))
+        XCTAssertFalse(card("tool", "c3", .list(["home/Laptop/shop/Other.swift"])).asksToWrite(path, in: "c3"))
+        XCTAssertFalse(card("tool", "c3", .list(["home/Laptop/shop/Sources/Retry.swift", "home/Laptop/shop/b"])).asksToWrite(path, in: "c3"))
+    }
+
     func testAnUntouchedFileFollowsItsEnvironmentAndAChangedOneIsLeftAlone() async throws {
         let client = FakeEngineClient(scenario: .work)
         let edit = try await opened(client)

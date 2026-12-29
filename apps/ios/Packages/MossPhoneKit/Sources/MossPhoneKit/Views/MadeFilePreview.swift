@@ -34,12 +34,13 @@ private struct EditableFile: View {
     let edit: FileEdit
     let made: Bool
     @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.dismiss) private var dismiss
     @State private var editing = false
     var body: some View {
         Group {
             if editing {
                 NavigationStack {
-                    FileEditor(edit: edit) {
+                    FileEditor(edit: edit, away: { dismiss() }) {
                         try? edit.kept.write(to: url, options: [.atomic, .completeFileProtection])
                         sessions.endEdit(edit)
                         edit.drop()

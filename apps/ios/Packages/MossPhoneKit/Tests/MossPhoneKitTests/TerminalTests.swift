@@ -68,6 +68,47 @@ final class TerminalTests: XCTestCase {
         _ = keys.resignFirstResponder()
     }
 
+    /// Several lines a keyboard puts in at once are a paste, as in the field before: the environment asks before they run.
+    func testSeveralLinesAtOnceAreAPasteAndAKeyIsAKey() {
+        let keys = TerminalKeyboard.Keys(frame: .zero)
+        var typed: [String] = [], pasted: [String] = []
+        keys.type = { text, _ in typed.append(text) }
+        keys.pasted = { pasted.append($0) }
+        for text in ["a", "\n", "ls -l", "one\ntwo", "last\n"] { keys.insertText(text) }
+        XCTAssertEqual(typed, ["a", "\n", "ls -l"])
+        XCTAssertEqual(pasted, ["one\ntwo", "last\n"])
+    }
+
+    /// The keyboard is there before the terminal answers, and while the phone looks away for a moment: nothing typed is lost.
+    func testWhatIsTypedBeforeTheTerminalAnswersWaitsForIt() async {
+        var sent: [String] = []
+        let model = TerminalModel()
+        model.connect(write: { text, _ in try await Task.sleep(for: .milliseconds(5)); sent.append(text) })
+        model.type("l"); model.type("s")
+        model.clear(TerminalModel.Size())
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(sent, [], "not before it answers")
+        model.begin()
+        model.press(.enter)
+        await model.settled()
+        XCTAssertEqual(sent.joined(), "ls\r")
+        model.type("p")
+        model.hold()
+        model.type("w"); model.type("d")
+        model.clear(TerminalModel.Size())
+        await model.settled()
+        XCTAssertTrue(sent.joined().hasPrefix("ls\rp"), "what was on its way arrives")
+        model.begin()
+        await model.settled()
+        XCTAssertEqual(sent.joined(), "ls\rpwd")
+        // Another terminal in front: nothing typed for this one goes there.
+        model.hold(); model.type("x")
+        model.connect(write: { text, _ in sent.append("other " + text) })
+        model.begin()
+        await model.settled()
+        XCTAssertEqual(sent.joined(), "ls\rpwd")
+    }
+
     func testWhatIsTypedArrivesInItsOrderAndAFailureDropsTheRest() async {
         var sent: [String] = [], pastes: [String] = [], failures = 0, fails = false
         let typing = TerminalTyping(write: { text, paste in
@@ -76,6 +117,7 @@ final class TerminalTests: XCTestCase {
             if paste { pastes.append(text) }
             sent.append(text)
         }, failed: { failures += 1 })
+        typing.begin()
         for key in "ls -l" { typing.type(String(key)) }
         typing.paste("one\ntwo")
         typing.type("\r")

@@ -14,6 +14,8 @@ public enum FileSaved: Equatable, Sendable {
     case changed
     /// It isn't there any more, and nothing was written.
     case gone
+    /// No answer came: a card may still wait for the person.
+    case unanswered
 }
 
 /// A text file of a session's folder the person changes here: its words, whether they are saved, and what the environment said to the last
@@ -52,6 +54,8 @@ final class FileEdit: Identifiable {
     private(set) var failed = false
     /// Why the environment didn't take the last save, in its own words.
     private(set) var refused: String?
+    /// No answer came in all that time: a card may still wait for the person.
+    private(set) var unanswered = false
     /// The file on the environment isn't the one that was opened: the person chooses.
     var clash: Clash?
     enum Clash: Equatable { case changed, gone }
@@ -80,13 +84,13 @@ final class FileEdit: Identifiable {
     var kept: Data { words.data(saved) }
 
     /// What isn't saved is given up.
-    func drop() { text = saved; dirty = false; clash = nil; failed = false; refused = nil; version += 1 }
+    func drop() { text = saved; dirty = false; clash = nil; failed = false; refused = nil; unanswered = false; version += 1 }
 
     /// Saves the words as they are now; what is typed meanwhile stays unsaved. `replace`: over whatever is there, by the person's own choice.
     @discardableResult
     func save(replace: Bool = false) async -> Bool {
         guard !saving, !tooLarge else { return false }
-        saving = true; failed = false; refused = nil; clash = nil
+        saving = true; failed = false; refused = nil; unanswered = false; clash = nil
         defer { saving = false }
         let going = text
         do {
@@ -96,6 +100,7 @@ final class FileEdit: Identifiable {
                 return true
             case .changed: clash = .changed
             case .gone: clash = .gone
+            case .unanswered: unanswered = true
             }
         } catch let said as EnvironmentRefused { refused = said.words } catch { failed = true }
         return false
@@ -104,7 +109,7 @@ final class FileEdit: Identifiable {
     /// The environment's version in place of the person's.
     func reload() async {
         guard !saving else { return }
-        saving = true; failed = false; refused = nil; clash = nil
+        saving = true; failed = false; refused = nil; unanswered = false; clash = nil
         defer { saving = false }
         do {
             let (data, stamp) = try await client.wholeFile(session: session, path: path, most: Self.most)

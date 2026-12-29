@@ -40,7 +40,8 @@ struct TerminalKeyboard: UIViewRepresentable {
         var smartQuotesType: UITextSmartQuotesType = .no
         var smartDashesType: UITextSmartDashesType = .no
         var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
-        func insertText(_ text: String) { type(text, []) }
+        /// A key is one letter. Several with a line break among them (a keyboard's clipboard, dictation) are a paste, which the environment asks about.
+        func insertText(_ text: String) { if text.count > 1, text.contains(where: \.isNewline) { pasted(text) } else { type(text, []) } }
         func deleteBackward() { press(.backspace, []) }
 
         override func resignFirstResponder() -> Bool {

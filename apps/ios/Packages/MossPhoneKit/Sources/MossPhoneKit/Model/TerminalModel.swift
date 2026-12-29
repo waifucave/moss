@@ -4,7 +4,7 @@ import Observation
 /// One terminal on the phone: what it shows, and what the person types into it.
 @MainActor @Observable
 final class TerminalModel {
-    struct Size: Equatable { var cols = 80, rows = 24 }
+    struct Size: Hashable { var cols = 80, rows = 24 }
     /// Lines that left the top, a hundred together: they are drawn once.
     struct Block: Identifiable, Equatable { let id: Int; let text: AttributedString }
     static let together = 100
@@ -22,14 +22,26 @@ final class TerminalModel {
     @ObservationIgnored private var line: TerminalTyping?
     @ObservationIgnored private var drawing: Task<Void, Never>?
 
-    /// Another terminal, or none: nothing of the one before stays.
-    func start(_ size: Size, write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping () -> Void = {}) {
+    /// The terminal in front, or none: what was typed for the one before doesn't go to it. The keys may come before it answers (`begin`).
+    func connect(write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping () -> Void = {}) {
         line?.stop()
         line = write.map { TerminalTyping(write: $0, failed: failed) }
+        held = []
+    }
+    func begin() { line?.begin() }
+    func hold() { line?.hold() }
+
+    /// An empty screen; what is typed is kept.
+    func clear(_ size: Size) {
         drawing?.cancel(); drawing = nil
         buffer = TerminalBuffer()
         buffer.resize(cols: size.cols, rows: size.rows)
-        blocks = []; full = []; screen = AttributedString(); held = []
+        blocks = []; full = []; screen = AttributedString()
+    }
+
+    /// A terminal that answers at once (a test's).
+    func start(_ size: Size, write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping () -> Void = {}) {
+        connect(write: write, failed: failed); clear(size); begin()
     }
 
     func resize(_ size: Size) {

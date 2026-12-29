@@ -1727,11 +1727,14 @@ public actor FakeEngineClient: EngineClient {
     private var sample: (data: Data?, modified: Int64) = (Data("let delay = 4".utf8), 1)
     /// The folder's environment lets nothing be saved, and says why.
     private var saveRefusal: String?
+    private var savesUnanswered = false
+    func answerNoSaves(_ on: Bool) { savesUnanswered = on }
     func refuseSaves(_ words: String?) { saveRefusal = words }
     func changeSample(_ text: String?) { sample = (text.map { Data($0.utf8) }, sample.modified + 1) }
     public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
         try await maybeFail()
         guard path == "Sources/Retry.swift" else { throw SessionPanelUnavailable() }
+        if savesUnanswered { return .unanswered }
         if let saveRefusal { throw EnvironmentRefused(words: saveRefusal) }
         if was != nil, sample.modified == 1, ProcessInfo.processInfo.arguments.contains("-fileChanges") { changeSample("let delay = 9") }
         if let was {

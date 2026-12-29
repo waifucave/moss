@@ -72,6 +72,7 @@
 "7 days" = "7 days";
 "A bot" = "A bot";
 "A call or another app is using it. Tap the microphone again when it is free." = "A call or another app is using it. Tap the microphone again when it is free.";
+"A coding routine runs every five minutes at most." = "A coding routine runs every five minutes at most.";
 "A coding session" = "A coding session";
 "A conversation already running may keep it loaded until it ends." = "A conversation already running may keep it loaded until it ends.";
 "A copy of another routine" = "A copy of another routine";
@@ -1449,6 +1450,7 @@
 "MOSS Code isn’t on this iPad" = "MOSS Code isn’t on this iPad";
 "MOSS Code isn’t on this phone" = "MOSS Code isn’t on this phone";
 "MOSS Code settings" = "MOSS Code settings";
+"MOSS can't read when this should run." = "MOSS can't read when this should run.";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "MOSS couldn't clear this folder. Check the list with moss device folders.";
 "MOSS couldn't read or save this chat. Check available space and folder access." = "MOSS couldn't read or save this chat. Check available space and folder access.";
 "MOSS couldn't send that again. Check the chat before continuing." = "MOSS couldn't send that again. Check the chat before continuing.";
@@ -2920,6 +2922,11 @@
 "The %lld reads and changes the files in them. Removing one leaves the folder as it is." = "The %1$lld reads and changes the files in them. Removing one leaves the folder as it is.";
 "Theme" = "Theme";
 "Themes" = "Themes";
+"There is a routine named {0} on {1} already." = "There is a routine named {0} on {1} already.";
+"There is a routine named %@ on %@ already." = "There is a routine named %1$@ on %2$@ already.";
+"There is a routine named %@ on %lld already." = "There is a routine named %1$@ on %2$lld already.";
+"There is a routine named %lld on %@ already." = "There is a routine named %1$lld on %2$@ already.";
+"There is a routine named %lld on %lld already." = "There is a routine named %1$lld on %2$lld already.";
 "There is no other environment to move it to." = "There is no other environment to move it to.";
 "They weren't saved. Try again." = "They weren't saved. Try again.";
 "Thinking" = "Thinking";
@@ -3016,6 +3023,7 @@
 "This screen can't be watched right now." = "This screen can't be watched right now.";
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";
+"This session’s agent takes no pictures or files." = "This session’s agent takes no pictures or files.";
 "This source couldn’t be read." = "This source couldn’t be read.";
 "This tab can't be taken over right now." = "This tab can't be taken over right now.";
 "This tab can't be watched right now." = "This tab can't be watched right now.";

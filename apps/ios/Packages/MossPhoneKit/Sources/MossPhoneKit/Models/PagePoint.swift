@@ -112,6 +112,8 @@ public struct PageReading: Equatable, Sendable {
     }
 }
 
+/// The session's agent takes no pictures or no files.
+struct PointedNotTaken: Error {}
 /// What goes into the message box: the picture, and the page's words as a file beside it.
 struct PointedPart: Equatable, Sendable { let picture: Data, file, words: String }
 

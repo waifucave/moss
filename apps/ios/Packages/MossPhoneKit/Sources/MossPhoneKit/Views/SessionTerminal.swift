@@ -104,10 +104,16 @@ struct SessionTerminal: View {
             Button("Close terminal", role: .destructive) { send(.close) }
         }
         .task(id: scene == .active ? board.selectedTab?.id : nil) {
-            guard scene == .active, let tab = board.selectedTab else { reset(nil); watching = false; return }
+            guard scene == .active, let tab = board.selectedTab else {
+                // The page isn't kept in the system's picture of the app; what was typed still goes, or waits until the terminal answers again.
+                if hideEntry { input = "" }
+                terminal.hold(); terminal.clear(size); watching = false
+                return
+            }
             await read(tab)
         }
-        .onDisappear { input = ""; terminal.typing = false; reset(nil) }
+        .onDisappear { input = ""; terminal.typing = false; terminal.connect(); terminal.clear(size) }
+        .onAppear { if let tab = board.selectedTab { connect(tab) } }
     }
 
     /// The font the terminal is drawn in, and measured with.
@@ -146,7 +152,7 @@ struct SessionTerminal: View {
         .accessibilityAction(named: phoneText("Keyboard")) { terminal.typing = true }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { fit($0, font) }
         .onChange(of: font) { _, font in fit(frame, font) }
-        .task(id: size) {
+        .task(id: Fit(size: size, tab: tab.id, here: scene == .active)) {
             guard own(tab), scene == .active, !ended else { return }
             try? await Task.sleep(for: .milliseconds(150))
             if !Task.isCancelled {
@@ -155,6 +161,8 @@ struct SessionTerminal: View {
         }
     }
 
+    /// What a terminal's program is told: also when its tab comes to the front again, or the app does, with another size than before.
+    private struct Fit: Hashable { let size: TerminalModel.Size, tab: String, here: Bool }
     @State private var frame = CGSize.zero
     /// As many columns and lines as stand on the page; no program is given fewer than forty columns and ten lines (the page scrolls to the rest).
     private func fit(_ frame: CGSize, _ font: UIFont) {
@@ -253,15 +261,15 @@ struct SessionTerminal: View {
         guard board.selectedTab?.id != tab?.id else { return }
         input = ""; hideEntry = false; enterAfterSend = true
         terminal.typing = false
-        reset(nil); watching = false; unavailable = false
+        terminal.clear(size); watching = false; unavailable = false
         board.selectedTab = tab
+        connect(tab)
     }
 
-    private func reset(_ tab: SessionTab?) {
-        if hideEntry { input = "" }
-        guard let tab else { terminal.start(size); return }
+    private func connect(_ tab: SessionTab?) {
+        guard let tab else { terminal.connect(); return }
         let client = board.client, session = row.id
-        terminal.start(measure(tab), write: { text, paste in
+        terminal.connect(write: { text, paste in
             try await client.terminalAction(session, tab: tab.id, .write(text, paste: paste))
         }, failed: { board.failed = true })
     }
@@ -306,14 +314,15 @@ struct SessionTerminal: View {
         do {
             let (initial, updates) = try await board.client.watchTerminal(row.id, tab: tab.id)
             try Task.checkCancellation()
-            reset(tab); receive(initial); terminal.draw(); watching = true
+            terminal.clear(measure(tab)); receive(initial); terminal.draw(); watching = true
+            terminal.begin()
             if AttachedKeyboard.shared.alone, !ended { terminal.typing = true }
             for await part in updates {
                 guard !Task.isCancelled, tab.id == board.selectedTab?.id else { return }
                 receive(part)
             }
         } catch { }
-        if !Task.isCancelled, tab.id == board.selectedTab?.id { watching = false; unavailable = !ended; terminal.typing = false }
+        if !Task.isCancelled, tab.id == board.selectedTab?.id { watching = false; unavailable = !ended; terminal.typing = false; connect(tab) }
     }
 }
 

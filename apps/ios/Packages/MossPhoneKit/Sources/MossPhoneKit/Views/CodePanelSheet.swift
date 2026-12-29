@@ -26,6 +26,7 @@ struct CodePanelSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(.primary)
+        .modifier(LeavesForCard())
     }
 }
 

@@ -72,6 +72,8 @@ final class TerminalTyping {
     private var going: Task<Void, Never>?
     private let write: (String, Bool) async throws -> Void
     private let failed: () -> Void
+    /// The terminal has answered: until then what is typed waits here, in its order.
+    private var open = false
 
     init(write: @escaping (String, Bool) async throws -> Void, failed: @escaping () -> Void) { self.write = write; self.failed = failed }
 
@@ -85,13 +87,16 @@ final class TerminalTyping {
         guard !text.isEmpty else { return }
         waiting.append(.paste(text)); go()
     }
+    func begin() { open = true; go() }
+    /// The phone looks away for a moment: what is on its way goes on, what is typed next waits.
+    func hold() { open = false }
     /// Another terminal is in front: nothing of what waits goes there.
     func stop() { waiting.removeAll(); going?.cancel(); going = nil }
     /// All of it is there (a test's).
     func settled() async { while let going { await going.value } }
 
     private func go() {
-        guard going == nil else { return }
+        guard open, going == nil else { return }
         going = Task { [weak self] in
             while let self, !Task.isCancelled, let (text, paste) = self.next() {
                 do { try await self.write(text, paste) } catch {

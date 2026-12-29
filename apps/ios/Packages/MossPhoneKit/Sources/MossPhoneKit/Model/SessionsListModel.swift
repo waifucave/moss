@@ -130,6 +130,9 @@ public final class SessionsListModel {
         guard data.count <= FileEdit.most, (try? await client.phoneControls())?.features.contains("saveFile") == true else { return nil }
         return FileEdit(client, session: session, path: path, data: data, stamp: stamp)
     }
+    /// Counts how often the person asked for the card a save waits for: the panels over the session leave.
+    private(set) var cardAsked = 0
+    func showCard() { cardAsked += 1 }
     func keep(_ edit: FileEdit) { edits[edit.id] = edit }
     func endEdit(_ edit: FileEdit) { edits[edit.id] = nil }
     func canSearchFiles() async -> Bool { (try? await client.phoneControls())?.features.contains("fileSearch") == true }

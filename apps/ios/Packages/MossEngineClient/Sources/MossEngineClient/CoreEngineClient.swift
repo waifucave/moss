@@ -1669,6 +1669,7 @@ public actor CoreEngineClient: EngineClient {
         // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
         let data: Data
         do { data = try await boxCall("session.saveFile", p, link()) }
+        catch LinkError.timeout { return .unanswered }
         catch LinkError.rpc(let code, let words, _) where code != -32603 && !words.isEmpty { throw EnvironmentRefused(words: words) }
         let said = try JSONDecoder().decode(Said.self, from: data)
         if said.saved, let size = said.size, let modified = said.modified { return .saved(FileStamp(size: size, modified: modified)) }
