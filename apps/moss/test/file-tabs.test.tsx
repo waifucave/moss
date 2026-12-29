@@ -7,7 +7,8 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { sentFile, useFileTabs } = await import("../src/window/FileTabs");
-const { EditorDeck } = await import("../src/window/editor/Deck");
+const { Catalogue, EditorDeck } = await import("../src/window/editor/Deck");
+const { sample } = await import("./editor-sample");
 type Tabs = import("../src/window/FileTabs").Tabs;
 
 afterEach(cleanup);
@@ -17,7 +18,7 @@ async function opened() {
   (window as unknown as { moss: unknown }).moss = { editorOpen: async () => "moss-editor://one/", editorClose: () => {} };
   const asked: string[] = [];
   window.confirm = (text?: string) => { asked.push(String(text)); return true; };
-  function Page() { tabs = useFileTabs(); return h(EditorDeck, { tabs }); }
+  function Page() { tabs = useFileTabs(); return h(Catalogue.Provider, { value: sample }, h(EditorDeck, { tabs })); }
   const r = render(h(Page));
   await act(async () => tabs.open({ ...sentFile("luna", { name: "Plan.docx", kind: "file" }), key: "one", draft: true }));
   await act(async () => { await Bun.sleep(5); });

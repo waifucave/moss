@@ -4,7 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
+mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { SCENES, sceneFile, scenesFor } = await import("../src/main/test-runs");
 const { LONG_MODEL_TITLE, LONG_MODELS, MODELS } = await import("./fake-engine/fixtures");
 
