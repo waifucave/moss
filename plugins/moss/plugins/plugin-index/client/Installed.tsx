@@ -21,7 +21,7 @@ const GROUP_OF: Record<InstalledPlugin["state"], InstalledGroup> = {
   running: "on", waiting: "on", off: "off",
 };
 
-/** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this computer: it supports …"). */
+/** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this environment: it supports …"). */
 const NOT_HERE = "Not for this environment";
 
 /** A state in words, with its reason when the reason says more ("Waiting for your OK: waiting for your OK" doesn't), and never the state's

@@ -1,6 +1,6 @@
 // A plugin's `platforms` over the real registry and a real plugin host (checklist row 1.21): one whose list leaves this
 // computer out still installs behind its ordinary OK card (which gains no line), and after the OK it is off here, saying
-// why ("Not for this computer: it supports …"): its host half doesn't start (not even with `host.start`), its tools
+// why ("Not for this environment: it supports …"): its host half doesn't start (not even with `host.start`), its tools
 // aren't offered, and its switch can't turn it on here. One whose list names this computer runs as any plugin. Temp
 // homes, the fake approval broker and an in-memory secret store; nothing opens a window.
 import { afterAll, describe, expect, test } from "bun:test";
