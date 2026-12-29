@@ -1,9 +1,10 @@
 // An account's push targets: its phones' APNs device tokens and its browsers' Web Push subscriptions. A notify
 // fans a count out to each; a target the push service reports gone is removed, and one APNs calls a bad token
 // is removed only after several such answers in a row (a wrong topic at our end would answer the same).
-// Revoking a device (DELETE /v1/devices/:id, what the account service's revocation calls) keeps it from
-// registering or notifying with a token it already holds, for 24 hours and 10 minutes: past that, every
-// token issued before the revocation has expired. Removing a target only stops pushes to it.
+// Revoking a device (DELETE /v1/devices/:id) keeps it from registering, from being registered and from notifying, for 24 hours and 10
+// minutes: past that, every token issued before the revocation has expired. A computer's own call does this, and it is the one a removed
+// phone is told by. One on the account's list (a computer that signed in) is told by the account service itself as well, and its id stays
+// refused, as that service refuses it. Removing a target only stops pushes to it.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -20,6 +21,10 @@ export interface Caller {
   owner: string;
   device: string;
 }
+
+/** Who asks for a device's revocation: a device of the account, which must not be revoked itself, or the account service on its own token, which is no
+ *  device and is checked as none. */
+export type Revoker = Caller | { owner: string; device?: undefined };
 
 export type Target =
   | { kind: "apns"; token: string; env: "production" | "sandbox"; app: PushApp }
@@ -53,6 +58,8 @@ const TTL_SECONDS = 24 * 3600;
 const SUSPECT_LIMIT = 3;
 /** How long a revocation is kept: the longest account-token lifetime (24 h), plus clock skew and margin. */
 export const REVOCATION_KEEP_MS = 24 * 3600 * 1000 + 10 * 60 * 1000;
+/** Removed devices kept per account, as the account service keeps them; past it the oldest is forgotten first. */
+export const MAX_REMOVED = 1024;
 /** After the account is deleted, how long the mark that refuses its tokens is kept: as long as any token minted before
  *  the deletion can live (the same window as a revocation's). Then the object forgets the account entirely. */
 export const ERASED_KEEP_MS = REVOCATION_KEEP_MS;
@@ -69,6 +76,7 @@ export class PushDO extends DurableObject<Env> {
 
   private migrate(): void {
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID");
     if (!this.sql.exec("SELECT 1 AS x FROM meta WHERE k = 'schema'").toArray().length) {
       // Frozen at the first deploy: any later change needs a new schema version and a step that migrates to it.
       this.sql.exec(`
@@ -97,12 +105,14 @@ export class PushDO extends DurableObject<Env> {
     return v === undefined ? undefined : Number(v);
   }
 
-  private refuse(caller: Caller): Refusal | null {
+  private isRevoked(id: string): boolean {
+    return this.sql.exec("SELECT 1 AS x FROM revoked WHERE id = ? AND at > ? UNION ALL SELECT 1 FROM removed WHERE id = ?", id, Date.now() - REVOCATION_KEEP_MS, id).toArray().length > 0;
+  }
+
+  private refuse(caller: Revoker): Refusal | null {
     if (this.erasedAt() !== undefined) return { ok: false, status: 410, error: "account_deleted" };
     if (!this.ownerMatches(caller.owner)) return { ok: false, status: 403, error: "wrong_account" };
-    if (this.sql.exec("SELECT 1 AS x FROM revoked WHERE id = ? AND at > ?", caller.device, Date.now() - REVOCATION_KEEP_MS).toArray().length > 0) {
-      return { ok: false, status: 403, error: "revoked" };
-    }
+    if (caller.device !== undefined && this.isRevoked(caller.device)) return { ok: false, status: 403, error: "revoked" };
     return null;
   }
 
@@ -116,12 +126,14 @@ export class PushDO extends DurableObject<Env> {
     return true;
   }
 
-  async putTarget(caller: Caller, id: string, target: Target, key?: string): Promise<{ ok: true } | Refusal> {
-    const refused = this.refuse(caller);
+  /** `phone`: the paired phone an environment registers; one that was removed isn't taken back from an environment that hasn't heard of it yet. */
+  async putTarget(caller: Caller, id: string, target: Target, key?: string, phone?: string): Promise<{ ok: true } | Refusal> {
+    const refuse = (): Refusal | null => this.refuse(caller) ?? (phone !== undefined && this.isRevoked(phone) ? { ok: false, status: 403, error: "revoked" } : null);
+    const refused = refuse();
     if (refused) return refused;
     if (isPhone(target)) {
       if (!(await pin(this.env, target, caller.owner, key))) return { ok: false, status: 403, error: "bad_claim" };
-      const again = this.refuse(caller);
+      const again = refuse();
       if (again) return again;
     }
     const data = JSON.stringify(target);
@@ -153,14 +165,19 @@ export class PushDO extends DurableObject<Env> {
   /**
    * Revokes a device (spec §8.1), whether or not it has a target: it loses its target and cannot register or
    * notify again with a token it holds. Revocations older than every token they guard against are pruned
-   * here, so the list stays bounded by age.
+   * here, so the list stays bounded by age. An id the account service itself tells of stays (`MAX_REMOVED`): that service names
+   * only devices on the account's list, which no phone is.
    */
-  async revokeDevice(caller: Caller, id: string): Promise<{ ok: true } | Refusal> {
+  async revokeDevice(caller: Revoker, id: string): Promise<{ ok: true } | Refusal> {
     const refused = this.refuse(caller);
     if (refused) return refused;
     const now = Date.now();
     this.sql.exec("DELETE FROM revoked WHERE at <= ?", now - REVOCATION_KEEP_MS);
     this.sql.exec("INSERT INTO revoked (id, at) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at", id, now);
+    if (caller.device === undefined) {
+      this.sql.exec("INSERT INTO removed (id, at) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at", id, now);
+      this.sql.exec("DELETE FROM removed WHERE id NOT IN (SELECT id FROM removed ORDER BY at DESC, id LIMIT ?)", MAX_REMOVED);
+    }
     this.sql.exec("DELETE FROM targets WHERE id = ? OR instr(id, ?) = 1 OR substr(id, -33) = ?", id, "pair:" + id + ":", ":" + id);
     return { ok: true };
   }
@@ -176,6 +193,7 @@ export class PushDO extends DurableObject<Env> {
     const now = Date.now();
     this.sql.exec("DELETE FROM targets");
     this.sql.exec("DELETE FROM revoked");
+    this.sql.exec("DELETE FROM removed");
     this.sql.exec("DELETE FROM meta WHERE k = 'owner'");
     this.sql.exec("INSERT INTO meta (k, v) VALUES ('erased', ?)", String(now));
     this.owner = undefined;

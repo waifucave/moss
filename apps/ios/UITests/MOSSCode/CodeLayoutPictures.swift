@@ -166,22 +166,28 @@ final class CodeLayoutPictures: XCTestCase {
         try focus()
         try capture("layout-open", when: app.buttons["composer-permission"])
         app.buttons["session-more"].tap()
-        try capture("layout-session-menu", when: item("Copy session ID"))
+        try capture("layout-session-menu", when: item("Organize"))
+        item("Organize").tap()
+        try ready(item("Copy session ID"))
     }
 
     /// A chat's menu: no changes to a project in it.
     func testChat() throws {
         try launch("session", session: "chat1", scenario: "chats")
         app.buttons["session-more"].tap()
-        try capture("chats-menu", when: item("Copy session ID"))
+        try capture("chats-menu", when: item("Organize"))
         XCTAssertTrue(item("Files").exists)
         XCTAssertFalse(item("Changes").exists)
+        item("Organize").tap()
+        try ready(item("Copy session ID"))
     }
 
     /// A chat goes to another environment, and one whose environment is off goes on with a copy.
     func testMove() throws {
         try launch("session", session: "chat1b", scenario: "chatVersions")
         app.buttons["session-more"].tap()
+        try ready(item("Organize"))
+        item("Organize").tap()
         try ready(item("Move"))
         item("Move").tap()
         try capture("chats-move", when: identified("move-to-Laptop"))
@@ -199,6 +205,8 @@ final class CodeLayoutPictures: XCTestCase {
         try launch("session", session: "c2", scenario: "branches")
         try capture("branch-answer", when: app.buttons["branch-answer"])
         app.buttons["session-more"].tap()
+        try ready(app.buttons["Organize"].firstMatch)
+        app.buttons["Organize"].firstMatch.tap()
         try capture("branch-menu", when: item("Branch off"))
         item("Branch off").tap()
         try capture("branch-where", when: app.buttons["branch-worktree"])
@@ -214,6 +222,8 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("branch-held", when: app.buttons["Go on from here in a new session"].firstMatch)
         try launch("session", session: "c4", scenario: "branches")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["Organize"].firstMatch)
+        app.buttons["Organize"].firstMatch.tap()
         try ready(item("Branch off"))
         item("Branch off").tap()
         try capture("branch-refused", when: app.descendants(matching: .any)["branch-refused"].firstMatch)
@@ -223,6 +233,8 @@ final class CodeLayoutPictures: XCTestCase {
     func testSideAsk() throws {
         try launch("session", session: "c2", scenario: "branches")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        app.buttons["More"].firstMatch.tap()
         try capture("side-ask-menu", when: item("Side chats"))
         item("Side chats").tap()
         try capture("side-ask-first", when: identified("side-ask-field"))
@@ -240,6 +252,8 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("side-ask-begun", when: identified("side-chats-back"))
         try launch("session", session: "c1", scenario: "sideChats")
         app.buttons["session-more"].tap()
+        try ready(app.buttons["More"].firstMatch)
+        app.buttons["More"].firstMatch.tap()
         try ready(item("Side chats"))
         item("Side chats").tap()
         try capture("side-ask-list", when: identified("side-ask-field"))
@@ -249,10 +263,13 @@ final class CodeLayoutPictures: XCTestCase {
     func testNest() throws {
         try launch("session", session: "c3", scenario: "nested")
         app.buttons["session-more"].tap()
-        try capture("nest-menu", when: item("Move to top level"))
+        try capture("nest-menu", when: item("Organize"))
         // Every entry stands in the menu whole, over the message box.
-        for name in ["New session", "Folders", "Options"] { XCTAssertTrue(app.buttons[name].firstMatch.isHittable, name) }
+        for name in ["New session", "Folders", "Options", "More"] { XCTAssertTrue(app.buttons[name].firstMatch.isHittable, name) }
         XCTAssertLessThanOrEqual(app.buttons["Options"].firstMatch.frame.maxY, identified("chrome-composer").frame.minY)
+        XCTAssertLessThanOrEqual(app.buttons["More"].firstMatch.frame.maxY, identified("chrome-composer").frame.minY)
+        item("Organize").tap()
+        try capture("nest-organize", when: item("Move to top level"))
         item("Nest under").tap()
         try capture("nest-under", when: identified("nest-under-c1"))
         XCTAssertTrue(identified("nest-under-c2").isSelected)
@@ -265,6 +282,48 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("nest-put", when: identified("list-row"))
     }
 
+    /// The menu with every entry there is, the way back and forward too: all of it stands over the message box, and so does what its rows open.
+    func testFullMenu() throws { try fullMenu([]) }
+    func testFullMenuDark() throws { try fullMenu(["-dark"]) }
+    private func fullMenu(_ look: [String]) throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace", "-stillMotion"] + look
+        app.launch()
+        try ready(identified("session-title"))
+        identified("sidebar-open").tap()
+        let other = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH 'Move the settings page'")).firstMatch
+        try ready(other)
+        other.tap()
+        // A page opened and left stays the way forward.
+        app.buttons["session-more"].tap()
+        try ready(app.buttons["Files"].firstMatch)
+        app.buttons["Files"].firstMatch.tap()
+        try ready(app.buttons["Done"].firstMatch)
+        app.buttons["Done"].firstMatch.tap()
+        func stands(_ names: [String]) {
+            let menu = identified("session-menu"), foot = identified("chrome-composer").frame.minY
+            for name in names {
+                let entry = menu.buttons[name].firstMatch
+                XCTAssertTrue(entry.exists && entry.isHittable, name)
+                XCTAssertLessThanOrEqual(entry.frame.maxY, foot, name)
+            }
+            XCTAssertEqual(Set(menu.buttons.allElementsBoundByIndex.map(\.label)), Set(names))
+            // A green run keeps nothing but its log: the picture is in it.
+            AuditRunner.printScreen("code-menu-\(names[0])-\(look.isEmpty ? "light" : "dark")", header: nil)
+        }
+        XCTAssertTrue(app.buttons["session-more"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        app.buttons["session-more"].tap()
+        try capture("full-menu", when: item("Organize"))
+        stands(["New session", "Back", "Forward", "Pin", "Rename", "Organize", "Archive", "Delete", "Changes", "Files", "Folders", "Options", "More"])
+        item("Organize").tap()
+        try capture("full-menu-organize", when: item("Nest under"))
+        stands(["Organize", "Move", "Move to project", "Branch off", "Nest under", "Copy session ID", "Export session"])
+        identified("session-menu-back").tap()
+        try ready(identified("session-menu").buttons["More"].firstMatch)
+        identified("session-menu").buttons["More"].firstMatch.tap()
+        try capture("full-menu-more", when: item("Session controls"))
+        stands(["More", "Side chats", "Session tabs", "Screen", "Overview", "Go to message", "Voice conversation", "Device preview", "Background tasks", "Panels", "Terminal", "Browser", "Session controls"])
+    }
+
     /// With the largest letters the menu's entries don't all fit: it scrolls to the last one.
     func testMenuLargest() throws {
         app.launchArguments = ["-screen", "session", "-scenario", "nested", "-open", "c3", "-stillMotion",
@@ -273,6 +332,8 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.buttons["session-more"])
         app.buttons["session-more"].tap()
         try capture("nest-menu-largest", when: app.buttons["Pin"].firstMatch)
+        app.buttons["Organize"].firstMatch.tap()
+        try ready(app.buttons["Nest under"].firstMatch)
         app.buttons["Nest under"].firstMatch.tap()
         try capture("nest-under-largest", when: identified("nest-under-c1"))
         app.buttons["Done"].firstMatch.tap()
@@ -401,10 +462,12 @@ final class CodeLayoutPictures: XCTestCase {
         let folder = app.textFields["code-routine-folder"].firstMatch, path = "/Users/me/Projects/moss/apps/ios/Packages/MossPhoneKit"
         try ready(app.textFields["code-routine-name"].firstMatch)
         for _ in 0..<5 where !(folder.exists && folder.isHittable) { app.swipeUp(velocity: .slow) }
-        folder.tap()
-        folder.typeText(path)
+        // The last used folder stands in it already.
+        folder.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        let had = (folder.value as? String) ?? ""
+        folder.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: had.count) + path)
         XCTAssertEqual(folder.value as? String, path)
-        app.textFields["code-routine-agent"].firstMatch.tap()
+        folder.typeText("\n")
         XCTAssertEqual(folder.value as? String, path)
         try capture("routine-folder", when: folder)
     }
@@ -432,12 +495,21 @@ final class CodeLayoutPictures: XCTestCase {
     private func listMenu(_ name: String, _ path: [String], last: String) throws {
         try launch("sessions", scenario: "threeHosts")
         app.buttons["sessions-more"].tap()
-        for step in path {
-            try ready(app.buttons[step].firstMatch)
-            Thread.sleep(forTimeInterval: 0.8)
-            app.buttons[step].firstMatch.tap()
+        for step in path { try pressStill(app.buttons[step].firstMatch) }
+        // A button alone is asked for: a look through everything on the page, with two menus over it, took longer than a busy Mac gives it.
+        try capture("list-menu-" + name, when: app.buttons[last].firstMatch)
+    }
+    /// Presses an entry once its menu has come to rest: where it stands is read until it stays the same.
+    private func pressStill(_ entry: XCUIElement) throws {
+        try ready(entry)
+        var at = entry.frame
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.4)
+            let now = entry.frame
+            if now == at, !now.isEmpty { break }
+            at = now
         }
-        try capture("list-menu-" + name, when: item(last))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
     }
 
     func testListMenuLargest() throws {

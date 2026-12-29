@@ -49,6 +49,9 @@ export interface CliRun { code: number; output: string }
 
 export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | leave | add-back <name> | rename <name> <new-name> | relay get | relay set n0|off | relay set custom <https-url> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
 
+/** The verbs of `moss device`, the ones the usage names: anything else gets the usage before the engine is asked. */
+export const DEVICE_VERBS: readonly string[] = ["pair", "list", "revoke", "leave", "add-back", "rename", "relay", "main", "folders", "key"];
+
 type PairingEvent = { pairingId?: string; step?: string; words?: string[]; peerName?: string; reason?: string };
 type PairingView = { pairingId: string; code?: string; qr?: string; words?: string[] };
 type Device = { id: string; name: string; isThis?: boolean; kind?: string; runsCore?: boolean; isMain?: boolean; online?: boolean };

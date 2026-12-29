@@ -13,10 +13,12 @@
 //   DELETE /v1/account                                 -> 204                     the account's deletion: everything here goes
 //
 // All but /v1/vapid take the device's waifucave account token; DELETE /v1/account takes only the account service's erase
-// token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes.
+// token (services/accounts PROTOCOL.md, "Deleting the account"), which nothing else takes. DELETE /v1/devices/:id also takes the
+// account service's revoke token for that device: it tells this service itself when the person removes one on the account's list, whose id is
+// then refused from there on. No phone is on that list: a computer's own call removes it, for 24 h 10 min.
 
 import { bearerToken } from "../../shared/account-token";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
 import { b64u, fromB64u, sha256, utf8 } from "../../shared/encoding";
 import { errorResponse, json, readJsonObject } from "../../shared/http";
 import { APNS_TOKEN_RE } from "./apns";
@@ -63,7 +65,7 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
   const identity = token
     ? await verifyAccountTokenFrom(token, env, env.PUSH_AUDIENCE)
     : null;
-  if (!identity) return errorResponse(401, "unauthorized");
+  if (!identity) return (token && request.method === "DELETE" && path.length === 2 && path[0] === "devices" ? await toldOfRevoke(token, env, path[1]!) : null) ?? errorResponse(401, "unauthorized");
   const caller: Caller = { owner: b64u(await sha256(utf8(`owner|${identity.account}`))), device: identity.device };
   const stub = await accountObject(env, identity.account);
   const route = `${request.method} ${path[0] ?? ""}${path.length > 1 ? "/:id" : ""}`;
@@ -85,7 +87,7 @@ async function authenticated(request: Request, env: Env, path: string[]): Promis
     if (!key) return errorResponse(403, "bad_claim");
     if (target.kind === "fcm" ? !fcmConfig(env) : !(env.APNS_PRIVATE_KEY && env.APNS_TEAM_ID && env.APNS_KEY_ID &&
         (target.app === "moss" ? env.APNS_TOPIC_MOSS : env.APNS_TOPIC_CODE))) return errorResponse(503, "not_configured");
-    const result = await stub.putTarget(caller, row, target, key);
+    const result = await stub.putTarget(caller, row, target, key, phone);
     return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
   }
   if (path.length > 2) return errorResponse(404, "not_found");
@@ -147,6 +149,17 @@ async function eraseAccount(request: Request, env: Env): Promise<Response> {
   if (!identity) return errorResponse(401, "unauthorized");
   const stub = await accountObject(env, identity.account);
   const result = await stub.eraseAccount(b64u(await sha256(utf8(`owner|${identity.account}`))));
+  return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
+}
+
+/** A device the person removed, told by the account service itself with a revoke token for that device (services/accounts PROTOCOL.md,
+ *  "Revocation"); null for any other token. */
+async function toldOfRevoke(token: string, env: Env, id: string): Promise<Response | null> {
+  if (!TARGET_ID_RE.test(id)) return null;
+  const identity = await verifyRevokeTokenFrom(token, env, env.PUSH_AUDIENCE, id);
+  if (!identity) return null;
+  const stub = await accountObject(env, identity.account);
+  const result = await stub.revokeDevice({ owner: b64u(await sha256(utf8(`owner|${identity.account}`))) }, id);
   return result.ok ? new Response(null, { status: 204 }) : errorResponse(result.status, result.error);
 }
 

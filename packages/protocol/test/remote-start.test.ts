@@ -9,7 +9,7 @@ import { AGENTS_METHODS } from "../src/agents";
 import { BOT_FILE_MAX_BYTES, BOT_FILES_MAX } from "../src/app";
 import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
-import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
+import { SESSION_SAVE_FILE_B64_MAX_LENGTH, SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
 import { MOSS_METHODS, allowedEvents, allowedMethods, peerCallVerdict } from "../src/moss";
 import { paramsFor } from "../src/rpc";
 import { BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, BROWSER_METHODS, BrowserInputReply } from "../src/browser";
@@ -65,6 +65,9 @@ const CODE_CONTROLS = [
   "session.findFiles", "library.create", "session.delete", "session.programs", "session.folderOpen",
   "talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd",
   "session.simulators", "session.watchSimulator", "session.simulatorFrames", "session.simulatorInput", "session.stopSimulator",
+  // A file the person changed on the phone, saved over the one they opened (2026-12-29); and the computer's browser as they see it there: a part of the
+  // page they point at, and the page shown as a phone's or a tablet's.
+  "session.saveFile", "browser.point", "browser.device",
 ];
 const ONE_GROUP = ["device.leave", "device.environments", "device.samePhone", "device.replacesPhone"];
 /** The person's reaction to a message of a bot's, and a thread of replies. */
@@ -94,6 +97,17 @@ describe("the remote role's calls", () => {
     expect(takes("session.findFiles", search)).toBe(true);
     expect(takes("session.findFiles", { ...search, root: "home/Studio" })).toBe(false);
     expect(takes("session.findFiles", { ...search, limit: 31 })).toBe(false);
+    const save = { id: "s_one", path: "src/a.txt", data: "YQ==", was: { size: 1, modified: 5 } };
+    expect(takes("session.saveFile", save)).toBe(true);
+    expect(takes("session.saveFile", { ...save, was: undefined })).toBe(true);
+    expect(takes("session.saveFile", { ...save, computer: "Studio" })).toBe(false);
+    expect(takes("session.saveFile", { ...save, data: "A".repeat(SESSION_SAVE_FILE_B64_MAX_LENGTH + 4) })).toBe(false);
+    const look = { id: "tab_1", stream: "bs_1", device: { kind: "phone", width: 390, height: 844 }, computer: "Studio" };
+    expect(takes("browser.device", look)).toBe(true);
+    expect(takes("browser.device", { id: "tab_1", stream: "bs_1" })).toBe(true);
+    expect(takes("browser.device", { ...look, device: { kind: "phone", width: 10, height: 844 } })).toBe(false);
+    expect(takes("browser.device", { id: "tab_1", device: look.device })).toBe(false);
+    expect(takes("browser.point", { id: "tab_1", of: 3, computer: "Studio" })).toBe(true);
     const blank = { name: "Report", extension: "docx" };
     expect(takes("library.create", blank)).toBe(true);
     expect(takes("library.create", { ...blank, bytes: "AA==" })).toBe(false);
@@ -135,7 +149,7 @@ describe("the remote role's calls", () => {
   test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, `session.read` (the person has it open), `session.keepAwake` and `session.setPlugin` (one session's own switches), and `bot.order` and `bot.setOrder` (the person puts their bots in order), and a coding session's work (its branch, changes, pull request and background tasks), and the 21 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22), and a bot's routine read, changed and run now (`routine.get`, `routine.create`, `routine.edit`, `routine.remove`, `routine.runNow`), and the five of a coding session's message box, and the six of a move and of a chat's message written anew, and the two of a session's further folders (the owner, 2026-12-24), and the three of the devices' one group, and the two of a bot's messages (a reaction, a thread of replies), and a bot's memory, to read (the controller's ruling of 2026-12-24)", () => {
     expect(BEFORE).toHaveLength(47);
     expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...CODE_CONTROLS, ...BOT_MESSAGES, "mcpApp.open", "mcpApp.request", ...MEMORY, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "unlock.about", "unlock.enter", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.looks", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "screen.bot", "screen.take", "screen.giveBack", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.create", "routine.edit", "routine.remove", "routine.runNow"].sort());
-    expect(allowedMethods("remote").size).toBe(243);
+    expect(allowedMethods("remote").size).toBe(246);
   });
 
   test("bot.instructions.set is the person's own call from a paired phone: one bot's instructions, nothing else, no longer than the desktop's", () => {

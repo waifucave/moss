@@ -389,7 +389,7 @@ class CoreEngineClient(
         if (s != ConnectionState.Connected) {
             voiceConnection = Any()
             calls.controls.value = PhoneControls()
-            calls.terminalText.value = emptyMap()
+            calls.forgetTerminals()
         }
         if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))
@@ -825,8 +825,6 @@ class CoreEngineClient(
     }
 
     override suspend fun removeHost(id: String): PairedComputer? = io {
-        PrefsPinStore.clear(ctx, id)
-        PrefsBarStore.clear(ctx, id)
         // Nothing of an environment that leaves this phone stays, and nothing goes on coming.
         withContext(Dispatchers.Main.immediate) { com.waifucave.moss.phone.vm.Fetches.shared.stopAll() }
         java.io.File(ctx.cacheDir, "reply-files").deleteRecursively()
@@ -848,7 +846,8 @@ class CoreEngineClient(
                 if (shared) runCatching { withCoreOf(removed.prefix) { forget(it) } } else withContext(Dispatchers.IO) { store.deletePrefix(removed.prefix) }
                 val updated = idx.copy(slots = remaining)
                 hostIndex = updated
-                withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+                // Its keys are gone: nothing from here on may make the removal count as not done.
+                withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, updated) } }
                 activeAfter = null
                 return@withLock
             }
@@ -880,24 +879,32 @@ class CoreEngineClient(
             val nextSlot = remaining.firstOrNull { it.prefix == removed.prefix } ?: remaining.first()
             val updated = HostIndex(remaining, nextSlot.id)
             hostIndex = updated
-            withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+            // Its keys are gone and another is in use: nothing from here on may make the removal count as not done.
+            withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, updated) } }
             val opened = runCatching { openCore(nextSlot.prefix) }.getOrNull()
             val mine = opened?.let { o -> runCatching { recordOf(nextSlot, o) }.getOrNull() }
             if (opened != null && mine != null) {
                 core = opened
                 activePrefix = nextSlot.prefix
                 val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
-                val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
-                generation += 1L
-                val gen = generation
-                conn = c
-                reader = scope.launch { read(c, gen) }
+                // Not reached now is asked again by whoever next needs the link ([connection]).
+                val c = try { opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong())) }
+                    catch (x: CancellationException) { throw x } catch (x: Exception) { null }
+                if (c != null) {
+                    generation += 1L
+                    val gen = generation
+                    conn = c
+                    reader = scope.launch { read(c, gen) }
+                }
                 activeAfter = PairedComputer(visibleText(mine.name, true), opened.identity().name, lastUp, id = nextSlot.id)
             } else {
                 opened?.let { runCatching { it.shutdown() }; it.destroy() }
                 activeAfter = null
             }
         }
+        // Only now that it is gone: a removal that failed keeps what the person set for it.
+        PrefsPinStore.clear(ctx, id)
+        PrefsBarStore.clear(ctx, id)
         if (emittedChanged) {
             events.tryEmit(EngineEvent.HostChanged(activeAfter))
             activeAfter
@@ -1368,6 +1375,7 @@ class CoreEngineClient(
     override suspend fun pins(id: String) = io { calls.pins(id) }
     override suspend fun pin(id: String, seq: Long, on: Boolean) = io { calls.pin(id, seq, on) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
+    override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?) = io { calls.saveFile(id, path, bytes, was) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     private suspend fun <T> moving(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
         if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw EnvironmentRefused("Update MOSS on your environment to move it from here.")
@@ -1734,8 +1742,10 @@ class CoreEngineClient(
      * answer keys and the Keystore key included, so pairing again makes a new device. (The computer keeps its record of
      * this phone until the person revokes it there: a phone revoking itself would put a card on the computer.)
      */
-    override suspend fun unpair(): Unit = io {
+    override suspend fun unpair(pressed: String?): Unit = io {
         val active = lock.withLock { ensureIndexLocked().activeSlot() }
+        // Only the one it was asked on: a first press, or a removal from the other side, may have put another in use by now.
+        if (pressed != null && active?.id != pressed) return@io
         if (active != null) {
             leaveAll(active.prefix)
             return@io

@@ -3,6 +3,7 @@
 //   POST   /v1/messages    one request of a turn (the Anthropic messages dialect, streamed)
 //   GET    /v1/allowance   { model, usedPercent, resetsAt, reduced, everyone? }: the caller's own day
 //   DELETE /v1/account     the account's deletion, on the account service's erase token alone
+//   DELETE /v1/devices/:id a device the person removed, on the account service's revoke token for it alone
 //   GET    /v1/status      what everybody together used, for whoever runs the service (STATUS_KEY)
 //
 // What is asked and answered is never written down: not in a log, not in an error, not beside the amounts. An error's own words are ours, never the
@@ -10,7 +11,7 @@
 import { bearerToken, type AccountIdentity } from "../../shared/account-token";
 import { b64u, hmacSha256, sha256, utf8 } from "../../shared/encoding";
 import { json, readBodyCapped, TooLarge } from "../../shared/http";
-import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
+import { verifyAccountTokenFrom, verifyEraseTokenFrom, verifyRevokeTokenFrom } from "../../shared/jwks";
 import { addressKey } from "../../shared/web";
 import type { AccountLimits, AccountUseDO, Spent } from "./account-do";
 import type { AllLimits, AllUseDO, Overview, Trouble } from "./all-do";
@@ -52,6 +53,8 @@ function usedUp(code: "usage_limit_reached" | "usage_limit_exceeded", message: s
   return refusal(429, code, message, { resets_at: Math.round(until / 1000), resets_in_seconds: seconds }, { "retry-after": String(seconds) });
 }
 
+const signInAgain = (): Response => refusal(401, "unauthorized", "Sign in to your MOSS account again.");
+
 const hashed = async (what: string): Promise<string> => b64u(await sha256(utf8(what)));
 /** What the upstream knows an account by, so that one person's misuse is theirs alone: the same as long as the secret stays, and nothing can be read from it. */
 const personNumber = async (account: string, key: string): Promise<string> => b64u((await hmacSha256(key, utf8(`cloud-person|${account}`))).subarray(0, 16));
@@ -64,8 +67,9 @@ const accountLimits = (c: Config, share: number): AccountLimits => ({ share, gra
 
 async function serve(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const route = `${request.method} ${new URL(request.url).pathname}`;
+  const removed = /^DELETE \/v1\/devices\/([A-Za-z0-9_-]{1,64})$/.exec(route)?.[1];
   if (route === "GET /v1/status") return status(request, env);
-  if (!["POST /v1/messages", "GET /v1/allowance", "DELETE /v1/account"].includes(route)) return refusal(404, "not_found", "There is nothing here.");
+  if (removed === undefined && !["POST /v1/messages", "GET /v1/allowance", "DELETE /v1/account"].includes(route)) return refusal(404, "not_found", "There is nothing here.");
   if (!(await env.ADDRESS_RATE.limit({ key: addressKey(request) })).success) return waits(60);
   const token = bearerToken(request);
   if (route === "DELETE /v1/account") {
@@ -74,8 +78,14 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext): Promise
     await (await accountObject(env, erased.account)).erase(Date.now());
     return new Response(null, { status: 204 });
   }
+  if (removed !== undefined) {
+    const told = token ? await verifyRevokeTokenFrom(token, env, env.CLOUD_AUDIENCE, removed) : null;
+    if (!told) return refusal(401, "unauthorized", "Not allowed.");
+    await (await accountObject(env, told.account)).remove(removed, Date.now());
+    return new Response(null, { status: 204 });
+  }
   const who = token ? await verifyAccountTokenFrom(token, env, env.CLOUD_AUDIENCE) : null;
-  if (!who) return refusal(401, "unauthorized", "Sign in to your MOSS account again.");
+  if (!who) return signInAgain();
   if (!served(env, who.account)) return refusal(403, "not_served", "MOSS Cloud isn't open to this account yet.");
   const c = configOf(env);
   if ("missing" in c) {
@@ -83,16 +93,17 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext): Promise
     console.error(`cloud: ${c.missing} isn't set, or makes no sense`);
     return refusal(503, "not_configured", "MOSS Cloud isn't set up yet.");
   }
-  return route === "GET /v1/allowance" ? allowance(env, c, who.account) : answer(request, env, ctx, c, who);
+  return route === "GET /v1/allowance" ? allowance(env, c, who) : answer(request, env, ctx, c, who);
 }
 
 const percent = (part: number, whole: number): number => (whole <= 0 ? 100 : Math.min(100, Math.round((part / whole) * 1000) / 10));
 
-async function allowance(env: Env, c: Config, account: string): Promise<Response> {
+async function allowance(env: Env, c: Config, { account, device }: AccountIdentity): Promise<Response> {
   const now = Date.now();
   const own = await accountObject(env, account);
-  const [all, used] = await Promise.all([allObject(env).share(allLimits(c), now), own.today(now, lostMs(c))]);
-  if (used === null) return refusal(410, "account_deleted", "This account was deleted.");
+  const [all, used] = await Promise.all([allObject(env).share(allLimits(c), now), own.today(now, lostMs(c), device)]);
+  if (used === "deleted") return refusal(410, "account_deleted", "This account was deleted.");
+  if (used === "removed") return signInAgain();
   return json({
     model: c.model, usedPercent: percent(used, all.share), resetsAt: nextDay(now), reduced: all.reduced,
     ...(listOf(env.OWNER_ACCOUNTS).has(account) ? { everyone: { usedPercent: percent(all.month, c.all.month), resetsAt: nextMonth(now, c.all.monthStartsOn) } } : {}),
@@ -125,13 +136,14 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
     if (taken.why === "busy") return waits(5);
     return usedUp("usage_limit_exceeded", taken.why === "month" ? "MOSS Cloud's free use is used up for this month, by everybody together." : "MOSS Cloud's free use is used up for today, by everybody together.", taken.until, now);
   }
-  const begun = await own.begin(id, worst, p.midTurn, accountLimits(c, taken.share), now).catch(async (err: unknown) => {
+  const begun = await own.begin(id, worst, p.midTurn, accountLimits(c, taken.share), now, who.device).catch(async (err: unknown) => {
     await Promise.allSettled([allObject(env).release(id), accountObject(env, who.account).then((stub) => stub.settle(id, null))]);
     throw err;
   });
   if (!begun.ok) {
     await all.release(id);
     if (begun.why === "deleted") return refusal(410, "account_deleted", "This account was deleted.");
+    if (begun.why === "removed") return signInAgain();
     if (begun.why === "busy") return waits(begun.retrySeconds);
     return usedUp("usage_limit_reached", taken.reduced ? "Your free use of MOSS Cloud is used up for today. It is smaller today because many people use it." : "Your free use of MOSS Cloud is used up for today.", nextDay(now), now);
   }

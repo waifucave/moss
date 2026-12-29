@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CORE_EVENT_NOTIFICATION } from "@waifucave/moss-protocol";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
 import type { Message } from "../src/shared/view";
@@ -103,6 +104,17 @@ describe("the bots, from the engine", () => {
     engine.onView((v) => { last = v; });
     e.feed.set({ subject: { kind: "bots", id: "maple" }, state: "done", name: "Maple", since: Date.now() });
     await until(() => last.bots.find((b) => b.id === "maple")?.mood === "done");
+  });
+});
+
+describe("a connector's page in a message", () => {
+  // The frame waits for an answer to what it asked: where the engine refuses (the connector was removed, the engine started again), it gets one.
+  test("a request the engine refuses is answered as failed, so the page doesn't wait for ever; what asks for no answer gets none", async () => {
+    const { engine } = await setup();
+    const ask = (m: Record<string, unknown>) => engine.requestPage("juniper", "call_gone", { jsonrpc: "2.0", ...m }, false);
+    expect(await ask({ id: 7, method: "tools/call", params: { name: "week", arguments: {} } }))
+      .toEqual({ messages: [{ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "The request wasn't completed." } }] });
+    expect(await ask({ method: "ui/notifications/initialized" })).toBeUndefined();
   });
 });
 
@@ -891,4 +903,16 @@ describe("the library, from the engine", () => {
     expect(await engine.openShown("juniper", { library: "k.file_1" }, "open")).toEqual({ ok: true });
     expect(await engine.openShown("juniper", { library: "o.c1.Budget.xlsx" }, "open")).toEqual({ ok: false, why: "Laptop can't be reached." });
   });
+});
+
+test("a bot's conversation the person deleted is read again, so its old messages leave the page", async () => {
+  const { engine, client } = await setup();
+  const { bots } = await client.request<{ bots: { id: string; mainSession: string }[] }>("bot.records", {});
+  const session = bots.find((b) => b.id === "juniper")!.mainSession;
+  const again: string[] = [];
+  engine.onConversationReset((bot) => again.push(bot));
+  engine.notification(CORE_EVENT_NOTIFICATION, { type: "session_removed", id: "s_elsewhere_1" });
+  expect(again).toEqual([]);
+  engine.notification(CORE_EVENT_NOTIFICATION, { type: "session_removed", id: session });
+  expect(again).toEqual(["juniper"]);
 });

@@ -91,7 +91,7 @@ export interface AgentHooks {
   /** The agents `ListAgents` lists. */
   agents: AgentRows;
   /** `session.setModel` on an agent or coding session. */
-  setAgentModel(id: string, model: string, effort?: string): Promise<void>;
+  setAgentModel(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   agentOffers?(id: string): Promise<AgentOffers>;
@@ -544,6 +544,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
     home: o.home, computer: o.computer, clock: o.clock, computerLevel,
     bots: {
+      archived: () => records?.archived().map((bot) => bot.id) ?? [],
       has: (id) => bots.has(id), runSideThread: (id, run) => bots.runSideThread(id, run), wake: (id, w) => bots.wake(id, w), onEvent: (fn) => bots.onEvent(fn),
     },
     // Every reason that holds for all of a bot's routines alike; a new one goes here, and has its words in `routines/not-run.ts`.

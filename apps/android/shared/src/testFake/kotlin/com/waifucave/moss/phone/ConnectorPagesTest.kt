@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.ui.OpenPage
+import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.PageReview
 import org.json.JSONObject
@@ -62,5 +64,14 @@ class ConnectorPagesTest {
         assertTrue(stepRuns(rows, "standard").isEmpty())
         assertEquals(listOf("b"), stepRuns(rows, "short").keys.toList())
         assertEquals(listOf("one" to true, "two" to false), rows.map { it.action!!.callId to it.action!!.page })
+    }
+
+    @Test fun aPageIsToldTheLanguagePickedInTheApp() {
+        val before = PhoneWords.choice
+        try {
+            PhoneWords.choose("ja")
+            val page = OpenPage(100, {}, kotlinx.coroutines.MainScope(), { error("not read") }, { _, _ -> error("not asked") })
+            assertEquals("ja-JP", page.context().getString("locale"))
+        } finally { PhoneWords.choose(before) }
     }
 }

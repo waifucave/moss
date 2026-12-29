@@ -10,7 +10,8 @@
 // A server is known here once it was opened, and shown only when it asked or is signed in: most servers want none. Only a
 // server whose entry sends no `Authorization` header of its own is ever given a bearer or a sign-in; one that takes a
 // plain key goes on as it was, and its 401 stays "its key is wrong". Whether a server wants a sign-in is what its answers
-// say at any request, not only at the first: some answer the handshake to anybody.
+// say at any request, not only at the first: some answer the handshake to anybody. One that names
+// the person's own app needs no answer to say so.
 //
 // No token, code, address of a sign-in page or server text is ever logged or put into an error here.
 import {
@@ -49,6 +50,8 @@ export interface ConnectorSignInDeps {
   changed?(pluginId: string, server: string): void;
   /** A sign-in that was started ended; `why` when it wasn't made. */
   ended?(pluginId: string, server: string, why?: string): void;
+  /** The person signed out: a sign-in still waiting for its page is over, and reports no ending. */
+  dropped?(pluginId: string, server: string): void;
   /** These servers can be listed again: a sign-in was made or taken back. */
   relist?(pluginId: string, servers: string[]): void;
   now?(): number;
@@ -66,7 +69,10 @@ interface Known {
   failed?: string;
 }
 
-const WHERE = `MOSS shows them "Sign in" here; it is also in Settings, Keys and sign-ins. Tell them in a few words, and don't call it again before they have.`;
+const SHOWN = 'MOSS shows them "Sign in" here; it is also in';
+/** The same sentence where no card is raised: where they sign in, and nothing of one shown. */
+export const withoutCard = (sentence: string): string => sentence.replace(SHOWN, "They sign in under");
+const WHERE = `${SHOWN} Settings, Keys and sign-ins. Tell them in a few words, and don't call it again before they have.`;
 
 const keyOf = (pluginId: string, server: string): string => `${pluginId}\u0000${server}`;
 
@@ -106,6 +112,11 @@ export class ConnectorSignIns {
     const k: Known = before?.account === account ? before : { pluginId, server, url, account };
     k.app = app;
     this.#known.set(key, k);
+    // An entry that names the person's own app takes only a signed-in person. Some such servers greet and list their tools for anybody
+    // and would ask only at a first call, and until then there would be no "Sign in" to press: it waits from the start.
+    if (app !== undefined && k.waits === undefined) {
+      void this.#read(k).then((record) => { if (record === undefined && this.#known.get(key) === k) this.#set(k, "sign-in"); }).catch(() => undefined);
+    }
     return {
       token: () => this.#token(k),
       refused: (used, challenge) => this.#refused(k, used, challenge, Object.keys(headers).length > 0),
@@ -266,6 +277,7 @@ export class ConnectorSignIns {
     k.failed = undefined;
     // It wanted one before, so it does again; its next answer says otherwise if not.
     k.waits = "sign-in";
+    this.#o.dropped?.(pluginId, server);
     await doors.logout({ name: this.#o.nameOf(pluginId), scope: "user", type: "http", url: k.url }, { forgetClient: true });
   }
 
@@ -283,7 +295,7 @@ export class ConnectorSignIns {
   loginEnded(url: string, how: "done" | "unfinished" | { failed: string }): void {
     for (const k of this.#at(url)) {
       k.loginId = undefined;
-      const why = how === "done" ? undefined : typeof how === "object" && how.failed === "authorization_denied" ? "The sign-in was refused on its page." : "The sign-in wasn't finished.";
+      const why = how === "done" ? undefined : typeof how === "object" && how.failed.startsWith("authorization_denied") ? "The sign-in was refused on its page." : "The sign-in wasn't finished.";
       k.failed = typeof how === "object" ? why : undefined;
       if (how === "done") k.waits = undefined;
       this.#o.ended?.(k.pluginId, k.server, why);

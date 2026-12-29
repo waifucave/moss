@@ -181,16 +181,16 @@ export function SessionView(props: SessionViewProps) {
               <span className="cl-session__name">{f.name}{f.at !== undefined && <span className="cl-session__at"> · {f.at}</span>}</span>
             </li>
           ))}
-          {environment.branch && (environment.branches ? (
+          {environment.branches ? (
             <li>
-              <BranchMenu branch={environment.branch} {...environment.branches} />
+              <BranchMenu {...(environment.branch ? { branch: environment.branch } : {})} {...environment.branches} />
             </li>
-          ) : (
+          ) : environment.branch && (
             <li className="cl-session__row cl-session__row--static">
               <IconBranch />
               <span className="cl-session__name">{environment.branch}</span>
             </li>
-          ))}
+          )}
           {environment.repositories?.map((name) => (
             <li key={name} className="cl-session__row cl-session__row--static">
               <IconRepository />

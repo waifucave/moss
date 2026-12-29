@@ -139,7 +139,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       (core.call("library.list", { ...ask, limit: PAGE }) as Promise<Page>).then((p) => {
         if (!live) return;
         setPage((was) => {
-          if (was === undefined || was.of !== of || was.items.length <= PAGE) return { of, ...p };
+          if (was === undefined || was.of !== of || was.items.length <= PAGE || !p.more) return { of, ...p };
           // What follows, under them, the last one both know.
           const first = new Set(p.items.map((i) => i.id)), known = new Map(was.items.map((i, n) => [i.id, n])), end = p.items.findLast((i) => known.has(i.id));
           return { ...was, asking: p.asking, items: [...p.items, ...was.items.slice(end === undefined ? PAGE : known.get(end.id)! + 1).filter((i) => !first.has(i.id))] };
@@ -159,7 +159,10 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   useEffect(() => {
     if (core === undefined || made !== undefined) return;
     let live = true;
-    const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string }>).then((s) => { if (live) setSpace({ bytes: s.bytes, on: s.on }); }, () => undefined); };
+    const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string; away?: true }>).then((s) => {
+      // (While that environment is off the answer counts only what lies here: what it said last stands.)
+      if (live && s.away !== true) setSpace({ bytes: s.bytes, on: s.on });
+    }, () => undefined); };
     read();
     const timer = setInterval(read, 3 * AGAIN.open);
     return () => { live = false; clearInterval(timer); };
@@ -174,7 +177,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
       if (was === undefined || was.of !== of) return was;
       const have = new Set(was.items.map((i) => i.id));
       return { of, items: [...was.items, ...p.items.filter((i) => !have.has(i.id))], more: p.more, asking: p.asking, ...(p.cursor === undefined ? {} : { cursor: p.cursor }) };
-    }), () => { reading.current = undefined; });
+    }), () => undefined).finally(() => { if (reading.current === cursor) reading.current = undefined; });
   };
 
   const preview = useCallback((item: LibraryItem): Promise<LibraryPreview> => {

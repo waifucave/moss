@@ -253,6 +253,9 @@ export interface TurnControl {
   /** For a driver that keeps its notes (`SessionDriver.keepsNotes`): those that waited for this turn, asked for as its input goes to the
    *  agent. Those of a turn that never asked wait for the next one. */
   takeNotes?(): TurnInput[];
+  /** What a restart, or a new runtime, stopped of the agent's background commands and it hasn't heard of: a line to put ahead of the
+   *  prompt made from the input, never into the input. Asked for as the prompt goes to the agent; counted as heard when the turn ends by itself. */
+  takeStopped?(): string | undefined;
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
   /** The model answers, in a way that is no event of this turn's: a bot's own words, which stay with it, and its messages (`bots/messages/`). */
@@ -301,7 +304,7 @@ export interface SessionDriver {
   /** Switches the model mid-session (item 90's picker, lane K's ask): an agent's or a coding session's. Lane D's
    *  `session.setModel` calls it, refuses a session whose driver has none, and refuses a bot, whose model is its user
    *  layer; the session's view takes the new `model` and `effort`. */
-  setModel?(model: string, effort?: string): Promise<void>;
+  setModel?(model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** Compacts the conversation on the host's word (§6.3, lane D's ask; lane A's runtime implements it): summarizes
    *  it, rebuilds the harness blocks (§6.1), and answers `compacted: false` when `signal` aborts first. The host
    *  compacts any driver that offers it, while the session is idle: a forced one (`full`, or the user's

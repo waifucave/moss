@@ -1,6 +1,6 @@
 ---
 title: The manifest
-description: Every field of moss.json, the file at the top of every plugin's folder.
+description: The fields of moss.json, the file at the top of every plugin's folder, and what a plugin can contribute.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -35,7 +35,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `guide` | What you do before it works, at most 16 steps: each a `text` and, where there is one, the `url` of the page it is done on. Its page shows them as a numbered list. |
 | `auth` | Sign-ins for its own service. |
 | `addons` | It runs add-ons of its own, in a format it chooses: `description` says what they are. |
-| `downloads` | Big files its pages need (a web build, a WebAssembly engine), by name, at most 8: each an https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), `unpack` (`zip`, `tar.gz` or `none`), an optional `root` folder inside it and a `title`. MOSS fetches one only when the plugin first asks (`downloads.fetch`), checks its size and hash before unpacking anything, and serves its files to the plugin's own pages; the host half can read one of them, such as its `index.html` (`downloads.read`). The OK card names each one, and a change to one asks again. Top level only. |
+| `downloads` | Big files its pages need (a web build, a WebAssembly engine), by name, at most 8 for each system: each an https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), `unpack` (`zip`, `tar.gz` or `none`), an optional `root` folder inside it, a `title` and the `platform` or platforms it is for (all when left out). MOSS fetches one only when the plugin first asks (`downloads.fetch`), checks its size and hash before unpacking anything, and serves its files to the plugin's own pages; the host half can read one of them, such as its `index.html` (`downloads.read`). The OK card names each one, and a change to one asks again. Top level only. |
 | `contributes` | What it adds to MOSS (below). |
 | `generated` | Written by MOSS when it [wraps](/docs/wrapping/) something into a plugin: what it came from, who made it and when. A hint only: the OK card shows MOSS's own record. |
 | `$schema` | An editor's hint, the address of the manifest's JSON Schema. MOSS ignores it. |
@@ -47,10 +47,10 @@ Two more fields, `availability` and `built`, belong to MOSS's own plugins only. 
 | Field | What it is |
 | :- | :- |
 | `entry` | The file that starts it. |
-| `runtime` | `bun`, the default, runs it as a worker in MOSS's plugin host; `node` runs it in a process of its own. |
-| `process` | `"own"` runs a Bun plugin in a process of its own too, for one that keeps a secret from other plugins. |
+| `runtime` | `bun`, the default and the only one: it runs as a worker in MOSS's plugin host, `node:` modules and npm packages included. `node` is refused. |
+| `process` | `"own"` runs it in a process of its own, for one that keeps a secret from other plugins. |
 | `programs` | `true`, with `process: "own"`: it may start programs, inside its own sandbox. The OK card says so. |
-| `outside` | Programs (`programs`) it runs outside its sandbox, with your own access, and folders of yours (`read`) it reads. The OK card names each one with a warning, and a change to either list asks again. |
+| `outside` | With `process: "own"`: programs (`programs`) it runs outside its sandbox, with your own access, folders of yours (`read`) it reads, and programs it keeps running, as servers its panel shows (`servers`) or to talk to through their input and output (`spawns`), at most 4 servers and 4 spawns. The OK card names each one, and a change to any list asks again. |
 | `start` | Where it starts at once: `each` environment, the `main` one or the `chosen` ones. Otherwise only when it is needed. |
 | `declares` | Points it offers other plugins. |
 
@@ -61,7 +61,7 @@ A helper is a macOS app in the plugin's folder. MOSS starts it through Launch Se
 | Field | What it is |
 | :- | :- |
 | `bin` | The `.app`, under `darwin-arm64`. A key for Linux or Windows is refused: there a plugin's own processes start their programs themselves. |
-| `permissions` | What it asks macOS for: `accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`. |
+| `permissions` | What it asks macOS for: `accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`, `calendars`, `reminders`, `contacts`, `automation`, `full-disk-access`. |
 | `ipc` | `socket`, the default. `stdio` is refused, since an app Launch Services starts has no pipe to MOSS. |
 | `clients` | Other plugins, by id, that may use this helper too, so a permission is granted once. |
 | `identifier` | The app's bundle identifier, under `darwin-arm64`, such as `com.example.tool.helper`. When MOSS ships the plugin inside its app, it signs the helper as one app under this identifier and checks that the app's `Info.plist` names it too. |
@@ -113,4 +113,6 @@ Each setting is a key, with:
 | `locales` | Translations, each a language (`lang`) and a `file`. |
 | `ui` | Parts of the window ([Themes and window parts](/docs/window-parts/)). |
 
-Any entry may also carry `declares`, the points it offers other plugins. And a key with a dot in it, such as `"webhook.ingress"`, fills a point another plugin offers.
+Every entry but a skill or a turn may also carry `declares`, the points it offers other plugins. And a key with a dot in it, such as `"webhook.ingress"`, fills a point another plugin offers.
+
+Each entry's own fields are in the manifest's JSON Schema, [`moss.schema.json`](https://github.com/waifucave/moss/blob/main/packages/plugin-sdk/generated/moss.schema.json).

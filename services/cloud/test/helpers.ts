@@ -10,10 +10,10 @@ import type { Plan, Sent } from "./node/upstream";
 export const ORIGIN = "https://cloud.test";
 const signingKeys = JSON.parse(env.TEST_SIGNING_KEYS ?? "{}") as { es256: JsonWebKey & { kid: string } };
 
-export async function accountToken(o: { account: string; device?: string; aud?: string; erase?: boolean }): Promise<string> {
+export async function accountToken(o: { account: string; device?: string; aud?: string; erase?: boolean; revoke?: string }): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: "ES256", kid: signingKeys.es256.kid, typ: "JWT" };
-  const claims = { iss: env.ACCOUNT_ISSUER, aud: o.aud ?? env.CLOUD_AUDIENCE, sub: o.account, dev: o.device ?? "studio", iat: now, exp: now + 300, ...(o.erase ? { erase: true } : {}) };
+  const claims = { iss: env.ACCOUNT_ISSUER, aud: o.aud ?? env.CLOUD_AUDIENCE, sub: o.account, dev: o.device ?? "studio", iat: now, exp: now + 300, ...(o.erase ? { erase: true } : {}), ...(o.revoke !== undefined ? { revoke: o.revoke } : {}) };
   const input = `${b64u(utf8(JSON.stringify(header)))}.${b64u(utf8(JSON.stringify(claims)))}`;
   const { kid: _kid, alg: _alg, use: _use, key_ops: _ops, ...bare } = signingKeys.es256 as JsonWebKey & { kid: string; use?: string };
   const key = await crypto.subtle.importKey("jwk", bare, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);

@@ -107,6 +107,7 @@
     "whiteboard.noRows": "No matching rows",
     "whiteboard.noNumbers": "No numbers to plot",
     "whiteboard.sourceAgain": "Choose the source file again.",
+    "whiteboard.behind": "The newest rows may be missing. Close the program that uses this database, then refresh.",
     "whiteboard.sourceMissing": "This table has no linked file.",
     "whiteboard.openIn": "Open in {title}",
     "whiteboard.extension": "Choose a file ending in .{ext}",
@@ -125,6 +126,10 @@
     "whiteboard.error.header": "The first row needs column names.",
     "whiteboard.error.records": "Use a JSON array of records or a table with columns and rows.",
     "whiteboard.error.empty": "The records have no columns.",
+    "whiteboard.error.utf8": "This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.",
+    "whiteboard.error.json": "This isn't valid JSON.",
+    "whiteboard.error.notSqlite": "This isn't a SQLite file.",
+    "whiteboard.error.sqlite": "This SQLite file can't be read. It may be damaged or cut short.",
     "whiteboard.error.image": "Choose a PNG or JPEG picture."
   }
 }

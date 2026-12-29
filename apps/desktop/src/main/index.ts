@@ -38,7 +38,7 @@ import { coverAdvice, coverName, drawnAt, isOurProgram, loadWindowList, pressCov
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
-import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
+import { appRelease, BRING_ANSWER_MS, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { EngineAway } from "./engine-away";
 import { Pair, type PairState } from "./pair/pair";
 import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
@@ -83,7 +83,7 @@ import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
 import { UpdateNews } from "./news";
-import { AWAY_INSTALL_MS, InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { AWAY_INSTALL_MS, InstallAttempts, InstallGate, installKindOf, runsFromImage, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UPDATE_CHANGED, UpdateRow } from "./update-row";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -119,7 +119,7 @@ import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs }
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_POLL_MS, ClickThrough, fitsOneCall, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
@@ -341,6 +341,10 @@ let signalled = false;
 /** When the Mac said it is shutting down or logging out while a panel held unsaved work (0: it didn't). */
 let systemEndsAt = 0;
 let updater: Updater | undefined;
+/** Settled once `updater` is there. */
+let updaterStarts: Promise<void> | undefined;
+/** What came of the installs this version started. */
+const attempts = new InstallAttempts(home, "code", app.getVersion(), log);
 // One release for everything (spec §3.1; release.ts). This app's release, its bundle (what its record names), and the two
 // things it can be told: it is behind the engine (it updates itself before it connects), or ahead of it (it asks for its
 // engine to be brought in and says it waits for work to finish).
@@ -366,13 +370,17 @@ const updateConsent = new UpdateConsent({
 const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = createRelease({
   ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") ? { stand: { outcome: process.env.MOSS_TEST_UPDATE_OUTCOME, retryMs: process.env.MOSS_TEST_RELEASE_RETRY_MS } } : {}),
   updater: () => updater,
+  updaterReady: () => updaterStarts,
+  // This app can do nothing until it is updated, so a second try comes at once.
+  mayTry: (version) => attempts.mayTry(version, 2),
+  began: (version) => attempts.began(version),
   // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
   mayInstall: () => updateConsent.mayGo(),
   // An install that did not start: the panels are held again for the engine.
   installFailed: () => { updateConsent.reset(); unsavedReport.resume(); },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
   resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
-  bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, 10_000),
+  bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, BRING_ANSWER_MS),
   // A switch whose new engine hasn't answered: start it through the OS (the login item runs it under `supervise`; with none registered, register it first).
   // A test-marked build never registers a login item or starts the daemon through the OS.
   startEngine: async () => {
@@ -400,6 +408,8 @@ function personAway(): boolean {
 /** Whether the person is at this computer, for the engine (`app.atDesk`). */
 const atDesk = new AtDesk(process.platform);
 let screenIsLocked = false;
+/** Whether nothing answers on the engine's endpoint and its process has ended, within `maxMs`. */
+const noEngine = (maxMs?: number) => engineGone({ home, log: maxMs === undefined ? log : () => {}, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
 /** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {
@@ -422,8 +432,14 @@ const installs = new InstallGate({
   unsavedHeldAgain: () => { updateConsent.reset(); unsavedReport.resume(); },
   changed: () => updateRow.changed(),
   stopApp: () => leaveApp(),
-  daemonGone: () => engineGone({ home, log, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
+  daemonGone: () => noEngine(),
+  engineDown: () => noEngine(1_000),
+  unsavedHere: () => !updateConsent.given && unsavedPanels().length > 0,
   install: (relaunch) => updater?.install(relaunch) ?? false,
+  mayTry: (version) => attempts.mayTry(version),
+  began: (version) => attempts.began(version),
+  withdrawn: () => attempts.withdrawn(),
+  notBegun: (version) => attempts.notBegun(version),
   // The app's side is down and no install came: start again (the pair comes back with it), or end a Quit with an error.
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
@@ -1205,7 +1221,7 @@ async function ready(): Promise<void> {
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
       // More pictures than its one call carries go as files do, each on its own.
-      if ((files.length > 0 || images.length > 4) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      if ((files.length > 0 || !fitsOneCall(images, message.text)) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.
@@ -1509,18 +1525,23 @@ async function ready(): Promise<void> {
   // lane HS: end
   if (program === "code" && !headless && !preview && typeof __MOSS_TEST_BUILD__ !== "string") {
     // The app's own updates (updater.ts): packaged builds only, never a headless or test run (no network from those).
-    void startUpdater({
-      packaged: app.isPackaged, home,
+    const say = (what: "ready" | "failed" | "place" | "room", version: string) => {
+      const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.${what}.${key}`, { version });
+      new Notification({ title: t("title"), body: t("body") }).show();
+    };
+    updaterStarts = startUpdater({
+      packaged: app.isPackaged, home, fixedPlace: runsFromImage(ownBundle),
       resourcesPath: process.resourcesPath,
       log,
       onReady: (version) => {
-        const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.ready.${key}`, { version });
         // Once for a version: each check says a downloaded one again, and it may wait for days.
-        if (installs.ready !== version) new Notification({ title: t("title"), body: t("body") }).show();
+        if (installs.ready !== version) say(attempts.cameToNothing(version) ? "failed" : "ready", version);
         updateNews.downloaded(version);
         void installs.downloaded(version);
       },
+      onFound: (version) => installs.newer(version),
       onNone: () => installs.gone(),
+      onCannot: (version, why) => say(why, version),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
     takeCodeTray();
   }
@@ -1542,6 +1563,7 @@ async function ready(): Promise<void> {
           log(`updater: ${FEED_SEAM_MARKER}: ${version} downloaded and checked`);
           void installs.downloaded(version);
         },
+        onFound: (version) => installs.newer(version),
         onNone: () => installs.gone(),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
     }
@@ -2318,6 +2340,10 @@ function makePair(): Pair {
     return { result: await (await browserHostMounted()).command(a.id, a.command) };
   });
   p.handle("app.tab.list", async () => ({ tabs: (await browserHostMounted()).list() }));
+  p.handle("app.browser.configure", async (params) => {
+    await (await browserHostMounted()).configure(BROWSER_METHODS.appBrowserConfigure.params.parse(params));
+    return { ok: true as const };
+  });
   // The heartbeat (ruling R9): answered at once, from the main process, so a hung app goes unanswered.
   p.handle("app.ping", () => ({ ok: true }));
   // lane HS: the engine's requests to the host (host-runtime.ts).
@@ -4943,10 +4969,10 @@ const compositorMs = args.smoke && !app.isPackaged && Number(process.env.MOSS_SM
 /** Where each native view goes (ruling R8: the place the person used last), as the MOSS Browser's `setView`. */
 const views = new ViewFrames((name, target) => {
   // lane HS: with no browser here (the host runs the pages), the panel shows the host's tab (browser/remote-view.ts).
-  if (program === "code") remoteViews().setTarget(name, target === undefined ? undefined : { windowId: target.windowId, bounds: target.bounds });
+  if (program === "code") remoteViews().setTarget(name, target === undefined ? undefined : { windowId: target.windowId, bounds: target.bounds, scale: textFactorOf(target.windowId) });
   if (browser === undefined) return;
   const win = target === undefined ? null : BrowserWindow.fromId(target.windowId);
-  browser.setView(name, win === null || win.isDestroyed() ? undefined : { window: win, bounds: target!.bounds });
+  browser.setView(name, win === null || win.isDestroyed() ? undefined : { window: win, bounds: target!.bounds, scale: textFactorOf(win.id) });
 });
 
 /** The session each window shows, as its shell said (the notifications' "in front" check). */

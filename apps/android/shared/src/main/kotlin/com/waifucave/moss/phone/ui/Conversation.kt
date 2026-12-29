@@ -657,7 +657,7 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalTableTopHeight provides headerHeight,
+    CompositionLocalProvider(LocalTableTopHeight provides headerHeight, LocalWaitingCards provides cards.cards,
         LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         LocalGifFetch provides { file, message -> whole(message, file)?.fetch?.invoke() },
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
@@ -671,7 +671,7 @@ fun ConversationScreen(
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
-                .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+                .keyboardFollowsFinger(imeOpen),
             grown = { connectorPages.grown },
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
@@ -990,6 +990,8 @@ internal fun dayLineSeen(under: Float): Float = (under / 6f).coerceIn(0f, 1f)
 
 /** At ordinary sizes the face and name occupy 92 dp. A larger name moves the list and sticky table headings down together. */
 internal val BOT_TOP_HEIGHT = 92.dp
+/** The cards that wait for the person, for what stands over the conversation and may wait for one of them. */
+internal val LocalWaitingCards = compositionLocalOf { emptyList<Card>() }
 internal val LocalTableTopHeight = compositionLocalOf { BOT_TOP_HEIGHT }
 private val BOT_FACE = 64.dp
 private val BOT_CAPSULE_OVERLAP = 10.dp
@@ -1084,9 +1086,11 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     val c = MossTheme.colors
     val side = session.sideOf != null
     var menu by remember(session.id) { mutableStateOf(false) }
+    var organizing by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
-    val privateChat = session.id in model.engine.code.controls.collectAsState().value.privateChats
+    // (Without a connection nothing is said of it: it is one all the same.)
+    val privateChat = session.isPrivate || session.id in model.engine.code.controls.collectAsState().value.privateChats
     var deleting by remember(session.id) { mutableStateOf(false) }
     if (deleting && sessions != null) DeleteSessionDialog(session, sessions) { deleting = false }
     var closing by remember(session.id) { mutableStateOf(false) }
@@ -1130,6 +1134,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             }
         }
     }
+    if (sessions != null && !side) SessionKeys(session, model) { action = it }
     val height = if (largeText()) Modifier.heightIn(min = sessionHeaderHeight()).padding(vertical = 6.dp)
         else Modifier.height(sessionHeaderHeight())
     Row(modifier.fillMaxWidth().background(c.background.copy(alpha = .95f)).testTag("session-top").then(height)
@@ -1164,8 +1169,36 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             key(session.id) { TalkButton(model.engine, session.id) }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, phoneText("Browser"), onClick = onBrowser)
         Box {
-            RoundButton(MossIcon.More.vector, phoneText("Session actions")) { menu = true }
+            RoundButton(MossIcon.More.vector, phoneText("Session actions")) { organizing = false; menu = true }
             DropdownMenu(menu, { menu = false }) {
+                @Composable fun copyId() = DropdownMenuItem({ Text(phoneText("Copy session ID")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
+                    menu = false
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText(phoneText("Session ID"), session.id))
+                })
+                // What moves a session about stands behind one row, as on the iPhone: with all of it the menu's last entries were out of sight.
+                val organizes = sessions != null && (com.waifucave.moss.phone.vm.MoveModel.can(session) || (model.branches != null && session.archived != true) || session.isProjectLead ||
+                    SessionNest.upper(session, sessions.rows) != null || SessionNest.places(session, sessions.rows).isNotEmpty())
+                if (organizing && organizes) {
+                    DropdownMenuItem({ Text(phoneText("Organize")) }, { organizing = false }, leadingIcon = { Icon(MossIcon.ChevronLeft.vector, phoneText("Back")) })
+                    HorizontalDivider()
+                    if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
+                        onClick = { menu = false; moving = true })
+                    if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
+                        onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
+                    if (sessions != null) {
+                        if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text(phoneText("Move to top level")) }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
+                            onClick = { menu = false; action = CodeAction.TopLevel })
+                        if (SessionNest.places(session, sessions.rows).isNotEmpty()) DropdownMenuItem({ Text(phoneText("Nest under")) }, leadingIcon = { Icon(MossIcon.Indent.vector, null) },
+                            onClick = { menu = false; action = CodeAction.NestUnder })
+                    }
+                    copyId()
+                    if (sessions != null && session.isProjectLead) DropdownMenuItem({ Text(phoneText("Finish project")) }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
+                        menu = false
+                        action = CodeAction.FinishProject
+                    })
+                    return@DropdownMenu
+                }
                 if (model.terminalOffered) DropdownMenuItem({ Text(phoneText("Terminal")) }, onClick = { menu = false; model.page = CodePage.Terminal })
                 if (privateChat) DropdownMenuItem({ Text(phoneText("Close private chat")) }, onClick = { menu = false; closing = true })
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) phoneText("New chat") else phoneText("New session")) }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
@@ -1179,26 +1212,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
-                if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
-                    onClick = { menu = false; moving = true })
-                if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
-                    onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
+                if (organizes) DropdownMenuItem({ Text(phoneText("Organize")) }, { organizing = true }, modifier = Modifier.testTag("session-menu-organize"),
+                    leadingIcon = { Icon(MossIcon.Layers.vector, null) }, trailingIcon = { Icon(MossIcon.ChevronRight.vector, null) })
+                else copyId()
                 if (sessions != null) {
-                    if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text(phoneText("Move to top level")) }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
-                        onClick = { menu = false; action = CodeAction.TopLevel })
-                    if (SessionNest.places(session, sessions.rows).isNotEmpty()) DropdownMenuItem({ Text(phoneText("Nest under")) }, leadingIcon = { Icon(MossIcon.Indent.vector, null) },
-                        onClick = { menu = false; action = CodeAction.NestUnder })
-                }
-                DropdownMenuItem({ Text(phoneText("Copy session ID")) }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
-                    menu = false
-                    context.getSystemService(android.content.ClipboardManager::class.java)
-                        ?.setPrimaryClip(android.content.ClipData.newPlainText(phoneText("Session ID"), session.id))
-                })
-                if (sessions != null) {
-                    if (session.isProjectLead) DropdownMenuItem({ Text(phoneText("Finish project")) }, leadingIcon = { Icon(MossIcon.CheckCircle.vector, null) }, onClick = {
-                        menu = false
-                        action = CodeAction.FinishProject
-                    })
                     DropdownMenuItem({ Text(phoneText("Archive"), color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
                     if (sessions.offersDeletion(session)) {
@@ -1815,4 +1832,17 @@ internal fun LinkedSession(session: ConversationModel?, cards: CardsModel, onBac
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         ZoomsFiles { ConversationScreen(session, cards, onBack = onBack) }
     }
+}
+
+/** The panels of the session on the screen, each by its key: the iPad's, with Ctrl and Shift. */
+@Composable
+private fun SessionKeys(session: SessionRow, model: ConversationModel, act: (CodeAction) -> Unit) {
+    val features = model.engine.code.controls.collectAsState().value.features
+    fun page(to: CodePage, letter: Char, offered: Boolean = true) = PhoneKey(phoneText(to.title), android.view.KeyEvent.KEYCODE_A + (letter - 'a'), PhoneKeys.CTRL_SHIFT, if (offered) ({ model.page = to }) else null)
+    Shortcuts(phoneText("Panels"), listOf(
+        page(CodePage.Overview, 'o', !session.chat), page(CodePage.Files, 'f'),
+        PhoneKey(phoneText("Changes"), android.view.KeyEvent.KEYCODE_D, PhoneKeys.CTRL_SHIFT, if (session.chat) null else ({ act(CodeAction.Changes) })),
+        page(CodePage.Tasks, 'b', !session.chat), page(CodePage.Terminal, 't', model.terminalOffered), page(CodePage.Browser, 'w', features.isNotEmpty()),
+        page(CodePage.Simulator, 's', !session.chat && "simulator" in features), page(CodePage.Options, 'c', features.isNotEmpty()),
+        page(CodePage.Plugins, 'p', "plugins" in features), page(CodePage.Connectors, 'k', "plugins" in features)))
 }

@@ -44,6 +44,10 @@ describe("the bar", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledTimes(2);
+    // Not the Escape that only cancels a Japanese word's conversion.
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(field, { key: "Escape", keyCode: 229 });
+    expect(onEscape).toHaveBeenCalledTimes(0);
     fireEvent.keyDown(field, { key: "Escape" });
     expect(onEscape).toHaveBeenCalledTimes(1);
   });
@@ -318,6 +322,17 @@ describe("glyphs", () => {
     expect(container.querySelector("svg")!.getAttribute("viewBox")).toBe("0 0 24 24");
     expect(container.querySelector("path")?.getAttribute("d")).toBe(GLYPHS.hand[0]!.d);
   });
+});
+
+test("a question: the Return that takes a word from an input method answers nothing", () => {
+  const onAdvance = mock(() => {});
+  const { container } = render(<QuestionCardBody card={QUESTION} draft={{ visible: 0, selections: {}, others: { 0: "りりーす" } }} onAdvance={onAdvance} />);
+  const field = container.querySelector(".clp-other")!;
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+  expect(onAdvance).toHaveBeenCalledTimes(0);
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onAdvance).toHaveBeenCalledTimes(1);
 });
 
 test("a card about an app: its question, Always allow, and the other three answers once More options is pressed", () => {

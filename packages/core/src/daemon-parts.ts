@@ -48,13 +48,14 @@ import { ownerTold, tabHandback } from "./browser/handback";
 import type { VisitingSessions } from "./browser/visitors";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
+import { DeviceViews } from "./browser/device-view";
 import { RemoteTake } from "./browser/remote-take";
 import { ThroughHere } from "./links/through-here";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
 import type { BrowserPictureBridge } from "./browser/picture-bridge";
 import { pluginDataFolder } from "./plugin-host/paths";
-import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
+import { DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
@@ -385,6 +386,10 @@ export interface DaemonBrowserInput {
   /** The person's input from another device to the host that runs the pages (`host.tab.input`); false: no host here, and the
    *  input goes as DevTools input (`browser/remote-take.ts`). */
   hostInput?: (tab: string, events: TabInputEvent[]) => Promise<boolean>;
+  /** The proxy setting (`browser.proxy`), read live, and its changes. The bots on the local network are the bot side's own. */
+  proxy?: { now(): BrowserProxySetting; changed(fn: () => void): () => void };
+  /** Told when either changed, for the settings list that shows them. */
+  networkChanged?(): void;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -973,7 +978,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   tasks: {
                     started: (id, label, source) => {
                       d.host.taskStarted(s.sessionId, id, {
-                        kind: "command", title: label, step: source.step, command: source.command,
+                        kind: "command", engine: true, title: label, step: source.step, command: source.command,
                         stop: () => answerWindowsTask(s.sessionId, "TaskStop", { task_id: id }),
                       });
                       d.host.tasks.outputAt(s.sessionId, id, source.log);
@@ -1082,6 +1087,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 },
                 retrying: (s, retry) => d.host.retrying(s, retry),
                 gone: (s) => d.host.tasksGone(s),
+                takeCut: (s) => d.host.takeCut(s),
               },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
               ...(windowsAgent ?? {}), openHere: () => opensAt(d.levelOf(here)),
@@ -1102,7 +1108,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.pageContext ? { pageContext: a.pageContext } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
-            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
+            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}), sessionCopy: (id) => there?.copy(id),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
             workspace: () => workspace,
@@ -1142,8 +1148,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, out: outOf, kept: () => keptFiles,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
-      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
-      await bashSpawner?.look?.().catch(() => undefined);
+      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once. Linux: bubblewrap is
+      // asked ahead for the first command, which waits for the answer itself; the start doesn't (a bubblewrap that hangs takes its whole limit).
+      const looked = bashSpawner?.look?.().catch(() => undefined);
+      if (hostOs() !== "linux") await looked;
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         ...(node === undefined ? {} : { environments: namesOf(node) }),
@@ -1319,7 +1327,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const otherComputers = () => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.id !== links?.key.id && d.computer !== undefined && d.computer.toLowerCase() !== runner.self.toLowerCase() ? [d.computer] : []));
         const elsewhere = there = new KeptThere({
           botOn: (bot) => s.bots.computerFor(bot),
-          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), send: (computer, id, input, message, person) => s.bots.sendUserToSession(computer, id, input, message, person), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), seenAt: (computer) => links?.registry.list().find((d) => d.computer?.toLowerCase() === computer.toLowerCase())?.lastSeenAt, send: (computer, id, input, message, person) => s.bots.sendUserToSession(computer, id, input, message, person), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
           fetch: async (computer, id) => { const device = links === null || links === undefined ? undefined : deviceOfComputer(links.registry, computer); if (device !== undefined) await records?.fetch(device, id); },
           ask: async (computer, call, params) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
@@ -1523,6 +1531,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         },
         level: () => nd.registry.self().level,
       } : undefined;
+      // What its tabs may reach: the proxy the person set, and the bots they let on the local network.
+      const networkNow = () => ({ proxy: o.proxy?.now() ?? DEFAULT_PROXY_SETTING, lanBots: (side as BotSide | undefined)?.bots.lanBots() ?? [] });
+      let network = networkNow();
       const br = startBrowser({
         computer: here,
         home: input.mossHome,
@@ -1530,13 +1541,25 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(o.app ? { app: o.app } : {}),
         ...(browserPeers ? { peers: browserPeers } : {}),
         ...(links ? { devices: links.registry } : {}),
-        network: { proxy: DEFAULT_PROXY_SETTING, lanBots: [] },
+        network,
         ...(o.emit ? { emit: o.emit } : {}),
         ...(o.headlessOptions ? { headlessOptions: o.headlessOptions } : {}),
         log: (line) => log(`[browser] ${line}`),
       });
       closers.push(() => br.shutdown());
       browser = br;
+      const networkChanged = (): void => {
+        const next = networkNow();
+        if (JSON.stringify(next) === JSON.stringify(network)) return;
+        network = next;
+        o.networkChanged?.();
+        // (The service says a failure in the log and tells it again.)
+        br.configure(next).catch(() => undefined);
+      };
+      br.service.pagesProgramChanged(); // it may have been there before the browser's side was up
+      const offProxy = o.proxy?.changed(networkChanged);
+      const offLan = (side as BotSide | undefined)?.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bot_deleted") networkChanged(); });
+      closers.push(() => { offProxy?.(); offLan?.(); });
       // A coding session's browser on another of the person's computers, shown in this one's panel (`browser/elsewhere.ts`).
       if (browserPeers !== undefined) {
         br.service.serveElsewhere({
@@ -1587,12 +1610,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           .map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" || d.os === "android" ? { os: d.os } : {}) })), log: (line) => log(line) });
         phoneBrowsers = () => br.service.phoneEnvironments();
         phoneBrowsers(); // Start the app check for links that came up before the browser service.
-        const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
-        closers.push(() => take.dispose());
-        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));
+        // A tab they watch shown as a phone's or a tablet's page (`browser/device-view.ts`).
+        const views: DeviceViews = new DeviceViews(br.service, (tab) => take.holder(tab), (line) => log(line));
+        const take: RemoteTake = new RemoteTake({ service: br.service, transport: live!.transport, asDevice: (tab) => views.shows(tab), ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
+        closers.push(() => { views.dispose(); take.dispose(); });
+        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, views, service: br.service, self: nameNow }));
       }
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
-      if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"], takeHandlers?.["browser.point"]));
+      if (takeHandlers !== undefined) for (const name of ["browser.take", "browser.device"]) input.handlers[name] = takeHandlers[name]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service, self: nameNow, ...(live === undefined ? {} : { relayed: (viewer, on) => live.relayed(viewer, on) }) })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
       // The built-in browser attach for OpenSky (the owner's one-browser ruling): the broker connects
       // into the plugin process's listener in its data folder and serves this same service's tabs, so

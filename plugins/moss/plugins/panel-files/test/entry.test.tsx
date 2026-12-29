@@ -36,6 +36,42 @@ describe("the files entry", () => {
     expect(document.body.textContent).toContain("new file");
   });
 
+  test("a folder that can't be listed says so instead of loading for ever, and lists once it can", async () => {
+    let away = true;
+    const api = fakeApi({
+      sessions: { list: async () => [CODE], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      files: fakeFiles({ list: async (p) => { if (p !== ROOT && away) throw new Error("Permission denied"); return p === ROOT ? LISTING[ROOT]!.map((e) => stat(e.path, e.type)) : [stat(`${ROOT}/docs/moss-spec.md`, "file")]; } }),
+    });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><FilesEntry props={{ session: CODE.id }} /></TestLayer>);
+    await act(() => settle());
+    const docs = () => screen.getByRole("treeitem", { name: "docs" });
+    fireEvent.click(docs());
+    await act(() => settle());
+    expect(document.body.textContent).toContain("This folder couldn’t be read.");
+    expect(document.body.textContent).not.toContain("Listing…");
+    away = false;
+    fireEvent.click(docs());
+    fireEvent.click(docs());
+    await act(() => settle());
+    expect(screen.getByRole("treeitem", { name: "moss-spec.md" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("couldn’t be read");
+  });
+
+  test("a search inside files that fails says it didn't run, not that nothing was found", async () => {
+    const api = fakeApi({
+      sessions: { list: async () => [CODE], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      files: fakeFiles({ list: async () => LISTING[ROOT]!.map((e) => stat(e.path, e.type)), grep: async () => { throw new Error("Studio can't be reached"); } }),
+    });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><FilesEntry props={{ session: CODE.id }} /></TestLayer>);
+    await act(() => settle());
+    const filter = screen.getByRole("searchbox", { name: "Filter files" });
+    fireEvent.change(filter, { target: { value: "?spec" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    await act(() => settle());
+    expect(document.body.textContent).toContain("The search didn’t run.");
+    expect(document.body.textContent).not.toContain("Nothing inside these files");
+  });
+
   test("the last file selected wins over a slow read, and is read from disk again when the panel returns", async () => {
     const first = Promise.withResolvers<string>();
     let path = "", text = "second";

@@ -110,6 +110,8 @@ interface EngineClient {
     suspend fun pins(id: String): List<AnswerPin> = throw UnsupportedOperationException()
     suspend fun pin(id: String, seq: Long, on: Boolean): Unit = throw UnsupportedOperationException()
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
+    /** `session.saveFile`. [was]: the file as it was opened; null replaces what is there now, which only the person may choose. */
+    suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
     /** How a session's move stands; `null` when none was begun. */
     suspend fun moveStand(session: String): MoveStand?
@@ -260,7 +262,7 @@ interface EngineClient {
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState
-    suspend fun unpair()
+    suspend fun unpair(pressed: String? = null)
 
     /** `events.subscribe`: what happens next, until the collector stops. */
     fun events(): Flow<EngineEvent>

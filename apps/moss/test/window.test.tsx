@@ -291,6 +291,21 @@ describe("MOSS's window", () => {
     again.unmount();
   });
 
+  test("Escape leaves the side panel open over a half written routine, and closes it once nothing is typed", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const wait = async (fn: () => void) => act(async () => { fn(); await new Promise((res) => setTimeout(res, 30)); });
+    await wait(() => fireEvent.click(r.container.querySelector('.side__rail button[aria-label="Routines"]')!));
+    await wait(() => fireEvent.click(r.container.querySelector(".side [data-routine-new]")!));
+    const what = () => r.container.querySelector<HTMLTextAreaElement>(".side [data-routine-instructions]");
+    await wait(() => fireEvent.change(what()!, { target: { value: "Tell me what came in overnight." } }));
+    await wait(() => fireEvent.keyDown(what()!, { key: "Escape" }));
+    expect([what()?.value, r.container.querySelector(".window")!.getAttribute("data-side")]).toEqual(["Tell me what came in overnight.", "wide"]);
+    await wait(() => fireEvent.change(what()!, { target: { value: "" } }));
+    await wait(() => fireEvent.keyDown(what()!, { key: "Escape" }));
+    expect(r.container.querySelector(".window")!.getAttribute("data-side")).toBeNull();
+    r.unmount();
+  });
+
   test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
@@ -1146,13 +1161,13 @@ describe("the composer and dropped things", () => {
     expect(released[2]!.sort()).toEqual(["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9"]);
   });
 
-  test("a picture over 10 MB that went as a file is said in one plain line", async () => {
+  test("a picture too large to go as one that went as a file is said in one plain line", async () => {
     const { fireEvent } = await import("@testing-library/react");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const composer = r.container.querySelector("[data-composer]")!;
-    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is over 10 MB, so it goes as a file, not as a picture." }];
+    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is too large to go as a picture, so it goes as a file." }];
     await act(async () => { fireEvent.drop(composer, { dataTransfer: { files: [new File(["x"], "big.png", { type: "image/png" })] } }); });
-    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is over 10 MB, so it goes as a file, not as a picture.");
+    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is too large to go as a picture, so it goes as a file.");
     r.unmount();
   });
 });

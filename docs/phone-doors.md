@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 243 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 246 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -243,6 +243,13 @@ operation. The phone releases the watch when it leaves the picture.
 - With `fileSearch`, `session.findFiles` takes the session ID, literal query and mode `name`, `content` or `both`. It searches the
   session folder through the same protected reads as browsing. Lines are one-based. Pass `next` back as `cursor` on the same connection.
   The search skips binary content and marks a partial search when text exceeds 8 MiB or a folder could not be read.
+- With `saveFile`, `session.saveFile` writes back a file read through `session.files`: the session ID, the path under its folder, the whole
+  file (at most 512 KiB) and the size and time it had when it was opened (`was`). A file that changed since is not written over and the answer
+  says `changed`, or `gone` when it isn't there; without `was` what is there now is replaced, which the phone sends only after the person chose
+  it. The access is that of `session.files`: no link, no private file, nothing outside the session's folder.
+- With `browserPoint`, `browser.point` reads the parts of a page the phone watches, with a picture of it, and then the words of the part or area the
+  person chose. With `browserDevice`, `browser.device` shows the tab they watch as a phone's or a tablet's page of a chosen size, until they choose
+  none, stop watching, or a window of that environment shows the tab. Neither runs a script of the phone's.
 - With `libraryCreate`, `library.create` takes a name and a format (`docx`, `xlsx`, `pptx`, `whiteboard`, `datapage` or `svg`).
   Only the environment supplies the bytes. A new name in its Library prevents replacement. Open the returned ID with `library.read`.
 - `archive.list` and `archive.history` page over older conversations. The phone receives only message words and pagination, never raw model
@@ -259,7 +266,7 @@ operation. The phone releases the watch when it leaves the picture.
 
 ## What a phone still cannot do
 
-Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself); set a bot's user layer;
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself, its local network); set more of a bot's user layer than that;
 pair another device or read and write the general folder tree. It can read a session's folder through `session.files`.
 Bot deletion, plugin logs, key renewal, main handover and the desktop browser's internal controls stay off the phone list.
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.

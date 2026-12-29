@@ -98,6 +98,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
+    setBotLan: (bot, on) => engine.setBotLan(bot, on),
     setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
@@ -305,6 +306,8 @@ describe("the Plugins page", () => {
     const press = async (label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll("button")].find((b) => b.textContent === label)!); }); };
     await press("From a folder…");
     await until(() => callsOf(e, "plugin.install").length === 1);
+    // (The buttons are held until the first one's answer is in.)
+    await until(() => [...r.container.querySelectorAll("button")].find((b) => b.textContent === "From a file…")!.disabled === false);
     await press("From a file…");
     await until(() => callsOf(e, "plugin.install").length === 2);
     expect(callsOf(e, "plugin.install")).toEqual([{ source: { from: "folder", path: "/nowhere" } }, { source: { from: "wrap", kind: "agent-file", value: "/nowhere.md" } }]);
@@ -1269,6 +1272,20 @@ describe("Settings", () => {
     expect(lookDay(now - h / 2, now)).toStartWith("Today 4:30");
     expect([lookDay(now - 24 * h, now), lookDay(now - 6 * 24 * h, now)]).toEqual(["Wed", "Dec 18"]);
     expect([nextLookLine(now + 1.1 * h, now), nextLookLine(now + 16 * h, now), nextLookLine(now + 40 * h, now)].map((l) => l.replace("\u202f", " "))).toEqual(["Next look around 6 PM", "Next look tomorrow around 9 AM", "Next look Sat around 9 AM"]);
+  });
+
+  test("a bot's local network: a switch on its own page, off until the list says so; a press sets the list's entry and says what it means", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await botTab(r, "own-work");
+    const sw = () => r.container.querySelector("[data-bot-page=juniper] [data-bot-lan]") as HTMLInputElement | null;
+    await until(() => sw() !== null);
+    expect([sw()!.checked, sw()!.getAttribute("aria-label")]).toEqual([false, "Juniper on your local network"]);
+    await act(async () => { fireEvent.click(sw()!); });
+    await until(() => sw()?.checked === true);
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.lan", value: true }]);
+    expect(r.container.querySelector("[data-bot-page=juniper] [role=status]")!.textContent).toBe("Juniper's pages may open your local network.");
+    r.unmount();
   });
 
   test("a bot's visual answers: its own card with the short line, on unless the record says false; each press is a bot.edit with the field", async () => {

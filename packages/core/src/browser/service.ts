@@ -28,6 +28,7 @@ import { type ElsewhereOptions, TabsElsewhere } from "./elsewhere";
 import { PhoneBrowsers, type PhoneBrowsersOptions, type PhonePlace } from "./phone";
 import { TabStreams, type TabStreamsOptions } from "./stream";
 import type { StreamChunk, StreamCodec } from "./contract";
+import { DEVICE_RESETS, deviceCalls, majorOf } from "./device-calls";
 
 /** Who is calling. The transport decides it (lane B's caller check): a layer acting for the person is `user`, a
  *  session's call is `agent`, and so is a plugin's call made while it serves a session's tool call (ruling R7: the core
@@ -83,6 +84,9 @@ export interface AppTabPort {
   list(): Promise<TabView[]>;
   /** `app.browser.configure`: the proxy setting and the bots allowed their LAN (R13, R14). */
   configure(config: BrowserNetworkConfig): Promise<void>;
+  /** The running program behind this port, where a new port stands for the same one (`app-port.ts` makes one per call): the settings are
+   *  told once to each. Left out: the port itself. */
+  program?: object;
 }
 
 export type BrowserEvent =
@@ -97,6 +101,8 @@ interface Entry {
   phone?: { port: AppTabPort; device: string };
   /** When the app said the tab stopped drawing; cleared by its next change. */
   stalledSince?: number;
+  /** What the app last said of it. */
+  reported?: TabView;
   listeners: Set<CdpListener>;
 }
 
@@ -175,7 +181,11 @@ export interface BrowserServiceOptions {
   emit?: (event: BrowserEvent) => void;
   newId?: () => string;
   now?: () => number;
+  log?: (line: string) => void;
 }
+
+/** When a telling of the network settings that failed is made again: the first time, the second, and every one after. */
+const TELL_AGAIN_MS = [1_000, 5_000, 30_000] as const;
 
 /** What a phone's answer means for a tab on it: the tab is not there any more. */
 const PHONE_TAB_GONE: ReadonlySet<string> = new Set(["no_app", "no_tab", "tab_closed", "no_computer"]);
@@ -199,7 +209,7 @@ export class BrowserService {
   constructor(private readonly opts: BrowserServiceOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `tab_${randomBytes(9).toString("base64url")}`);
-    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId });
+    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId, before: (app) => this.tell(app) });
     this.network = checkNetwork(opts.network ?? { proxy: DEFAULT_PROXY_SETTING, lanBots: [] });
     this.remote = opts.peers !== undefined ? new RemoteBrowsers(opts.peers, (e) => this.emit(e)) : undefined;
     const transport = opts.streams?.transport ?? opts.peers?.transport;
@@ -354,6 +364,7 @@ export class BrowserService {
 
   /** Stops listening to other computers. */
   dispose(): void {
+    clearTimeout(this.tellAgain);
     this.publicPages.dispose();
     this.offDevices?.();
     this.streams?.close();
@@ -373,12 +384,54 @@ export class BrowserService {
     return { proxy: this.network.proxy, lanBots: [...this.network.lanBots] };
   }
 
-  /** A setting changed (the daemon calls this when Settings' `browser.proxy` or a bot's LAN setting changes): the app
-   *  (or the headless shell) gets the whole set at once. Without an app it is kept, and sent when one connects. */
+  /** A setting changed (`daemon.ts` calls this when `browser.proxy` or a bot's LAN setting changes): the app (or the
+   *  headless shell) gets the whole set at once. Without an app it is kept, and told when one is there (`pagesProgramChanged`). */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     this.network = checkNetwork(config);
     const app = this.opts.app();
-    if (app !== undefined) await app.configure(this.networkConfig).catch((e) => { throw appFailed(e); });
+    if (app !== undefined) await this.tell(app);
+  }
+
+  private told: { program: object; config: BrowserNetworkConfig | undefined; done: Promise<void> } | undefined;
+  private tellAgain: ReturnType<typeof setTimeout> | undefined;
+  private failedTells = 0;
+
+  /** The program that runs the pages may be another one, or the same one back: it is told now, not at its next tab. It may have pages open from
+   *  before, on the settings of then. */
+  pagesProgramChanged(): void {
+    if (this.told !== undefined) this.told.config = undefined;
+    this.failedTells = 0;
+    this.tellSoon(0);
+  }
+
+  /** A telling that failed is made again while the program is there: open pages stay on the old settings until it takes the new ones. */
+  private tellSoon(ms: number): void {
+    clearTimeout(this.tellAgain);
+    this.tellAgain = setTimeout(() => {
+      const app = this.opts.app();
+      if (app !== undefined) void this.tell(app).catch(() => undefined);
+    }, ms);
+    this.tellAgain.unref?.();
+  }
+
+  /** Tells the program that runs the pages the settings, unless it has them: at each change, and before a program that is new here opens
+   *  its first tab, so no page connects before its proxy and its LAN setting are in place. One set after another, never two at once. */
+  private tell(app: AppTabPort): Promise<void> {
+    const program = app.program ?? app, config = this.network, before = this.told?.program === program ? this.told : undefined;
+    if (before?.config === config) return before.done;
+    const done: Promise<void> = (before?.done ?? Promise.resolve()).catch(() => undefined)
+      .then(() => app.configure({ proxy: config.proxy, lanBots: [...config.lanBots] }))
+      .then(() => { if (this.told?.done === done) this.failedTells = 0; }, (e) => {
+        if (this.told?.done === done) {
+          this.told = undefined;
+          const next = TELL_AGAIN_MS[Math.min(this.failedTells++, TELL_AGAIN_MS.length - 1)]!;
+          if (this.failedTells <= TELL_AGAIN_MS.length) this.opts.log?.(`the network settings didn't reach the program that runs the pages, asked again in ${next / 1000} s: ${e instanceof Error ? e.message : String(e)}`);
+          this.tellSoon(next);
+        }
+        throw appFailed(e);
+      });
+    this.told = { program, config, done };
+    return done;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -438,6 +491,8 @@ export class BrowserService {
     if (args.url !== undefined) this.checkUrl(args.url);
     const port = phone !== undefined ? this.phones!.port(phone.device) : undefined;
     const app = port ?? this.app();
+    // (A phone's own web view takes neither setting.)
+    if (port === undefined) await this.tell(app);
     const id = this.newId();
     // Opened at the agent's size, drawing for a bot; a browser view that wants it calls `show` with its own size.
     // While it opens, the app's own reports about it are the open's to settle, never a stranger's tab to adopt.
@@ -534,7 +589,10 @@ export class BrowserService {
     if (here.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${here.view.computer} is shown only on the phone`);
     checkViewport(viewport);
     checkView(view);
+    const before = here.reported;
     await this.command(id, { kind: "place", place: "shown", view, viewport });
+    // The app says the size the page has there, which can be another than the panel's (its text size); its word can come before its answer.
+    const said = here.reported !== before && here.reported?.place === "shown" && here.reported.view === view ? here.reported.viewport : viewport;
     this.elsewhere?.leave(view);
     // One tab per view: another tab this view showed went back to drawing for its bot (the app reports it too).
     for (const other of this.entries.values()) {
@@ -544,7 +602,7 @@ export class BrowserService {
         this.emit({ type: "tab_changed", tab: { ...other.view } });
       }
     }
-    return this.update(id, { place: "shown", viewport: { width: viewport.width, height: viewport.height }, view });
+    return this.update(id, { place: "shown", viewport: { width: said.width, height: said.height }, view });
   }
 
   async hide(caller: BrowserCaller, id: string): Promise<TabView> {
@@ -558,6 +616,28 @@ export class BrowserService {
     const { view: _gone, ...rest } = entry.view;
     entry.view = rest;
     return this.update(entry.view.id, { place: "headless", viewport: { ...AGENT_VIEWPORT }, heldByUser: false });
+  }
+
+  /** `browser.device` (`device-view.ts`): the tab laid out as a phone's or a tablet's page, drawn for no window; or, with none, a desktop's page again.
+   *  A window that showed it shows its last picture, as for a tab shown in another view, until it is used there again. Who holds it keeps it. */
+  async present(id: string, as: { kind: "phone" | "tablet"; width: number; height: number } | undefined): Promise<void> {
+    const person: BrowserCaller = { kind: "user" }, entry = this.entry(person, id, { lookOnly: false });
+    if (entry.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${entry.view.computer} is shown only on the phone`);
+    // Shown in a window here meanwhile: that window has its size, and the device is off already.
+    if (as === undefined && entry.view.place === "shown") return;
+    const viewport = as === undefined ? { ...AGENT_VIEWPORT } : { width: as.width, height: as.height };
+    checkViewport(viewport);
+    await this.command(id, { kind: "place", place: "headless", viewport });
+    const { view: _gone, ...rest } = entry.view;
+    entry.view = rest;
+    this.update(id, { place: "headless", viewport });
+    if (as === undefined) {
+      // (The app undid them with the change of place; the headless shell doesn't.)
+      for (const [method, params] of DEVICE_RESETS) await this.command(id, { kind: "cdp", method, params });
+      return;
+    }
+    const said = (await this.command(id, { kind: "cdp", method: "Runtime.evaluate", params: { expression: "navigator.userAgent", returnByValue: true, silent: true } })) as { result?: { value?: unknown } } | null;
+    for (const [method, params] of deviceCalls(as.kind, majorOf(said?.result?.value))) await this.command(id, { kind: "cdp", method, params });
   }
 
   /** `browser.hold`, from the app only: the person took the tab in the view, or gave it back. */
@@ -628,6 +708,7 @@ export class BrowserService {
             break;
           }
           entry.view = { ...event.tab, computer: entry.view.computer, owner: entry.view.owner, partition: entry.view.partition, heldByUser: entry.view.heldByUser };
+          entry.reported = event.tab;
           delete entry.stalledSince;
           this.emit({ type: "tab_changed", tab: { ...entry.view } });
           break;
@@ -672,7 +753,7 @@ export class BrowserService {
     // Streams the old app was encoding are gone with it.
     this.streams?.appGone();
     // The settings first, so no tab reopened below connects before its proxy and LAN setting are in place.
-    await app.configure(this.networkConfig);
+    await this.tell(app);
     const live = await app.list();
     const liveIds = new Set(live.map((t) => t.id));
     this.report(live.map((tab) => ({ kind: "changed" as const, tab })));

@@ -153,6 +153,8 @@ struct AttachedKeysField: UIViewRepresentable {
     var queue: (() -> Void)? = nil
     /// Escape, while there is a turn to stop.
     let stop: (() -> Void)?
+    /// Takes the pictures that are pasted; nil where none can be sent.
+    var pictures: PicturePaste? = nil
 
     final class Field: UITextView {
         var send: () -> Void = {}
@@ -188,9 +190,10 @@ struct AttachedKeysField: UIViewRepresentable {
         @objc private func picks(_ key: UIKeyCommand) { if let n = key.input.flatMap(Int.init) { QuestionRun.open?.pick(number: n) } }
 
         override func didMoveToWindow() { super.didMoveToWindow(); take() }
-        /// Another field the person writes in (a question's own answer, a private entry): the cursor is never taken from it.
+        /// Another field the person writes in (a question's own answer, a private entry), or a terminal or a watched page that takes their keys: the
+        /// cursor is never taken from it.
         private var othersTurn: Bool {
-            func holds(_ view: UIView) -> Bool { (view.isFirstResponder && view !== self && view is UITextInput) || view.subviews.contains(where: holds) }
+            func holds(_ view: UIView) -> Bool { (view.isFirstResponder && view !== self && view is UIKeyInput) || view.subviews.contains(where: holds) }
             return window.map(holds) ?? false
         }
         private var watching = false
@@ -242,6 +245,7 @@ struct AttachedKeysField: UIViewRepresentable {
         context.coordinator.field = self
         view.send = send; view.step = step; view.stop = stop; view.queue = queue
         view.accessibilityLabel = label
+        pictures?.serve(view)
         if view.text != text { view.text = text }
         let began = wanted && !view.wanted
         view.wanted = wanted

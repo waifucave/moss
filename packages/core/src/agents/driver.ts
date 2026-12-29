@@ -22,7 +22,8 @@ import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, 
 import { ContractError, isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
-import { agentFailureWords } from "../projector/failure-words";
+import { NOT_STARTED } from "../projector/errors";
+import { AGENT_GONE, CHOOSE_ANOTHER, agentFailureWords, failureWords } from "../projector/failure-words";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -63,8 +64,9 @@ export interface AgentDriverOptions {
   /** How long `warm`'s agent may wait for the first message. Default `WARM_IDLE_MS`. */
   warmIdleMs?: number;
   /** Starts the agent (or reattaches to it); called by the first turn, or before it by `warm` (`warm: true`: the session
-   *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). */
-  start(o?: { warm?: boolean }): Promise<AgentSession>;
+   *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). `over`: nobody
+   *  waits for it any more (the person's Stop, the session's end), so one that hangs is given up. */
+  start(o?: { warm?: boolean; over?: AbortSignal }): Promise<AgentSession>;
   /** Its waiting notes go to the agent with its next turn (`SessionDriver.keepsNotes`): a project's main agent. */
   keepsNotes?(): boolean;
   /** The prompt a turn's input becomes. */
@@ -192,6 +194,8 @@ export class AgentDriver implements SessionDriver {
   readonly #opts: AgentDriverOptions;
   #session: AgentSession | undefined;
   #starting: Promise<AgentSession> | undefined;
+  /** Gives up the start that runs. */
+  #startOver: AbortController | undefined;
   #origin: TurnOrigin | undefined;
   #signal: AbortSignal | undefined;
   #retriedStart = false;
@@ -298,8 +302,9 @@ export class AgentDriver implements SessionDriver {
     if (this.#session) {
       // An agent whose process died while it sat idle is not asked: it is let go and started again on its saved
       // session, so the message that finds it dead runs instead of failing the turn and being used up.
+      // (Nor is one still in a turn the host gave up on: it never ended it after the person's Stop, and would refuse this one.)
       const state = this.#session.state();
-      if (state !== "failed" && state !== "stopped") return this.#session;
+      if (state === "starting" || state === "ready" || state === "idle") return this.#session;
       const dead = this.#session;
       this.#offLate?.();
       this.#offLate = undefined;
@@ -311,7 +316,8 @@ export class AgentDriver implements SessionDriver {
     }
     // A start already running (a turn, or `warm`) is joined, never made twice.
     if (this.#starting) return this.#starting;
-    const starting: Promise<AgentSession> = this.#opts.start(warm ? { warm: true } : undefined).then(async (s) => {
+    const over = (this.#startOver = new AbortController());
+    const starting: Promise<AgentSession> = this.#opts.start({ ...(warm ? { warm: true } : {}), over: over.signal }).then(async (s) => {
       this.#session = s;
       this.#watchLate(s);
       try { this.#opts.started?.(s); } catch { /* a memory that can't be written never stops a session */ }
@@ -436,6 +442,13 @@ export class AgentDriver implements SessionDriver {
     return e;
   }
 
+  /** The turn is over. One the host gave up on may end after the next has begun: what is said of that one stays. */
+  #over(ctl: TurnControl): void {
+    if (this.#signal !== ctl.signal) return;
+    this.#origin = undefined;
+    this.#signal = undefined;
+  }
+
   async #turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     if (this.#stopping) return { reason: "stopped" };
     this.#cancelIdle();
@@ -444,6 +457,8 @@ export class AgentDriver implements SessionDriver {
     this.#retriedStart = false;
     try { this.#opts.turnStarted?.(input, ctl.origin); } catch { /* an observer never stops a turn */ }
     let session: AgentSession;
+    const giveUp = () => this.#startOver?.abort();
+    ctl.signal.addEventListener("abort", giveUp, { once: true });
     try {
       // The agent that cannot be started is tried once more before the turn says so.
       // (Not one that was waited for to its limit: the person's next message tries that again.)
@@ -457,13 +472,14 @@ export class AgentDriver implements SessionDriver {
         this.#record(ctl, { type: "agent_started", agentSessionId: session.agentSessionId });
       }
     } catch (err) {
-      this.#origin = undefined;
-      this.#signal = undefined;
+      this.#over(ctl);
       if (this.#stopping) return { reason: "stopped", unread: true };
       if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
-      const end = await this.#fail(err);
+      const end = await this.#fail(err, true);
       // (A start the person said no to isn't one that failed.)
       return isContractError(err, "refused") ? end : { ...end, unread: true };
+    } finally {
+      ctl.signal.removeEventListener("abort", giveUp);
     }
     if (this.#opts.beforeTurn) {
       try {
@@ -475,15 +491,13 @@ export class AgentDriver implements SessionDriver {
           this.#watchLate(replaced);
         }
       } catch (err) {
-        this.#origin = undefined;
-        this.#signal = undefined;
+        this.#over(ctl);
         if (ctl.signal.aborted) { await this.#release(); return { reason: "interrupted" }; }
         if (isContractError(err, "refused")) return { reason: "refusal", text: err instanceof Error ? err.message : String(err) };
         return this.#fail(err);
       }
       if (ctl.signal.aborted) {
-        this.#origin = undefined;
-        this.#signal = undefined;
+        this.#over(ctl);
         return { reason: "interrupted" };
       }
     }
@@ -505,8 +519,12 @@ export class AgentDriver implements SessionDriver {
       // Only for what the agent began on its own: no words of the session's go with it.
       const late = input.from === "task" && input.task === LATE_RESULT_TASK;
       // (A command's words are its own: what waits goes with the next message.)
-      const notes = late || (input.from === "user" && input.text.trimStart().startsWith("/")) ? [] : ctl.takeNotes?.() ?? [];
-      const prompt = notes.length === 0 ? made : { ...made, text: [...notes.map(noteText), made.text].join("\n\n") };
+      const command = input.from === "user" && input.text.trimStart().startsWith("/");
+      const notes = late || command ? [] : ctl.takeNotes?.() ?? [];
+      // (And what of its background commands was stopped since it last heard, ahead of them all.)
+      const stopped = late || command ? undefined : ctl.takeStopped?.();
+      const ahead = [...(stopped === undefined ? [] : [stopped]), ...notes.map(noteText)];
+      const prompt = ahead.length === 0 ? made : { ...made, text: [...ahead, made.text].join("\n\n") };
       const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : late ? { ...prompt, late: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
@@ -523,6 +541,11 @@ export class AgentDriver implements SessionDriver {
           await this.#release();
           this.#failureCode = end.failureCode;
           this.#failureDetail = end.failureDetail;
+          // (An agent that gives no reason: the person is told that much.)
+          if ((end.said ?? end.text).trim() === "") {
+            this.#failureCode = "unknown_error";
+            return { reason: "failed", failure: "error", text: end.text, said: failureWords("unknown_error") };
+          }
           return { reason: "failed", failure: "error", text: end.text, said: end.said ?? agentFailureWords(end.text) };
         default:
           // A turn that ends with no word, no event of any kind and no tokens never reached the model (an end the agent
@@ -542,9 +565,13 @@ export class AgentDriver implements SessionDriver {
     } finally {
       off();
       ctl.signal.removeEventListener("abort", onAbort);
-      this.#origin = undefined;
-      this.#signal = undefined;
+      this.#over(ctl);
     }
+  }
+
+  #gone(starting: boolean): string {
+    this.#failureCode = "process_death";
+    return starting ? NOT_STARTED : AGENT_GONE;
   }
 
   async #failStalled(): Promise<TurnEnd> {
@@ -552,11 +579,19 @@ export class AgentDriver implements SessionDriver {
     return { reason: "failed", failure: "stalled", text: `The agent made no progress for ${Math.round(this.#stalledMs / 60_000)} minutes, so MOSS stopped it.` };
   }
 
-  async #fail(err: unknown): Promise<TurnEnd> {
+  /** `starting`: it never came up. What the person reads of an agent that is gone has a code, so every app says it in their language. */
+  async #fail(err: unknown, starting = false): Promise<TurnEnd> {
     await this.#release();
     const text = err instanceof Error ? err.message : String(err);
     if (isContractError(err, "sign_in")) return { reason: "failed", failure: "sign-in", text };
-    if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited." };
+    if (isContractError(err, "closed")) return { reason: "failed", failure: "crashed", text: "The agent's process exited.", said: this.#gone(starting) };
+    // (It said nothing to a step of its start, to that step's limit.)
+    if (starting && isContractError(err) && err.detail?.waited === true && err.detail.method !== undefined) return { reason: "failed", failure: "error", text, said: this.#gone(true) };
+    if (starting && isContractError(err) && err.detail?.notTaken !== undefined) {
+      this.#failureCode = "bad_request";
+      this.#failureDetail = text;
+      return { reason: "failed", failure: "error", text, said: CHOOSE_ANOTHER };
+    }
     return { reason: "failed", failure: "error", text };
   }
 
@@ -598,19 +633,31 @@ export class AgentDriver implements SessionDriver {
     return await session.steer(prompt).catch((): SteerOutcome => "unclear");
   }
 
-  async setModel(model: string, effort?: string): Promise<void> {
+  /** `noEffort`: the model has no efforts, so the one kept from the model before went with it. */
+  async setModel(model: string, effort?: string): Promise<{ noEffort: true } | void> {
     if (!this.#session) {
       this.#pendingModel = { model, ...(effort === undefined ? {} : { effort }) };
       return;
     }
-    await this.#session.setConfig("model", model);
-    if (effort !== undefined) await this.#session.setConfig("effort", effort);
+    const session = this.#session;
+    const before = session.configOptions?.().find((o) => o.category === "model")?.currentValue;
+    await session.setConfig("model", model);
+    if (before !== undefined && before !== model && session.takesEffort?.() === false) return { noEffort: true };
+    if (effort === undefined) return;
+    try {
+      await session.setConfig("effort", effort);
+    } catch (err) {
+      // Refused whole: it doesn't work on with a model the session isn't said to be on.
+      if (before !== undefined && before !== model) await session.setConfig("model", before).catch(() => {});
+      throw err;
+    }
   }
 
   async stop(): Promise<void> {
     this.#opts.stopChildren?.();
     this.#cancelIdle();
     this.#stopping = true;
+    this.#startOver?.abort();
     await this.#shutdown();
   }
 
@@ -620,6 +667,7 @@ export class AgentDriver implements SessionDriver {
     this.#cancelIdle();
     this.#stopping = true;
     this.#ended = true;
+    this.#startOver?.abort();
     this.#offLate?.();
     this.#offLate = undefined;
     if (this.#lettingGo) await this.#lettingGo;

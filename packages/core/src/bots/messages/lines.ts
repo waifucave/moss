@@ -44,6 +44,9 @@ export const INTO_YOUR_THREAD = "[This came into your own thread, and the person
 /** Said once in a conversation from before: until then what the bot wrote was what the person read. */
 export const NEW_WAY = "[Something changed in how you talk with the person. Until now everything you wrote in your turn was shown to them. From now on what you write stays in your own thread, and they read only what you send with MessagePerson. Your earlier messages above did reach them.]";
 
+/** The most of the selected message ReadConversation returns. */
+export const READ_MESSAGE_MAX = 20_000;
+
 /** One message as a search or a look around shows it. */
 export function messageLine(m: BotMessage, o: { most: number; seen?: boolean }): string {
   const more = [
@@ -51,6 +54,8 @@ export function messageLine(m: BotMessage, o: { most: number; seen?: boolean }):
     ...(m.reactions.person === undefined ? [] : [`they reacted ${m.reactions.person}`]), ...(m.reactions.bot === undefined ? [] : [`you reacted ${m.reactions.bot}`]),
     ...(m.by === "bot" && o.seen === false ? ["not seen yet"] : []),
   ];
-  const text = m.text.length <= o.most ? m.text : `${m.text.slice(0, o.most).toWellFormed()} [cut; ReadConversation shows the whole]`;
+  const moreText = o.most < READ_MESSAGE_MAX ? ` ReadConversation shows up to ${READ_MESSAGE_MAX} characters.` : "";
+  const text = m.text.length <= o.most ? m.text
+    : `${m.text.slice(0, o.most).replace(/[\uD800-\uDBFF]$/, "")} [Shortened to fit ${o.most} characters. Original length ${m.text.length}.${moreText}]`;
   return `${m.id} · ${timeOf(m.at)} · ${m.by === "bot" ? "you" : "the person"}${more.length === 0 ? "" : ` · ${more.join(" · ")}`}\n${text}${m.files.length === 0 ? "" : `${text === "" ? "" : "\n"}[Files: ${(m.named ?? m.files).join(", ")}]`}`;
 }

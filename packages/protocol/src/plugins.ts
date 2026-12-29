@@ -70,7 +70,7 @@ const SmallPng = utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 export const KnownConnector = z.object({
   id: utf16(64, 1), name: utf16(80, 1),
   /** The maker's own address, as `plugin.install` takes it. */
-  address: z.string().url().max(500),
+  address: utf16(500).url(),
   /** What it is for, one plain sentence. */
   about: utf16(200, 1),
   /** What the maker asks for once it is added. */
@@ -78,7 +78,7 @@ export const KnownConnector = z.object({
   /** What has to be so at the maker's first, one sentence for the person. */
   limit: utf16(200, 1).optional(),
   /** The maker's page the address was read on, and the day it was read. */
-  docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  docs: utf16(500).url(), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** The plugin it is already added as, whatever its state. */
   plugin: AnyPluginId.optional(),
   /** Its maker's logo as MOSS ships it, never one the service sent: a small PNG in base64, at most 64 KiB so. Without one its first letter stands for it. */
@@ -148,7 +148,7 @@ export const PluginSummary = z.object({
   /** What the person does once, by hand, before it works, for a client that can't read its manifest (a phone's Settings): its steps, the id its
    *  connector has on a card (`access.row`, after `connector:`), and `signIn` where a sign-in follows. That one ends on this environment. */
   setUp: z.object({
-    steps: z.array(z.object({ text: Text, url: z.string().url().max(4096).optional() })).min(1).max(16),
+    steps: z.array(z.object({ text: Text, url: utf16(4096).url().optional() })).min(1).max(16),
     connector: utf16(64, 1), signIn: z.literal(true).optional(),
   }).optional(),
   /** One of the person's own apps on this Mac: macOS asks here, on this environment, before it works. */

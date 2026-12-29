@@ -967,6 +967,23 @@ test("with no project yet a session's Move makes one that takes it in", async ()
   expect(routes).toEqual([{ route: "projects", params: { new: "1", join: "alone" } }]);
 });
 
+test("a press in a row's menu that the engine refuses says why, or that it didn't work", async () => {
+  const answers = [new Error("Studio can't be reached now."), new Error("")];
+  await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" })], calls: { "session.delete": () => { throw answers.shift(); } } });
+  await act(() => settle());
+  const remove = async () => {
+    fireEvent.click(document.querySelector('button[data-session-menu="alone"]')!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await act(() => settle(4));
+  };
+  await remove();
+  expect(screen.getByText("Studio can't be reached now.")).toBeTruthy();
+  await remove();
+  expect(screen.getByText("That didn't work.")).toBeTruthy();
+  expect(screen.queryByText("Studio can't be reached now.")).toBeNull();
+});
+
 test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {
   const answers: object[] = [{ refused: { about: "environment", why: "Studio can't be reached now, and this project is there." } }, { ok: true }];
   const { core } = await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" }), s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } })], calls: {

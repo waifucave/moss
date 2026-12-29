@@ -251,6 +251,8 @@ describe("names and kinds", () => {
       ["...", "file"],
       ["C:evil.txt", "C_evil.txt"],
       ["what?*|<>.txt", "what_.txt"],
+      // The two joiners stay: a family is one emoji, not three faces.
+      ["家族 \u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg", "家族 \u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg"],
     ];
     for (const [raw, want] of cases) {
       const got = cleanFileName(raw);
@@ -263,6 +265,21 @@ describe("names and kinds", () => {
     expect(long.endsWith(".markdown")).toBe(true);
     // Unicode: the same name in two forms is one.
     expect(cleanFileName("é.txt")).toBe(cleanFileName("é.txt"));
+  });
+
+  test("nothing invisible at a name's end or beside its dot hides what it ends in, and a name of joiners alone is none", () => {
+    for (const c of ["\u200b", "\u200c", "\u200d", "\u200d\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e"]) {
+      for (const raw of [`a.exe${c}`, `a${c}.exe`, `a.${c}exe`, `a.e${c}xe`, `a.exe${c}.`, `a.exe${c} `, `a.exe ${c}`]) {
+        const got = cleanFileName(raw);
+        expect([raw, refusedKind(got, new Uint8Array(16))]).toEqual([raw, expect.stringContaining("runs or installs")]);
+        expect([raw, got.endsWith(".exe")]).toEqual([raw, true]);
+      }
+      expect([c, cleanFileName(c), cleanFileName(`${c}.${c}`), cleanFileName(`${c}.bashrc`)]).toEqual([c, "file", "file", "bashrc"]);
+    }
+    // A device's name stays one with a joiner inside it.
+    expect(cleanFileName("CO\u200dN.txt")).toBe("_CO\u200dN.txt");
+    // A name cut for its length leaves no joiner before its ending.
+    expect(cleanFileName(`${"x".repeat(193)}\u200d${"y".repeat(20)}.jpg`)).toBe(`${"x".repeat(193)}.jpg`);
   });
 
   test("what launches when opened, and a program's own bytes, are refused whatever the name", async () => {

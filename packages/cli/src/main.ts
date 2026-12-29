@@ -1,11 +1,16 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
 import { makeV1CliCall } from "./v1-call";
+import { askLine, askYes } from "./ask";
+import { hasStyle } from "./chat/run";
+import { readSecret } from "./read-secret";
+import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, ENGINE_PREPARE_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
+import { heardHello, LOST, nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, inWindowsScriptWorker, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginStatus, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, forgetUnlockPassword, startUnlockHelper, openMossSecretStore, keychainService, tombstoneProblem, printAndOpenUrl, installUnhandledRejectionGuard } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
 import { endHostTask, existsOutside, loginRefresh } from "@waifucave/moss-core";
@@ -21,8 +26,8 @@ import { streamAction } from "./stream-state";
 import { updateSubagents, type CliSubagent } from "./subagent-state";
 import { decodeKey, footerKeyAction } from "./keys";
 import {
-  DIM,
-  RESET,
+  DIM as DIM_CODE,
+  RESET as RESET_CODE,
   SPINNER_FRAMES,
   NONTTY_TASK_LINE,
   NONTTY_SPAWN_LINE,
@@ -74,7 +79,19 @@ import { COMPUTER_WAKE_CLIENT_NAME, endedWords, stoppedWords, waitingWords, type
 /** A build define (`compile:core`: false; `verify:fd-receiver`: true): the plugin-run probe route (#234). */
 declare const MOSS_PLUGIN_RUN_PROBE: boolean | undefined;
 
-const AQUA = "\x1b[38;2;53;214;232m";
+// The codes a line is coloured with, or nothing: `colourOff` empties them before a command prints (`printsColour`).
+let AQUA = "\x1b[38;2;53;214;232m";
+let DIM: string = DIM_CODE;
+let RESET: string = RESET_CODE;
+let YELLOW = "\x1b[33m";
+function colourOff(): void { AQUA = DIM = RESET = YELLOW = ""; }
+
+/** Whether this command's lines carry colour codes: in a terminal that has colours and a person who didn't turn them off, never in a pipe
+ *  or a file. The one exception is a turn printed by `-p`, `init` or `resume` with a message: programs read those lines to the byte, codes
+ *  included (nontty-bytes.test.ts), so in a pipe they stay as they are. */
+export function printsColour(o: { terminal: boolean; turn: boolean; env: Record<string, string | undefined> }): boolean {
+  return o.terminal ? hasStyle(o.env) : o.turn;
+}
 
 /** A raw-mode control-key listener (2e-iii-b Task 6) that owns stdin ONLY while a turn is running
  *  on a TTY (esc-interrupt, shift+tab policy cycle, ↑/↓/Enter footer selection — see §0/§4/§7).
@@ -152,30 +169,6 @@ function makeKeyListener(onChunk: (chunk: Buffer) => void): KeyListener {
   };
 }
 
-async function readSecret(promptText: string): Promise<string> {
-  if (process.stdin.isTTY) process.stderr.write(promptText);
-  const stdin = process.stdin;
-  const wasRaw = stdin.isRaw;
-  if (stdin.isTTY) stdin.setRawMode(true);
-  stdin.resume();
-  let buf = "";
-  try {
-    for await (const chunk of stdin) {
-      const s = chunk.toString("utf8");
-      for (const ch of s) {
-        if (ch === "\r" || ch === "\n") { process.stdout.write("\n"); return buf; }
-        if (ch === "\x03") { process.stdout.write("\n"); process.exit(130); } // Ctrl-C
-        if (ch === "\x7f" || ch === "\b") { if (buf.length) { buf = buf.slice(0, -1); } continue; }
-        buf += ch;
-      }
-    }
-    return buf;
-  } finally {
-    if (stdin.isTTY) stdin.setRawMode(wasRaw ?? false);
-    stdin.pause();
-  }
-}
-
 // Single y/N question on stdin, reusing the same non-raw "read a chunk, check for a leading y"
 // pattern the approval_requested prompt below uses. TTY-guarded by callers; resolves false on EOF.
 async function askYesNo(promptText: string): Promise<boolean> {
@@ -223,7 +216,7 @@ async function readLine(promptText: string): Promise<string | null> {
 
 async function getToken(): Promise<string> {
   const t = await new KeychainSecretStore().get(TOKEN_NAMES.harness);
-  if (!t) throw new Error("no harness token — is the daemon installed? run: moss daemon run");
+  if (!t) throw new Error(TOKEN_UNREADABLE);
   return t;
 }
 
@@ -244,7 +237,7 @@ const OS_STARTED_WAIT_MS = 30_000;
 // on a desktop the daemon starts the app itself (the pair, spec §3.1). The OS, the clock and the env
 // are seams, so the outcomes are unit-testable with no real process launches — connect() below wires
 // the real ones. Dev is unaffected: a running dev daemon answers → "already-up"; with none and no
-// login unit installed for this profile → "no-app", and the caller keeps getToken()'s dev hint.
+// login unit installed for this profile → "no-app", and the caller says that MOSS isn't running.
 export async function ensureDaemonReachable(deps: {
   endpointUp: () => boolean | Promise<boolean>;
   /** Start the daemon through the OS; "not-installed" when this profile has no daemon unit. */
@@ -315,7 +308,7 @@ async function openPluginDaemonDoor(): Promise<MossClient | undefined> {
 /** The v1 `cli` request for `moss code`, `moss task` and the like (v1-call.ts). */
 function v1CliCall(clientName: string) {
   return makeV1CliCall(clientName, {
-    socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t),
+    socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t, heardHello),
     token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).then((t) => t ?? undefined, () => undefined),
   });
 }
@@ -350,11 +343,21 @@ async function runBotsChat(): Promise<number> {
   }
 }
 
-async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
-  await reachEngine();
-  // "no-app" falls through here unchanged: getToken() throws its existing dev-hint error below,
-  // byte-identical to before this task (the daemon's actually-down error path is untouched).
-  return MossClient.connect({ socketPath: socketPath(), token: await getToken(), clientName: name, onEvent });
+async function connect(name: string, onEvent: (e: any) => void = () => {}, onLost?: () => void): Promise<MossClient> {
+  if (await reachEngine() === "no-app") throw new Error(NOT_RUNNING);
+  const token = await getToken();
+  try {
+    return await MossClient.connect({ socketPath: socketPath(), token, clientName: name, onEvent, ...(onLost ? { onLost } : {}) });
+  } catch (err) {
+    // An engine that crashed leaves its socket file: nothing answers on it.
+    throw nobodyListens(err) ? new Error(NOT_RUNNING) : err;
+  }
+}
+
+/** For a command that waits on what the engine sends: with the engine gone nothing more comes, and it stood there for good. */
+function stopLost(): void {
+  console.error(LOST);
+  process.exit(1);
 }
 
 /** Phase 4b Task 2: connect + call `plugin.revokeToken` + close, for
@@ -982,6 +985,13 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
         void endHeadlessTurn(e.stopReason === "end_turn" ? 0 : 1);
       }
     }
+  }, inkMode ? undefined : () => {
+    // The turn's end will never come: said, with the terminal given back, instead of standing there.
+    if (exiting) return;
+    exiting = true;
+    eraseBlockIfPinned();
+    keyListener.destroy();
+    stopLost();
   });
 
   const cwd = process.cwd();
@@ -1712,8 +1722,6 @@ export async function waitForOsStart(d: { result: "started" | "failed"; answers:
   return "timeout";
 }
 
-const ENGINE_PREPARE_USAGE = "usage: moss-core engine prepare --app <the app's bundle path> [--build <id>] [--start]";
-
 /**
  * `moss-core engine prepare --app <bundle> [--build <id>] [--start]`: what an app did with three or four runs of this binary at every
  * start (`engine install`, `autostart status`, `autostart enable`, `autostart start`, each loading the whole engine), in one run:
@@ -1910,13 +1918,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     profileQueryArgs,
     sandboxProfileImagePath: parseProfileImagePath,
     startupFolders,
-    removeDirArgs,
     claimDirArgs,
-    icaclsRemoveDenyArgs,
     setDescriptionArgs,
     getDescriptionArgs,
     principalOwner,
-    isTemporaryProfile,
     knownFolderArgs,
     installMarkerPath,
     formatInstallMarker,
@@ -1924,7 +1929,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     markerAllowsSetup,
     markerAllowsRemove,
     minimalChildEnv,
-    deleteProfileArgs,
     registerResetTaskArgs,
     endResetTask,
     TASKLIST_ARGS,
@@ -1943,11 +1947,12 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     setUpAccountProfile,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
+    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, NO_NOTES_YET, removeLauncherStore, removeEntriesArgs, removeAccountProfile, recordsNotSetups, sandboxPlaces, markerToRemove, takeMarker, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
-  const usage = "usage: moss-core sandbox setup [--force]|first-run --owner <SID>|remove|forget|reset|reap|status [--json]";
+  const usage = "usage: moss-core sandbox setup [--force]|first-run --owner <SID>|remove|uninstall|forget|reset|reap|status [--json]";
   if (process.platform !== "win32") {
     console.error("sandbox setup runs on Windows only");
     process.exitCode = 1;
@@ -2099,6 +2104,22 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         console.error("sandbox setup: could not resolve the user or common Startup folder");
         process.exitCode = 1;
         return;
+      }
+      // What the launcher keeps under names of its own is MOSS's to take away again only where it wasn't there before MOSS's first setup (its notes: before
+      // this person's, which `first-run` looks at before it copies the launcher in, NO_NOTES_YET). Written once, before setup first runs the launcher.
+      {
+        const { readdir, stat } = await import("node:fs/promises");
+        const file = launcherRecordPath(programData);
+        const was = await readFile(file, "utf8").catch(() => null);
+        const absent = (p: string) => stat(p).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT");
+        const first = was === null && (await readdir(join(markersRoot, "markers")).catch(() => ["?"])).length === 0;
+        const known = parseLauncherRecord(was);
+        const made = {
+          key: known.key || (first && (await run(["reg", "query", LAUNCHER_KEY])).code !== 0),
+          folder: known.folder || (first && await absent(launcherFolder(programData))),
+          stores: !known.stores.includes(ownerSid) && existing === null && (rest.includes(NO_NOTES_YET) || await absent(launcherStore(realUserProfile))) ? [...known.stores, ownerSid] : known.stores,
+        };
+        if (was !== JSON.stringify(made)) await writeFile(file, JSON.stringify(made), "utf8").catch((e: Error) => console.error(`sandbox setup: ${file} can't be written (${e.message}); a later removal then leaves the launcher's own key and folders`));
       }
       // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
       // files made here (no file of its own, no link). Before the accounts: each one's lock lies in it, which a command and
@@ -2270,6 +2291,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     }
     // The elevated step of the app's setup button (fence/win-first-run.ts): the protected copy, then its `setup`.
     case "first-run": process.exitCode = await (await import("./sandbox-first-run")).runSandboxFirstRun(rest); return;
+    // The last app's uninstaller, as the person; `--owner` is its elevated half (fence/win-uninstall.ts).
+    case "uninstall": process.exitCode = await (await import("./sandbox-uninstall")).runSandboxUninstallCommand(rest); return;
     case "remove": {
       const elevated = (await runT([...NET_SESSION_PROBE])).code === 0;
       if (!elevated) {
@@ -2312,10 +2335,20 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           process.exitCode = 1;
           return;
         }
-        const { readFile, unlink } = await import("node:fs/promises");
+        const { readFile, readdir, unlink } = await import("node:fs/promises");
+        const { dirname } = await import("node:path");
+        // Only records MOSS's setup wrote are acted on: its folders are owned as setup leaves them, else nothing is read and nothing removed.
+        const foreign = recordsNotSetups(sandboxPlaces(process.env.ProgramFiles ?? "C:\\Program Files", programData, ownerSid));
+        if (foreign !== undefined) {
+          console.error(`sandbox remove refused: ${foreign.path} isn't owned by this environment's administrators, as MOSS's setup leaves it; nothing was removed`);
+          process.exitCode = 1;
+          return;
+        }
         const markerFile = installMarkerPath(programData, ownerSid);
-        const marker = await readFile(markerFile, "utf8").then((t) => parseInstallMarker(t), () => null);
+        const marker = await markerToRemove(markerFile, poolStateDir(programData, ownerSid));
         const gate = markerAllowsRemove(marker, ownerSid);
+        // Another person of this computer with a setup of their own: what both use stays (the COM block, the launcher's key and folder).
+        const others = otherOwners(await readdir(dirname(markerFile)).catch(() => []), ownerSid);
         if (!gate.ok) {
           console.error(`sandbox remove refused: ${gate.reason}`);
           process.exitCode = 1;
@@ -2352,7 +2385,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         {
           const { readFile: readState } = await import("node:fs/promises");
           const comState = await readState(dcomStatePath(poolStateDir(programData, ownerSid)), "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
-          const out = await runT([...dcomEditArgs("remove", comState)]);
+          const shared = others.length > 0;
+          const out = shared ? { code: 0, out: '{"ok":true}' } : await runT([...dcomEditArgs("remove", comState)]);
           let ok = false;
           let why = `exit ${out.code}`;
           try {
@@ -2365,21 +2399,19 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             process.exitCode = 1;
             return;
           }
-          console.error("sandbox remove: the COM block is out of the machine's launch restriction");
+          console.error(shared ? "sandbox remove: the COM block stays: another person of this environment has a sandbox of their own" : "sandbox remove: the COM block is out of the machine's launch restriction");
           const reap = await endResetTask(runT, ownerSid, reapTaskName(ownerSid));
           if (reap.code !== 0) { console.error(`sandbox remove: the reap task couldn't be ended and unregistered${reap.out.trim() ? `\n${reap.out.trim().slice(0, 1000)}` : ""}`); process.exitCode = 1; return; }
         }
         // The install marker next (the WS4 reviewer's item 3): a running daemon reads it at every command, so from here
         // on it leases no account (it refuses every command, "set up Bash"), and no account is leased after it is
-        // deleted. Its contents stay in memory for the loop below.
-        try { await unlink(markerFile); } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
-            console.error(`sandbox remove: the install marker couldn't be deleted (${(e as Error).message}); nothing removed`);
-            process.exitCode = 1;
-            return;
-          }
-        }
+        // deleted. Its contents stay in the pool's folder until the end, for a later run if this one stops part way.
         const poolDir = poolStateDir(programData, ownerSid);
+        try { await takeMarker(markerFile, poolDir, marker); } catch (e) {
+          console.error(`sandbox remove: the install marker couldn't be taken away (${(e as Error).message}); nothing removed`);
+          process.exitCode = 1;
+          return;
+        }
         let locks: ReturnType<typeof createWindowsLockStore> | null = null;
         try { locks = createWindowsLockStore(poolDir, { poolState: true }); } catch { /* no pool state (removed already): no rebuild to wait for */ }
         /** An account in use (the WS4 reviewer's item 1) is never removed under its holder: every process running as it
@@ -2422,7 +2454,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           for (const slot of pool) console.error(`sandbox remove: ${slot.principal}: ended ${accountPids(list.out, slot.principal).length}`);
         };
         await endAll();
-        const sids: string[] = [];
+        // The launcher's list of the system folders it shuts to its accounts: it takes one account's entries off them and empties the list, so
+        // the list is given back before each account, or the entries of all but the first would stay.
+        const shut = parseShutFolders((await runT(shutFoldersQuery)).out);
+        const accounts: { principal: string; sid: string; live: boolean }[] = [];
         for (const slot of pool) {
           const { principal, sublayer } = slot;
           // A bound on the whole (lane WS8): past it remove stops where it is and says so, rather than keep a person
@@ -2441,7 +2476,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
               fail(owner === "another" ? `${principal} belongs to another user` : `Windows didn't say whom ${principal} belongs to; try again in a moment`); break;
             }
           }
-          if (principalSid !== null) sids.push(principalSid);
+          if (principalSid !== null) accounts.push({ principal, sid: principalSid, live: liveSid !== null });
           step("look");
           // Held while this member is removed: a reset remaking it finishes first, and none starts on it meanwhile.
           // An account that is gone runs nothing and is remade by no reset: nothing to end or wait for.
@@ -2460,6 +2495,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           // The wait stays inside this member's lock: let go, a reset still running from before the task was
           // unregistered could take the account and start a process as it, which would have to be ended again; the
           // marker is gone, so no daemon can lease it either way. Before each try this account is checked once more.
+          if (principalExists && shut.length > 0) await runT([...shutFoldersArgs(shut)]);
           let { code, out } = await runT([...removeArgs(launcher, sublayer, principal)]);
           let retries = 0;
           for (let i = 0; code === SRT_SESSIONS_RUNNING_EXIT && i < 12; i++) {
@@ -2477,45 +2513,49 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             fail(`${principal}: remove failed (exit ${code})${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}${cut}`); break;
           }
           // Undo what setup did outside srt-win (best effort: the uninstall already took the account).
-          // A temporary profile is shared and keyless: never delete it or its (absent) key.
-          if (profileRoot !== null && principalSid !== null && !isTemporaryProfile(profileRoot)) {
-            // The profile as Windows deletes one (hive, ProfileList key and folder; its junctions never followed).
-            const gone = await runT([...deleteProfileArgs(principalSid)]);
-            step(gone.code === 0 ? "profile delete" : "profile delete (failed)");
-            if (gone.code !== 0) {
-              await runT(["reg", "unload", `HKU\\${principalSid}`]);
-              await runT(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${principalSid}`, "/f"]);
-              await runT([...removeDirArgs(profileRoot)]);
-              step("profile by hand");
-            }
-            if (realUserProfile !== null && commonStartup !== null) {
-              const startups = startupFolders({ profileRoot, realUserProfile, commonStartup });
-              for (const path of startups) await runT([...icaclsRemoveDenyArgs(path, principalSid)]);
-              step("startup folders");
-            }
-          }
+          // Its profile (hive, ProfileList key and folder; its junctions never followed), only where the folder is this account's own: a temporary
+          // one is shared and keyless, and any other is not a sandbox account's.
+          if (profileRoot !== null && principalSid !== null) step(`profile ${await removeAccountProfile({ principal, sid: principalSid, root: profileRoot, live: liveSid !== null, run: runT })}`);
           } finally { guard?.release(); }
           console.error(`sandbox remove: ${principal}: removed in ${((Date.now() - memberStarted) / 1000).toFixed(1)} s (${steps.join(", ")} s)`);
         }
+        if (shutFoldersNeeded({ shut, stopped: failed, others: others.length })) await runT([...shutFoldersArgs(shut)]);
         if (failed) return;
         // The sweep: a profile a rebuild made for a member after its account went (its ProfileList entry and folder,
-        // never a temporary profile) is deleted, so remove leaves nothing of a sandbox account behind.
-        for (const sid of sids) {
+        // never one that isn't the account's own) is deleted, so remove leaves nothing of a sandbox account behind.
+        for (const { principal, sid, live } of accounts) {
           const root = await memberProfile(sid);
           const listed = (await runT(["reg", "query", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`])).code === 0;
           if (root === null && !listed) continue;
-          if (root !== null && isTemporaryProfile(root)) continue;
-          const gone = await runT([...deleteProfileArgs(sid)]);
-          if (gone.code !== 0) {
-            await runT(["reg", "unload", `HKU\\${sid}`]);
-            await runT(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`, "/f"]);
-            if (root !== null) await runT([...removeDirArgs(root)]);
-          }
-          console.error(`sandbox remove: swept a profile left for ${sid} by a late rebuild`);
+          const how = await removeAccountProfile({ principal, sid, root, live, run: runT });
+          console.error(how === "kept" ? `sandbox remove: the profile Windows lists for ${sid} (${root ?? "no folder"}) isn't ${principal}'s own and stays` : `sandbox remove: swept a profile left for ${sid} by a late rebuild`);
+        }
+        // The accounts' denies on the person's and everyone's Startup folders (setup's), whether or not an account had a profile at this moment.
+        if (realUserProfile !== null && commonStartup !== null && accounts.length > 0) {
+          const [, ...startups] = startupFolders({ profileRoot: realUserProfile, realUserProfile, commonStartup });
+          const off = await runT([...removeEntriesArgs(startups, accounts.map((a) => a.sid))]);
+          if (off.code !== 0) { fail(`an entry of an account that is gone is still on a Startup folder: ${off.out.trim().slice(0, 500) || `exit ${off.code}`}; run it again`); return; }
         }
         await unlink(markerFile).catch(() => {});
         // The pool's state goes with it (its folder is administrators', made by setup).
-        await (await import("node:fs/promises")).rm(poolStateDir(programData, ownerSid), { recursive: true, force: true }).catch(() => {});
+        const { rm } = await import("node:fs/promises");
+        await rm(poolStateDir(programData, ownerSid), { recursive: true, force: true }).catch(() => {});
+        // The launcher's own key and folder (with the last setup on this computer) and its notes in this person's app data go too, where setup's
+        // record says they came with MOSS and nothing is kept in them any more: another program may use the same launcher.
+        {
+          const recordFile = launcherRecordPath(programData);
+          const made = parseLauncherRecord(await readFile(recordFile, "utf8").catch(() => null));
+          const NOT_OURS = "it was there before MOSS, or setup kept no record";
+          const ends: [what: string, stays: string | undefined][] = [];
+          if (realUserProfile !== null) ends.push([launcherStore(realUserProfile), made.stores.includes(ownerSid) ? await removeLauncherStore(launcherStore(realUserProfile)) : NOT_OURS]);
+          if (others.length === 0) {
+            const key = made.key ? await runT([...launcherKeyRemoveArgs()]) : null;
+            ends.push([LAUNCHER_KEY, key === null ? NOT_OURS : key.code === 0 ? undefined : key.out.trim().slice(0, 200) || `exit ${key.code}`],
+              [launcherFolder(programData), !made.folder ? NOT_OURS : removeEmptyFolders([launcherFolder(programData)]).length > 0 ? "something is kept in it" : undefined]);
+            await rm(recordFile, { force: true }).catch(() => {});
+          } else await (await import("node:fs/promises")).writeFile(recordFile, JSON.stringify({ ...made, stores: made.stores.filter((x) => x !== ownerSid) }), "utf8").catch(() => {});
+          for (const [what, stays] of ends) console.error(stays === undefined ? `sandbox remove: ${what} is gone` : `sandbox remove: ${what} stays: ${stays}`);
+        }
         console.error(`sandbox remove: done in ${((Date.now() - removeStarted) / 1000).toFixed(1)} s`);
         console.log("Bash's fence is removed");
         return;
@@ -2530,7 +2570,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       if (problem !== null) { console.log("nothing to forget: the launcher isn't installed"); return; }
       let failed = false;
       for (const argv of [[launcher, "acl", "forget", "--all"], [launcher, "profile", "forget"]]) {
-        const r = await run(argv);
+        const { result: r } = await retryWhileBusy(() => run(argv), { budgetMs: 60_000, say: (line) => console.error(`sandbox forget: ${line}`) });
         if (r.code !== 0) { failed = true; console.error(`sandbox forget: ${argv.slice(1).join(" ")} exited ${r.code}${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); }
       }
       process.exitCode = failed ? SANDBOX_EXIT.FAILED : SANDBOX_EXIT.OK;
@@ -3210,8 +3250,14 @@ if (import.meta.main) {
     process.exit(1);
   }
   const argv = process.argv.slice(2);
+  // A command that fails says so in one sentence, never with a stack. The engine and its restart loop keep their own reports.
+  if (argv[0] !== "supervise" && !(argv[0] === "daemon" && argv[1] === "run")) sayFailuresPlainly();
+  // `--help` in a command's place for a verb or a name is asked before anything is done, for every command alike.
+  if (helpAsked(argv)) { console.log(await usageOf(argv, AUTOSTART_USAGE)); process.exit(0); }
   const isTTY = !!(process.stdin.isTTY && process.stdout.isTTY);
   const route = routeCliInvocation(argv, isTTY);
+  const turn = argv[0] === "-p" || argv[0] === "init" || route.kind === "chat" || route.kind === "resumeOneShot";
+  if (!printsColour({ terminal: process.stdout.isTTY === true, turn, env: process.env })) colourOff();
 
   if (argv[0] === "-p") {
     // `--model <tag>` is parsed and checked BEFORE anything connects: `connect()` launches the app when the
@@ -3283,7 +3329,7 @@ if (import.meta.main) {
   case "quarantine": {
     // `moss-core quarantine list|restore <id>|empty --days <n> [--dry-run]`: the PERSON's commands over what the engine put away from their home. A terminal only: no RPC, no tool, never offered
     // to a session or a bot. Nothing is ever emptied on its own, on a timer or at a start.
-    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
+    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, parseEmptyArgs, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const rest = process.argv.slice(4);
     if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
@@ -3298,11 +3344,11 @@ if (import.meta.main) {
       const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
     }
     if (sub === "empty") {
-      const i = rest.indexOf("--days"); const days = i === -1 ? NaN : Number(rest[i + 1]);
-      if (!Number.isFinite(days) || days < 0) { console.error(QUARANTINE_USAGE); process.exit(2); }
-      const r = emptyPutAways(home, days, new Date(), rest.includes("--dry-run"));
+      const asked = parseEmptyArgs(rest);
+      if (asked === undefined) { console.error(QUARANTINE_USAGE); process.exit(2); }
+      const r = emptyPutAways(home, asked.days, new Date(), asked.dryRun);
       for (const l of r.lines) console.log(l);
-      console.log(`${r.removed.length} ${rest.includes("--dry-run") ? "would be removed" : "removed"}, ${r.kept.length} kept`);
+      console.log(`${r.removed.length} ${asked.dryRun ? "would be removed" : "removed"}, ${r.kept.length} kept`);
       process.exit(0);
     }
     console.error(QUARANTINE_USAGE); process.exit(2);
@@ -3617,7 +3663,7 @@ if (import.meta.main) {
         const { watchTask } = await import("./task/watch");
         const { openCliConnection } = await import("./v1-connection");
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-        if (!token) throw new Error("this terminal can't reach MOSS: its token isn't readable");
+        if (!token) throw new Error(TOKEN_UNREADABLE);
         return watchTask(session, closed => openCliConnection(socketPath(), token, "moss-task", closed));
       },
       call, log: (l) => console.log(l), error: (l) => console.error(l),
@@ -3631,9 +3677,9 @@ if (import.meta.main) {
     const nav = argv[1] === "open" || argv[1] === "where";
     const parsed = nav ? parseNavArgs(argv.slice(1)) : parseAppArgs(argv.slice(1));
     if (typeof parsed === "string") { console.error(parsed); process.exit(2); }
-    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this environment: start it, then try again"); process.exit(1); }
+    if (!(await endpointAnswers(socketPath()))) { console.error(NOT_RUNNING); process.exit(1); }
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-    if (!token) { console.error("this terminal can't reach MOSS: its token isn't readable"); process.exit(1); }
+    if (!token) { console.error(TOKEN_UNREADABLE); process.exit(1); }
     process.exit(await runApp(argv.slice(1), {
       request: (method, params) => mossCall(socketPath(), { role: "cli", token, clientName: "moss-app" }, method, params, 30_000),
       log: (l) => console.log(l),
@@ -3668,6 +3714,9 @@ if (import.meta.main) {
     } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const args = process.argv.slice(3);
+    // Every option takes a value; anything else would be passed over, and a misspelled `--repair` read as a plain look.
+    const OPTIONS = ["--repair", "--session", "--backend", "--backup", "--keep"];
+    if (args.some((a, i) => i % 2 === 0 && !OPTIONS.includes(a))) { console.error(DOCTOR_USAGE); process.exit(1); }
     const flag = (name: string): string | undefined => {
       const i = args.indexOf(name);
       return i === -1 ? undefined : args[i + 1];
@@ -3692,7 +3741,7 @@ if (import.meta.main) {
         const st = (await openMossSecretStore({ home, service: keychainService(profileOf(), home) })).status();
         console.log(`${AQUA}secrets${RESET} ${DIM}${st.backend}${"keySource" in st && st.keySource ? ` (${st.keySource}${"tpm" in st && st.tpm ? ", TPM" : ""})` : ""}${RESET}`);
         const warning = secretStoreWarning(st);
-        if (warning) console.log(`  \x1b[33mwarning:\x1b[0m ${warning}`);
+        if (warning) console.log(`  ${YELLOW}warning:${RESET} ${warning}`);
       } catch (err) { console.log(`${AQUA}secrets${RESET} ${DIM}unavailable (${err instanceof Error ? err.message : "unknown error"})${RESET}`); }
       console.log(`${AQUA}runtimes${RESET}`);
       let report: Awaited<ReturnType<typeof diagnoseRuntimes>>;
@@ -3818,10 +3867,7 @@ if (import.meta.main) {
       : undefined;
     if (!op) {
       console.error(
-        "usage: moss doctor | moss doctor --repair rebuild-index" +
-          " | --repair quarantine-tail --session <id> | --repair relink-backend --session <id> --backend <uuid>" +
-          " | --repair detach-backend --session <id> | --repair restore-backup --backup <path>" +
-          " | --repair adopt-legacy-session --session <id> [--keep recorded|canonical]",
+        DOCTOR_USAGE,
       );
       process.exit(1);
     }
@@ -3905,13 +3951,16 @@ if (import.meta.main) {
       const removed = await c.trustRemove(resolve(path));
       console.log(removed ? `${AQUA}untrusted ${resolve(path)}${RESET}` : `${DIM}already untrusted: ${resolve(path)}${RESET}`);
       c.close();
-    } else if (arg) {
+    } else if (arg && !arg.startsWith("-") && process.argv.length === 4) {
+      const dir = resolve(arg);
+      if (!existsSync(dir)) { console.error(`${dir} doesn't exist`); process.exit(1); }
+      if (!statSync(dir).isDirectory()) { console.error(`${dir} isn't a folder`); process.exit(1); }
       const c = await connect("cli-trust");
       await c.trustDir(resolve(arg));
       console.log(`${AQUA}trusted ${resolve(arg)}${RESET}`);
       c.close();
     } else {
-      console.error("usage: moss trust <dir> | moss trust --list | moss trust list | moss trust remove <path>");
+      console.error(TRUST_USAGE);
       process.exit(1);
     }
     break;
@@ -4076,7 +4125,7 @@ if (import.meta.main) {
           trust: new TrustStore(join(mossHome, "trust.json")),
         }),
         openBrowser: (url) => { void printAndOpenUrl(url, { print: () => {} }); /* the URL is printed too */ },
-        confirm: (question) => (process.stdin.isTTY ? askYesNo(question) : Promise.resolve(false)),
+        confirm: (question) => (process.stdin.isTTY ? askYes(question) : Promise.resolve(false)),
         readSecret: (prompt) => readSecret(prompt),
         stdinIsTTY: process.stdin.isTTY === true,
         // `set-secret --from-clipboard`: the macOS pasteboard through its own tools, spawned HERE by absolute
@@ -4143,7 +4192,7 @@ if (import.meta.main) {
     // Skipped, deliberately (see the report): `add-from-claude-desktop` (an Ink dialog over Claude Desktop's OWN config format — not
     // trivially mappable), `reset-project-choices` (MOSS has no per-project approve/reject ledger
     // for `.mcp.json` servers — `moss trust`'s directory-level TrustStore is the only gate).
-    console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]");
+    console.error(MCP_USAGE);
     process.exit(1);
   }
   case "device": {
@@ -4156,18 +4205,14 @@ if (import.meta.main) {
       process.exit(run.code);
     };
     const args = process.argv.slice(3);
-    if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key", "relay", "rename"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
-    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
+    if (args.length === 0 || !dcli.DEVICE_VERBS.includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
+    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: NOT_RUNNING });
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-    if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
+    if (!token) emit({ code: 1, output: TOKEN_UNREADABLE });
     const conn = await dcli.openDeviceConn(socketPath(), token!);
     // The person's own typing, in this terminal only (its input and its output a terminal): with none there is nothing to
     // ask, and a pairing is refused.
-    const ask = process.stdin.isTTY && process.stdout.isTTY ? async (question: string): Promise<string | undefined> => {
-      const { createInterface } = await import("node:readline/promises");
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      try { return await rl.question(question); } finally { rl.close(); }
-    } : undefined;
+    const ask = process.stdin.isTTY && process.stdout.isTTY ? (question: string) => askLine(question) : undefined;
     emit(await dcli.runDevice(args, conn, { print: (line) => console.log(line), ...(ask === undefined ? {} : { ask }) }));
   }
   case "plugin": {
@@ -4197,25 +4242,16 @@ if (import.meta.main) {
         process.exit(run.code);
       }
       if (sub === "new") emit(pcli.runPluginNew(rest));
-      const CHANGES = ["install", "wrap", "enable", "disable", "remove", "update", "pin", "unpin", "restart", "index", "info"];
+      const CHANGES: readonly string[] = pcli.MOSS_PLUGIN_VERBS;
       if (sub === "list" || sub === "dev" || sub === "logs" || (sub !== undefined && CHANGES.includes(sub))) {
         // The running daemon, as the CLI: never one this command starts.
-        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
+        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: NOT_RUNNING });
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-        if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
+        if (!token) emit({ code: 1, output: TOKEN_UNREADABLE });
         const call = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, 15_000);
         if (CHANGES.includes(sub!)) {
           // A y/N question in the user's own terminal; with no terminal to ask in, it's a no (`--yes` answers it).
-          const confirm = async (question: string): Promise<boolean> => {
-            if (!process.stdin.isTTY) return false;
-            const { createInterface } = await import("node:readline/promises");
-            const rl = createInterface({ input: process.stdin, output: process.stdout });
-            try {
-              return /^y(es)?$/i.test((await rl.question(question)).trim());
-            } finally {
-              rl.close();
-            }
-          };
+          const confirm = async (question: string): Promise<boolean> => process.stdin.isTTY === true && await askYes(question);
           // An install or an update downloads: up to 30 minutes for a large one.
           const slow = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
           emit(await pcli.runPluginCommand(sub!, rest, slow, { cwd: process.cwd(), confirm }));
@@ -4344,7 +4380,7 @@ if (import.meta.main) {
     }
 
     if (sub === "restart") {
-      const name = process.argv[4];
+      const name = rest[0];
       if (!name) { console.error("usage: moss plugin claude restart <plugin>[@<marketplace>]"); process.exit(1); }
       const c = await connect(`cli-plugin-restart-${name}`);
       try {
@@ -4359,7 +4395,7 @@ if (import.meta.main) {
       process.exit(0);
     }
 
-    console.error("usage: moss plugin claude list | install <plugin>[@<marketplace>] [-s user|project|local] | uninstall <plugin>[@<marketplace>] [-s ...] | enable <plugin>[@<marketplace>] [-s ...] | disable <plugin>[@<marketplace>] [-s ...] | update <plugin>[@<marketplace>] | marketplace add|remove|list|update | restart <name>");
+    console.error(CLAUDE_PLUGIN_USAGE);
     process.exit(1);
   }
   case "bg": {
@@ -4367,7 +4403,7 @@ if (import.meta.main) {
     const bgSessionId = process.argv[4];
     const bgTaskId = process.argv[5];
     if (!bgSessionId || (bgSub !== "list" && !bgTaskId)) {
-      console.error("usage: moss bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>");
+      console.error(BG_USAGE);
       process.exit(1);
     }
     const c = await connect("cli-bg");
@@ -4386,7 +4422,7 @@ if (import.meta.main) {
       if (!result.ok) { console.error(result.message); c.close(); process.exit(1); }
       console.log(`${AQUA}killed ${bgTaskId}${RESET}`);
     } else {
-      console.error("usage: moss bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>");
+      console.error(BG_USAGE);
       c.close();
       process.exit(1);
     }
@@ -4398,7 +4434,6 @@ if (import.meta.main) {
     //        | routines delete <id> | routines enable <id> | routines disable <id>
     // Argument validation happens BEFORE connecting (mirrors `bg`'s fail-fast usage check just
     // above) — a bad invocation never opens a daemon socket at all.
-    const routinesUsage = 'usage: moss routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt…> | routines delete <id> | routines enable <id> | routines disable <id>';
     const createUsage = 'usage: moss routines create "<spec>" [--policy auto|plan] -- <prompt…>';
     const routinesSub = process.argv[3];
 
@@ -4409,17 +4444,12 @@ if (import.meta.main) {
       if (!spec || dashIdx === -1) { console.error(createUsage); process.exit(1); }
       const flags = tail.slice(0, dashIdx);
       const prompt = tail.slice(dashIdx + 1).join(" ").trim();
-      let policy: "auto" | "plan" | undefined;
-      const policyIdx = flags.indexOf("--policy");
-      if (policyIdx !== -1) {
-        const val = flags[policyIdx + 1];
-        if (val !== "auto" && val !== "plan") { console.error(createUsage); process.exit(1); }
-        policy = val;
-      }
+      const [flag, policy, ...stray] = flags;
+      if (flag !== undefined && (flag !== "--policy" || (policy !== "auto" && policy !== "plan") || stray.length > 0)) { console.error(createUsage); process.exit(1); }
       if (!prompt) { console.error(createUsage); process.exit(1); }
       const c = await connect("cli-routines");
       try {
-        const { routine } = await c.routinesCreate({ spec, prompt, ...(policy ? { policy } : {}) });
+        const { routine } = await c.routinesCreate({ spec, prompt, ...(policy === "auto" || policy === "plan" ? { policy } : {}) });
         console.log(`${AQUA}created ${routine.id}${RESET} ${DIM}${formatRoutineDetail(routine)}${RESET}`);
       } catch (err) {
         console.error((err as Error).message);
@@ -4470,7 +4500,7 @@ if (import.meta.main) {
       break;
     }
 
-    console.error(routinesUsage);
+    console.error(ROUTINES_USAGE);
     process.exit(1);
   }
   case "account":
@@ -4516,7 +4546,7 @@ if (import.meta.main) {
       if (e.type === "user_message" && e.clientName === COMPUTER_WAKE_CLIENT_NAME) console.log(`${DIM}↻ [${e.clientName}] a wake trigger ended — MOSS continues${RESET}`);
       else if (e.type === "user_message") console.log(`${AQUA}❯${RESET} [${e.clientName}] ${e.text}`);
       else console.log(`${DIM}· ${e.type}${"clientName" in e ? ` (${e.clientName})` : ""}${RESET}`);
-    });
+    }, stopLost);
     // Plan-immunity Task 2: CLIENT-side mode gate, same reasoning as `case "send"` above (product-
     // surface rule, not a security boundary — session-mode.ts's file doc).
     const { sessions } = (await c.listSessions()) as { sessions: Array<{ sessionId: string; mode?: string }> };
@@ -4582,7 +4612,7 @@ if (import.meta.main) {
     const call = v1CliCall("cli-settings");
     try {
       console.log(await runSettings(argv.slice(1), call, {
-        ask: (q) => process.stdin.isTTY ? askYesNo(q) : Promise.resolve(false),
+        ask: (q) => process.stdin.isTTY ? askYes(q) : Promise.resolve(false),
         readKey: () => process.stdin.isTTY ? readSecret("Key: ") : Bun.stdin.text(),
       }));
     } catch (error) {
@@ -4646,7 +4676,7 @@ if (import.meta.main) {
       isDaemonLockHeld,
       log: (l) => console.log(l),
       error: (l) => console.error(l),
-      confirm: (p) => askYesNo(p),
+      confirm: (p) => askYes(p),
     });
     process.exit(code);
   }
@@ -4660,7 +4690,7 @@ if (import.meta.main) {
 
       log: (l) => console.log(l),
       error: (l) => console.error(l),
-      confirm: (p) => askYesNo(p),
+      confirm: (p) => askYes(p),
     });
     process.exit(code);
   }
@@ -4669,47 +4699,7 @@ if (import.meta.main) {
     // stderr and the exit is 2, so a script (or a program that started this binary by a path that is not a command) never reads help as success.
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
-    (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
-  (none)                                       talk with your bots in this terminal
-  daemon run|start|stop|install|uninstall|status | daemon check-server --image <path> [--json]
-  autostart enable|disable|stop|remove|refresh|start|status | supervise | server install|uninstall
-  ping | sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
-  steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
-  status | doctor                              MOSS host, activity and setup; doctor also checks local files
-  doctor --repair <operation>                  repair local runtime state with the engine stopped
-  login [providerId] [index] | logout [providerId] [index]   default: ChatGPT. Keys come from a hidden prompt or stdin.
-  credentials [list] [providerId] | credentials set <providerId> [index] | credentials remove <providerId> [index]
-  login --api-key | --anthropic-key · logout --openai | --anthropic   (--anthropic-console has no plugin sign-in)
-  model [provider/model]                       list models or set the default
-  session delete <id> | bot delete <id> | account delete | erase   asks for typed confirmation
-  app screenshot|frames|open|where | engine reset | --version
-  agents                                          live roster of background/active sessions (stop, background, archive, resume)
-  code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
-  task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> [--environment <Name>] [--level <level>] "<prompt>"
-  task edit <id> [--level <level>] ["<new instructions>"]   change a coding session's level or follow up in the same conversation
-  task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
-  --auto | --plan                              open a coding session in this folder, at that level (not the chat with your bots)
-  resume [id] [msg]                            list coding sessions, or open one again
-  trust <dir> [--list] | trust list | trust remove <path>
-  skills                                          list discovered skills for this directory
-  mcp | mcp serve                              list MCP servers or serve MOSS over stdio
-  device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
-  device leave | add-back <name>               this environment leaves your devices; add one back that it alone had removed
-  device main [set <name>]                     which environment is the main one; make one the main
-  device rename <name> <new-name> | folders [clear <folder>]
-  device relay get | relay set n0 | relay set off | relay set custom <https-url>
-  settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment
-  device key reset <moss|code|host>   let an app here whose answer key was lost register a new one
-  plugin validate [<folder>] [--json] [--upgrade]   check a plugin folder
-  plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | dev | logs | new
-  bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>
-  routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt>
-    | routines delete <id> | routines enable <id> | routines disable <id>       legacy schedules (separate from Settings)
-  init                                            generate/update MOSS.md by surveying the working folder
-  migrate [--from <legacyHome>] [--status|--resume|--rollback] [--yes]        Migration B: copy a legacy home into this one
-  migrate --cowork-schema --rollback [--home <dir>] [--yes]  roll back unused Cowork tables to v7; keep the SDK layout
-  migrate-project [dir] [--yes]                   convert a folder's legacy instructions and settings to MOSS.md/.moss
-  -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   headless agent turn (asks for tool approval unless --auto/--plan; --model picks this one session's model; \`moss model\` lists them)`);
+    (unknown ? console.error : console.log)(mainUsage(CORE_VERSION));
     if (unknown) process.exit(2);
   }
 }

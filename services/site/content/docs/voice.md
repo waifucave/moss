@@ -13,8 +13,10 @@ MOSS Voice speaks and listens through voice providers. A plugin can add others; 
 
 - **Fish Audio** needs a Fish Audio key of your own: add it in Settings, under **Keys and sign-ins**. It speaks and writes down.
 - **ElevenLabs** speaks, with an ElevenLabs key of your own, added in the same place.
-- **This Mac**, on a Mac, needs nothing: it is what macOS itself offers, offline. It writes down what you say until you pick another. Windows and Linux have nothing like it in MOSS yet.
+- **This Mac**, on a Mac, needs nothing: it is what macOS itself offers, offline. It writes down what you say until you pick another, and it speaks. Windows and Linux have nothing like it in MOSS yet.
 - **OpenAI**, **Google**, **xAI** and **OpenRouter** write down what you say; Google and xAI speak too. They use the API key their models use. To have one write down what you say, press it in **Settings**, **Voice** to add the key there; signing in with a ChatGPT or Grok account isn't enough. One you set to an address of your own can't be picked: its key goes to that address alone.
+
+To have a bot speak, pick its **Voice provider** in the bot's settings, on the [MOSS Voice](#each-bot-s-voice) tab. Until then it answers in text.
 
 ## Talking to a bot
 
@@ -41,7 +43,7 @@ Then press the wave beside the microphone and speak. The answer is said aloud, a
 
 ## Hearing it
 
-With **Speak replies** on, each bot says its replies aloud. It is on by default; turn it off in Settings, under **Voice**.
+With **Speak replies** on, each bot that has a voice says its replies aloud. It is on by default; turn it off in Settings, under **Voice**.
 
 - **While it is written.** You hear the first sentences while the rest is still being written. Code, tables, links and file paths are named, not read out. A question is said with its choices, and when something waits for your OK you hear that; you answer both on the screen.
 - **One at a time.** Only one voice talks at once on an environment: a bot's new reply takes over from its last one, and replies from different bots wait their turn. Holding the talk button stops whatever is playing, and what was still to be said of that reply.

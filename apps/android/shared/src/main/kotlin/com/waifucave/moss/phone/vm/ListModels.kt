@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.vm
 import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
@@ -321,6 +322,31 @@ class SessionsListModel(internal val client: EngineClient) {
     /** Words for a side chat that didn't go when it was begun: they wait in its box. */
     val unsent = mutableMapOf<String, String>()
 
+    /** The private chats the environment holds for this phone, the newest last. No list has them: the start page offers them again. */
+    var privates by mutableStateOf<List<SessionRow>>(emptyList())
+        private set
+    /** One was deleted while the phone was away for longer than the environment keeps it. */
+    var privateGone by mutableStateOf(false)
+        private set
+    private var away = false
+    fun saidGone() { privateGone = false }
+    /** A session by its id, a private chat too. */
+    fun known(id: String): SessionRow? = sessions.firstOrNull { it.id == id } ?: privates.firstOrNull { it.id == id }
+
+    /**
+     * What the environment says of this phone's private chats, each time the phone is connected. Without a connection it says nothing: they are
+     * still there for a minute, and stay here until it has answered again. Returns the ones that are gone.
+     */
+    fun hold(controls: PhoneControls, computer: String): List<String> {
+        if (controls.features.isEmpty()) { away = privates.isNotEmpty(); return emptyList() }
+        val gone = privates.map { it.id } - controls.privateChats
+        if (gone.isNotEmpty() && away) privateGone = true
+        away = false
+        privates = controls.privateChats.map { id -> privates.firstOrNull { it.id == id } ?:
+            SessionRow(id, computer = computer, status = SessionStatus.ready, startedAt = 0, updatedAt = 0, backend = NewSessionModel.MOSS_CODE, chat = true, isPrivate = true) }
+        return gone
+    }
+
     var loaded by mutableStateOf(false)
         private set
     var errorText by mutableStateOf<String?>(null)
@@ -416,7 +442,15 @@ class SessionsListModel(internal val client: EngineClient) {
     fun recentFiles(id: String) = recentFiles[id].orEmpty()
     fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }
     suspend fun folder(id: String, path: String, offset: Long) = client.sessionFiles(id, path, offset)
-    suspend fun file(id: String, path: String) = client.readSessionFile(id, path)
+    suspend fun file(id: String, path: String) = client.readStampedFile(id, path)
+    /** The files that are being changed, each with what isn't saved yet: they stay while the panel is closed or drawn anew. */
+    private val edits = mutableStateMapOf<Pair<String, String>, FileEdit>()
+    fun edit(id: String, path: String): FileEdit? = edits[id to path]
+    fun beginEdit(id: String, path: String, file: SessionFile): Boolean {
+        edits[id to path] = edits[id to path] ?: FileEdit.of(client, id, path, file) ?: return false
+        return true
+    }
+    fun endEdit(id: String, path: String) { edits.remove(id to path) }
 
     val needsYouCount: Int get() = sessions.sumOf { it.needsYou?.total ?: 0 }
 

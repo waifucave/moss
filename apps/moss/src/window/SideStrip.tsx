@@ -93,7 +93,7 @@ const None = ({ children }: { children: ReactNode }) => <p className="side__none
 const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
 /** The strip shows the small preview. In a tab the file itself takes its place. */
-export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
+export function FileView({ bot, file, bare, source, onPage }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean; /** An HTML page's source in its place. */ source?: boolean; /** Hears whether the file is shown as a page, which has a source. */ onPage?: (page: boolean) => void }) {
   const [failed, setFailed] = useState<string>();
   const act = (action: "open" | "reveal"): void => {
     const done = file.library !== undefined ? bridge().openShown?.({ ...file, bot }, action) : file.seq === undefined || file.n === undefined ? undefined : bridge().openReplyFile?.(bot, file.seq, file.n, action);
@@ -106,11 +106,13 @@ export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /
     return () => read({ bot, name, kind, ...(library !== undefined ? { library } : {}), ...(seq !== undefined ? { seq } : {}), ...(n !== undefined ? { n } : {}) });
   }, [bare, bot, library, seq, n, name, kind]);
   const whole = useFileLook(load);
+  const page = source === true ? undefined : whole?.page, paged = whole?.page !== undefined && whole.text !== undefined;
+  useEffect(() => { onPage?.(paged); }, [paged, onPage]);
   const look = whole?.picture !== undefined || whole?.text !== undefined ? whole : small;
   return (
     <div className="side__file">
-      <div className="side__sheet" data-kind={file.kind} data-player={whole?.page || whole?.media ? "" : undefined}>
-        {whole?.page ? <FileFrame name={name} src={whole.page} />
+      <div className="side__sheet" data-kind={file.kind} data-player={page || whole?.media ? "" : undefined}>
+        {page ? <FileFrame name={name} src={page} />
           : whole?.media ? <LibraryMedia name={name} {...whole.media} />
           : look?.picture !== undefined ? <img src={look.picture} alt={file.name} /> : look?.text !== undefined ? <pre className="file-page__text">{look.text}</pre> : <p className="side__none"><strong><MossIcon name="file" size={44} />{kindOf(file.name)}</strong>{windowText("moss.bots.openItToSeeItInIts")}</p>}
       </div>
@@ -146,7 +148,7 @@ function EveryRoutine({ bots, cardsKey, readAgain, onPlugin }: { bots: readonly 
       <None>{q !== "" ? windowText("moss.bots.nothingFound") : windowText("moss.bots.pages.routineExample")}</None>
     </div>
     <div className="library__foot">
-      <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.pages.searchRoutines")} placeholder={windowText("moss.bots.pages.searchRoutines")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
+      <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.pages.searchRoutines")} placeholder={windowText("moss.bots.pages.searchRoutines")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
     </div>
   </div>;
 }

@@ -14,8 +14,8 @@
 //   file or the message through its own plugin API, where the daemon checks its own access.
 // Sealed card frames are outside both (E-M3).
 import type { OpenTarget } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { SessionId, TreePath } from "@waifucave/moss-protocol";
-import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
+import { SessionId, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, TreePath } from "@waifucave/moss-protocol";
+import { rasterType, USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { STALL_CREDIT_MAX_MS } from "@waifucave/moss-app-release/stall-watch";
 
 export interface MenuItem {
@@ -606,7 +606,8 @@ export function sendTarget(v: unknown): { bot: string } | { session: string } | 
  *  for their number. A coding session can stage them one by one (`sent-with.ts`); a bot's go with the words (`user.send`). */
 export const SESSION_PICTURES_MAX = 8;
 
-/** The images that may go with the user's words: at most `most`, PNG, JPEG or WebP, each at most 7.5 MB. */
+/** The images that may go with the user's words: at most `most`, PNG, JPEG or WebP by their first bytes (a page types a file by its
+ *  ending, and the engine refuses one named as another kind), each at most what the engine takes in one request. */
 export function sendImages(v: unknown, most = USER_SEND_PICTURES_MAX): { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] | { error: string } {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > most) return { error: `at most ${most === 8 ? "eight" : most} pictures` };
@@ -614,10 +615,16 @@ export function sendImages(v: unknown, most = USER_SEND_PICTURES_MAX): { mediaTy
   for (const i of v) {
     const m = (i as { mediaType?: unknown })?.mediaType;
     const d = (i as { data?: unknown })?.data;
-    if ((m !== "image/png" && m !== "image/jpeg" && m !== "image/webp") || !(d instanceof Uint8Array) || d.length === 0 || d.length > 7_500_000) return { error: "a picture is a PNG, JPEG or WebP of at most 7.5 MB" };
-    out.push({ mediaType: m, data: Buffer.from(d).toString("base64") });
+    if ((m !== "image/png" && m !== "image/jpeg" && m !== "image/webp") || !(d instanceof Uint8Array) || d.length === 0 || d.length > STAGE_IMAGE_MAX_BYTES) return { error: "a picture is a PNG, JPEG or WebP of at most 5.8 MB" };
+    out.push({ mediaType: rasterType(d) ?? m, data: Buffer.from(d).toString("base64") });
   }
   return out;
+}
+
+/** Whether these pictures go with the words in one `user.send`: at most four, and with the words within its one request. A coding session
+ *  takes more, or larger ones, each on its own (`sent-with.ts`). */
+export function fitsOneCall(images: readonly { data: string }[], words = ""): boolean {
+  return images.length <= 4 && images.reduce((n, i) => n + i.data.length, Buffer.byteLength(words)) <= STAGE_IMAGE_B64_MAX_LENGTH;
 }
 
 function text(v: unknown, max: number): string | undefined {

@@ -14,6 +14,10 @@ import { createHash } from "node:crypto";
  *  paragraph separators, by property and, for engines that miss one, by name. Tab and newline are kept in code. */
 const HIDING = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u034F\u115F\u1160\u3164\uFFA0\u2028\u2029\uFFF9-\uFFFB\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
 
+const HIDES = new RegExp(HIDING.source, "u");
+/** Whether a character shows nothing, or changes how what is beside it shows. */
+export const hides = (c: string): boolean => HIDES.test(c);
+
 /** A single-line name (a non-built-in tool, a path, a device): the hiding characters, tabs and newlines removed. */
 export function plainOf(s: string): string {
   return s.replace(HIDING, "");
@@ -83,6 +87,11 @@ export function ruleKeyHash(ruleKey: string): string {
   return createHash("sha256").update(`clover-saved-rule-v1\u0000${ruleKey}`).digest("hex");
 }
 
+/** Sealed fields must stay well-formed when their display limit falls inside an emoji. */
+export function cardPrefix(text: string, limit: number): string {
+  return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 /** The longest display string a saved rule keeps. */
 export const RULE_DISPLAY_MAX = 200;
 
@@ -92,5 +101,5 @@ export function ruleDisplay(ruleKey: string): string {
   let shown = shownCode(ruleKey).replace(/[\n\t]/g, " ");
   shown = shown.replace(HEX_RUN, "…").replace(B64_RUN, (m) => (randomLooking(m) ? "…" : m));
   shown = shown.replace(/((?:token|key|secret|passw(?:or)?d|pwd|credential|auth|sig|signature)s?=)[^\s&;"')]+/gi, "$1…");
-  return shown.length > RULE_DISPLAY_MAX ? `${shown.slice(0, RULE_DISPLAY_MAX - 1)}…` : shown;
+  return shown.length > RULE_DISPLAY_MAX ? `${cardPrefix(shown, RULE_DISPLAY_MAX - 1)}…` : shown;
 }

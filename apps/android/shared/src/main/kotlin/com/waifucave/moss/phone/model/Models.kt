@@ -472,6 +472,8 @@ data class SessionRow(
     val inputQuestion: InputQuestion? = null,
     val manyAgents: AgentProgress? = null,
     val pinsAt: Long? = null,
+    /** A private chat this phone began: no list, bar or store of the phone's has it, and the environment deletes it when it is closed. */
+    val isPrivate: Boolean = false,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -481,7 +483,7 @@ data class SessionRow(
     /** The session it stands under: where the person put it, else the one it came from. */
     val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
-    val isListed: Boolean get() = bot == null && (parent == null || placed)
+    val isListed: Boolean get() = !isPrivate && bot == null && (parent == null || placed)
     val canDeleteFromCode: Boolean get() = kind == "coding" && isListed && sideOf == null
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
@@ -551,6 +553,9 @@ data class CardOption(val id: String, val kind: Kind, val label: String, val rem
 data class UnlockAbout(val computer: String, val field: Boolean, val ask: String, val key: String)
 const val UNLOCK_ROW = "opensky:unlock-screen"
 
+/** The characters a card's path leaves out (`HIDING` in the engine's `approvals/strings.ts`): controls, format characters, joiners, fillers and variation marks. */
+private val HIDING = Regex("[\\p{Cc}\\p{Cf}\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2028\\u2029\\u2060-\\u206F\\u3164\\uFE00-\\uFE0F\\uFFA0\\uFFF0-\\uFFFB\\x{E0000}-\\x{E0FFF}]")
+
 /** A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card. */
 data class Card(
     val id: String,
@@ -591,6 +596,13 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** Whether it asks about writing the file at [path] of [session]'s folder [root]: what a file saved into another environment's folder waits for.
+     *  A card's path is written without the characters that show nothing (`plainOf`), so neither has them here. */
+    fun asksToWrite(session: String, root: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
+        is SealedValue.ListOf -> at.items
+        is SealedValue.Code -> listOf(at.code)
+        else -> emptyList()
+    }.singleOrNull()?.replace(HIDING, "") == (root.trimEnd('/') + "/" + path).replace(HIDING, "")
     /** The session of the coding agent that asks: a press on the card opens it. */
     val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"

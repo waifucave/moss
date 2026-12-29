@@ -265,17 +265,7 @@ export class HandshakeDO extends DurableObject<Env> {
 
   /** Checks the scope, the member and the replay rule; returns a refusal, or undefined to go on. */
   private authorize(c: Call, now: number): Reply | undefined {
-    if (c.scope === "account") {
-      if (this.kind() === undefined) {
-        this.metaSet("kind", "account");
-        this.metaSet("id", c.id);
-        this.sql.exec("INSERT INTO lease (one, holder, epoch, expires) VALUES (1, NULL, 0, 0)");
-      } else if (this.kind() !== "account") return fail(404, "not_found");
-      // The account was deleted (`eraseAccount`): every token of it is refused until the last one minted before has ended.
-      if (this.ended()) return fail(410, "account_deleted");
-      if (this.isRevoked(c.member, now)) return fail(403, "revoked");
-      return undefined;
-    }
+    if (c.scope === "account") return this.accountScope(c.id) ?? (this.isRevoked(c.member, now) ? fail(403, "revoked") : undefined);
     if (this.kind() !== c.scope) return this.ended() ? fail(410, "ended") : fail(404, "not_found");
     if (this.ended()) return fail(410, "ended");
     if (!this.isMember(c.member)) return fail(403, "not_member");
@@ -284,6 +274,17 @@ export class HandshakeDO extends DurableObject<Env> {
       if (written === 0) return fail(401, "replay");
     }
     return undefined;
+  }
+
+  /** An account's scope, made at its first call; a refusal when this is another scope or the account is gone. */
+  private accountScope(id: string): Reply | undefined {
+    if (this.kind() === undefined) {
+      this.metaSet("kind", "account");
+      this.metaSet("id", id);
+      this.sql.exec("INSERT INTO lease (one, holder, epoch, expires) VALUES (1, NULL, 0, 0)");
+    } else if (this.kind() !== "account") return fail(404, "not_found");
+    // The account was deleted (`eraseAccount`): every token of it is refused until the last one minted before has ended.
+    return this.ended() ? fail(410, "account_deleted") : undefined;
   }
 
   private peerOf(member: string): string | undefined {
@@ -630,6 +631,11 @@ export class HandshakeDO extends DurableObject<Env> {
 
   private broadcastMembers(): void {
     this.broadcast({ t: "members", members: this.members(), recovery: this.recoveryKey() !== undefined });
+  }
+
+  /** A device the person removed, on the account service's own token: it is no device, so it is checked as none. */
+  async removedByAccount(account: string, device: string): Promise<Reply> {
+    return this.accountScope(account) ?? this.revokeDevice(device, Date.now());
   }
 
   private revokeDevice(device: string, now: number): Reply {

@@ -118,7 +118,7 @@ Each part a `panel` entry fills is a tab in the panel's row, titled with the ent
 
 ### Big downloads
 
-Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8.
+Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8 for each system.
 
 - **Nothing is fetched when the plugin is installed.** It is fetched when your plugin first calls `api.downloads.fetch(name)`, from either half. MOSS checks the size and the hash before it unpacks anything, and a download that doesn't match is refused.
 - **Your pages load the files** from the address the call resolves with, `/_x/<plugin id>/<name>/`, on your plugin's own origin, read only: scripts, styles, JSON, pictures, fonts, sound, video and WebAssembly, never HTML. A page's `fetch` waits as long as the download takes.
@@ -138,7 +138,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `sidebar.app` | Buttons in the sidebar, each opening a page or a panel. |
 | `main` | The main area, keyed by page: `agent`, `settings`, `plugins`, `app` and `start`, the start page. |
 | `page.bar` | A page's own line and controls on the window's top bar. |
-| `panel` | The panels, keyed `session`, `terminal`, `diff`, `files`, `browser` and `agent`, each a plugin of its own. Another key adds a panel of your own, with its own button. |
+| `panel` | The panels, keyed `session`, `terminal`, `diff`, `files`, `browser`, `agent`, `tasks`, `members` and `project`, each one replaceable. Another key adds a panel of your own, with its own button. |
 | `panel.view` | A place inside each panel, keyed by the panel. |
 | `settings.section` | A section of Settings. |
 | `status` | The status bar. |

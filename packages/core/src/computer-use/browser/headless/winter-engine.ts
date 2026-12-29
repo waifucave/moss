@@ -24,6 +24,7 @@
 //
 // Winter Headless exposes ONLY these link ops — no browser-level CDP command at all (no `Target.createTarget`, no
 // `Browser.*`). A browser-level command list belongs to installed browsers run headless, a later stage.
+import { afterRunning } from "../../../clock/running-time";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { createReadStream, write } from "node:fs";
 import { CDP_ALLOWED_EVENTS } from "../cdp-allowlist";
@@ -195,7 +196,7 @@ export const spawnEngineProcess: SpawnEngine = (command, args) => {
   };
 };
 
-interface Pending { op: string; resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }
+interface Pending { op: string; resolve(v: unknown): void; reject(e: Error): void; stopTimer(): void }
 
 /** What a page tried that the helper refused, as `headless.notice` says it. */
 export type HeadlessNoticeKind = "popup" | "local-network";
@@ -267,7 +268,11 @@ export class WinterHeadlessProcess {
     });
   }
 
-  /** One command, answered by one result (or a timeout; there is no cancel op). */
+  /** When the helper last said anything, by `Date.now()`; undefined until it has. */
+  lastHeard: number | undefined;
+
+  /** One command, answered by one result (or a timeout; there is no cancel op). The time runs only while this computer does: a command, or the
+   *  check of the helper, that a sleep fell into still has its time to be answered after it. */
   command(op: HeadlessOp, params: Record<string, unknown>, timeoutMs: number = this.timeout("other")): Promise<unknown> {
     if (this.exited || this.linkId === undefined) return Promise.reject(new TransportError("tab_gone", STOPPED));
     const cmdId = `c${this.nextCmd++}`;
@@ -278,13 +283,13 @@ export class WinterHeadlessProcess {
     const size = Buffer.byteLength(line);
     if (size > HEADLESS_COMMAND_MAX) return Promise.reject(new TransportError("not_allowed", `the command is too large for MOSS's headless browser (${size} bytes)`));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const stopTimer = afterRunning(timeoutMs, () => {
         this.pending.delete(cmdId);
         reject(new TransportError("timeout", `MOSS's headless browser did not answer ${op} in time`));
-      }, timeoutMs);
-      this.pending.set(cmdId, { op, resolve, reject, timer });
+      }, undefined, timeoutMs / 10);
+      this.pending.set(cmdId, { op, resolve, reject, stopTimer });
       if (!this.child.write(line)) {
-        clearTimeout(timer);
+        stopTimer();
         this.pending.delete(cmdId);
         reject(new TransportError("tab_gone", STOPPED));
       }
@@ -321,6 +326,7 @@ export class WinterHeadlessProcess {
   // ── reading ──────────────────────────────────────────────────────────────────────────────────────
 
   private handleData(chunk: Buffer): void {
+    this.lastHeard = Date.now();
     this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
     for (let nl = this.buffer.indexOf(0x0a); nl >= 0; nl = this.buffer.indexOf(0x0a)) {
       const line = this.buffer.subarray(0, nl);
@@ -358,7 +364,7 @@ export class WinterHeadlessProcess {
         const pending = this.pending.get(p.cmdId);
         if (pending === undefined) return;
         this.pending.delete(p.cmdId);
-        clearTimeout(pending.timer);
+        pending.stopTimer();
         if (p.ok === true) { pending.resolve(p.result); return; }
         const err = (p.error ?? {}) as { code?: unknown; message?: unknown; data?: unknown };
         pending.reject(headlessErrorToTransport(typeof err.code === "string" ? err.code : "cdp_error",
@@ -444,7 +450,7 @@ export class WinterHeadlessProcess {
     this.helloWaiter?.reject(new TransportError("disconnected", `MOSS's headless browser exited before it was ready (${signal ?? `exit ${code ?? "?"}`})`));
     this.helloWaiter = undefined;
     for (const [id, p] of this.pending) {
-      clearTimeout(p.timer);
+      p.stopTimer();
       p.reject(new TransportError("tab_gone", STOPPED));
       this.pending.delete(id);
     }

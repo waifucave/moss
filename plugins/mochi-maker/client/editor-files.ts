@@ -7,6 +7,7 @@
 import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-sdk";
 import type { Ask, PressFor } from "./ask";
 import type { PanelChannel } from "./channel";
+import { kitText } from "@waifucave/moss-plugin-sdk/ui";
 import { filesFromWire, filesToWire, type Files, type WireFiles } from "../shared/blobs";
 import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
 
@@ -50,10 +51,17 @@ export const READ_PART = 1_500_000;
 /** A file written in one call at most (a call carries 1.5 MB serialized, as base64). Larger goes through the channel. */
 export const WRITE_ONE = 1_000_000;
 
+/** How long one large file may take to be written, on another environment too. */
+const WRITE_MS = 600_000;
+
 const ART = [{ name: "Art", extensions: ["psd", "psb", "ora", "png"] }];
 const PHYSICS = [{ name: "Physics", extensions: ["json"] }];
 
-const WHERE = { project: "Where should this project be saved? Its files go into the folder you choose.", export: "Where should the export go?" } as const;
+const WHERE = { project: "moss.kit.mochi.saveWhere", export: "moss.kit.mochi.exportWhere" } as const;
+/** The file every project folder has. */
+const MANIFEST = "mochi-project.json";
+/** A file in a project's folder that isn't the project's (an export, a movie) is read up to this size, and left where it is above it. */
+const OTHER_FILE_MAX = 1024 * 1024;
 
 const baseName = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
 const join = (a: string, b: string): string => (a === "" ? b : `${a}/${b}`);
@@ -108,11 +116,24 @@ export class MossDesktop implements DesktopApi {
   }
 
   private async askFolder(text: string, forWriting = false): Promise<{ token: string; label: string; name: string } | null> {
-    const r = await this.picked({ text, button: "Choose folder…" }, () => this.o.files.pickFolder(forWriting ? { forWriting: true } : undefined));
+    const r = await this.picked({ text, button: kitText("moss.kit.mochi.chooseFolder") }, () => this.o.files.pickFolder(forWriting ? { forWriting: true } : undefined));
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined || grant.kind !== "folder") return null;
     return { token: grant.token, label: this.labelFor(grant.name, grant.token), name: grant.name };
+  }
+
+  /** The folder a project is saved in, as the person picks it. One that holds a project already is written over only when they say so. */
+  private async askProjectFolder(): Promise<{ token: string; label: string } | null> {
+    const picked = await this.askFolder(kitText(WHERE.project), true);
+    if (picked === null || this.seen.has(picked.token) || (await this.o.files.stat(`${picked.token}/${MANIFEST}`)) === null) return picked;
+    const text = kitText("moss.kit.mochi.taken", { name: picked.name });
+    if (this.o.press === undefined) throw new Error(text);
+    if ((await this.o.press({ text, button: kitText("moss.kit.mochi.replace"), careful: true }, async () => true)) !== true) return null;
+    // Its parts go with it: left there, they would be read as this project's the next time it is opened.
+    const there = await this.existing(picked.token);
+    this.seen.set(picked.token, new Set([...there.keys()].filter(isProjectFile)));
+    return picked;
   }
 
   // ---- reading -----------------------------------------------------------------------------------------------------
@@ -122,6 +143,7 @@ export class MossDesktop implements DesktopApi {
     const out = new Uint8Array(size);
     for (let at = 0; at < size; at += READ_PART) {
       const part = await this.o.files.readBytes(path, { offset: at, length: Math.min(READ_PART, size - at) });
+      if (part.length !== Math.min(READ_PART, size - at)) throw new Error(kitText("moss.kit.mochi.changed", { name: baseName(path) }));
       out.set(part, at);
     }
     return out;
@@ -137,7 +159,7 @@ export class MossDesktop implements DesktopApi {
       for (const e of entries) {
         const rel = join(dir, baseName(e.path));
         if (e.type === "dir") dirs.push(rel);
-        else if (e.type === "file") found.push({ rel, size: e.size });
+        else if (e.type === "file" && (caps !== CAPS.project || isProjectFile(rel) || e.size <= OTHER_FILE_MAX)) found.push({ rel, size: e.size });
         if (found.length > caps.maxEntries) throw tooLarge(token, `${found.length.toLocaleString("en-US")} files`, `${caps.maxEntries.toLocaleString("en-US")} files`);
       }
     }
@@ -159,7 +181,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async openProject(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.askFolder("Which project folder should Mochi Maker open?");
+    const picked = await this.askFolder(kitText("moss.kit.mochi.openWhich"));
     if (picked === null) return null;
     const r = await this.load(picked.token, picked.label, picked.name, CAPS.project);
     this.project = picked.label;
@@ -180,7 +202,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async pickModel(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.askFolder("Which model folder should be imported?");
+    const picked = await this.askFolder(kitText("moss.kit.mochi.importWhich"));
     return picked === null ? null : this.load(picked.token, picked.label, picked.name, CAPS.model);
   }
 
@@ -191,7 +213,7 @@ export class MossDesktop implements DesktopApi {
     // The editor runs in a frame of its own, whose arrays are not this page's kind: the files API and the channel take only those.
     const bytes = given instanceof Uint8Array ? given : new Uint8Array(given as ArrayLike<number>);
     if (bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
-    await this.o.channel.request("writeFile", { path }, { bytes });
+    await this.o.channel.request("writeFile", { path }, { bytes, timeoutMs: WRITE_MS });
   }
 
   /** The project files a folder already holds, by path, with their sizes. */
@@ -224,8 +246,9 @@ export class MossDesktop implements DesktopApi {
     for (const [p] of files) if (!isProjectFile(p)) throw new Error(`${p} is not a file of a Mochi Maker project.`);
     let token: string;
     let label: string;
-    if (dir === null) {
-      const picked = await this.askFolder(WHERE.project, true);
+    // A folder this panel doesn't hold (a recovered copy of a project whose folder isn't known any more) is asked for.
+    if (dir === null || !this.tokens.has(dir)) {
+      const picked = await this.askProjectFolder();
       if (picked === null) return null;
       ({ token, label } = picked);
     } else {
@@ -256,7 +279,7 @@ export class MossDesktop implements DesktopApi {
   // ---- art, physics, exports ---------------------------------------------------------------------------------------
 
   async pickArt(): Promise<{ path: string; name: string; bytes: Uint8Array; mtime: number } | null> {
-    const r = await this.picked({ text: "Which art file should be opened? A PSD, an OpenRaster file or a PNG.", button: "Choose file…" }, () => this.o.files.pickOpen({ filters: ART }));
+    const r = await this.picked({ text: kitText("moss.kit.mochi.artWhich"), button: kitText("moss.kit.mochi.chooseFile") }, () => this.o.files.pickOpen({ filters: ART }));
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined) return null;
@@ -295,7 +318,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async pickPhysics(): Promise<{ path: string; name: string; text: string } | null> {
-    const r = await this.picked({ text: "Which .physics3.json file should be imported?", button: "Choose file…" }, () => this.o.files.pickOpen({ filters: PHYSICS }));
+    const r = await this.picked({ text: kitText("moss.kit.mochi.physicsWhich"), button: kitText("moss.kit.mochi.chooseFile") }, () => this.o.files.pickOpen({ filters: PHYSICS }));
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined) return null;
@@ -313,7 +336,7 @@ export class MossDesktop implements DesktopApi {
   async pickFolder(use: "project" | "export"): Promise<string | null> {
     // A tool's export has its place already (`exportInto`): nobody is asked.
     if (use === "export" && this.exportInto !== undefined) return this.exportInto;
-    return (await this.askFolder(WHERE[use], true))?.label ?? null;
+    return (use === "project" ? await this.askProjectFolder() : await this.askFolder(kitText(WHERE.export), true))?.label ?? null;
   }
 
   async exportToFolder(files: Files, picked?: string): Promise<{ dir: string } | null> {
@@ -346,19 +369,19 @@ export class MossDesktop implements DesktopApi {
 
   async recent(): Promise<string[]> {
     const list = await this.o.channel.request<{ label: string; token: string }[]>("recentList");
-    for (const e of list) {
-      this.tokens.set(e.label, e.token);
-      this.labels.set(e.token, e.label);
-    }
-    return list.map((e) => e.label);
+    // A name this panel already uses for another folder stays that folder's: the open project is saved by its name.
+    return list.map((e) => this.labelFor(e.label, e.token));
   }
 
   async autosave(key: string, name: string, dir: string | null, files: Files): Promise<unknown> {
-    return this.o.channel.request("autosavePut", { key, name, dir, files: filesToWire(files) satisfies WireFiles });
+    const token = dir === null ? undefined : this.tokens.get(dir);
+    return this.o.channel.request("autosavePut", { key, name, dir, ...(token !== undefined ? { token } : {}), files: filesToWire(files) satisfies WireFiles });
   }
 
   async recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]> {
-    return this.o.channel.request("autosaveLatest");
+    const kept = await this.o.channel.request<{ key: string; name: string; dir: string | null; token?: string; time: number }[]>("autosaveLatest");
+    // A copy goes back to its own folder; where that isn't known, a Save asks for one.
+    return kept.map(({ token, ...m }) => ({ ...m, dir: m.dir === null || token === undefined ? null : this.labelFor(m.dir, token) }));
   }
 
   async readAutosave(key: string, time: number): Promise<Files> {

@@ -153,6 +153,7 @@ struct BotTopBar: View {
                 if let openVoice, let bot {
                     Button(action: openVoice) {
                         MossGlyph(.voiceWave, size: 22).foregroundStyle(CardPalette.reply(bot.voiceAccent, .figure))
+                            .dynamicTypeSize(...ComposerMetrics.iconCap)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)

@@ -15,7 +15,8 @@ const base = (process.env.WEATHER_URL ?? "").replace(/\/+$/, "");
 const readKey = () => { try { return readFileSync(process.env.WEATHER_KEY_FILE ?? "", "utf8").trim(); } catch { return ""; } };
 const placeFile = data === "" ? "" : join(data, "place.txt");
 
-const clean = (v) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) : "");
+// A place as kept and sent: one line, at most 60 characters, counted as characters (cutting by `.length` would halve an emoji).
+const clean = (v) => (typeof v === "string" ? [...v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()].slice(0, 60).join("") : "");
 const savedPlace = () => { try { return clean(readFileSync(placeFile, "utf8")); } catch { return ""; } };
 
 async function forecast(args) {

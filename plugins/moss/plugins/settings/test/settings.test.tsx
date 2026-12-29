@@ -45,6 +45,16 @@ describe("the settings window", () => {
     expect(h.onClose).toHaveBeenCalledTimes(1);
   });
 
+  test("Escape that only cancels a word's conversion, in the search or on a page, leaves Settings open", () => {
+    const h = setup();
+    const search = screen.getByRole("searchbox");
+    fireEvent.keyDown(search, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(search, { key: "Escape", keyCode: 229 });
+    expect(h.onClose).toHaveBeenCalledTimes(0);
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(h.onClose).toHaveBeenCalledTimes(1);
+  });
+
   test("Tools and the bundled plugin tabs have distinct drawings, including when a title changes", () => {
     const rows = [
       ["moss/character", "Avatar", "character"], ["moss/voice", "Voice", "microphone"],

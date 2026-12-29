@@ -278,6 +278,18 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(w.fs.store.get(B)).toEqual(b0);
     });
 
+    test("what is typed while a save is being written isn't in the file and stays unsaved; the next save writes it and is clean", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+one");
+      const end = w.fs.writeEnd;
+      w.fs.writeEnd = async (h, o) => { w.fs.writeEnd = end; w.craft.edit("+two"); return end(h, o); };
+      expect((await w.ctl.save(true)).saved).toBe(true);
+      expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one", true]);
+      expect((await w.ctl.save(true)).saved).toBe(true);
+      expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one+two", false]);
+    });
+
     test("the file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it, and the edit stays unsaved; the same content again refuses nothing", async () => {
       const w = await world(appId, { [A]: a0 });
       await w.tool("OfficeOpen", { path: A, app: appId });

@@ -55,6 +55,9 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "MediaExport", description: `Exports the active sequence (Video) or composition (Motion) to one file of an offered format (${allExportNames().join(", ")}) at \`path\`, which ends with the format's extension; a file already there is only replaced with replace: true. Video offers all of them but webm; Motion offers gif and webm (see MediaStatus). MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: allExportNames() }, path: { type: "string" }, resolution: { type: "string", enum: ["full", "half", "third", "quarter"], description: "Motion only (refused in Video): the render's size against the composition's own (default full; a smaller one renders faster)." }, replace: REPLACE_PARAM }, ["format", "path"]) },
 ];
 
+/** An export that isn't offered is refused with why, and with what is. */
+export const OWN_WORDS = { MediaExport: ["format"] } as const;
+
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
 
 export const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
@@ -102,12 +105,16 @@ async function chosen(d: Served, app: MediaApp): Promise<Frame | undefined> {
 /** Whether `path` names the file a panel's project is. */
 const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && samePath(f.state.target, path)) || (await isPicked(d.files, f.state?.picked, path));
 
+/** Whether a file is at `path`. A place that can't be asked about is refused as that: nothing is written over a file nobody saw. */
+const there = (d: ToolDeps, path: string): Promise<boolean> =>
+  d.files.stat(path).then((s) => s !== null, (e) => refuse(`Nothing was written: it couldn't be checked whether ${baseName(path)} is already there (${message(e)}). Give a path that can be reached.`));
+
 /** A copy or an export is never written over a project a panel has open, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
     for (const f of d.frames.list(app.id)) if (await opened(d, f, path)) refuse(`Nothing was written: ${baseName(path)} is open in ${panelOf(d, app, f)}, and an open project is never written over. Give another path.`);
   }
-  if (!replace && (await d.files.stat(path).catch(() => null)) !== null) refuse(`Nothing was written: ${baseName(path)} is already there and isn't the open project. Pass replace: true to write over it, or give another path.`);
+  if (!replace && (await there(d, path))) refuse(`Nothing was written: ${baseName(path)} is already there and isn't the open project. Pass replace: true to write over it, or give another path.`);
 }
 
 const button = (app: MediaApp) => `its "${app.title}" button in the session's bar`;
@@ -327,6 +334,8 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   // through MOSS's files as the calling session, and its replace rules are the engine's.
   const got = await relay(d, frame, { op: "copy", name: baseName(path), path }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
   if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
+  // Making the file takes a while: what came to `path` meanwhile is not written over either.
+  if (!own) await mayWrite(d, path, args.replace === true);
   try {
     await writeDocument(d.files, path, got.bytes!, d.me);
   } catch (e) {
@@ -362,6 +371,8 @@ async function exportTo(d: Served, args: Record<string, unknown>): Promise<strin
     const why = (got.msg as { reason?: unknown } | null)?.reason;
     return refuse(`the editor gave no ${kind.label} file${typeof why === "string" ? `: ${why}` : ""}`);
   }
+  // A render takes minutes: what came to `path` meanwhile is not written over either.
+  await mayWrite(d, path, args.replace === true);
   try {
     await writeDocument(d.files, path, got.bytes!, d.me);
   } catch (e) {

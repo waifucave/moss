@@ -12,12 +12,15 @@ parts: a test they don't know counts as 30 s, and one that is gone counts for no
 The accessibility audits (`…Audits` classes) have the first parts to themselves, as many as their share of the time is. Mixed in with the other tests,
 the system's contrast check of the first screen at the largest text sometimes never came to an end (2 of 8 runs on 24 December, on lanes that shared
 no code), and every audit after it in that simulator failed too, until the part's time was up. In a simulator that ran nothing else it has not been seen.
+
+`SmallestPhoneUITests` is in no part: it runs on another phone, in a job of its own.
 """
 import json
 import re
 import sys
 
 UNKNOWN = 30.0
+ELSEWHERE = "SmallestPhoneUITests"
 # What a test costs beside its own time: ending the app, the next test's start.
 BETWEEN = 2.0
 RESULT = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' (passed|failed) \(([\d.]+) seconds\)")
@@ -30,7 +33,9 @@ def enumerated(data):
     tests = set()
     for value in data["values"]:
         for t in value["enabledTests"]:
-            tests.add(t["identifier"].removesuffix("()"))
+            name = t["identifier"].removesuffix("()")
+            if name.split("/")[1] != ELSEWHERE:
+                tests.add(name)
     if not tests:
         sys.exit("ui-parts: the test bundle lists no test")
     return sorted(tests)

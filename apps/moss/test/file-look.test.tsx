@@ -92,6 +92,26 @@ test("the file tab shows a sandboxed page and releases a late media address too"
   expect(closed).toEqual(["moss-page://sample/", "media"]);
 });
 
+test("a page's tab shows its source at one press and the page again at the next; a file that is no page has no such button", async () => {
+  const { FilePage, sentFile } = await import("../src/window/FileTabs");
+  (window as unknown as { moss: unknown }).moss = {
+    fileLook: async (file: ShownFile) => file.name.endsWith(".html") ? { page: "moss-page://sample/", text: "<h1>Saturday</h1>" } : { text: "Tickets" },
+    pageClose: () => {}, openShown: async () => ({ ok: true }),
+  };
+  const tab = (name: string) => { const open = sentFile("luna", { name, kind: "file", seq: 1, n: 1 }); return h(FilePage, { key: open.key, open }); };
+  const r = render(tab("Weekend.html"));
+  await settle();
+  const button = () => r.getByRole("button", { name: "Source" });
+  expect([button().getAttribute("aria-pressed"), r.container.querySelector("pre")]).toEqual(["false", null]);
+  await act(async () => button().click());
+  expect([button().getAttribute("aria-pressed"), r.container.querySelector("iframe"), r.container.querySelector("pre")?.textContent]).toEqual(["true", null, "<h1>Saturday</h1>"]);
+  await act(async () => button().click());
+  expect(r.container.querySelector("iframe")?.getAttribute("src")).toBe("moss-page://sample/");
+  r.rerender(tab("List.md"));
+  await settle();
+  expect([r.container.querySelector("pre")?.textContent, r.queryByRole("button", { name: "Source" })]).toEqual(["Tickets", null]);
+});
+
 test("a GIF switches between its original and one still frame as reduced motion changes", async () => {
   const original = window.matchMedia.bind(window);
   const query = original("(prefers-reduced-motion: reduce)");

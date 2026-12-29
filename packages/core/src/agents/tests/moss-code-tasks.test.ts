@@ -6,7 +6,10 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
+import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { DurableSessionHost } from "../../sessions/durable-host";
 import { MossCodeBackend, noteToolFrames, reportingTasks, type MossCodeDeps } from "../moss-code/backend";
 import { waitFor } from "./world";
 
@@ -161,6 +164,59 @@ describe("MOSS's coding agent's background tasks", () => {
     }
   }, 30_000);
 });
+
+test("a command stopped by the runtime starting again for this very message is told to the agent with it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-code-restart-"));
+  const host = new DurableSessionHost({ home, clock: new FakeClock() });
+  const driver = new FakeSessionDriver({ canFold: false });
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver);
+  const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+  const send = async (text: string): Promise<void> => { await host.sendUser("s_code", { text, device: "d0000000000000000", sentAt: 1, clientMessageId: text }); await flush(); };
+  const prompts: string[] = [];
+  const query = ((args: { prompt: AsyncIterable<unknown> }) => {
+    async function* run() {
+      yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+      for await (const m of args.prompt) {
+        prompts.push(JSON.stringify(m));
+        if (prompts.length === 1) yield frame("task_started", "bash_1", { description: "Run the dev server", is_backgrounded: true });
+        yield { type: "result", subtype: "success", is_error: false, result: "ok", usage: { input_tokens: 1, output_tokens: 1 } };
+      }
+    }
+    return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+  }) as unknown as MossCodeDeps["query"];
+  const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
+  const backend = new MossCodeBackend({
+    clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
+    baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+    query,
+    tasks: { started: (s, t, info) => host.taskStarted(s, t, info), ended: (s, t) => host.taskEnded(s, t), gone: (s) => host.tasksGone(s), takeCut: (s) => host.takeCut(s) },
+  });
+  const s = await backend.start({ sessionId: "s_code", root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never });
+  try {
+    await send("Start the server.");
+    await s.prompt({ text: "Start the server." });
+    driver.end({ text: "It runs." });
+    await flush();
+    // The level changes, so the runtime starts again as this message goes in: the server goes with the old one.
+    await s.setLevel("automatic");
+    await send("Is it still up?");
+    await s.prompt({ text: "Is it still up?" });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("no longer runs");
+    expect(prompts[1]).toContain("Run the dev server");
+    driver.end({ text: "No." });
+    await flush();
+    await send("Thanks.");
+    await s.prompt({ text: "Thanks." });
+    expect(prompts[2]).not.toContain("no longer runs");
+    driver.end({ text: "Welcome." });
+    await flush();
+  } finally {
+    await s.stop();
+    await host.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
 
 test("reportingTasks logs each task frame's kind and id, never anything else", async () => {
   const frames = [

@@ -24,7 +24,7 @@ import { z } from "zod";
 import { BackendModelOption, type ModelListing } from "@waifucave/moss-protocol";
 import { noteSpawned } from "../auth/moss-caller";
 import { resolveProgram, runCapture } from "./backend";
-import { spawnPlan } from "./process/launch";
+import { programPlan } from "./program-path";
 
 /** A path inside a folder: relative, no `..`, no drive or root. */
 const RelPath = z.string().min(1).max(256).refine((p) => !isAbsolute(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes(".."), "a relative path with no `..`");
@@ -191,10 +191,10 @@ export function readListFile(f: NonNullable<ModelListDecl["file"]>, ctx: { userH
 export function runBounded(program: string, args: readonly string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<string | undefined> {
   return new Promise((resolve) => {
     let dir: string;
-    let plan: ReturnType<typeof spawnPlan>;
+    let plan: ReturnType<typeof programPlan>;
     try {
       dir = mkdtempSync(join(tmpdir(), "moss-list-"));
-      plan = spawnPlan(program, args);
+      plan = programPlan(program, args, env);
     } catch {
       resolve(undefined);
       return;
