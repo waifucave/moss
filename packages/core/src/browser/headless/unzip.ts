@@ -4,8 +4,9 @@
 // Refuses any entry or symlink that would land outside the destination. Only ever run on an archive whose SHA-256
 // already matched its pin (`install.ts`).
 import { inflateRawSync } from "node:zlib";
-import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
+import { writeFileInPiecesSync } from "../../file-pieces";
 
 export interface ZipEntry {
   name: string;
@@ -128,7 +129,7 @@ export function extractAll(zip: Uint8Array, dest: string, crc32: (data: Uint8Arr
       stats.symlinks++;
       continue;
     }
-    writeFileSync(target, data);
+    writeFileInPiecesSync(target, data);
     if (entry.mode !== undefined && process.platform !== "win32") chmodSync(target, entry.mode & 0o777);
     stats.files++;
     stats.bytes += data.length;

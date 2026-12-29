@@ -20,12 +20,14 @@
 //   edit to `plugins/alpha` is MOSS's own there (its model asks nothing, `stagedBotChoice`).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   BUNDLED_MANIFEST_FILE, bundledPluginIds, bundledReadWidth, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
   type BundledManifest, type BundledRead,
 } from "../bundled-plugins-dir";
+import { FILE_PIECE, writeFileInPiecesSync } from "../file-pieces";
+import { lateSteps, type LateSteps, type Step } from "../late-steps";
 import { inPlaced, parsePlacedList, PLACED_FILE } from "./placed";
 import { buildPluginForShipping, hostShipTarget, type StagedFolder } from "./ship";
 import { parseJsonc } from "@waifucave/moss-plugin-sdk";
@@ -146,7 +148,7 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
         const file = join(tmp, ...rel.split("/"));
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
         // A file that is executable in the bundled tree (a helper app's binary) stays executable for its owner.
-        writeFileSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
+        writeFileInPiecesSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
         t.written.files++;
         t.written.bytes += bytes.length;
         t.verified.push(rel);
@@ -174,17 +176,17 @@ export class BundledStageStopped extends Error {
 
 /** Recheck the private copy against this build's manifest. No saved index, version file or path
  *  chooses what to trust or replace. A miss goes through the full staging path below. */
-async function reuseBundled(o: { root: string; manifest: BundledManifest; out: string }, ids: string[], stopped: () => void): Promise<Tally | undefined> {
+async function reuseBundled(o: { root: string; manifest: BundledManifest; out: string }, ids: string[], stopped: () => void, step: Step): Promise<Tally | undefined> {
   const t = new Tally(o.manifest);
   try {
-    if (!(await lstat(o.out)).isDirectory()) return;
-    const entries = await readdir(o.out, { withFileTypes: true });
+    if (!(await step("look at the copy there is", () => lstat(o.out))).isDirectory()) return;
+    const entries = await step("list the copy there is", () => readdir(o.out, { withFileTypes: true }));
     if (entries.length !== ids.length || entries.some((e) => !e.isDirectory() || !ids.includes(e.name))) return;
     let source: string | undefined;
     for (const id of ids) {
       stopped();
       const rel = listRel(id);
-      const list = listFrom(id, Object.hasOwn(o.manifest.files, rel) ? await readBundledFileAsync(o.out, rel, o.manifest) : undefined);
+      const list = listFrom(id, Object.hasOwn(o.manifest.files, rel) ? await readBundledFileAsync(o.out, rel, o.manifest, step) : undefined);
       if ("refusal" in list) return;
       if (list.note === "no list") t.unlisted++;
       else if (list.note !== undefined) return;
@@ -193,7 +195,7 @@ async function reuseBundled(o: { root: string; manifest: BundledManifest; out: s
         files: Object.fromEntries(Object.entries(o.manifest.files).filter(([path]) =>
           path.startsWith(`${id}/`) && !inPlaced(list.folders, path.slice(id.length + 1)))),
       };
-      const read = await readBundledPluginAsync(o.out, id, copied, undefined, bundledReadWidth("existing"));
+      const read = await readBundledPluginAsync(o.out, id, copied, undefined, bundledReadWidth("existing"), step);
       if (!read.ok) return;
       for (const path of read.files.keys()) t.verified.push(path);
       if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= await realpath(o.root)));
@@ -201,38 +203,92 @@ async function reuseBundled(o: { root: string; manifest: BundledManifest; out: s
     }
     return t;
   } catch (err) {
-    if (err instanceof BundledStageStopped) throw err;
+    if (err instanceof BundledStageStopped || err instanceof Superseded) throw err;
     return;
   }
 }
 
-/** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
-  *  the same modes, refusals, log lines, `digests` and placed folders, but each file's I/O yields the event loop instead of
- *  holding it. With `stopping`, an engine that stops meanwhile ends it before its next folder, file or rename
- *  (`BundledStageStopped`). */
-export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void; stopping?: () => boolean }): Promise<StageResult> {
-  const stopped = (): void => { if (o.stopping?.() === true) throw new BundledStageStopped(); };
-  const ids = bundledPluginIds(o.manifest);
-  stopped();
-  const reused = ids.length ? await reuseBundled(o, ids, stopped) : undefined;
-  if (reused) {
-    stopped();
-    const line = reused.line();
-    if (line !== undefined) o.log?.(line);
-    o.log?.(`reused ${reused.verified.length} files verified against the bundled manifest`);
-    return reused.result(o.out, await realpath(o.out));
+/** Another try of the same staging has published its copy (or took over the copy's place): this one ends, and its tmp folder goes. */
+class Superseded extends Error {}
+
+/** One step of at most `FILE_PIECE` bytes that has been away this long counts as one that doesn't come back: the staging is
+ *  begun again beside it, in a tmp folder of its own. A slow disk brings its pieces back long before. */
+export const STAGE_AGAIN_MS = 60_000;
+/** The first try and two more. After them the staging goes on waiting for any of the three, and the log goes on saying for what. */
+const STAGE_TRIES = 3;
+
+/** What the tries of one staging share. */
+interface Tries {
+  begun: number;
+  /** The try whose copy is, or is about to be, the staged one. */
+  winner: number | undefined;
+  /** The old copy is gone, so no later try touches its place before it publishes. */
+  cleared: boolean;
+  /** A try is removing the old copy or putting its own there: no other may begin meanwhile. */
+  inPlaceOfOut: boolean;
+}
+
+type StageAsync = { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void; stopping?: () => boolean };
+
+/** Writes a verified file; a large one in pieces: in one call it waits for the disk on Windows (file-pieces.ts), 20 s and more where
+ *  something else reads it. */
+async function writeStaged(file: string, rel: string, bytes: Uint8Array, mode: number, step: Step): Promise<void> {
+  if (bytes.length <= FILE_PIECE) return step(`write ${rel} (${bytes.length} bytes)`, () => writeFile(file, bytes, { mode }));
+  const handle = await step(`make ${rel}`, () => open(file, "w", mode));
+  try {
+    for (let at = 0; at < bytes.length;) {
+      const from = at;
+      const { bytesWritten } = await step(`write ${rel} (from byte ${from} of ${bytes.length})`, () => handle.write(bytes, from, Math.min(FILE_PIECE, bytes.length - from), from));
+      if (bytesWritten === 0) throw new Error(`${rel}: nothing more was written after ${from} of ${bytes.length} bytes`);
+      at += bytesWritten;
+    }
+  } finally {
+    await step(`close ${rel}`, () => handle.close());
   }
-  await rm(o.out, { recursive: true, force: true });
+}
+
+/** How many files are written at once. On Windows a small file waits 15 to 20 ms for a disk that something else reads, and the copy has
+ *  over a thousand; elsewhere they are written one by one, as they were. */
+export function stageWriteWidth(platform: NodeJS.Platform = process.platform): 1 | 8 {
+  return platform === "win32" ? 8 : 1;
+}
+
+/** One try: the private copy rechecked (the first try's alone), or every plugin read, checked and written into `tmp`, which then takes
+ *  `out`'s place. Whatever try it is, every file's checks are the same. */
+async function stageOnce(o: StageAsync, ids: string[], tries: Tries, n: number, step: Step): Promise<StageResult> {
+  const stopped = (): void => {
+    if (o.stopping?.() === true) throw new BundledStageStopped();
+    if (tries.winner !== undefined && tries.winner !== n) throw new Superseded();
+  };
+  const publish = (): void => { stopped(); tries.winner = n; };
+  if (n === 1) {
+    const reused = await reuseBundled(o, ids, stopped, step);
+    // A later try took over while a read of the copy was away: the copy's place is that one's now.
+    if (tries.begun > 1) throw new Superseded();
+    if (reused) {
+      publish();
+      const line = reused.line();
+      if (line !== undefined) o.log?.(line);
+      o.log?.(`reused ${reused.verified.length} files verified against the bundled manifest`);
+      return reused.result(o.out, await step("find the copy's real path", () => realpath(o.out)));
+    }
+  }
+  if (!tries.cleared) {
+    tries.inPlaceOfOut = true;
+    try { await step("remove the old copy", () => rm(o.out, { recursive: true, force: true })); } finally { tries.inPlaceOfOut = false; }
+    tries.cleared = true;
+  }
   const t = new Tally(o.manifest);
-  if (ids.length === 0) return t.result(undefined, undefined);
-  const tmp = `${o.out}.tmp-${process.pid}`;
-  await rm(tmp, { recursive: true, force: true });
+  const tmp = stageTmp(o.out, n);
+  await step("remove an unfinished copy", () => rm(tmp, { recursive: true, force: true }));
   stopped();
-  await mkdir(tmp, { recursive: true, mode: 0o700 });
+  await step("make the copy's folder", () => mkdir(tmp, { recursive: true, mode: 0o700 }));
+  const width = stageWriteWidth();
   let source: string | undefined;
+  const sourceOf = async (): Promise<string> => (source ??= await step("find the build's real path", () => realpath(o.root)));
   try {
     for (const id of ids) {
-      const list = listFrom(id, Object.hasOwn(o.manifest.files, listRel(id)) ? await readBundledFileAsync(o.root, listRel(id), o.manifest) : undefined);
+      const list = listFrom(id, Object.hasOwn(o.manifest.files, listRel(id)) ? await readBundledFileAsync(o.root, listRel(id), o.manifest, step) : undefined);
       if ("refusal" in list) {
         t.refused.push(list.refusal);
         o.log?.(`bundled plugin refused: ${list.refusal}`);
@@ -240,34 +296,106 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
       }
       if (list.note === "no list") t.unlisted++;
       else if (list.note !== undefined) t.notes.push(`${id} (${list.note})`);
-      const read = await readBundledPluginAsync(o.root, id, o.manifest, list.folders.length === 0 ? undefined : (rel) => inPlaced(list.folders, rel.slice(id.length + 1)), bundledReadWidth("new"));
+      const read = await readBundledPluginAsync(o.root, id, o.manifest, list.folders.length === 0 ? undefined : (rel) => inPlaced(list.folders, rel.slice(id.length + 1)), bundledReadWidth("new"), step);
       if (!read.ok) {
         t.refused.push(read.refusal);
         o.log?.(`bundled plugin refused: ${read.refusal}`);
         continue;
       }
-      for (const [rel, bytes] of read.files) {
-        const file = join(tmp, ...rel.split("/"));
-        stopped();
-        await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-        stopped();
-        await writeFile(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
-        t.written.files++;
-        t.written.bytes += bytes.length;
-        t.verified.push(rel);
+      const files = [...read.files];
+      for (let i = 0; i < files.length; i += width) {
+        const some = files.slice(i, i + width);
+        const ended = await Promise.allSettled(some.map(async ([rel, bytes]) => {
+          const file = join(tmp, ...rel.split("/"));
+          stopped();
+          await step(`make the folder of ${rel}`, () => mkdir(dirname(file), { recursive: true, mode: 0o700 }));
+          stopped();
+          await writeStaged(file, rel, bytes, read.executable.has(rel) ? 0o700 : 0o600, step);
+        }));
+        // Every one of them has ended by here, so nothing more is written into a folder that goes.
+        for (const r of ended) if (r.status === "rejected") throw r.reason;
+        for (const [rel, bytes] of some) {
+          t.written.files++;
+          t.written.bytes += bytes.length;
+          t.verified.push(rel);
+        }
       }
-      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= await realpath(o.root)));
+      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, await sourceOf());
       t.staged.push(id);
     }
-    stopped();
-    await rename(tmp, o.out);
+    publish();
+    tries.inPlaceOfOut = true;
+    await step("put the copy in its place", () => rename(tmp, o.out));
   } catch (err) {
     await rm(tmp, { recursive: true, force: true });
     throw err;
   }
   const line = t.line();
   if (line !== undefined) o.log?.(line);
-  return t.result(o.out, await realpath(o.out));
+  return t.result(o.out, await step("find the copy's real path", () => realpath(o.out)));
+}
+
+const stageTmp = (out: string, n: number): string => `${out}.tmp-${process.pid}${n === 1 ? "" : `-${n}`}`;
+
+/** The unfinished copies engines before this one left beside `out` (ended mid-copy): some 300 MB each, which nothing else removes. */
+async function removeLeftCopies(out: string, stopping?: () => boolean): Promise<void> {
+  const own = `${basename(out)}.tmp-${process.pid}`;
+  for (const name of await readdir(dirname(out))) {
+    if (stopping?.() === true) return;
+    if (name.startsWith(`${basename(out)}.tmp-`) && name !== own && !name.startsWith(`${own}-`)) await rm(join(dirname(out), name), { recursive: true, force: true });
+  }
+}
+
+/** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
+ *  the same modes, refusals, log lines, `digests` and placed folders, but each file's I/O yields the event loop instead of
+ *  holding it. With `stopping`, an engine that stops meanwhile ends it before its next folder, file or rename
+ *  (`BundledStageStopped`).
+ *
+ *  A step that is late (a disk something else is reading holds one write for 20 s and more) is named in the log with its file while it
+ *  is under way (late-steps.ts). One that stays away for `againMs` doesn't keep the plugins from the engine: the whole staging is begun
+ *  again beside it, every check the same, in a tmp folder of its own, and the first copy that is whole is the staged one. `againMs` and
+ *  `lateMs` are for tests: shorter waits. */
+export async function stageBundledPluginsAsync(o: StageAsync & { againMs?: number; lateMs?: number }): Promise<StageResult> {
+  if (o.stopping?.() === true) throw new BundledStageStopped();
+  const ids = bundledPluginIds(o.manifest);
+  if (ids.length === 0) {
+    await rm(o.out, { recursive: true, force: true });
+    return new Tally(o.manifest).result(undefined, undefined);
+  }
+  const againMs = o.againMs ?? STAGE_AGAIN_MS;
+  const tries: Tries = { begun: 0, winner: undefined, cleared: false, inPlaceOfOut: false };
+  /** The tries that haven't ended. */
+  const live = new Map<number, LateSteps>();
+  const { promise, resolve, reject } = Promise.withResolvers<StageResult>();
+  const begin = (): void => {
+    const n = ++tries.begun;
+    const watch = lateSteps({
+      say: (line) => o.log?.(`the staging${n === 1 ? "" : ` (try ${n})`}: ${line}`),
+      ...(o.lateMs !== undefined ? { lateMs: o.lateMs } : {}),
+      look: () => {
+        if (n !== tries.begun || n === STAGE_TRIES || tries.inPlaceOfOut || tries.winner !== undefined || o.stopping?.() === true) return;
+        const waits = [...live.values()].map((w) => w.oldest());
+        if (waits.length === 0 || waits.some((w) => w === undefined || w.ms < againMs)) return;
+        o.log?.(`the staging begins again in a folder of its own: this step hasn't come back for ${Math.round(waits.at(-1)!.ms / 1000)} s: ${waits.at(-1)!.what}`);
+        begin();
+      },
+    });
+    live.set(n, watch);
+    stageOnce(o, ids, tries, n, watch.step).then(resolve, (err: unknown) => {
+      live.delete(n);
+      // Another took over: that one gives the result.
+      if (err instanceof Superseded) return;
+      // The step that was away came back with an error, and a newer try is at it: the staging is that one's.
+      if (n < tries.begun && tries.winner !== n && !(err instanceof BundledStageStopped)) { o.log?.(`the staging (try ${n}) failed, try ${tries.begun} goes on: ${(err as Error).message}`); return; }
+      // Any older one still waiting ends when its step comes back.
+      tries.winner = n;
+      reject(err);
+    }).finally(() => watch.end());
+  };
+  begin();
+  const staged = await promise;
+  void removeLeftCopies(o.out, o.stopping).catch(() => undefined);
+  return staged;
 }
 
 /** The dev stage's root and manifest, or undefined when there is none (or it's unreadable). */

@@ -28,10 +28,11 @@
 import { Database } from "bun:sqlite";
 import {
   chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync,
-  realpathSync, rmSync, symlinkSync, writeFileSync, writeSync,
+  realpathSync, rmSync, symlinkSync, writeSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ruleDisplay, ruleKeyHash } from "../../approvals/strings";
+import { writeFileInPiecesSync } from "../../file-pieces";
 import { SECRET_FILE_NAMES } from "../../secrets/secret-files";
 import { writeJsonAtomic } from "../../sessions/atomic-file";
 import { carryFromOldRegistry, type RegistryCarry } from "./carry";
@@ -261,7 +262,7 @@ export async function copyOldHome(o: CopyOptions): Promise<CopyReport> {
     const stageFile = (rel: string, data: Buffer | string, mode: number) => {
       const to = join(p.staging, ...rel.split("/"));
       mkdirSync(dirname(to), { recursive: true });
-      writeFileSync(to, data, { mode: 0o600, flag: "wx" });
+      writeFileInPiecesSync(to, data, { mode: 0o600, flag: "wx" });
       if (process.platform !== "win32") chmodSync(to, mode & 0o777);
     };
     const pluginTop = (rel: string): string | undefined => {
