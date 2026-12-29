@@ -115,10 +115,13 @@ export function App() {
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
       const why = view.connection.reason;
       startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
-        : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
+        : view.connection.why !== undefined ? why : undefined);
     }
-  }, [waiting, settings, view.connection.kind]);
+  }, [waiting, settings, view.connection.kind, view.connection.why]);
   useEffect(() => () => startup.current?.stop(), []);
+  /** "Not now" on the update they went back from: its line goes until MOSS opens again. */
+  const [updateLater, setUpdateLater] = useState(false);
+  const installButton = view.update?.button !== undefined ? <> <button type="button" className="text-button" onClick={() => void bridge().installUpdate()}>{view.update.button}</button></> : null;
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The bot whose look is being changed: its page opens from its name. */
   const [look, setLook] = useState<string | undefined>(undefined);
@@ -342,10 +345,11 @@ export function App() {
       <div className="middle" ref={editorWidth.page}>
         <FileTabs tabs={tabs} />
         <EditorDeck tabs={tabs} />
-        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
+        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}{shownView.connection.kind === "behind" ? installButton : null}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
+        {shownView.update?.text !== undefined && shownView.connection.kind === "connected" && !(updateLater && shownView.update.button !== undefined) ? <p className="banner banner--notice" role="status" data-update>{shownView.update.text}{installButton}{installButton !== null ? <> <button type="button" className="text-button" onClick={() => setUpdateLater(true)}>{windowText("moss.bots.release.later")}</button></> : null}</p> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} rev={view.settingsRev ?? 0} />

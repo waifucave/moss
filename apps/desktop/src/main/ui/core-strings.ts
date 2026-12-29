@@ -29,6 +29,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.root.starting": "Starting MOSS…",
   "moss.core.root.away": "MOSS stopped and is starting again. What you see here may be out of date.",
   "moss.core.root.down": "MOSS's background service hasn't started. MOSS Code keeps trying; if this stays, quit MOSS Code and open it again, or restart the computer. If it still doesn't start, install the newest release from moss.waifucave.com; your data stays.",
+  "moss.core.root.unverified": "MOSS Code can't connect safely. Quit it and open it again.",
   // One release for everything (spec §3.1): what the app says while it is behind or ahead of the engine
   "moss.core.release.checking": "MOSS Code is on an older release than MOSS's background service. Looking for its update (release {needs})…",
   "moss.core.release.downloading": "Updating MOSS Code to release {needs}…",
@@ -40,6 +41,10 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.release.cannot-packages": "MOSS Code has to be on release {needs} before it can connect. Update it with apt or dnf, as you installed it, then open it again.",
   "moss.core.release.cannot-place": "MOSS Code has to update to release {needs} before it can connect, and it can't from where it is. Move MOSS Code to the Applications folder and open it there.",
   "moss.core.release.cannot-room": "MOSS Code has to update to release {needs} before it can connect, and the disk is full. Make some room; it tries again by itself.",
+  "moss.core.release.cannot-notes": "MOSS Code has to update to release {needs} before it can connect, but can't write in its folder {folder} ({why}). Once it can, it tries again by itself.",
+  "moss.core.release.cannot-back": "MOSS Code has to be on release {needs} before it can connect. You went back from {from}, so it isn't installed by itself.",
+  "moss.core.release.back-command": "{text} To go on with this copy, quit MOSS Code, run this in a terminal, then open it again: {command}",
+  "moss.core.release.install": "Install",
   "moss.core.release.waiting": "A newer MOSS Code (release {incoming}) is waiting to start. It switches in when nothing is mid-work.",
   "moss.core.release.waiting-for": "A newer MOSS Code (release {incoming}) is waiting for work to finish: {turns} running, {agents} agents. It switches in when they are done.",
   "moss.core.release.switching": "Switching to release {incoming}…",

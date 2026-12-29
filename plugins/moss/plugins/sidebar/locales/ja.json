@@ -116,6 +116,7 @@
     "moss.sidebar.agentStatus.stopped": "停止",
     "moss.sidebar.agentStatus.stalled": "進行停止",
     "moss.sidebar.relaunch": "再起動して更新",
+    "moss.sidebar.relaunchBack": "前のバージョンに戻したため自動では更新しません",
     "moss.sidebar.relaunching": "再起動中",
     "moss.sidebar.safeMode": "セーフモードです。MOSS標準のプラグインだけが動作しています。",
     "moss.sidebar.pluginManager": "プラグイン管理を開く",

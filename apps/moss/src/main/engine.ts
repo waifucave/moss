@@ -505,7 +505,7 @@ const emptyListed = (): Record<ListKey, boolean> => ({ bots: false, summaries: f
 
 export class MossEngine {
   private client: EngineClient | undefined;
-  private connection: { kind: ConnectionKind; reason?: string } = { kind: "connecting" };
+  private connection: MossView["connection"] = { kind: "connecting" };
   private engineRelease: string | undefined;
   /** The home's setup as the engine last said it (`setup.state`), for the setup guide; absent until it answers. */
   private setupNow: SetupRow | undefined;
@@ -701,7 +701,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, ...(this.updateNow !== undefined ? { update: this.updateNow } : {}), ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -847,8 +847,16 @@ export class MossEngine {
     this.changed();
   }
 
-  setConnection(kind: ConnectionKind, reason?: string, engine?: string): void {
-    this.connection = { kind, ...(reason !== undefined ? { reason } : {}) };
+  /** The downloaded update that waits for the person's press, or none. */
+  private updateNow: MossView["update"];
+  setUpdate(update: MossView["update"]): void {
+    if (JSON.stringify(update) === JSON.stringify(this.updateNow)) return;
+    this.updateNow = update;
+    this.changed();
+  }
+
+  setConnection(kind: ConnectionKind, reason?: string, engine?: string, why?: "no-token" | "unproven"): void {
+    this.connection = { kind, ...(reason !== undefined ? { reason } : {}), ...(why !== undefined ? { why } : {}) };
     if (engine !== undefined) this.engineRelease = engine;
     if (kind !== "connected") {
       const had = this.client !== undefined;

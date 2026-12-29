@@ -81,7 +81,11 @@ export interface MossView {
   firstRun?: boolean;
   checkpoint?: string;
   sharedSetup?: boolean;
-  connection: { kind: ConnectionKind; reason?: string };
+  /** `why`: the engine that answers isn't one MOSS can use yet; the start page says the reason then. */
+  connection: { kind: ConnectionKind; reason?: string; why?: "no-token" | "unproven" };
+  /** An update that waits for the person's press alone, because they went back from it: its line and its button. No `text`: the connection's
+   *  own line says it. */
+  update?: { text?: string; button?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
    *  it is loading, never that there are no bots. Absent once the list has answered. */
@@ -723,6 +727,8 @@ export interface MossBridge {
    *  Main applies it to the window as it answers. */
   guideStep?(step: string): Promise<void>;
   retryEngine(): Promise<void>;
+  /** Installs the update of `MossView.update`; main takes it only right after the person's own press. */
+  installUpdate(): Promise<boolean>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
@@ -909,6 +915,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setBotSetting: "call",
   guideStep: "none",
   retryEngine: "none",
+  installUpdate: "none",
   appearance: "none",
   setAppearance: "call",
   appIcon: "none",

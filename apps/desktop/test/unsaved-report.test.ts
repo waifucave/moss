@@ -230,6 +230,17 @@ describe("update now with unsaved work", () => {
     expect(asks).toBe(4);
   });
 
+  test("a yes given again after the connection changed asks nothing, unless more is unsaved since", async () => {
+    let asks = 0, released = 0, panels = 1;
+    const c = new UpdateConsent({ panels: () => panels, ask: async () => { asks++; return true; }, release: async () => { released++; } });
+    await c.mayGo();
+    c.reset();
+    expect([await c.again(), c.given, asks, released]).toEqual([true, true, 1, 2]);
+    c.reset();
+    panels = 2;
+    expect([await c.again(), asks]).toEqual([true, 2]);
+  });
+
   test("an install that did not start tells the app (what a yes released is held again), and the catch-up goes round without asking afresh", async () => {
     let installs = 0, failed = 0, asks = 0;
     const waits: Array<() => void> = [];

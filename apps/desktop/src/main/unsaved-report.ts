@@ -179,6 +179,8 @@ export function withLocalUnsaved(status: { idle: boolean; busy: string[] }, pane
 export class UpdateConsent {
   #yes = false;
   #no = false;
+  /** How many panels the last yes was for. */
+  #for = 0;
   constructor(private readonly d: { panels(): number; ask(): Promise<boolean>; release(): Promise<void> }) {}
 
   async mayGo(): Promise<boolean> {
@@ -186,7 +188,19 @@ export class UpdateConsent {
     if (this.#yes) return true;
     if (this.#no) return false;
     if (!(await this.d.ask())) { this.#no = true; return false; }
+    return this.#says();
+  }
+
+  /** The same yes once more, for an update that is still on its way after the connection changed: asked again only when more is unsaved since. */
+  async again(): Promise<boolean> {
+    if (this.d.panels() <= this.#for) return this.#says();
+    this.reset();
+    return this.mayGo();
+  }
+
+  async #says(): Promise<boolean> {
     this.#yes = true;
+    this.#for = this.d.panels();
     await this.d.release();
     return true;
   }

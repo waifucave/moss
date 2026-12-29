@@ -83,7 +83,7 @@ import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
 import { UpdateNews } from "./news";
-import { AWAY_INSTALL_MS, InstallAttempts, InstallGate, installKindOf, runsFromImage, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { AWAY_INSTALL_MS, InstallAttempts, InstallGate, installKindOf, runsFromImage, startUpdater, WentBack, writeInstallMarker, type Updater } from "./updater";
 import { UPDATE_CHANGED, UpdateRow } from "./update-row";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -345,6 +345,8 @@ let updater: Updater | undefined;
 let updaterStarts: Promise<void> | undefined;
 /** What came of the installs this version started. */
 const attempts = new InstallAttempts(home, "code", app.getVersion(), log);
+/** Whether the person put this earlier copy in a newer one's place. The host may run from MOSS's copy: it says nothing of this app's. */
+const wentBack = program === "code" ? new WentBack(home, "code", app.getVersion(), log) : undefined;
 // One release for everything (spec §3.1; release.ts). This app's release, its bundle (what its record names), and the two
 // things it can be told: it is behind the engine (it updates itself before it connects), or ahead of it (it asks for its
 // engine to be brought in and says it waits for work to finish).
@@ -374,6 +376,9 @@ const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = crea
   // This app can do nothing until it is updated, so a second try comes at once.
   mayTry: (version) => attempts.mayTry(version, 2),
   began: (version) => attempts.began(version),
+  whyNot: () => attempts.whyNot,
+  withdrawn: () => attempts.withdrawn(),
+  heldBack: (version) => wentBack?.holds(version) === true ? wentBack.from : undefined,
   // The catch-up's install quits the app and loses what a panel holds unsaved: the one question first (`updateMayGo`).
   mayInstall: () => updateConsent.mayGo(),
   // An install that did not start: the panels are held again for the engine.
@@ -428,7 +433,7 @@ const installs = new InstallGate({
     return pair.exiting("update");
   },
   away: personAway,
-  unsavedMayGo: () => { updateConsent.fresh(); return updateConsent.mayGo(); },
+  unsavedMayGo: (saidYes) => { updateConsent.fresh(); return saidYes ? updateConsent.again() : updateConsent.mayGo(); },
   unsavedHeldAgain: () => { updateConsent.reset(); unsavedReport.resume(); },
   changed: () => updateRow.changed(),
   stopApp: () => leaveApp(),
@@ -437,6 +442,7 @@ const installs = new InstallGate({
   unsavedHere: () => !updateConsent.given && unsavedPanels().length > 0,
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
+  heldBack: (version) => wentBack?.holds(version) === true,
   began: (version) => attempts.began(version),
   withdrawn: () => attempts.withdrawn(),
   notBegun: (version) => attempts.notBegun(version),
@@ -1535,7 +1541,8 @@ async function ready(): Promise<void> {
       log,
       onReady: (version) => {
         // Once for a version: each check says a downloaded one again, and it may wait for days.
-        if (installs.ready !== version) say(attempts.cameToNothing(version) ? "failed" : "ready", version);
+        // One they went back from isn't told each time: the sidebar says it.
+        if (installs.ready !== version && wentBack?.holds(version) !== true) say(attempts.cameToNothing(version) ? "failed" : "ready", version);
         updateNews.downloaded(version);
         void installs.downloaded(version);
       },
@@ -3172,6 +3179,7 @@ const pageDeps = {
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
   switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
   retryEngine: () => void bringWatch.retry(),
+  installUpdate: () => catchUp.press(),
 };
 
 /** Shows one of the core's pages in the main window (opening it if need be). */

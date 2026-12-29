@@ -6,7 +6,7 @@ import { CORE_STRINGS_EN } from "../../desktop/src/main/ui/core-strings";
 import ja from "../../desktop/src/main/ui/locales/ja.json";
 
 const repo = join(import.meta.dir, "..", "..", "..");
-const values: Record<string, string> = { needs: "1.4.0", incoming: "1.4.0" };
+const values: Record<string, string> = { needs: "1.4.0", incoming: "1.4.0", from: "1.4.0", folder: "/home/sam/.moss", why: "EACCES: permission denied" };
 
 export async function updatePages(dir: string, language: "en" | "ja"): Promise<void> {
   mkdirSync(dir, { recursive: true });
@@ -24,7 +24,9 @@ export async function updatePages(dir: string, language: "en" | "ja"): Promise<v
   // Without a shell the words stand in the window's middle; over one that shows, in the bar at the top (root.ts: `note`, `drawRelease`).
   const note = (text: string, more = "") => html.replace('<div id="moss-stage"></div>', `<div id="moss-stage"><div class="moss-core-note" role="status"><p>${text}</p>${more}</div></div>`);
   const bar = (text: string, more = "") => html.replace('<div id="moss-release" hidden></div>', `<div id="moss-release">${text}${more}</div>`);
-  for (const way of ["download", "packages", "place", "room"]) writeFileSync(join(dir, `code-${way}.html`), note(word(`moss.core.release.cannot-${way}`)));
+  for (const way of ["download", "packages", "place", "room", "notes"]) writeFileSync(join(dir, `code-${way}.html`), note(word(`moss.core.release.cannot-${way}`)));
+  writeFileSync(join(dir, "code-back.html"), note(word("moss.core.release.cannot-back"), `<button type="button">${word("moss.core.release.install")}</button>`));
+  writeFileSync(join(dir, "code-unverified.html"), bar(word("moss.core.root.unverified")));
   writeFileSync(join(dir, "code-engine-note.html"), note(word("moss.core.release.engine-down"), button));
   writeFileSync(join(dir, "code-engine-bar.html"), bar(word("moss.core.release.engine-down"), button));
   writeFileSync(join(dir, "code-down-bar.html"), bar(word("moss.core.root.down")));
