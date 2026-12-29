@@ -1,5 +1,6 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
 import { makeV1CliCall } from "./v1-call";
+import { nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
@@ -223,7 +224,7 @@ async function readLine(promptText: string): Promise<string | null> {
 
 async function getToken(): Promise<string> {
   const t = await new KeychainSecretStore().get(TOKEN_NAMES.harness);
-  if (!t) throw new Error("no harness token — is the daemon installed? run: moss daemon run");
+  if (!t) throw new Error(TOKEN_UNREADABLE);
   return t;
 }
 
@@ -244,7 +245,7 @@ const OS_STARTED_WAIT_MS = 30_000;
 // on a desktop the daemon starts the app itself (the pair, spec §3.1). The OS, the clock and the env
 // are seams, so the outcomes are unit-testable with no real process launches — connect() below wires
 // the real ones. Dev is unaffected: a running dev daemon answers → "already-up"; with none and no
-// login unit installed for this profile → "no-app", and the caller keeps getToken()'s dev hint.
+// login unit installed for this profile → "no-app", and the caller says that MOSS isn't running.
 export async function ensureDaemonReachable(deps: {
   endpointUp: () => boolean | Promise<boolean>;
   /** Start the daemon through the OS; "not-installed" when this profile has no daemon unit. */
@@ -351,10 +352,14 @@ async function runBotsChat(): Promise<number> {
 }
 
 async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
-  await reachEngine();
-  // "no-app" falls through here unchanged: getToken() throws its existing dev-hint error below,
-  // byte-identical to before this task (the daemon's actually-down error path is untouched).
-  return MossClient.connect({ socketPath: socketPath(), token: await getToken(), clientName: name, onEvent });
+  if (await reachEngine() === "no-app") throw new Error(NOT_RUNNING);
+  const token = await getToken();
+  try {
+    return await MossClient.connect({ socketPath: socketPath(), token, clientName: name, onEvent });
+  } catch (err) {
+    // An engine that crashed leaves its socket file: nothing answers on it.
+    throw nobodyListens(err) ? new Error(NOT_RUNNING) : err;
+  }
 }
 
 /** Phase 4b Task 2: connect + call `plugin.revokeToken` + close, for
@@ -3199,6 +3204,8 @@ if (import.meta.main) {
   // C0 (review S1): every provider call this process makes presents as MOSS — `User-Agent`, the Codex
   // `originator` and the contact URL (core installs it when it loads; this makes the CLI's start explicit).
   installMossProcessIdentity();
+  // A command that fails says so in one sentence, never with a stack. The engine and its restart loop keep their own reports.
+  if (process.argv[2] !== "supervise" && !(process.argv[2] === "daemon" && process.argv[3] === "run")) sayFailuresPlainly();
   // Every command runs on a MOSS home, and `resolveMossHome()` refuses another install's by real path
   // (`other-installs.ts`). Asked once here, so a command that would write there without a daemon (`mcp`, `plugin`,
   // settings) stops with one line rather than a stack trace.
@@ -3617,7 +3624,7 @@ if (import.meta.main) {
         const { watchTask } = await import("./task/watch");
         const { openCliConnection } = await import("./v1-connection");
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-        if (!token) throw new Error("this terminal can't reach MOSS: its token isn't readable");
+        if (!token) throw new Error(TOKEN_UNREADABLE);
         return watchTask(session, closed => openCliConnection(socketPath(), token, "moss-task", closed));
       },
       call, log: (l) => console.log(l), error: (l) => console.error(l),
@@ -3631,9 +3638,9 @@ if (import.meta.main) {
     const nav = argv[1] === "open" || argv[1] === "where";
     const parsed = nav ? parseNavArgs(argv.slice(1)) : parseAppArgs(argv.slice(1));
     if (typeof parsed === "string") { console.error(parsed); process.exit(2); }
-    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this environment: start it, then try again"); process.exit(1); }
+    if (!(await endpointAnswers(socketPath()))) { console.error(NOT_RUNNING); process.exit(1); }
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-    if (!token) { console.error("this terminal can't reach MOSS: its token isn't readable"); process.exit(1); }
+    if (!token) { console.error(TOKEN_UNREADABLE); process.exit(1); }
     process.exit(await runApp(argv.slice(1), {
       request: (method, params) => mossCall(socketPath(), { role: "cli", token, clientName: "moss-app" }, method, params, 30_000),
       log: (l) => console.log(l),
@@ -4157,9 +4164,9 @@ if (import.meta.main) {
     };
     const args = process.argv.slice(3);
     if (args.length === 0 || !dcli.DEVICE_VERBS.includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
-    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
+    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: NOT_RUNNING });
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-    if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
+    if (!token) emit({ code: 1, output: TOKEN_UNREADABLE });
     const conn = await dcli.openDeviceConn(socketPath(), token!);
     // The person's own typing, in this terminal only (its input and its output a terminal): with none there is nothing to
     // ask, and a pairing is refused.
@@ -4200,9 +4207,9 @@ if (import.meta.main) {
       const CHANGES = ["install", "wrap", "enable", "disable", "remove", "update", "pin", "unpin", "restart", "index", "info"];
       if (sub === "list" || sub === "dev" || sub === "logs" || (sub !== undefined && CHANGES.includes(sub))) {
         // The running daemon, as the CLI: never one this command starts.
-        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
+        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: NOT_RUNNING });
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
-        if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
+        if (!token) emit({ code: 1, output: TOKEN_UNREADABLE });
         const call = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, 15_000);
         if (CHANGES.includes(sub!)) {
           // A y/N question in the user's own terminal; with no terminal to ask in, it's a no (`--yes` answers it).
