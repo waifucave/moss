@@ -817,6 +817,8 @@ class PeerLink implements Link {
     // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
     // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
     this.#windowStart = this.#t.opts.clock.monotonic();
+    // A disconnect before the reset says nothing about reachability on this network.
+    if (!this.#best && this.#since !== undefined) this.#since = this.#t.opts.clock.now();
     this.#attempt = 0;
     this.#fullDueAt = undefined;
     if (this.#redialTimer) {

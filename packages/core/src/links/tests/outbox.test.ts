@@ -90,6 +90,32 @@ describe("the outbox for other environments' sessions", () => {
     expect(r.taken).toHaveLength(1);
   });
 
+  test("a network change restarts the known offline interval even after an earlier refusal", async () => {
+    let now = 1000;
+    const wall = new SystemClock();
+    wall.now = () => now;
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock: wall, transport: { failFastMs: 0, redialBackoffMs: [60_000] } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!, laptop = c.devices.get("Laptop")!, r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    c.net.partition(studio.key.publicKey);
+    await expect(laptop.transport.connect(studio.key.id)).rejects.toThrow();
+    const send = linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+    let tries = 0;
+    const box = new LinkOutbox({ dir: tempDir(), now: () => now, retryFirstMs: 20,
+      send: { ...send, deliver: async (...args) => { tries++; return send.deliver(...args); } } });
+    stops.push(() => box.close());
+    now += 60_000;
+    await expect(box.deliver("Studio", "c_studio1", msg("first"))).rejects.toThrow("Studio is off");
+    laptop.transport.networkChanged();
+    expect(send.downSince!("Studio")).toBe(now);
+    const sent = box.deliver("Studio", "c_studio1", msg("second"));
+    await until("tried again after wake", () => tries >= 3);
+    c.net.heal(studio.key.publicKey);
+    expect(await sent).toMatchObject({ seq: 1 });
+    expect(r.taken.map((t) => t.text)).toEqual(["second"]);
+  });
+
   test("the link remembers when a peer was first found away, even before its first connection", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 0, dialTimeoutMs: 200 } });
     stops.push(() => c.close());

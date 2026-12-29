@@ -648,7 +648,8 @@ export class LinkOutbox {
     const since = computer !== undefined && err instanceof ContractError &&
       (err.code === "offline" || err.code === "computer_offline") && !mayHaveLanded(err)
       ? this.#o.send.downSince?.(computer) : undefined;
-    this.#offSince.set(key, Math.min(this.#offSince.get(key) ?? now, since ?? now));
+    // A wake or network change can start a newer outage than the outbox remembers.
+    this.#offSince.set(key, Math.min(now, since ?? this.#offSince.get(key) ?? now));
   }
 
   #window(): number {
