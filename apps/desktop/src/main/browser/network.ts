@@ -292,8 +292,9 @@ export class NetworkFilter {
   private round = 0;
   /** The connections still being made on the routes of now: told at once when those change, however long the old way would have taken. */
   private readonly making = new Set<() => void>();
-  /** The open connections whose way the proxy setting decides (those to public addresses). */
+  /** The open connections whose way the proxy setting decides (those to public addresses), and those of them made on the routes of before. */
   private readonly routed = new Set<Socket>();
+  private readonly old = new Set<Socket>();
   private closed = false;
   /** Why the last connections didn't come about, by "host:port": Chromium hears only that its proxy couldn't connect. */
   private readonly failures = new Map<string, string>();
@@ -304,15 +305,22 @@ export class NetworkFilter {
     this.upstream = opts.upstream;
   }
 
-  /** The proxy setting's routes from now on (R14). Every connection takes them: an open one to a public address is closed, so a page that
-   *  was there before asks its next thing over the new way too (a kept connection would otherwise go the old way for as long as the page
-   *  stands). Connections to this computer and the local network never go through the proxy, and stay. */
+  /** The proxy setting's routes from now on (R14): for each new connection, and for one still being made. An open one to a public address keeps
+   *  its way until `endOld`. Connections to this computer and the local network never go through the proxy, and stay. */
   setUpstream(routes: UpstreamRoutes | undefined): void {
     this.upstream = routes;
     this.round++;
     for (const moved of [...this.making]) moved();
-    for (const client of [...this.routed]) client.destroy();
+    for (const client of this.routed) this.old.add(client);
     this.routed.clear();
+  }
+
+  /** Ends the connections made on the routes of before, so a page that was there asks its next thing over the new way too (a kept connection
+   *  would otherwise go the old way for as long as the page stands). Chromium sends a request that waits on one of them again: whoever calls this
+   *  knows that none under way may be sent twice. */
+  endOld(): void {
+    for (const client of [...this.old]) client.destroy();
+    this.old.clear();
   }
 
   /** Why a page didn't load. Chromium's own word (`ERR_…`), unless that is only about its proxy, which is this filter: then what the filter knows of the page's
@@ -537,7 +545,7 @@ export class NetworkFilter {
             return this.join(client, host, port, rest, policy, scheme);
           }
           this.routed.add(client);
-          client.on("close", () => this.routed.delete(client));
+          client.on("close", () => { this.routed.delete(client); this.old.delete(client); });
         }
         this.sockets.add(upstream);
         upstream.on("error", () => undefined);

@@ -7,11 +7,12 @@
 // it has resolved). This is where the URL rule is enforced for every load however it starts (a page's link or
 // redirect, a frame, a DevTools `Page.navigate`), never by reading DevTools parameters (lane B's review S17). Every page
 // of the browser's, a tab or a window a page opened, gets `guardPage`.
-import { session as sessions, type Session, type WebContents } from "electron";
+import { session as sessions, webContents, type Session, type WebContents } from "electron";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isBrowserUrlAllowed } from "./contract";
 import { pageRequestAllowed } from "./network";
+import { Writes } from "./writes";
 
 /** WebRTC never sends UDP outside a proxy, as in the app's own windows (lane E, S9 and the E-M0 review's B3): no
  *  local address reaches a page, and no page probes the local network over UDP. Tabs get no camera or microphone
@@ -36,6 +37,9 @@ export function watchRequests(contents: WebContents, blocked: readonly string[])
 const tabSessions = new WeakSet<Session>();
 /** Each tab session's proxy: the rules it was set to, and whether that has finished. */
 const proxies = new WeakMap<Session, { rules: string; ready: Promise<void>; done: boolean }>();
+/** The tabs' sessions whose traffic goes through the filter, and what their pages have under way (`writes.ts`). */
+const filtered = new Set<Session>();
+const writes = new Writes();
 const viewportFiles = new Set<string>();
 let viewportSession: Session | undefined;
 
@@ -54,8 +58,14 @@ export function hardenSession(session: Session, publicPage?: readonly string[]):
   // refuses navigations itself, `guardPage`.)
   session.webRequest.onBeforeRequest((details, callback) => {
     const blocked = publicPage ?? watched.get(details.webContentsId ?? -1);
-    callback({ cancel: !isBrowserUrlAllowed(details.url) || (!!blocked && !pageRequestAllowed(details.url, details.resourceType, blocked)) });
+    const cancel = !isBrowserUrlAllowed(details.url) || (!!blocked && !pageRequestAllowed(details.url, details.resourceType, blocked));
+    const page = details.webContentsId;
+    if (!cancel) writes.began(details.id, details.method, () => page === undefined || webContents.fromId(page) !== undefined);
+    callback({ cancel });
   });
+  session.webRequest.onResponseStarted((details) => writes.answered(details.id));
+  session.webRequest.onCompleted((details) => writes.over(details.id));
+  session.webRequest.onErrorOccurred((details) => writes.over(details.id));
   // Downloads have nowhere to go yet (a bot's scratch folder comes with lane C's fenced set): refused.
   session.on("will-download", (event) => event.preventDefault());
   noSpellchecker(session);
@@ -89,6 +99,7 @@ export async function prepareTabSession(partition: string, proxy: string, public
       // Connections made before (another filter's) go: every new one takes the path just set.
       await session.closeAllConnections();
       entry.done = true;
+      filtered.add(session);
     })();
     entry.ready.catch(() => { if (proxies.get(session) === entry) proxies.delete(session); });
     proxies.set(session, entry);
@@ -96,6 +107,12 @@ export async function prepareTabSession(partition: string, proxy: string, public
   }
   await current.ready;
   return session;
+}
+
+/** Calls `end`, which ends the pages' old connections, once no request that must go out only once is under way. One that has no answer after a
+ *  while is given up where it shares its connection with others (HTTP/2): Chromium says it failed, and never sends it again. */
+export function afterWrites(end: () => void): void {
+  writes.after(end, () => { for (const session of filtered) void session.closeAllConnections().catch(() => undefined); });
 }
 
 /** The session's proxy is set: a page made in it now (a window a page opens) takes the filter's path. */

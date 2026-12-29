@@ -362,7 +362,7 @@ describe("the filter, chained to a proxy", () => {
     };
   }
 
-  test("a changed setting closes the kept connections to public addresses, and leaves those to this computer", async () => {
+  test("after a changed setting the kept connections to public addresses go on until they are ended, and those to this computer stay", async () => {
     const { echo, proxy, filter } = await setup("http", { "example.test": [PUBLIC] });
     const far = await kept(await filter.listenerFor(SESSION_POLICY, "http"), "example.test", 80);
     const near = await kept(await filter.listenerFor(SESSION_POLICY, "http"), "localhost", echo.port);
@@ -370,6 +370,8 @@ describe("the filter, chained to a proxy", () => {
     const other = await fakeProxy("http", echo.port);
     open.push({ close: () => new Promise((r) => other.server.close(r)) });
     filter.setUpstream(proxyRoutes({ mode: "explicit", url: `http://127.0.0.1:${other.port}` }));
+    expect(await far.ask()).toBe(true);
+    filter.endOld();
     expect(await far.gone()).toBe(true);
     expect(await near.ask()).toBe(true);
     expect(await get(await filter.listenerFor(SESSION_POLICY, "http"), "example.test", 80, "/again")).toEqual({ status: 200, body: "echo /again" });

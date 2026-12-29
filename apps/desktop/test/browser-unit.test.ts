@@ -2,6 +2,7 @@
 // mirror of lane B's contract matches the core's. The Electron side runs in CI only (`browser.test.ts`).
 import { describe, expect, test } from "bun:test";
 import * as appContract from "../src/main/browser/contract";
+import { Writes } from "../src/main/browser/writes";
 import { PageLoads } from "../src/main/browser/page-loads";
 import { choosePopup, siteOf } from "../src/main/browser/popups";
 import { parseGdbusBool, parseMacVoiceOver, parseWindowsTasklist, ScreenReaderSwitch, type ScreenReaderProbe } from "../src/main/browser/screen-reader";
@@ -60,6 +61,49 @@ describe("a page the network filter never answered", () => {
     loads.asked("http://news.test/");
     over();
     expect([loads.again(CART, "ERR_PROXY_CONNECTION_FAILED"), loads.again("http://news.test/", "ERR_PROXY_CONNECTION_FAILED")]).toEqual([false, true]);
+  });
+});
+
+describe("a request that must go out only once, as the pages' connections change", () => {
+  const start = (waitMs = 10_000) => {
+    const writes = new Writes(waitMs), done: string[] = [];
+    return { writes, done, after: () => writes.after(() => done.push("ended"), () => done.push("late")) };
+  };
+  test("with none under way the old connections end at once; a page's reads don't hold them", () => {
+    const t = start();
+    t.writes.began(1, "GET");
+    t.writes.began(2, "HEAD");
+    t.after();
+    expect(t.done).toEqual(["ended"]);
+  });
+  test("they end once the last one is over, whether it was answered, failed, or was sent on to a page that only reads", () => {
+    const t = start();
+    for (const [id, method] of [[1, "POST"], [2, "PUT"], [3, "DELETE"]] as const) t.writes.began(id, method);
+    t.after();
+    t.writes.answered(1);
+    t.writes.over(1);
+    t.writes.over(2);
+    expect(t.done).toEqual([]);
+    t.writes.began(3, "GET");
+    expect(t.done).toEqual(["ended"]);
+  });
+  test("after a while a long answer isn't waited for; one with no answer still is, and is said late once", async () => {
+    const answered = start(20), silent = start(20);
+    for (const t of [answered, silent]) { t.writes.began(1, "POST"); t.after(); }
+    answered.writes.answered(1);
+    expect(answered.done).toEqual([]);
+    await Bun.sleep(60);
+    expect([answered.done, silent.done]).toEqual([["ended"], ["late"]]);
+    silent.writes.answered(1);
+    expect(silent.done).toEqual(["late", "ended"]);
+  });
+  test("one whose page is gone is waited for only that while", async () => {
+    const t = start(20);
+    t.writes.began(1, "POST", () => false);
+    t.after();
+    expect(t.done).toEqual([]);
+    await Bun.sleep(60);
+    expect(t.done).toEqual(["ended"]);
   });
 });
 
