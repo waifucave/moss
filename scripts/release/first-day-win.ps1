@@ -90,7 +90,7 @@ switch ($Stage) {
   "reinstall" { Remove-Both; Install-Both }
   default {
     Set-Location $repo
-    & "D:\first-day\bun.exe" "$repo\scripts\release\first-day-walk.ts" --engine $engine --stage $Stage 2>&1 | ForEach-Object { "$_" }
+    & "D:\first-day\bun.exe" "$repo\scripts\release\first-day-walk.ts" --engine $engine --stage $Stage --app "$apps\moss-code\MOSS Code.exe" --app "$apps\moss\MOSS.exe" 2>&1 | ForEach-Object { "$_" }
     if ($LASTEXITCODE -ne 0) { $failed++ }
   }
 }

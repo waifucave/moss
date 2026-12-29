@@ -3,14 +3,14 @@
 // bot working the way people ask it to, with names and words in other alphabets, long paths, a file another program holds, Windows line
 // endings, no git, and the engine started again. The model is the acceptance run's pretend one (fake-anthropic.ts): no provider is called.
 //
-//   bun scripts/release/first-day-walk.ts --engine <installed moss-core> [--stage first|again|nogit]
+//   bun scripts/release/first-day-walk.ts --engine <installed moss-core> [--stage first|again|nogit] [--app <installed app>]...
 //
 // `again` is the same home after an uninstall and a new install: what was there the first day must still be there. `nogit` is the
 // same home on a computer with no git at all (the wrapper takes git off the runner first).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 import { KeychainSecretStore } from "../../packages/core/src/auth/secret-store";
@@ -28,6 +28,8 @@ const arg = (name: string): string | undefined => { const i = process.argv.index
 const engine = arg("--engine")!;
 const stage = arg("--stage") ?? "first";
 const win = process.platform === "win32";
+/** The installed apps to start as this person, without a window (`--app <program>`, once for each). */
+const apps = process.argv.flatMap((a, i) => (a === "--app" ? [process.argv[i + 1]!] : []));
 const home = join(homedir(), ".moss");
 let fails = 0;
 const ok = (what: string) => console.log(`first-day: ok: ${what}`);
@@ -105,6 +107,57 @@ async function says(session: string, what: string, tool: string, input: Record<s
   const missing = wants.filter((w) => !r.output.includes(w));
   check(what, !r.isError && missing.length === 0, `${r.isError ? "an error; " : ""}${missing.length ? `missing ${JSON.stringify(missing)} in ` : ""}${JSON.stringify(clip(r.output))}`);
   return r.output;
+}
+
+/** Each installed app, started without a window beside the running engine: it stays up, it reaches the engine, and `--quit` ends it. */
+async function bothApps(): Promise<void> {
+  const logs = join(home, "logs");
+  const open = apps.map((exe) => {
+    const out = openSync(join(logs, `first-day-app-${basename(exe)}.out`), "a");
+    return { exe, proc: spawn(exe, ["--moss-headless"], { stdio: ["ignore", out, out], windowsHide: true }) };
+  });
+  await Bun.sleep(30_000);
+  for (const { exe, proc } of open) check(`${basename(exe)} starts for this person and is still running after 30 s`, proc.exitCode === null && proc.signalCode === null, `exit ${proc.exitCode} ${proc.signalCode}`);
+  for (const n of ["app.log", "moss-app.log", "daemon.log"]) {
+    const file = join(logs, n);
+    if (existsSync(file)) console.log(`first-day: ${n}, last lines:\n${readFileSync(file, "utf8").split("\n").filter((l) => n !== "daemon.log" || /pair|hello|refus|caller|app/i.test(l)).slice(-20).join("\n")}`);
+  }
+  for (const { exe, proc } of open) {
+    spawnSync(exe, ["--moss-headless", "--quit"], { timeout: 60_000, windowsHide: true });
+    for (let i = 0; i < 40 && proc.exitCode === null && proc.signalCode === null; i++) await Bun.sleep(500);
+    check(`${basename(exe)} quits when asked`, proc.exitCode !== null || proc.signalCode !== null);
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+  }
+}
+
+/** Starting with the system: the login item registered for this person, and (Linux, which has a user manager here) the engine started by it. */
+async function startsWithTheSystem(bot: string): Promise<void> {
+  const on = cli(["autostart", "enable"]);
+  check("`moss autostart enable` registers the login item", on.status === 0, clip(on.out));
+  const status = cli(["autostart", "status", "--json"]);
+  console.log(`first-day: note: autostart status: ${clip(status.out, 900)}`);
+  if (win) {
+    const task = spawnSync("schtasks", ["/Query", "/TN", "\\MOSS\\moss-core", "/XML"], { encoding: "utf8", windowsHide: true });
+    console.log(`first-day: note: the logon task runs: ${/<Command>[^<]*<\/Command>(\s*<Arguments>[^<]*<\/Arguments>)?/.exec(task.stdout ?? "")?.[0] ?? clip(`${task.status} ${task.stderr}`)}`);
+    check("and the logon task is there", task.status === 0, clip(task.stderr ?? ""));
+  } else {
+    await stop();
+    const started = spawnSync("systemctl", ["--user", "start", "moss-core.service"], { encoding: "utf8", timeout: 60_000 });
+    check("the login item starts", started.status === 0, clip(started.stderr ?? ""));
+    let said = "";
+    for (let i = 0; i < 90; i++) { said = cli(["status"]).out; if (/moss-core v\S+.* up /.test(said)) break; await Bun.sleep(1000); }
+    check("and the engine it started answers", /moss-core v\S+.* up /.test(said), clip(said));
+    const token = (await new KeychainSecretStore().get(TOKEN_NAMES.harness))!;
+    client = (await hello(join(home, "run", "core.sock"), "cli", token, "first-day", MOSS_PROTOCOL_VERSION)).client;
+    await client.request("session.attach", { id: bot });
+    await says(bot, "and the bot works on it", "exec_command", { cmd: "echo from-the-login-item; echo \"path=$PATH lang=$LANG\"", workdir: work }, ["from-the-login-item"]);
+    client.close();
+    spawnSync("systemctl", ["--user", "stop", "moss-core.service"], { timeout: 60_000 });
+    await start();
+    await client.request("session.attach", { id: bot });
+  }
+  const off = cli(["autostart", "remove"]);
+  check("`moss autostart remove` takes it away again", off.status === 0, clip(off.out));
 }
 
 const WORDS = "こんにちは Zoë Юлия Ünal";
@@ -212,6 +265,9 @@ async function main(): Promise<void> {
 
   const today = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   await run("the command's clock is the environment's", win ? "Get-Date -Format yyyy-MM-dd" : "date +%F", [today]);
+
+  await startsWithTheSystem(bot);
+  if (apps.length > 0) await bothApps();
 
   // A coding session in a folder, then the engine started again.
   const made = await client.request<{ id: string }>("session.create", { scope: "first-day", cwd: work, mode: "code", approvalPolicy: "bypass" }, 60_000);
