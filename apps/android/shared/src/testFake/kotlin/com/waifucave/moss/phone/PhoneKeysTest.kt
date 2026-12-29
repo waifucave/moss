@@ -96,6 +96,7 @@ class PhoneKeysTest {
     @Test @Config(shadows = [AttachedKeyboard::class]) fun inTheMessageBoxReturnSendsWithShiftItIsALineAndEscapeStops() {
         val fake = code()
         val before = fake.sent.size
+        compose.runOnIdle { assertTrue("the keyboard counts as attached", PhoneKeys.attached(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0, KEYBOARD, 0))) }
         compose.onNodeWithTag("composer-input").performClick().performTextInput("First")
         typed(KeyEvent.KEYCODE_ENTER, SHIFT)
         assertEquals("First\n", box()); assertEquals("a line sends nothing", before, fake.sent.size)
@@ -104,6 +105,7 @@ class PhoneKeysTest {
         assertEquals("the screen's own Return sends nothing", before, fake.sent.size)
         compose.onNodeWithTag("composer-input").performTextReplacement("First\nsecond")
         typed(KeyEvent.KEYCODE_ENTER)
+        assertNotEquals("Return is no line there", "First\nsecond\n", box())
         compose.waitUntil(10_000) { compose.waitForIdle(); fake.sent.size == before + 1 }
         assertEquals("c1" to "First\nsecond", fake.sent.last().let { it.first to it.second }); assertEquals("", box())
         compose.runOnIdle { fake.startTurn("c1") }
