@@ -8,7 +8,7 @@ import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-
 import type { Ask, PressFor } from "./ask";
 import type { PanelChannel } from "./channel";
 import { kitText } from "@waifucave/moss-plugin-sdk/ui";
-import { filesFromWire, filesToWire, type Files, type WireFiles } from "../shared/blobs";
+import { fromBase64, PIECE, type Files } from "../shared/blobs";
 import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
 
 /** The members of the plugin API's `files` this layer uses. */
@@ -375,7 +375,16 @@ export class MossDesktop implements DesktopApi {
 
   async autosave(key: string, name: string, dir: string | null, files: Files): Promise<unknown> {
     const token = dir === null ? undefined : this.tokens.get(dir);
-    return this.o.channel.request("autosavePut", { key, name, dir, ...(token !== undefined ? { token } : {}), files: filesToWire(files) satisfies WireFiles });
+    const { channel } = this.o, time = await channel.request<number>("autosaveBegin", { key });
+    try {
+      for (const [path, bytes] of files) {
+        for (let at = 0; at === 0 || at < bytes.length; at += PIECE) await channel.request("autosavePart", { key, time, path, at }, { bytes: bytes.subarray(at, at + PIECE) });
+      }
+      return await channel.request("autosaveEnd", { key, name, dir, ...(token !== undefined ? { token } : {}), time, files: files.map(([path, bytes]) => [path, bytes.length]) });
+    } catch (err) {
+      await channel.request("autosaveDrop", { key, time }).catch(() => {});
+      throw err;
+    }
   }
 
   async recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]> {
@@ -385,7 +394,18 @@ export class MossDesktop implements DesktopApi {
   }
 
   async readAutosave(key: string, time: number): Promise<Files> {
-    return filesFromWire(await this.o.channel.request<WireFiles>("autosaveRead", { key, time }));
+    const { channel } = this.o, out: Files = [];
+    for (const [path, size] of await channel.request<[string, number][]>("autosaveFiles", { key, time })) {
+      const bytes = new Uint8Array(size);
+      for (let at = 0; at < size; ) {
+        const part = fromBase64(await channel.request<string>("autosaveRead", { key, time, path, at, length: Math.min(PIECE, size - at) }));
+        if (part.length === 0) throw new Error(kitText("moss.kit.mochi.changed", { name: baseName(path) }));
+        bytes.set(part, at);
+        at += part.length;
+      }
+      out.push([path, bytes]);
+    }
+    return out;
   }
 
   async clearAutosave(key: string): Promise<void> {

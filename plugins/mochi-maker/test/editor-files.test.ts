@@ -14,10 +14,12 @@ let files: FakeFiles;
 let hub: Hub;
 let desktop: MossDesktop;
 let requests: { method: string; size: number }[];
+let channel: ReturnType<typeof channelFor>["channel"];
 
 function make(limit = Infinity): void {
   const link = channelFor(hub, limit);
   requests = link.requests;
+  channel = link.channel;
   desktop = new MossDesktop({ files, channel: link.channel });
 }
 
@@ -376,6 +378,20 @@ describe("recent projects, autosave and recovery", () => {
 
   test("an autosave key that is not a plain key is refused", async () => {
     await expect(desktop.autosave("../escape", "x", null, [["mochi-project.json", bytes("{}")]])).rejects.toThrow(/auto-save key/);
+  });
+
+  test("a copy larger than one message goes in pieces and comes back whole; one that lost a file on the way is not kept", async () => {
+    const big = new Uint8Array(40 * 1024 * 1024);
+    for (let i = 0; i < big.length; i += 4093) big[i] = i % 251;
+    await desktop.autosave("p4", "Large", null, [["mochi-project.json", bytes("{}")], [assetName("d"), big], ["notes.txt", new Uint8Array()]]);
+    expect(requests.filter((r) => r.method === "autosavePart")).toHaveLength(1 + 3 + 1);
+    const back = new Map(await desktop.readAutosave("p4", (await desktop.recovery())[0]!.time));
+    expect([[...back.keys()].sort(), back.get("notes.txt")!.length, Buffer.compare(back.get(assetName("d"))!, big)]).toEqual([["mochi-project.json", "notes.txt", assetName("d")].sort(), 0, 0]);
+    const send = channel.request.bind(channel);
+    channel.request = (async (method: string, args: { path?: string }, o: never) => (method === "autosavePart" && args.path !== "mochi-project.json" ? null : send(method, args, o))) as typeof channel.request;
+    await expect(desktop.autosave("p4", "Large", null, [["mochi-project.json", bytes("{2}")], ["meshes/a.json", bytes("m")]])).rejects.toThrow("isn't whole");
+    channel.request = send;
+    expect(readdirSync(join(hub.dataFolder, "autosave", "p4"))).toHaveLength(1);
   });
 
   test("an autosave of several MB goes through the channel and comes back whole", async () => {

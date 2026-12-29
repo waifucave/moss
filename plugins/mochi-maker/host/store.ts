@@ -1,10 +1,9 @@
 // What the plugin keeps in its own data folder: the recent projects (the folders the person picked, as the grants the app
 // holds for them) and the auto-saved copies of unsaved work, as Mochi Maker's desktop build keeps them: each copy under
 // `autosave/<key>/<time>/`, with `meta.json`, the newest five per project, a save of the project clearing its copies.
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isAutosaveKey, isRelativeInside, KEEP } from "../shared/project-files";
-import type { Files } from "../shared/blobs";
 
 export interface RecentEntry { label: string; token: string; time: number }
 /** `token`: the grant of the folder `dir` names, so that a recovered copy is saved to that folder and no other of its name. */
@@ -54,34 +53,54 @@ export class PluginData {
     }
   }
 
-  async saveCopy(meta: Omit<AutosaveMeta, "time">, files: Files): Promise<AutosaveMeta> {
-    const keyDir = this.keyDir(meta.key);
-    let time = this.now();
-    const last = (await this.times(meta.key)).at(-1);
-    if (last !== undefined && time <= last) time = last + 1;
-    const dir = join(keyDir, String(time));
-    for (const [path] of files) if (!isRelativeInside(path)) throw new Error(`${path} is not a relative path inside the folder.`);
-    const full: AutosaveMeta = { ...meta, time };
-    try {
-      for (const [path, bytes] of files) {
-        const target = join(dir, "project", ...path.split("/"));
-        await mkdir(join(target, ".."), { recursive: true });
-        await writeFile(target, bytes);
+  private copyDir(key: string, time: number): string {
+    if (!Number.isSafeInteger(time) || time < 0) throw new Error("Not an auto-saved copy's time.");
+    return join(this.keyDir(key), String(time));
+  }
+
+  private fileIn(key: string, time: number, path: string): string {
+    if (!isRelativeInside(path)) throw new Error(`${path} is not a relative path inside the folder.`);
+    return join(this.copyDir(key, time), "project", ...path.split("/"));
+  }
+
+  /** A place for a new copy, by its time. Its files come in pieces (`putPart`), so a project of any size has copies; until `endCopy`
+   *  it is a copy cut short, which nobody is offered. */
+  async beginCopy(key: string): Promise<number> {
+    await mkdir(this.keyDir(key), { recursive: true });
+    for (let time = Math.max(this.now(), ((await this.times(key)).at(-1) ?? 0) + 1); ; time++) {
+      try {
+        await mkdir(this.copyDir(key, time));
+        return time;
+      } catch (err) {
+        if ((err as { code?: unknown }).code !== "EEXIST") throw err;
       }
-      await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, "meta.json"), JSON.stringify(full));
-    } catch (err) {
-      // A copy cut short (a full disk) takes no whole one's place.
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
-      throw err;
     }
+  }
+
+  /** A piece of a copy's file; the first (`at` 0) starts the file. */
+  async putPart(key: string, time: number, path: string, at: number, bytes: Uint8Array): Promise<void> {
+    const target = this.fileIn(key, time, path);
+    if (at === 0) await mkdir(join(target, ".."), { recursive: true });
+    await (at === 0 ? writeFile(target, bytes) : appendFile(target, bytes));
+  }
+
+  /** The copy is whole once every file has the size it was sent with. */
+  async endCopy(meta: AutosaveMeta, files: readonly (readonly [string, number])[]): Promise<AutosaveMeta> {
+    const { key, time } = meta, keyDir = this.keyDir(key);
+    for (const [path, size] of files) if ((await stat(this.fileIn(key, time, path)).catch(() => null))?.size !== size) throw new Error(`The auto-saved copy isn't whole: ${path}.`);
+    await writeFile(join(this.copyDir(key, time), "meta.json"), JSON.stringify(meta));
     // Of the older ones, a copy a crash cut short (no meta.json) goes and counts for nothing; the newest whole ones stay.
-    const older = (await this.times(meta.key)).filter((t) => t < time).reverse();
+    const older = (await this.times(key)).filter((t) => t < time).reverse();
     const whole: number[] = [];
     for (const t of older) if ((await stat(join(keyDir, String(t), "meta.json")).catch(() => null)) !== null) whole.push(t);
     const stay = new Set(whole.slice(0, KEEP - 1));
     for (const t of older) if (!stay.has(t)) await rm(join(keyDir, String(t)), { recursive: true, force: true });
-    return full;
+    return meta;
+  }
+
+  /** A copy that couldn't be made whole (a full disk) goes, and takes no whole one's place. */
+  async dropCopy(key: string, time: number): Promise<void> {
+    await rm(this.copyDir(key, time), { recursive: true, force: true });
   }
 
   /** The newest whole copy of each project. */
@@ -107,17 +126,27 @@ export class PluginData {
     return out.sort((a, b) => b.time - a.time);
   }
 
-  async readCopy(key: string, time: number): Promise<Files> {
-    const base = join(this.keyDir(key), String(Math.trunc(time)), "project");
-    const out: Files = [];
+  /** A copy's files, with their sizes. */
+  async copyFiles(key: string, time: number): Promise<[string, number][]> {
+    const out: [string, number][] = [];
     const walk = async (dir: string, rel: string): Promise<void> => {
       for (const e of await readdir(dir, { withFileTypes: true })) {
         if (e.isDirectory()) await walk(join(dir, e.name), `${rel}${e.name}/`);
-        else if (e.isFile()) out.push([`${rel}${e.name}`, new Uint8Array(await readFile(join(dir, e.name)))]);
+        else if (e.isFile()) out.push([`${rel}${e.name}`, (await stat(join(dir, e.name))).size]);
       }
     };
-    await walk(base, "");
+    await walk(join(this.copyDir(key, time), "project"), "");
     return out;
+  }
+
+  async readPart(key: string, time: number, path: string, at: number, length: number): Promise<Uint8Array> {
+    const file = await open(this.fileIn(key, time, path), "r");
+    try {
+      const out = new Uint8Array(length), { bytesRead } = await file.read(out, 0, length, at);
+      return out.subarray(0, bytesRead);
+    } finally {
+      await file.close();
+    }
   }
 
   async clear(key: string): Promise<void> {
