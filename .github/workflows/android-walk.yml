@@ -1,0 +1,83 @@
+name: Android walk
+
+# Both fake apps walked on emulators (apps/android/scripts/walk.sh): the oldest Android they support on a small phone, the newest on a
+# phone and on a tablet. For the lane that hunts; started by its own pushes.
+on:
+  push:
+    branches: ["lane/hunt-android"]
+    paths: [".github/workflows/android-walk.yml", "apps/android/scripts/walk.sh"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-walk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    name: walk · ${{ matrix.name }} · ${{ matrix.app }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [moss, code]
+        name: [android-8 small phone, android-37 phone, android-37 tablet]
+        include:
+          - { name: android-8 small phone, api: 26, image: "26", target: google_apis, profile: small_phone }
+          - { name: android-37 phone, api: 34, image: "37.2", target: google_atd, profile: pixel_7 }
+          - { name: android-37 tablet, api: 34, image: "37.2", target: google_atd, profile: pixel_tablet }
+    env:
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      - name: Build the fake app
+        working-directory: apps/android
+        run: gradle --no-daemon --stacktrace :${{ matrix.app }}:assembleFakeDebug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          system-image-api-level: ${{ matrix.image }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/android
+          script: |
+            adb install -r ${{ matrix.app }}/build/outputs/apk/fake/debug/${{ matrix.app }}-fake-debug.apk
+            bash scripts/walk.sh "$RUNNER_TEMP/walk" ${{ matrix.app }}
+      - name: Some pictures, small, into the log
+        if: ${{ always() }}
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/walk" || exit 0
+          n=0
+          for png in *-large.png *-after.png; do
+            [ -f "$png" ] || continue
+            jpg="${png%.png}.jpg"
+            convert "$png" -resize '320x640>' -quality 55 "$jpg"
+            echo "@@BEGIN $jpg"; base64 -w 200 "$jpg" | sed 's/^/@@D /'; echo "@@END $jpg"
+            n=$((n+1)); [ $n -ge 60 ] && break
+          done
+          echo "=== findings"; cat findings.txt
