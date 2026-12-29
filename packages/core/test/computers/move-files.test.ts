@@ -71,5 +71,8 @@ test("an output that can't be replaced (held open on Windows, a folder elsewhere
     expect(readFileSync(contents, "utf8")).toBe("held");
     expect(readFileSync(join(outputs, "first.txt"), "utf8")).toBe("first");
     expect(readFileSync(join(folder, "old.txt"), "utf8")).toBe("old chat");
-  } finally { held?.letGo(); }
+  } finally {
+    // Writing the newline only asks PowerShell to close the file. Wait for the handle before removing the test home.
+    if (held) { held.letGo(); await held.exited; }
+  }
 }, 60_000);

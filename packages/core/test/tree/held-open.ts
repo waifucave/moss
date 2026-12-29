@@ -1,6 +1,6 @@
 // A file held open by another program on Windows, for the rows about replacing it.
 /** What holds the file: its pid, `letGo` (it closes the file and ends) and `kill`. */
-export interface HeldOpen { pid: number; letGo(): void; kill(): void }
+export interface HeldOpen { pid: number; exited: Promise<number>; letGo(): void; kill(): void }
 
 /** A PowerShell that opens `file` for reading, sharing Read only (no rename over it), and holds it until told. Resolves once it is held. */
 export async function holdOpen(file: string): Promise<HeldOpen> {
@@ -16,7 +16,7 @@ export async function holdOpen(file: string): Promise<HeldOpen> {
     seen += Buffer.from(value).toString("utf8");
   }
   reader.releaseLock();
-  return { pid: proc.pid, letGo: () => { proc.stdin.write("\n"); void proc.stdin.end(); }, kill: () => proc.kill() };
+  return { pid: proc.pid, exited: proc.exited, letGo: () => { proc.stdin.write("\n"); void proc.stdin.end(); }, kill: () => proc.kill() };
 }
 
 /** Runs `write` and lets the file go when the write says Windows refused it once: a moment's hold by what the write does, never by a clock.
