@@ -15,6 +15,7 @@ import { newKeyDue, takeNewKey } from "../../devices/new-key";
 import { AccountClient } from "../../identity/account";
 import { startFakeAccountService } from "../../identity/account-fake";
 import { DeviceKey } from "../../identity/device-key";
+import { pairKeyRef } from "../handshake";
 import { MemoryNetwork } from "../memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../node";
 
@@ -121,6 +122,26 @@ describe("a phone removed while a computer was off", () => {
     const code = await b.links.pairing.begin();
     await expect(phone.links.pairing.join(code.qr!)).rejects.toThrow();
     expect(b.links.pairing.get(code.pairingId)?.status).toBe("waiting");
+  }, 40_000);
+
+  test("that was paired with it there: what their pairing kept goes too, at the start as at a sync", async () => {
+    const s = stack();
+    const a = await computer(s, "Studio"), b = await computer(s, "Laptop"), phone = await computer(s, "Phone", "phone");
+    await pair(a, b);
+    await pair(b, phone);
+    await waitFor(() => a.has(phone.id), "Studio to have the phone");
+    for (const c of [a, b]) await c.signIn();
+    const kept = pairKeyRef(b.links.registry.pairs().find((p) => p.peer === phone.id)!.pairId);
+    expect(await b.store.get(kept)).toBeDefined();
+    const account = await a.account.accountId();
+    await b.off();
+    await remove(a, phone.id);
+    await waitFor(() => account !== null && s.service.removed(account).includes(phone.id), "the account to know");
+    await a.off();
+    await b.on();
+    expect(b.has(phone.id)).toBe(false);
+    for (const end = Date.now() + 10_000; (await b.store.get(kept)) != null && Date.now() < end;) await Bun.sleep(20);
+    expect((await b.store.get(kept)) ?? null).toBeNull();
   }, 40_000);
 
   test("with an account that is slow to answer the links start all the same, and its word counts when it comes", async () => {
