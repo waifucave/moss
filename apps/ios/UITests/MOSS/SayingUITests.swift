@@ -43,7 +43,7 @@ final class SayingUITests: XCTestCase {
     private func answerInAThread(_ looks: [String]) throws {
         try each(looks) {
             open(["-screen", "conversation", "-open", "ember"])
-            press(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: '")).firstMatch)
+            press(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: Both are now'")).firstMatch)
             let thread = item("reply-thread")
             XCTAssertTrue(thread.waitForExistence(timeout: 10))
             press(field)
@@ -55,7 +55,8 @@ final class SayingUITests: XCTestCase {
             XCTAssertLessThanOrEqual(sent.frame.maxY, bar.frame.minY + 1, "over the message box")
             XCTAssertTrue(((field.value as? String) ?? "").isEmpty || field.value as? String == "Reply", "the box is empty again: \(field.value ?? "")")
             try shot("thread-sent")
-            app.buttons["Close thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+            // Beside the sent message, as a person leaves it: at the top a tap is the system's, which scrolls up.
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 14, dy: sent.frame.maxY - 8)).tap()
             XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
             XCTAssertTrue(labelled("label CONTAINS %@", "wait at platform 3").waitForExistence(timeout: 10), "and in the chat")
             try shot("thread-after")

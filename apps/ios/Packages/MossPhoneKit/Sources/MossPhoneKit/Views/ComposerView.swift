@@ -528,7 +528,7 @@ struct ComposerView: View {
                     .task(id: focused && offers.pictures) {
                         guard focused, offers.pictures else { return }
                         for _ in 0..<30 {
-                            if let field = FieldCursor.pasted { return pastes.serve(field) }
+                            if let field = FieldCursor.responder { return pastes.serve(field) }
                             do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
                         }
                     }

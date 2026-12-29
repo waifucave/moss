@@ -307,7 +307,7 @@ private struct HeldMessage<Bubble: View>: View {
                 .buttonStyle(.plain).hoverEffect(.lift)
                 .accessibilityAddTraits(chosen == e ? .isSelected : [])
             }
-            Button { withAnimation(.smooth(duration: 0.25)) { picking = true } } label: { MossGlyph(.smile, size: 24).foregroundStyle(Theme.subtle).frame(width: 42, height: 42).contentShape(.circle) }
+            Button { withAnimation(.smooth(duration: 0.25)) { picking = true } } label: { MossGlyph(.smile, size: 24).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(Theme.subtle).frame(width: 42, height: 42).contentShape(.circle) }
                 .buttonStyle(.plain).hoverEffect(.lift).accessibilityLabel("Another reaction")
         }
         .padding(.horizontal, 7).frame(height: bar.height)
@@ -331,7 +331,7 @@ private struct HeldMessage<Bubble: View>: View {
     }
     private func action(_ title: String, _ icon: MossIcon, _ act: @escaping () -> Void) -> some View {
         Button { act() } label: {
-            HStack(spacing: 14) { MossGlyph(icon, size: 21).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
+            HStack(spacing: 14) { MossGlyph(icon, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
                 .foregroundStyle(Color.primary).padding(.horizontal, 22).padding(.vertical, 6).frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
