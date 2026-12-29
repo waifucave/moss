@@ -26,10 +26,16 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
 }
 waits() { local i; for i in $(seq 30); do [ -n "$(place "$1")" ] && return 0; sleep 1; done; fail "not on the screen: $1"; }
 tap() { waits "$1"; adb shell input tap $(place "$1"); sleep 1; }
+pid() { adb shell pidof "$p" | tr -d '\r' || true; }
 ended() {
-  adb shell input keyevent HOME; sleep 2
-  adb shell am kill "$p"; sleep 2
-  [ -z "$(adb shell pidof "$p" | tr -d '\r')" ] || fail "the process was not ended"
+  local was now
+  adb shell input keyevent HOME; sleep 3
+  was=$(pid)
+  [ -n "$was" ] || fail "the app was not running"
+  # (As memory runs short does it: a signal, here from the debug app's own user. `am kill` leaves one with a service alone.)
+  adb shell run-as "$p" kill -9 $was; sleep 2
+  now=$(pid)
+  [ "$now" != "$was" ] || fail "the process was not ended"
   adb shell monkey -p "$p" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 }
 
