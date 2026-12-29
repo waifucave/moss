@@ -251,6 +251,8 @@ describe("names and kinds", () => {
       ["...", "file"],
       ["C:evil.txt", "C_evil.txt"],
       ["what?*|<>.txt", "what_.txt"],
+      // The two joiners stay: a family is one emoji, not three faces.
+      ["家族 \u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg", "家族 \u{1F468}\u200D\u{1F469}\u200D\u{1F467}.jpg"],
     ];
     for (const [raw, want] of cases) {
       const got = cleanFileName(raw);

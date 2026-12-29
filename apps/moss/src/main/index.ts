@@ -18,7 +18,7 @@ import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_METHODS, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { APP_METHODS, BOT_FILES_MAX, IMAGE_ATTACH_MAX_LONG_EDGE, shortAccessCardOf, unlockGivenOf, BotFace as ProtocolBotFace, CORE_EVENT_NOTIFICATION, MessageReplyOn, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -47,7 +47,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
-import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
@@ -972,6 +972,14 @@ function pickedPreview(image: Electron.NativeImage): string | undefined {
   const { width, height } = image.getSize();
   return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
 }
+/** A pasted picture too large to send, made smaller: the long edge a model looks at it with. */
+function smallerPicture(bytes: Buffer): Buffer | undefined {
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) return undefined;
+  const { width, height } = image.getSize();
+  const side = IMAGE_ATTACH_MAX_LONG_EDGE;
+  return (Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side })).toJPEG(85);
+}
 const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 /** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
 let fileInFront = false;
@@ -1190,7 +1198,12 @@ function wireBridge(): void {
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
-    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })), str(a.replyTo, 200), MessageReplyOn.safeParse(a.on).data);
+    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture);
+    if (fitted === undefined) {
+      if (alongside !== undefined) attachments.release([alongside]);
+      return { ok: false, why: windowText("moss.bots.engine.imagesTooLarge") };
+    }
+    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), fitted.images.map((p) => ({ mediaType: p.mediaType, data: p.data })), [...files, ...fitted.files].map((f) => ({ path: f.path })), str(a.replyTo, 200), MessageReplyOn.safeParse(a.on).data);
     if (alongside !== undefined) attachments.release([alongside]);
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
@@ -1276,7 +1289,7 @@ function wireBridge(): void {
   });
   // A pasted screenshot may have only bytes. Its thumbnail goes back, and the original stays here until Send.
   handle("moss:drop-attachments", (_w, a) => {
-    return attachments.takeDrop(Array.isArray(a.items) ? a.items : [], smallPicture, (bytes) => pickedPreview(nativeImage.createFromBuffer(bytes)));
+    return attachments.takeDrop(Array.isArray(a.items) ? a.items : [], smallPicture, (bytes) => pickedPreview(nativeImage.createFromBuffer(bytes)), smallerPicture);
   });
   // A chip's x, or a composer going away: main lets go of what it kept for these ids.
   on("moss:release-attachments", (_w, a) => {

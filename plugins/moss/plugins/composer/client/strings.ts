@@ -143,6 +143,7 @@ export const S = {
   get attachPicturesOnly() { return t("moss.composer.attachPicturesOnly"); },
   attachTooManyPictures: (most: number) => t("moss.composer.attachTooManyPictures", { most }),
   get attachPictureTooBig() { return t("moss.composer.attachPictureTooBig"); },
+  attachPictureAsFile: (name: string) => t("moss.composer.attachPictureAsFile", { name }),
   get attachTooManyFiles() { return t("moss.composer.attachTooManyFiles"); },
   /** A file's name when `before` of the same name go along already. */
   numbered: (name: string, before: number) => (before === 0 ? name : name.replace(/(\.[^.]*)?$/, (end) => ` ${before + 1}${end}`)),

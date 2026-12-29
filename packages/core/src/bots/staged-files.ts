@@ -134,12 +134,13 @@ function fitBytes(s: string, max: number): string {
   return out + ext;
 }
 
-/** One safe file name from whatever the phone called the file: normalised, with no control, format or bidi characters, no path
+/** One safe file name from whatever the phone called the file: normalised, with no control, format or bidi characters (the two
+ *  joiners stay: emoji and several scripts are written with them), no path
  *  separator or character a file system refuses, no leading dot (never hidden, never `.` or `..`), no trailing dot or space, no
  *  Windows device name, and at most `NAME_MAX_BYTES` bytes of UTF-8 with its extension kept. Never empty. */
 export function cleanFileName(raw: string): string {
   let s = raw.normalize("NFC").toWellFormed();
-  s = s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, "");
+  s = s.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
   s = s.replace(/[/\\:*?"<>|]+/g, "_");
   s = s.replace(/^[.\s]+/u, "").replace(/[.\s]+$/u, "");
   if (s === "") return "file";
