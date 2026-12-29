@@ -624,6 +624,8 @@
 "Continue" = "続ける";
 "Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
+"Control is allowed on that Mac now." = "そのMacで操作が許可されました。";
+"Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works." = "そのMacでは操作がまだ許可されていません。そのMacのMOSSの設定で「デバイス」を開き、「画面共有」の横の「許可…」を押してください。表示はできます。";
 "Controls when MOSS asks for your approval before running commands." = "コマンドを実行する前にMOSSが承認を求めるタイミングを設定します。";
 "Conversation" = "会話";
 "Conversation header" = "会話のヘッダー";
@@ -634,6 +636,7 @@
 "Copied." = "コピーしました。";
 "Copy" = "コピー";
 "Copy ID" = "IDをコピー";
+"Copy and paste work only inside that environment." = "コピーと貼り付けはその環境の中でのみ使えます。";
 "Copy answer" = "回答をコピー";
 "Copy branch" = "ブランチをコピー";
 "Copy code" = "コードをコピー";
@@ -1024,6 +1027,7 @@
 "File: %lld, %lld" = "ファイル：%1$lld、%2$lld";
 "Files" = "ファイル";
 "Files and pictures" = "ファイルと画像";
+"Files aren't copied between the two screens." = "2つの画面の間でファイルはコピーされません。";
 "Files can't be added here." = "ここにはファイルを追加できません。";
 "Files in your working folders will stay." = "作業フォルダ内のファイルは残ります。";
 "Fill the window" = "ウィンドウ全体に表示";
@@ -1288,6 +1292,7 @@
 "It may have been moved, or your environment can’t be reached." = "移動されたか、環境に接続できない可能性があります。";
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
+"It was allowed there." = "その環境で許可されました。";
 "It wasn't deleted. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't removed. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't saved. Try again." = "保存できませんでした。もう一度お試しください。";
@@ -1765,6 +1770,8 @@
 "Not available in this build yet" = "このバージョンではまだ使えません";
 "Not configured" = "未設定";
 "Not connected" = "未接続";
+"Not copied: that is more than 256 KB, the most through a relay." = "中継接続の上限の256 KBを超えるためコピーしませんでした。";
+"Not copied: that is more than 8 MB." = "8 MBを超えるためコピーしませんでした。";
 "Not delivered" = "未配信";
 "Not moved." = "移動しませんでした。";
 "Not now" = "今はしない";
@@ -2069,6 +2076,7 @@
 "Picture: %lld, from %@" = "画像：%1$lld（送信元：%2$@）";
 "Picture: %lld, from %lld" = "画像：%1$lld（送信元：%2$lld）";
 "Pictures" = "画像";
+"Pictures aren't copied while the connection goes through a relay." = "中継接続中は画像をコピーできません。";
 "Pictures only: this phone can't play the video" = "この端末では動画を再生できないため静止画のみです";
 "Pieces" = "ピース数";
 "Pill" = "カプセル";
@@ -3279,6 +3287,8 @@
 "What the bot does" = "ボットの役割";
 "What the page says.txt" = "ページの内容.txt";
 "What this session changed in its folder" = "このセッションがフォルダ内で変更した内容";
+"What you copied isn't here yet. If macOS asks about it on that screen, allow it." = "コピーした内容はまだ届いていません。その画面でmacOSに確認されたら、許可してください。";
+"What you copied there couldn't be put on this environment's clipboard." = "コピーした内容をこの環境のクリップボードに入れられませんでした。";
 "What you copied there couldn't be put on this phone's clipboard." = "コピーした内容をこの端末のクリップボードに保存できませんでした。";
 "What your bots and agents make shows here" = "ボットやエージェントの作成物がここに表示されます";
 "What your bots and agents make, and what you send them, shows up here." = "ボットやエージェントが作ったもの、あなたが送ったものがここに表示されます。";
@@ -3428,6 +3438,7 @@
 "change %lld%lld" = "%1$lld%2$lldを変更";
 "chat" = "チャット";
 "chats and " = "チャットや";
+"control isn't offered on this desktop" = "このデスクトップでは操作はできません。";
 "current commit" = "現在のコミット";
 "day" = "日";
 "done" = "完了";
@@ -3453,10 +3464,16 @@
 "in {0} minutes" = "{0}分後";
 "in %@ minutes" = "%1$@分後";
 "in %lld minutes" = "%1$lld分後";
+"install libopenh264-6 for smooth video" = "libopenh264-6をインストールすると映像が滑らかになります。";
+"install libopenh264-7 for smooth video" = "libopenh264-7をインストールすると映像が滑らかになります。";
+"install libopenh264-8 for smooth video" = "libopenh264-8をインストールすると映像が滑らかになります。";
+"install openh264 for smooth video" = "openh264をインストールすると映像が滑らかになります。";
+"install your system's openh264 package for smooth video" = "お使いのシステムのopenh264パッケージをインストールすると映像が滑らかになります。";
 "just now" = "たった今";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "{0}でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "%1$@でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "%1$lldでmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
+"macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." = "そのMacではMOSS Screenがクリップボードを読み取れません。そのMacのシステム設定の「プライバシーとセキュリティ」で許可できます。";
 "model" = "モデル";
 "n0's public relays" = "n0の公開中継";
 "needs-you" = "確認待ち";
@@ -3489,7 +3506,13 @@
 "start %lld%lld" = "%1$lld%2$lldを開始";
 "starting" = "開始中";
 "teal" = "青緑";
+"that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" = "管理者として実行中のウィンドウか、Windowsのセキュリティ画面のため、ここからは操作できません。";
+"the H.264 video encoder could not start, so the screen is sent as still pictures" = "H.264動画エンコーダーを開始できなかったため、画面を静止画で送っています。";
 "the bot" = "ボット";
+"the display changed size and the video encoder could not follow it, so the screen is sent as still pictures" = "ディスプレイのサイズが変わり、動画エンコーダーが対応できなかったため、画面を静止画で送っています。";
+"the view is back" = "映像が戻りました。";
+"this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "このWindowsにはH.264動画エンコーダーがありません（Media Feature PackのないNエディション）。Media Feature Packをインストールすると映像が滑らかになります。";
+"this computer is locked or showing a Windows security prompt; the view comes back when it closes" = "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。";
 "this environment" = "この環境";
 "ticked" = "選択済み";
 "to queue" = "でキューに追加";
@@ -3500,6 +3523,7 @@
 "use %lld%@, whatever it is given" = "渡される内容にかかわらず%1$lld%2$@を使う";
 "use %lld%lld, whatever it is given" = "渡される内容にかかわらず%1$lld%2$lldを使う";
 "waiting" = "待機中";
+"waiting for someone at the computer to allow it" = "その環境で許可されるのを待っています。";
 "was stopped" = "停止しました";
 "y · {0} to {1}" = "y・{0}～{1}";
 "y · %@ to %@" = "y・%1$@～%2$@";

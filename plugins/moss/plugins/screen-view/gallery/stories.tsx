@@ -2,10 +2,12 @@
 // numbers each second, and with them a line that comes and goes. The buttons must not move for it: a press is a down and an up, and one that falls across
 // such a move presses nothing.
 import type { ViewerNumbers } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import { ScreenView, type ScreenSources } from "../client/ScreenView";
 import type { SessionHooks, SessionView } from "../client/session";
 import css from "../client/styles.css" with { type: "text" };
+import ja from "../locales/ja.json" with { type: "json" };
 
 export interface ScreenStory {
   id: string;
@@ -44,8 +46,8 @@ const REFUSED: Said = { ...LOCKED, notice: "that window runs as an administrator
 const NO_ENCODER: Said = { lasting: "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" };
 
 /** `said`: what is said while it is watched, the last of it in the picture; the watched picture and the buttons stay where they are, and what lasts covers
- *  none of the picture. `relayed`: with the relay's line too. */
-function story(id: string, title: string, width: number, theme: string, said?: Said, relayed = false): ScreenStory {
+ *  none of the picture. `relayed`: with the relay's line too. `japanese`: in a Japanese window. */
+function story(id: string, title: string, width: number, theme: string, said?: Said, relayed = false, japanese = false): ScreenStory {
   let hooks: SessionHooks | undefined;
   const viewer = { state: { phase: "live", relayed, stills: false, sound: "on" }, setSound() {}, hide() {}, show() {}, releaseAll() {}, releaseButtons() {} } as unknown as SessionView["viewer"];
   const sources: ScreenSources = {
@@ -54,7 +56,10 @@ function story(id: string, title: string, width: number, theme: string, said?: S
   };
   return {
     id, title, width, height: 520, theme,
-    render: () => <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }}><style>{css}</style><ScreenView sources={sources} /></div>,
+    render: () => {
+      if (japanese) setWindowStrings({ lang: "ja", strings: ja.strings });
+      return <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }}><style>{css}</style><ScreenView sources={sources} /></div>;
+    },
     ready: async () => {
       await frame();
       element("[data-computer=Studio]").click();
@@ -98,4 +103,6 @@ export const SCREEN_STORIES: ScreenStory[] = [
   story("screen-view/notices-wide", "The same in a wide panel", 860, "base-dark", BACK, true),
   ...([["locked", "That it is locked, for as long as it is: beside the buttons, nothing over the picture", LOCKED], ["refused", "A key it didn't take, said for a moment while the line that it is locked still stands", REFUSED], ["back", "Once it is no longer: said for a moment, in that line's place", BACK], ["stills", "A computer without a video encoder: its line stays beside the buttons and the taskbar there is free", NO_ENCODER]] as const)
     .flatMap(([id, title, said]) => ([["narrow", 420], ["wide", 860]] as const).flatMap(([size, width]) => (["light", "dark"] as const).map((theme) => story(`screen-view/${id}-${size}-${theme}`, title, width, `base-${theme}`, said)))),
+  story("screen-view/refused-narrow-japanese", "Both lines in a Japanese window", 420, "base-light", REFUSED, false, true),
+  story("screen-view/stills-wide-japanese", "A computer without a video encoder, in a Japanese window", 860, "base-dark", NO_ENCODER, false, true),
 ];
