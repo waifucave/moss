@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.ui.PhoneWords
@@ -37,6 +38,9 @@ class JapaneseLinesTest {
 
     private fun japanese(english: String) =
         JSONObject(compose.activity.assets.open("locales/ja.json").bufferedReader().use { it.readText() }).getString(english)
+
+    /** The words chosen here stay with the process: the next test starts in English. */
+    @After fun english() { PhoneWords.bind(compose.activity, "en-US") }
 
     @Test fun whyPairingFailedIsSaid() {
         val model = PairingModel(FakeEngineClient(Scenario.unpaired), PhoneApp.moss)
