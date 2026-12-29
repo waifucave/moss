@@ -60,8 +60,8 @@ describe("the stage document", () => {
     expect(nextHandle([{ id: "n1", text: "" }, { id: "n3", text: "" }])).toBe("n2");
     expect(nextHandle([{ id: "x9k2", text: "" }])).toBe("n1");
     expect(noteGist("x".repeat(60))).toBe("x".repeat(60));
-    expect(noteGist("x".repeat(61))).toBe(`${"x".repeat(59)}…`);
-    expect(noteGist(`${"word ".repeat(12)}more`)).toBe(`${"word ".repeat(12).slice(0, 59).trimEnd()}…`);
+    expect(noteGist("x".repeat(61))).toBe("x".repeat(60));
+    expect(noteGist(`${"word ".repeat(12)}more`)).toBe("word ".repeat(12).trimEnd());
   });
 
   test("today's tally starts over on a new day", () => {

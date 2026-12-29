@@ -73,7 +73,9 @@ describe("format", () => {
     expect(basename("home/Studio/")).toBe("Studio");
     expect(hostOf("https://www.electronjs.org/docs")).toBe("www.electronjs.org");
     expect(hostOf("not a url")).toBe("not a url");
-    expect(clip("abcdef", 4)).toBe("abc…");
+    expect(clip("abcdef", 4)).toBe("abcd");
+    expect(clip("abc🌿def", 4)).toBe("abc");
+    expect(clip("abc…", 4)).toBe("abc…");
     expect(clip("abc", 4)).toBe("abc");
     expect(firstLine("\n\n  error: boom \nmore")).toBe("error: boom");
   });

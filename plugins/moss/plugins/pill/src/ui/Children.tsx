@@ -68,7 +68,7 @@ export function Children({ items, width, slots = {}, entering = {}, animates = t
             ) : null}
             <button type="button" className="clp-child-open" aria-label={t("moss.pill.childOpen", { name: child.title || t("moss.pill.untitled") })} onClick={() => onOpen?.(child.id)}>
               <StatusGlyph status={child.status} />
-              <span className="clp-child-title">{child.title || t("moss.pill.untitled")}</span>
+              <span className="clp-child-title" dir="auto" title={child.title || t("moss.pill.untitled")}>{child.title || t("moss.pill.untitled")}</span>
             </button>
             {stoppable(child.status) ? (
               <button

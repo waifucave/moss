@@ -116,7 +116,7 @@ function shownName(name: string): string {
 
 function cut(text: string, max: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+  return clean.length <= max ? clean : clean.slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }
 
 /** The banner's words for an update. Pure. */

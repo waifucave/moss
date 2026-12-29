@@ -556,7 +556,9 @@
 .cl-conv__column .cl-conv-event-line__name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 

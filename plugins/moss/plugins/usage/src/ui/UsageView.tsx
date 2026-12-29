@@ -193,7 +193,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
               <tbody>
                 {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, drawn)]; }).map((row) => (
                   <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
-                    <td title={row.title}>{row.title}</td>
+                    <td title={row.title}><span dir="auto">{row.title}</span></td>
                     <td>{compactCount(row.inputTokens)}</td>
                     <td>{compactCount(row.outputTokens)}</td>
                     <td>{costWords(row)}</td>

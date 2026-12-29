@@ -113,7 +113,7 @@ export function QuestionCardBody(props: QuestionCardBodyProps): ReactElement {
     <div className="clp-card" role="form" aria-label={from}>
       <div className="clp-card-header">
         <Glyph name="question" style={{ ["--glyph-cut" as string]: "#000000" }} />
-        <span className="clp-card-source">{question.header ? `${from} · ${question.header}` : from}</span>
+        <span className="clp-card-source" dir="auto">{question.header ? `${from} · ${question.header}` : from}</span>
         {trailing ? <span className="clp-card-trailing">{trailing}</span> : null}
       </div>
       <div>

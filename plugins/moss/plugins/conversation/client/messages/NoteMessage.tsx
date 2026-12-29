@@ -6,6 +6,7 @@ import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
 import { S } from "../strings";
 import type { Delivery, FinishedTask, NoteItem, NoteSource } from "../types";
 import { DeliveryMark } from "./DeliveryMark";
+import { Preview } from "../Preview";
 import { Folded } from "./Folded";
 
 /** Leave room for the outcome and count even when the name alone is wider than the column. */
@@ -22,7 +23,7 @@ function FinishedTasks({ tasks, delivery }: { tasks: FinishedTask[]; delivery?: 
   return (
     <div className="cl-conv-event-line" data-kind="finished-tasks">
       <Folded title={title} shownTitle={name ? <>
-        <bdi className="cl-conv-event-line__name">{name}</bdi>
+        <bdi className="cl-conv-event-line__name" title={name}>{name}</bdi>
         <span> <span className="cl-conv-event-line__failed">{status}</span>{rest}</span>
       </> : undefined}>
         <ul className="cl-conv-event-line__list">
@@ -106,7 +107,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             {": "}
           </>
         )}
-        {again.state === "shortened" ? S.shortenedChat : turnFailureText(item.failureCode, item.text)}
+        {again.state === "shortened" ? S.shortenedChat : <Preview text={turnFailureText(item.failureCode, item.text)} max={tone === "error" && !from ? 300 : Infinity} />}
       </span>
       <DeliveryMark delivery={item.delivery} />
       {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}

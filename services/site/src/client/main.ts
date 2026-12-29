@@ -69,7 +69,7 @@ function liveList(): void {
     if (faceEl !== null) handles.get(faceEl)?.setMood(mood);
     const s = row.li.querySelector<HTMLElement>("[data-status]"), l = row.li.querySelector<HTMLElement>("[data-line]");
     if (s !== null) { s.textContent = status; s.className = `botrow__status mood-${mood}`; }
-    if (l !== null) l.textContent = line;
+    if (l !== null) { l.textContent = line; l.title = line; }
   }, 2600);
 }
 
@@ -96,10 +96,9 @@ function tryName(): void {
       const bot = isMoss ? makeBot(name, { shape: "tile", color: "coral", eyes: "round" }) : makeBot(name);
       h?.setBot(bot);
       h?.poke();
-      const shown = name.length > 24 ? `${name.slice(0, 24)}…` : name;
       note.textContent = isMoss
         ? "MOSS, the bot you meet first, is pinned to this face: the coral tile on the app's icon."
-        : `${shown} is ${/^[aeiou]/.test(COLOR_WORDS[bot.colorName] ?? "") ? "an" : "a"} ${COLOR_WORDS[bot.colorName] ?? "coloured"} ${bot.shape}. Every bot called ${shown} looks like this.`;
+        : `${name} is ${/^[aeiou]/.test(COLOR_WORDS[bot.colorName] ?? "") ? "an" : "a"} ${COLOR_WORDS[bot.colorName] ?? "coloured"} ${bot.shape}. Every bot called ${name} looks like this.`;
     };
     input.addEventListener("input", show);
     last = input.value.trim();

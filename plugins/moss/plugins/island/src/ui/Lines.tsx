@@ -145,8 +145,8 @@ function LineRow({ line, botName, botFace, botMood }: { line: Line; botName?: (i
         ) : null}
         {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
       </span>
-      <span className="clv-line-from">{lineSource(line, botName)}</span>
-      <span className="clv-line-text">{wordsOf(line)}</span>
+      <span className="clv-line-from" dir="auto" title={lineSource(line, botName)}>{lineSource(line, botName)}</span>
+      <span className="clv-line-text" dir="auto" title={wordsOf(line)} data-cut={line.cut || undefined}>{wordsOf(line)}</span>
       {percent !== undefined ? (
         <span className="clv-line-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("moss.island.lineProgress", { percent })}>
           <span style={{ width: `${percent}%` }} />
@@ -181,8 +181,8 @@ export function StripLine({ line, left, top, width, height, botName, botFace, bo
         ) : null}
         {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
       </span>
-      <span className="clv-line-from">{lineSource(line, botName)}</span>
-      <span className="clv-line-text">{wordsOf(line)}</span>
+      <span className="clv-line-from" dir="auto" title={lineSource(line, botName)}>{lineSource(line, botName)}</span>
+      <span className="clv-line-text" dir="auto" title={wordsOf(line)} data-cut={line.cut || undefined}>{wordsOf(line)}</span>
       {percent !== undefined ? (
         <span className="clv-line-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("moss.island.lineProgress", { percent })}>
           <span style={{ width: `${percent}%` }} />

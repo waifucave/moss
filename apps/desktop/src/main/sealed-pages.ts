@@ -182,7 +182,7 @@ const COMMAND_FIT = `addEventListener("DOMContentLoaded", () => {
   if (!line) return;
   const fit = () => {
     const cut = line.scrollWidth > line.clientWidth;
-    line.style.maskImage = cut ? "linear-gradient(to right,black calc(100% - 24px),transparent)" : "";
+    line.style.maskImage = cut ? "linear-gradient(to " + (getComputedStyle(line).direction === "rtl" ? "left" : "right") + ",black calc(100% - 24px),transparent)" : "";
     line.nextElementSibling.hidden = !cut;
   };
   new ResizeObserver(fit).observe(line);

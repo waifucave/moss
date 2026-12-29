@@ -38,7 +38,7 @@ export function WaitingPill({ card, rect, hovered = false, onClick }: WaitingPil
       ) : (
         <Glyph name={kindGlyph(card.kind)} />
       )}
-      <span className="clv-waiting-line">{line}</span>
+      <span className="clv-waiting-line" dir="auto" title={line}>{line}</span>
     </button>
   );
 }

@@ -2979,8 +2979,8 @@ span.cl-conv-user__open {
 @keyframes cl-fade-end {
   from,
   to {
-    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
-    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    -webkit-mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
 
@@ -3171,4 +3171,9 @@ span.cl-conv-user__open {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--moss-space-s);
+}
+
+:is(.cl-conv-event-line__name, .cl-conv-tools__detail, .cl-conv-preview):dir(rtl) { --cl-fade-to: to left; }
+.cl-conv-preview {
+  mask-image: linear-gradient(var(--cl-fade-to, to right), var(--moss-color-text), transparent);
 }

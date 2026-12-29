@@ -48,8 +48,8 @@ export function LiftRow({ title, side, mark, quiet = false, hovered = false, tra
       <span className="clv-row-mark">{mark ? <StatusMarkView mark={mark} /> : null}</span>
       <span className="clv-row-main">
         <span className="clv-row-title-line">
-          <span className="clv-row-title">{title}</span>
-          {side ? <span className="clv-row-side">{side}</span> : null}
+          <span className="clv-row-title" dir="auto" title={title}>{title}</span>
+          {side ? <span className="clv-row-side" dir="auto" title={side}>{side}</span> : null}
           <span className="clv-row-spacer" />
           {trailing}
         </span>
@@ -62,7 +62,7 @@ export function LiftRow({ title, side, mark, quiet = false, hovered = false, tra
 export function RowWords({ text, color, trailing }: { text: string; color?: string; trailing?: ReactNode }): ReactElement {
   return (
     <span className="clv-row-words">
-      <span style={color ? { color } : undefined}>{text}</span>
+      <span dir="auto" title={text} style={color ? { color } : undefined}>{text}</span>
       <span className="clv-row-spacer" />
       {trailing}
     </span>

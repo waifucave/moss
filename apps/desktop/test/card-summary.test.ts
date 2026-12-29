@@ -90,7 +90,7 @@ describe("the one line", () => {
     expect(none).not.toContain("Alpha");
     // A cut command or request says how much is hidden.
     const long = "x".repeat(100);
-    expect(alwaysSentence(withRule(rule("command", long, "alpha", "Delta")), "Alpha", HOME)).toContain(`${"x".repeat(70)}… (30 more characters)`);
+    expect(alwaysSentence(withRule(rule("command", long, "alpha", "Delta")), "Alpha", HOME)).toContain(`${"x".repeat(70)} (30 more characters)`);
     expect(alwaysSentence(withRule(rule("other", long, "alpha", "Delta")), "Alpha", HOME)).toContain("(30 more characters)");
     expect(alwaysSentence(withRule(rule("command", "x".repeat(70), "alpha", "Delta")), "Alpha", HOME)).not.toContain("more characters");
     // A bot with no listed name is its id, capitalised; a card that offers no always, or has no rule, says nothing.
@@ -292,10 +292,10 @@ describe("a long path", () => {
     // A POSIX path is cut as before.
     expect(shortenPath("/Users/me/Projects/some-very-long-client-name/another-long-folder/yet-another-folder/deep/a.md")).toBe("/Users/me/…(4 folders)/deep/a.md");
   });
-  test("\"asked as\" keeps its marker when it is cut", () => {
+  test("\"asked as\" keeps the original characters when it is cut", () => {
     const long = `~/${"d".repeat(120)}/config`;
     const s = summarize(card("Edit", { file_path: long, old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" } }), "Alpha", HOME)!;
-    expect(s.asked!.endsWith("…")).toBe(true);
+    expect(s.asked).toBe(long.slice(0, 80));
     expect(s.asked!.length).toBe(80);
   });
 });

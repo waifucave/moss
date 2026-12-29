@@ -205,8 +205,14 @@
 
 .cl-usage__table td:first-child {
   max-width: 220px;
+}
+
+.cl-usage__table td:first-child > span {
+  display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cl-usage__table tr[data-own] td {
@@ -393,4 +399,11 @@
 
 [data-code-settings] .cl-usage__meter {
   height: 4px;
+}
+
+.cl-usage__table [dir]:dir(rtl) { --cl-fade-to: to left; }
+
+/* A scroll timeline is inactive for text that fits. Only the letters fade. */
+@keyframes cl-fade-end {
+  from, to { mask-image: linear-gradient(var(--cl-fade-to, to right), black calc(100% - min(50%, 24px)), transparent); }
 }

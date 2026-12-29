@@ -30,7 +30,7 @@ export function mockSealedKit(fixtures: SealedFixtures, onAnswer?: (cardId: stri
       );
     }
     const style: CSSProperties = lines
-      ? { display: "-webkit-box", WebkitLineClamp: lines, WebkitBoxOrient: "vertical", overflow: "hidden" }
+      ? { display: "block", maxBlockSize: lines + "lh", overflow: "hidden", animation: "cl-fade-below linear both", animationTimeline: "scroll(self block)" }
       : {};
     return (
       <span className={className} data-sealed="field" data-field={name} style={style}>

@@ -61,7 +61,7 @@ export function nameFromId(id: string): string {
 }
 
 function clipLine(line: string): { text: string; cut: boolean } {
-  return line.length > PREVIEW_COLUMNS ? { text: `${line.slice(0, PREVIEW_COLUMNS - 1)}…`, cut: true } : { text: line, cut: false };
+  return line.length > PREVIEW_COLUMNS ? { text: line.slice(0, PREVIEW_COLUMNS).replace(/[\uD800-\uDBFF]$/, ""), cut: true } : { text: line, cut: false };
 }
 
 /** The first `PREVIEW_LINES` lines of `text`, each clipped; how many lines went unshown, and whether anything was cut. */
@@ -167,7 +167,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     return `Always allow ${who} to click and type on ${site}, on ${where} only.`;
   }
   // A cut text says how much is hidden, so a cut command never reads as whole.
-  const clip = (t: string) => (t.length > 70 ? `${t.slice(0, 70)}… (${t.length - 70} more characters)` : t);
+  const clip = (t: string) => (t.length > 70 ? `${t.slice(0, 70)} (${t.length - 70} more characters)` : t);
   const what = rule.kind === "command" ? `this exact command (${clip(rule.target.replace(/\s+/g, " "))}), in any folder`
     : rule.kind === "file" ? `edits to ${shortenPath(underHome(rule.target, home))}`
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
@@ -261,7 +261,7 @@ export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<
     const written = typeof raw === "string" && raw !== "" ? raw : undefined;
     const askedAs = written !== undefined ? underHome(written, home) : undefined;
     const differs = askedAs !== undefined && askedAs !== underHome(resolved[0]!, home);
-    return { target, ...(resolved.length > 1 ? { count: resolved.length } : {}), ...(differs ? { asked: askedAs!.length > 80 ? `${askedAs!.slice(0, 79)}…` : askedAs! } : {}) };
+    return { target, ...(resolved.length > 1 ? { count: resolved.length } : {}), ...(differs ? { asked: askedAs!.length > 80 ? askedAs!.slice(0, 80).replace(/[\uD800-\uDBFF]$/, "") : askedAs! } : {}) };
   };
 
   // A Browser acting card ("Browser: click and type on <site>"): one sentence, and the act in words on a line of its own

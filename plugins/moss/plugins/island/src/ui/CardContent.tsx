@@ -115,7 +115,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
             </span>
           ) : null}
           <Glyph name={kindGlyph(card.kind)} />
-          <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : titled ? sourceLabel(card) : <kit.Field name="source" lines={1} />}</span>
+          <span className="clv-card-header-line" dir={!tool && titled ? "auto" : undefined}>{tool ? <kit.Field name="title" lines={1} /> : titled ? sourceLabel(card) : <kit.Field name="source" lines={1} />}</span>
           {card.computer ? <span className="clv-card-header-trailing">{card.computer}</span> : null}
         </div>
         {tool ? (
@@ -205,12 +205,12 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
           </span>
         ) : null}
         <Glyph name="question" />
-        <span className="clv-card-header-line">{questionHeader(card)}</span>
+        <span className="clv-card-header-line" dir="auto" title={questionHeader(card)}>{questionHeader(card)}</span>
         {position ? <span className="clv-card-header-trailing">{position}</span> : null}
       </div>
       {question ? (
         <>
-          <div className="clv-question-text">{question.question}</div>
+          <div className="clv-question-text" dir="auto" title={question.question}>{question.question}</div>
           <div className="clv-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={question.header ?? question.question}>
             {question.options.map((option, i) => {
               const chosen = draft.selections[index]?.includes(i) ?? false;
@@ -224,7 +224,7 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
                   data-hover={hoverOption === i || undefined}
                   onClick={() => onChoose?.(index, i)}
                 >
-                  <span className="clv-option-label">{option.label}</span>
+                  <span className="clv-option-label" dir="auto" title={option.label}>{option.label}</span>
                   {question.multiSelect ? <span className="clv-option-box">{chosen ? <Glyph name="check" size={9} /> : null}</span> : null}
                 </button>
               );
@@ -243,7 +243,7 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
             />
           </div>
           <div className="clv-card-actions">
-            <span className="clv-card-status" role={error ? "alert" : undefined}>
+            <span className="clv-card-status" dir="auto" role={error ? "alert" : undefined}>
               {error ?? ""}
             </span>
             {index > 0 ? <CircleButton role="refuse" glyph="chevronLeft" label={t("moss.island.previous")} onClick={onBack} /> : null}

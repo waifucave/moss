@@ -155,7 +155,7 @@ function CardFrame({ card, presentation = "compact", draft = emptyDraft(), waiti
 }
 
 /** A pinned turn, its height from its reply. */
-function PreviewFrame({ index, visibleHeight = 900 }: { index: number; visibleHeight?: number }): ReactElement {
+function PreviewFrame({ index, visibleHeight = 900, prompt }: { index: number; visibleHeight?: number; prompt?: string }): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
   const [reply, setReply] = useState(20);
   useLayoutEffect(() => {
@@ -163,7 +163,7 @@ function PreviewFrame({ index, visibleHeight = 900 }: { index: number; visibleHe
     const h = el ? Math.ceil(el.scrollHeight) : 0;
     if (h > 0 && h !== reply) setReply(h);
   });
-  const preview = turnPreview(EXCHANGES, index)!;
+  const preview = turnPreview(prompt ? [{ prompt, reply: "The notes are ready." }] : EXCHANGES, index)!;
   const target = mainSize("expanded", 0, previewHeight(reply, 20, previewCeiling(visibleHeight)), visibleHeight);
   return (
     <div className="clp-stack">
@@ -292,6 +292,7 @@ export const PILL_STORIES: Story[] = [
   { id: "pill/card-question", title: "Card: a question, an option under the pointer (choosing never sends)", width: W, height: 360, render: () => <Desk width={W} height={360}><CardFrame card={QUESTION} draft={{ visible: 0, selections: { 0: [1] }, others: {} }} hoverOption={0} hoverAccept /></Desk> },
   { id: "pill/card-questions", title: "Card: the first of two questions, multiple choice", width: W, height: 360, render: () => <Desk width={W} height={360}><CardFrame card={QUESTIONS} presentation="expanded" draft={{ visible: 0, selections: { 0: [0, 1] }, others: {} }} waiting={2} /></Desk> },
   { id: "pill/card-question-error", title: "Card: an answer that didn't go through", width: W, height: 360, render: () => <Desk width={W} height={360}><CardFrame card={QUESTION} draft={{ visible: 0, selections: {}, others: { 0: "The release branch, but rebase first" } }} error={t("moss.pill.notSent")} /></Desk> },
+  { id: "pill/fade-prompt", title: "A long prompt in a narrow preview", width: W, height: 180, render: () => <Desk width={W} height={180}><PreviewFrame index={0} prompt={"هل يمكنك مراجعة جميع الملاحظات قبل أن ننشر النسخة الجديدة؟ ".repeat(3)} /></Desk> },
   { id: "pill/preview", title: "A pinned turn: its prompt, its whole reply in plain words, where it sits", width: W, height: 280, render: () => <Desk width={W} height={280}><PreviewFrame index={1} /></Desk> },
   { id: "pill/preview-update", title: "A pinned turn the user did not start", width: W, height: 150, render: () => <Desk width={W} height={150}><PreviewFrame index={2} /></Desk> },
   {

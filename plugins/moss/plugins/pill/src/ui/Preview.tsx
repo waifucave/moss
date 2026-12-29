@@ -15,7 +15,7 @@ export function Preview({ preview, onLeave }: PreviewProps): ReactElement {
   return (
     <div className="clp-preview" role="article" aria-label={t("moss.pill.turn", { position: preview.position })} onClick={onLeave} title={t("moss.pill.leavePreview")}>
       <div className="clp-preview-head">
-        <span className="clp-preview-prompt">{preview.prompt}</span>
+        <span className="clp-preview-prompt" dir="auto" title={preview.fullPrompt ?? preview.prompt} data-cut={preview.fullPrompt ? true : undefined}>{preview.prompt}</span>
         <span className="clp-preview-position">{preview.position}</span>
       </div>
       <div className="clp-preview-reply">{preview.reply}</div>

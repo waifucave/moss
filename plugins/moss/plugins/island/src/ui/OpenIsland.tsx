@@ -155,7 +155,7 @@ export function OpenHeader({ title, count, tabs, onSelectTab, height, housingWid
   return (
     <div className="clv-open-header" style={{ height }} onClick={onBand}>
       <div className="clv-open-header-side">
-        <span className="clv-open-title">{title}</span>
+        <span className="clv-open-title" dir="auto" title={title}>{title}</span>
         {count !== undefined && count > 0 ? <span className="clv-count-badge">{count}</span> : null}
       </div>
       {housingWidth ? <div style={{ width: housingWidth, flex: "none" }} /> : null}

@@ -341,7 +341,9 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   font-size: var(--moss-font-size-large, 15px);
   font-weight: 500;
   line-height: 20px;
@@ -406,7 +408,7 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .clp-card-trailing {
@@ -739,7 +741,9 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   font-size: var(--moss-font-size-label, 13px);
   font-weight: 500;
 }
@@ -857,3 +861,23 @@
 .clp-more:hover {
   color: var(--moss-pill-text, #FFFFFF);
 }
+
+/* Only a plain label. A sealed field draws its own words. */
+.clp-card-source[dir] {
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+:is(.clp-preview-prompt, .clp-card-source, .clp-child-title):dir(rtl) { --cl-fade-to: to left; }
+
+/* A scroll timeline is inactive for text that fits. Only the letters fade. */
+@keyframes cl-fade-end {
+  from, to { mask-image: linear-gradient(var(--cl-fade-to, to right), black calc(100% - min(50%, 24px)), transparent); }
+}
+
+@keyframes cl-fade-below {
+  from, to { mask-image: linear-gradient(to bottom, black calc(100% - 1lh), transparent); }
+}
+
+.clp-preview-prompt[data-cut] { animation-timeline: auto; }
