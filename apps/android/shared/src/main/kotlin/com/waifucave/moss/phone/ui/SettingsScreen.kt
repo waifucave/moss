@@ -554,7 +554,7 @@ fun SettingsScreen(
     helpEntry?.let { entry ->
         AlertDialog(
             onDismissRequest = { helpEntry = null },
-            title = { Text(phoneText(entry.title)) },
+            title = { Text(phoneText(entry.tabName())) },
             text = { Text(phoneText(entry.help ?: "")) },
             confirmButton = {
                 TextButton(onClick = { helpEntry = null }) { Text("OK", color = c.text) }
