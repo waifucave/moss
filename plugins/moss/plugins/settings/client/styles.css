@@ -865,6 +865,11 @@
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
 .cl-settings__card-body { display: flex; flex-direction: column; gap: var(--moss-space-m) }
 .cl-settings__card-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: flex-end }
+/* A plugin's card has a Review, which opens the whole card: a quiet word at the card's foot, across from the answers (the kit draws it after the card's own parts). */
+.cl-settings__cards [data-moss-card] { display: grid; max-width: 100% }
+.cl-settings__cards [data-moss-card] > * { grid-area: 1 / 1 }
+.cl-settings__cards .moss-card-review { align-self: end; justify-self: start; margin: 0 0 19px 16px; padding: 0; border: 0; background: none; color: var(--moss-color-text-secondary); font: inherit; font-size: var(--moss-font-size-label, 13px); line-height: 20px; cursor: pointer }
+.cl-settings__cards .moss-card-review:hover { color: var(--moss-color-text) }
 
 .cl-settings.cl-settings__join {
   width: min(100%, 480px);

@@ -1475,27 +1475,34 @@ export async function run(ctx: Ctx): Promise<void> {
     mkdirSync(join(folder, "host"), { recursive: true });
     writeFileSync(join(folder, "moss.json"), `${J({ manifest: 1, id: "word-count", name: "Word count", description: "Counts the words in the files of a session's folder.", version: "1.0.0", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun", start: "each" } }, null, 2)}\n`);
     writeFileSync(join(folder, "host", "index.ts"), "export async function start(): Promise<void> {}\nexport async function stop(): Promise<void> {}\n");
-    // It is the person's own (they added it, in a terminal say): asked over Settings while that is open, in the window with its row behind the bell once
-    // it is closed, and never on the island.
-    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
-    await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
-    const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
-    const card = await cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
-    await until("the plugin's card over Settings", 30_000, () => docWith(cdp, ".cl-settings__cards"));
+    // It is the person's own (they added it, in a terminal say): in the window with its row behind the bell, and never on the island.
+    const add = async (): Promise<CardRow> => {
+      const installed = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+      return await cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
+    };
+    const card = await add();
     await sleep(2_500);
-    await shoot(cdp, "05", "own-card-settings", undefined, ...LOOK);
-    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
-    await sleep(3_500);
     const frames = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
     say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
     await shoot(cdp, "05", "plugin-ok-card");
     await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
+    await press(cdp, "the bell", ".moss-notices__pill", undefined, 10_000).then(async () => { await sleep(1_000); await shoot(cdp, "05", "own-card-bell", undefined, ...LOOK); await escape(cdp); }, (e: unknown) => say(`05: the bell: ${why(e)}`));
     if (FRONT !== undefined) writeFileSync(FRONT, "back");
     await sleep(4_000);
     if (await islandHolds(card.id)) throw new Error("a plugin the person added is on the island");
     if (FRONT !== undefined) writeFileSync(FRONT, "front");
     await sleep(1_000);
-    await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+    await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
+    // Added while Settings is open: asked over it.
+    await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
+    await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
+    const over = await add();
+    await until("the plugin's card over Settings", 30_000, () => docWith(cdp, ".cl-settings__cards"));
+    await sleep(2_500);
+    await shoot(cdp, "05", "own-card-settings", undefined, ...LOOK);
+    await answerCard(rpc, cdp, over).catch((e: unknown) => say(`05: the card over Settings was not answered: ${why(e)}`));
+    await sleep(1_500);
+    await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
 
   // Last: it leaves seven tabs in that session's panel.
