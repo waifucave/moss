@@ -40,6 +40,7 @@ import { usePixelRatio, wholePixels } from "./whole-pixels";
 export { kitText };
 export { copyText, notCopied } from "./copy";
 export { noticeText } from "./notice-words";
+export { editorLanguage, EditorLanguageNote } from "./editor-language";
 export { turnFailureText } from "./turn-failure";
 export { errorWords, saidBy, saidWords } from "./said-words";
 export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";

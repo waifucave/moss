@@ -1,4 +1,4 @@
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Creative plugin's components: the four panels (Vector, PDF, Design, Photo), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -8,7 +8,6 @@ import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
-import { EditorLanguageNote } from "../../../vendor/craft/language";
 import { CreativeToolbar, LibraryToolbar } from "./toolbar";
 import { KeptOffer } from "../../office/client/kept-offer";
 import { inWords } from "../../office/client/said";

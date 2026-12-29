@@ -1,4 +1,4 @@
-import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // The Mochi Maker panel: the editor in a frame of its own, on the person's files (`MossDesktop`), and the answers to the
 // host half's tool requests for this panel's session. `MochiPanel` fills the `panel` spot keyed `mochi-maker`, in coding
 // sessions (`when.session`).
@@ -15,7 +15,6 @@ import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
 import { runPanelTool, type MochiLike } from "./run-tool";
 import { editorLook, mountControls, panelHost } from "./controls";
-import { EditorLanguageNote } from "../../../vendor/craft/language";
 
 export interface MochiPanelProps { session?: string }
 

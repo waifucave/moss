@@ -1,4 +1,4 @@
-import { kitText } from "@waifucave/moss-plugin-sdk/ui";
+import { editorLanguage, kitText } from "@waifucave/moss-plugin-sdk/ui";
 // The editor in this frame's document: FilmCraft in its page host mode (`data-host="page"` on its canvas: `filmcraft:ready`,
 // `:failed`, `:dirty` and `:save` are heard on the canvas; `window.filmcraft` is its API and exists BEFORE the app runs, so only the
 // ready event says it is running). The glue's `start(canvasId)` is called after its `init`. A module starts once per document, so
@@ -14,7 +14,6 @@ import { PointerNudge } from "../../../vendor/craft/nudge";
 import { baseName, type MediaApp } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
-import { editorLanguage } from "../../../vendor/craft/language";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 export type OpenResult = { opened: true; missingMedia: number } | { opened: false; reason: string; unsaved?: true; restarting?: true };
