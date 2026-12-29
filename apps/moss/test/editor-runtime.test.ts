@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import type { DaemonClient } from "../src/main/client";
 
+// Bun shares the first mock's export names across the whole test process.
 mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { Editors } = await import("../src/main/editors");
 

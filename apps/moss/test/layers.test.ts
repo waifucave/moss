@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// Bun shares the first mock's export names across the whole test process.
 mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { BAR_PROBE_TOLERANCE, CONVERSATION_FLOOR_PX, SCENES, meanOf } = await import("../src/main/test-runs");
 

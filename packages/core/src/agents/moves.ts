@@ -30,6 +30,7 @@
 // its agent's memory are there, so nothing is copied but what MOSS keeps beside it, and its agent hears nothing. Only at rest,
 // the latest used first, one after another, never while the person or an agent uses the link; an archived one when it is opened; and
 // what the person sends in that moment waits for it (`settled`).
+import { missing, type TellsMissing } from "../sessions/missing";
 import { chatWordsAlone } from "./chat";
 import { basename, relative, sep } from "node:path";
 import { wordsOf } from "./beside";
@@ -83,7 +84,7 @@ export interface MovesHost {
 }
 
 export interface MovesOptions {
-  host: MovesHost;
+  host: MovesHost & TellsMissing;
   ask<T>(computer: string, call: AgentPlaceCall, params: Record<string, unknown>): Promise<T>;
   /** The agent's own session, and whether this agent can be moved. `folders`: those the person added to it, which stay. */
   agent(id: string): { agentSession?: string; movable: boolean; name: string; /** Another program's agent, by its id: it keeps the conversation itself. */ saved?: string; commands?: boolean; /** Held to some tools (held-tools.ts): it stays where it is. */ held?: true; folders?: readonly string[] } | undefined;
@@ -373,7 +374,7 @@ export class SessionMoves {
 
   start(id: string, to: string, ask: boolean): void {
     const v = this.o.host.get(id);
-    if (v === undefined) throw new ContractError("not_found", "That session isn't here.");
+    if (v === undefined) throw missing(this.o.host, id, "That session isn't here.");
     // A chat's agent isn't asked: its folder goes whole.
     // (Nor a project's: each of their answers would be a turn, and a report to its main agent.)
     if (v.chat !== undefined || v.project !== undefined) ask = false;

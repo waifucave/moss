@@ -55,7 +55,7 @@ export interface RegistryRuleOptions {
   tryServices?: boolean;
   /** What a plugin brings, for the Plugins page's small labels (the plugin SDK's `contributionLabels`, over the plugin's
    *  manifest and its children's). Absent: the records carry none (a test's rules). */
-  labels?: (manifests: readonly (Manifest | undefined)[]) => string[];
+  labels?: (manifests: readonly (Manifest | undefined)[], declarations: ReadonlyMap<string, PointDecl>) => string[];
 }
 
 /** Why a plugin is off on this computer by its `platforms` (its own, else its top plugin's), or undefined when it runs
@@ -248,12 +248,18 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
 
   const points: RegisteredPoint[] = [];
   const firstDeclarer = new Map<string, string>();
+  // The catalog controls the shape of well-known points. Their owner's
+  // presentation words are independent of that shape.
+  const labelPoints = new Map<string, PointDecl>();
   for (const d of declarations(all.filter((c) => c.state === "active"))) {
     // A well-known name is recorded with the catalog's declaration, whatever the declarer wrote (review S2).
     const decl = opts.catalog(d.name) ?? d.decl;
     const spot = decl.props !== undefined;
     const prior = firstDeclarer.get(d.name);
-    if (prior === undefined) firstDeclarer.set(d.name, d.pluginId);
+    if (prior === undefined) {
+      firstDeclarer.set(d.name, d.pluginId);
+      labelPoints.set(d.name, d.decl);
+    }
     points.push({
       name: d.name, shape: decl.shape, declaredBy: { pluginId: d.pluginId, ref: d.ref }, spot,
       // A point other than a UI spot has one active declarer; a second one waits until the user picks (§5.4).
@@ -269,6 +275,17 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
     entries.set(c.point, list);
   }
 
+  // Keep labels on switched-off parts too. An active declaration always
+  // wins, and an unapproved or invalid tree cannot label another plugin.
+  for (const id of ids) {
+    const held = plugins.get(id)!;
+    if (!held.approved || held.invalid || held.refused) continue;
+    const remember = (declares?: Record<string, PointDecl>) => {
+      for (const [name, decl] of Object.entries(declares ?? {})) if (!labelPoints.has(name)) labelPoints.set(name, decl);
+    };
+    remember(held.manifest.host?.declares);
+    for (const part of held.manifest.contributes?.ui ?? []) remember(part.declares);
+  }
   const records = new Map<string, PluginRecord>();
   for (const id of ids) {
     const held = plugins.get(id)!;
@@ -309,7 +326,7 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
       adult: top.manifest.adult === true,
       children: ids.filter((c) => parentOf(c) === id),
       // What it brings, for the Plugins page's small labels: a top plugin's include its children's.
-      labels: (opts.labels ?? (() => []))([held.invalid === undefined ? held.manifest : undefined, ...ids.filter((c) => parentOf(c) === id).map((c) => (plugins.get(c)?.invalid === undefined ? plugins.get(c)?.manifest : undefined))]),
+      labels: (opts.labels ?? (() => []))([held.invalid === undefined ? held.manifest : undefined, ...ids.filter((c) => parentOf(c) === id).map((c) => (plugins.get(c)?.invalid === undefined ? plugins.get(c)?.manifest : undefined))], labelPoints),
       dev: held.dev ?? false,
       ...(parts === undefined ? {} : { parts }),
       folder: held.folder ?? `/plugins/${id.replace("/", "/plugins/")}`,

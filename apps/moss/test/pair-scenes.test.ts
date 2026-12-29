@@ -1,6 +1,7 @@
 // The pairing scenes (scripts/render.ts with MOSS_RENDER_SCENES=pair-): a world of their own, left out of a run with no prefix.
 import { describe, expect, mock, test } from "bun:test";
 
+// Bun shares the first mock's export names across the whole test process.
 mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { scenesFor, sceneFile } = await import("../src/main/test-runs");
 
