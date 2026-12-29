@@ -25,6 +25,7 @@ import { PeerOwner } from "./peer-owner";
 import { guardPage, isSessionReady, prepareTabSession, resetViewportSession, watchRequests } from "./session";
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
+import type { Scaled } from "./view-scale";
 import { Viewport, type ViewportAssets } from "./viewport";
 import { electronInputs, takesTab } from "./tab-input";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
@@ -38,7 +39,7 @@ export type { ViewportAssets } from "./viewport";
 export type { StreamPageAssets, StreamStats } from "./stream";
 
 /** Where a browser view's frame is: its window, and the frame's rectangle in the window's content. */
-export interface ViewTarget {
+export interface ViewTarget extends Scaled {
   window: BaseWindow;
   bounds: Rectangle;
 }
@@ -484,7 +485,9 @@ export class BrowserHost {
       copy: () => c.copy(), cut: () => c.cut(), paste: () => c.paste(), selectAll: () => c.selectAll(),
       back: () => c.navigationHistory.goBack(), forward: () => c.navigationHistory.goForward(), reload: () => c.reload(),
     };
-    const at = { window: target.window, x: target.bounds.x + params.x, y: target.bounds.y + params.y };
+    // A real view's page has points for its pixels; a drawn one's are as large as its window's text size makes them.
+    const by = tab instanceof OffscreenTab ? target.scale ?? 1 : 1;
+    const at = { window: target.window, x: Math.round(target.bounds.x + params.x * by), y: Math.round(target.bounds.y + params.y * by) };
     if (this.opts.contextMenu !== undefined) {
       this.opts.contextMenu(tab.toView(), params, actions, at);
       return;

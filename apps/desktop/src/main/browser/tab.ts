@@ -13,6 +13,7 @@ import { FrameStore } from "./frames";
 import { guardPage, hardenSession } from "./session";
 import { PRESENTING_RESETS } from "./presenting";
 import { firstIcon, siteIconData } from "./site-icon";
+import type { Scaled } from "./view-scale";
 
 /** Frame rates (S7 §7.1): a bot's tab draws at 10 fps while nobody watches, at 60 while the person does. */
 export const BOT_FPS = 10;
@@ -457,14 +458,16 @@ export class HostTab extends BrowserTab {
     return tab;
   }
 
-  setPlace(place: TabPlace, viewport: Viewport, target?: { window: BaseWindow; bounds: Rectangle }): void {
+  setPlace(place: TabPlace, viewport: Viewport, target?: { window: BaseWindow; bounds: Rectangle } & Scaled): void {
     this.place = place;
     this.viewport = { ...viewport };
     const next = place === "shown" && target !== undefined ? target.window : this.host;
     this.parent = next;
     this.standIn(next);
+    // (The panel's pixels are the window's points only at the text size Default.)
+    const scale = target?.scale ?? 1;
     this.webView.setBounds(place === "shown" && target !== undefined
-      ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: viewport.width, height: viewport.height }
+      ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: Math.round(viewport.width * scale), height: Math.round(viewport.height * scale) }
       : { x: 0, y: 0, width: viewport.width, height: viewport.height });
     this.leftPresentingView();
     this.changed();

@@ -4843,10 +4843,10 @@ const compositorMs = args.smoke && !app.isPackaged && Number(process.env.MOSS_SM
 /** Where each native view goes (ruling R8: the place the person used last), as the MOSS Browser's `setView`. */
 const views = new ViewFrames((name, target) => {
   // lane HS: with no browser here (the host runs the pages), the panel shows the host's tab (browser/remote-view.ts).
-  if (program === "code") remoteViews().setTarget(name, target === undefined ? undefined : { windowId: target.windowId, bounds: target.bounds });
+  if (program === "code") remoteViews().setTarget(name, target === undefined ? undefined : { windowId: target.windowId, bounds: target.bounds, scale: textFactorOf(target.windowId) });
   if (browser === undefined) return;
   const win = target === undefined ? null : BrowserWindow.fromId(target.windowId);
-  browser.setView(name, win === null || win.isDestroyed() ? undefined : { window: win, bounds: target!.bounds });
+  browser.setView(name, win === null || win.isDestroyed() ? undefined : { window: win, bounds: target!.bounds, scale: textFactorOf(win.id) });
 });
 
 /** The session each window shows, as its shell said (the notifications' "in front" check). */
