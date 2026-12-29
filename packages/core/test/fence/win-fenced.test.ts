@@ -8,7 +8,7 @@ import { dirname, join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import { windowsDriveHint } from "../../src/fence/win-network-drive";
 import { MossFence } from "../../src/fence/fence";
-import { agentShellTools, answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
+import { reserveWindowsBackground, agentShellTools, answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
 import {
   existingDenies, existingDeniesOf, WRITE_WALK_SKIPS, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
   type WinFencedDeps,
@@ -1152,13 +1152,13 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     return { runs, release, spawner };
   };
   const make = (spawner: FencedSpawner, session: string, wakes: unknown[], allowWrite?: (moss: string, cwd: string) => string[],
-    more: { bot?: string; sessionKind?: string; level?: () => Level | undefined; sandboxReady?: () => Promise<void> } = {}) => {
+    more: { open?: boolean; bot?: string; sessionKind?: string; level?: () => Level | undefined; sandboxReady?: () => Promise<void> } = {}) => {
     const cwd = mkdtempSync(join(tmpdir(), "ws7-bg-"));
     const moss = mkdtempSync(join(tmpdir(), "ws7-moss-"));
     const caller = { kind: "session", sessionId: session, sessionKind: more.sessionKind ?? "bot", bot: more.bot ?? "luna" } as Extract<Caller, { kind: "session" }>;
     const t = Object.fromEntries(windowsShellTools({
       spawner, caller, kind: "bot", cwd: () => cwd, userHome: "C:\\h", temp: "C:\\t", mossHome: moss,
-      sandbox: () => (allowWrite === undefined ? {} : { filesystem: { allowWrite: allowWrite(moss, cwd) } }),
+      open: more.open ?? false, sandbox: () => more.open ? { enabled: false } : (allowWrite === undefined ? {} : { filesystem: { allowWrite: allowWrite(moss, cwd) } }),
       wake: async (w) => { wakes.push(w); },
       ...(more.level === undefined ? {} : { level: more.level }),
       ...(more.sandboxReady === undefined ? {} : { sandboxReady: more.sandboxReady }),
@@ -1332,6 +1332,33 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(all.find((r) => r.isError)!.text).toContain("running on this environment already");
     expect(s.runs).toHaveLength(2);
     for (const session of ["bg-g1", "bg-g2", "bg-g3"]) for (const id of windowsBackgroundOf(session)) await stopWindowsBackground(session, id);
+  });
+  test("a card counts against the same two accounts only when it runs in the sandbox", async () => {
+    const s = slow();
+    const held = reserveWindowsBackground("card", false);
+    if (typeof held !== "function") throw new Error("expected a reservation");
+    try {
+      const t = make(s.spawner, "direct", []).t;
+      const input = { command: "watch", run_in_background: true };
+      expect((await t.Bash!.run(input)).isError).toBe(false);
+      expect(reserveWindowsBackground("card", true)).toBeUndefined();
+      expect(reserveWindowsBackground("card", false)).toContain("sandbox");
+      expect((await t.Bash!.run(input)).isError).toBe(true);
+    } finally { held(); await endWindowsBackgroundOf("direct", "finished"); }
+  });
+  test("open jobs stay stoppable and leave both sandbox accounts for sandboxed jobs", async () => {
+    const s = slow();
+    const session = "bg-open";
+    const open = make(s.spawner, session, [], undefined, { open: true }).t;
+    const fenced = make(s.spawner, session, []).t;
+    const input = { command: "watch", run_in_background: true };
+    try {
+      const results = await Promise.all([open.Bash!, open.PowerShell!, open.Bash!, fenced.Bash!, fenced.PowerShell!, fenced.Bash!, open.PowerShell!].map(tool => tool.run(input)));
+      expect(results.map(r => r.isError)).toEqual([false, false, false, false, false, true, false]);
+      expect(results[5]!.text).toContain("sandbox");
+      expect(windowsBackgroundOf(session)).toHaveLength(6);
+      expect(open.PowerShell!.description).not.toContain("At most 2 at once");
+    } finally { await endWindowsBackgroundOf(session, "finished"); }
   });
   test("the whole engine runs at most two (the pool's four accounts less two kept for ordinary commands), across sessions", async () => {
     expect(WIN_SHELL_BACKGROUND_ENGINE).toBe(2);

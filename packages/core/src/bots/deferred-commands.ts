@@ -224,9 +224,8 @@ export interface ApprovedRuns {
   /** The bots' gate: a command waits while the bots are paused, and doesn't start (or is stopped) where this computer no
    *  longer runs the bots' conversations. Without it, neither holds. */
   gate?: { readonly paused: boolean; readonly main: { runsHere(): boolean }; mayAct(view: { kind: "bot" }): boolean; watch(fn: () => void): () => void };
-  /** The count caps of a bot's background commands (Windows: each holds one of the sandbox's accounts): why this one
-   *  can't start now, given how many of this module's runs go on in the session and in all. Undefined: it may. */
-  cap?: (sessionId: string, mine: { session: number; all: number }) => string | undefined;
+  /** A sandbox account, when needed. A refusal, a release, or no account. */
+  reserve?: (job: { sessionId: string; bot: string | undefined }) => string | (() => void) | undefined;
   /** Limit for a command originally requested in the foreground. */
   limitMs: number;
   /** The conversation's task report: a run counts as a background task while it lasts. */
@@ -541,8 +540,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     if (level === "read-only") return "this environment's level is read-only now";
     if (a.level !== undefined && LEVELS.indexOf(level) < LEVELS.indexOf(a.level)) return `this environment's level was lowered since it was asked (from ${a.level} to ${level})`;
     if (!existsSync(a.cwd) || realOrSelf(a.cwd) !== a.cwd) return `its working folder (${a.cwd}) is gone`;
-    const mine = { session: [...running.values()].filter((r) => r.sessionId === sessionId).length, all: running.size };
-    return runs.cap?.(sessionId, mine);
+    return undefined;
   };
 
   /** The person allowed an ordinary command, just now (or the bots resumed after such a yes in this run): it starts once, or
@@ -567,12 +565,15 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     if (typeof input?.command !== "string") return notRun(sessionId, a, "the recorded command couldn't be read");
     const timeoutMs = input.run_in_background === true ? backgroundTimeoutMs(input.timeout) : runs.limitMs;
     const taskId = a.taskId ?? newTaskId();
+    const release = runs.reserve?.({ sessionId, bot: a.request.bot });
+    if (typeof release === "string") return notRun(sessionId, a, release);
     const command = input.command;
     const at = o.clock.now();
     // Recorded before the spawn: whatever happens next, it is never started again.
     try {
       o.host.recordCore(sessionId, { type: STARTED_EVENT, callId, taskId, tool: a.tool, command: firstLine(command), at });
     } catch (err) {
+      release?.();
       notRun(sessionId, a, `its start could not be recorded (${err instanceof Error ? err.message : String(err)})`);
       return;
     }
@@ -586,6 +587,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     void runs.runner.run({ sessionId, bot: a.request.bot, taskId, callId, tool, command, cwd: a.cwd, timeoutMs, signal: abort.signal })
       .catch((err: unknown): ApprovedRunEnd => ({ kind: "refused", reason: `MOSS's runner failed: ${err instanceof Error ? err.message : String(err)}`, output: "" }))
       .then((end) => {
+        release?.();
         running.delete(taskId);
         try { runs.tasks?.ended(sessionId, taskId); } catch { /* as above */ }
         try { finish(sessionId, a, taskId, at, end, r.why, timeoutMs); } finally { endRun(); }

@@ -302,7 +302,7 @@ import { type BotDriverDeps, botDriverFactory, botFileFence, botSandbox, withBot
 import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
-import { WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION, answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsBackgroundCount, windowsBackgroundOf, windowsShellTools } from "./fence/win-shell-tools";
+import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, reserveWindowsBackground, windowsShellTools } from "./fence/win-shell-tools";
 import { commandsNowEnd, forgetKeptWriteGrants, holdCommandsForSetup, onCommandsWaitingForSetup, onUndeniedCredential, setSharedPersonReads, windowsDeps, windowsSessionEnded } from "./fence/win-fenced";
 import { undeniedCredentialNotice } from "./fence/win-credential-notice";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
@@ -6798,11 +6798,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             mayAct: (view) => side()?.gate.mayAct(view) ?? false,
             watch: (fn) => side()?.gate.watch(fn) ?? (() => {}),
           },
-          // Windows: each run holds one of the sandbox's accounts, so the background commands' caps count it with them.
-          ...(winSpawner === undefined ? {} : { cap: (sessionId: string, mine: { session: number; all: number }) =>
-            mine.all + windowsBackgroundCount() >= WIN_SHELL_BACKGROUND_ENGINE ? `${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this environment already, and no more can start`
-            : mine.session + windowsBackgroundOf(sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION ? `${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of your conversation are running already`
-            : undefined }),
+          ...(winSpawner === undefined ? {} : { reserve: (job: { sessionId: string; bot: string | undefined }) =>
+            reserveWindowsBackground(job.sessionId, openSession(approvedCtxOf(job))) }),
           limitMs: APPROVED_RUN_MAX_MS,
           tasks: { started: (sessionId, id) => daemonParts?.bots?.host.taskStarted(sessionId, id), ended: (sessionId, id) => daemonParts?.bots?.host.taskEnded(sessionId, id) },
         };

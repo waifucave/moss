@@ -16,9 +16,9 @@
 // log the daemon owns (`<MOSS home>/logs/background/<session>/<id>.log`, capped; see `startBackground` for why it is
 // never in the command's own folder), the call answers at once with the task's id and that path, `TaskStop` with the
 // id stops it (`stopWindowsBackground`), and its end comes back to the conversation as a background task's notification
-// (`wake`), saying why it ended. A command outside the sandbox never runs in the background (the approval check refuses
+// (`wake`), saying why it ended. An explicit request to leave the sandbox never runs in the background (the approval check refuses
 // that pair before any card, and so does this tool). The bounds (the WS7 reviewer's items 1 to 3):
-//  - the pool is four accounts shared by every session, and each background command holds one for its life: at most
+//  - the pool is four accounts shared by every session, and each sandboxed background command holds one for its life: at most
 //    `WIN_SHELL_BACKGROUND_ENGINE` run in the whole engine (two accounts always stay for ordinary commands), and at
 //    most `WIN_SHELL_BACKGROUND_PER_SESSION` in one conversation;
 //  - it ends when the fenced set grows past what it was started under (the spawner's rule 8c, `onFenceGrew`, looked at
@@ -60,6 +60,7 @@ export const WIN_SHELL_BACKGROUND_LOG_CAP = 64 * 1024 * 1024;
 /** A running background command (rule B). */
 interface BackgroundTask extends WindowsBackgroundView {
   readonly id: string;
+  readonly sandboxed: boolean;
   readonly log: string;
   readonly abort: AbortController;
   readonly ended: Promise<void>;
@@ -185,9 +186,23 @@ export function endWindowsBackgroundOn(o: {
   return () => { for (const off of offs) off(); };
 }
 
-/** How many background commands run in the whole engine now (each holds one of the sandbox's accounts). */
-export function windowsBackgroundCount(): number {
-  return background.size;
+/** A command started from a card uses the same pool as a direct background command. Count only jobs
+ *  that actually draw a sandbox, even if the session has since changed level. */
+const approvedAccounts = new Set<{ session: string }>();
+function sandboxFull(session: string): string | undefined {
+  const held = [...approvedAccounts, ...[...background.values()].filter(t => t.sandboxed)];
+  if (held.length >= WIN_SHELL_BACKGROUND_ENGINE) return `${WIN_SHELL_BACKGROUND_ENGINE} sandboxed background commands are running on this environment already. Each uses one of the sandbox's ${SANDBOX_POOL_SIZE} accounts, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end.`;
+  if (held.filter(t => t.session === session).length >= WIN_SHELL_BACKGROUND_PER_SESSION) return `${WIN_SHELL_BACKGROUND_PER_SESSION} sandboxed background commands of this conversation are running already. Stop one with TaskStop or wait for one to end.`;
+  return undefined;
+}
+
+export function reserveWindowsBackground(session: string, open: boolean): string | (() => void) | undefined {
+  if (open) return undefined;
+  const why = sandboxFull(session);
+  if (why !== undefined) return why;
+  const job = { session };
+  approvedAccounts.add(job);
+  return () => { approvedAccounts.delete(job); };
 }
 
 /** The ids of a session's running background commands. */
@@ -320,11 +335,9 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const base = blocking("bot sandbox: drawn for a Windows command", () => o.sandbox());
       // No sandbox at the session's level now (`open-level.ts`): every command runs as the person, in the background too.
       const open = isOpenSandbox(base);
-      if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
-        return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this environment already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
-      }
-      if (inBackground && windowsBackgroundOf(o.caller.sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION) {
-        return { text: `${name}: ${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of this conversation are running already; stop one (TaskStop) or wait for one to end`, isError: true };
+      if (inBackground && !open) {
+        const why = sandboxFull(o.caller.sessionId);
+        if (why !== undefined) return { text: `${name}: ${why}`, isError: true };
       }
       // Rule E: only a bot's own conversation's command leaves the sandbox, and only past its card (the driver's
       // PreToolUse hook sends it there); anywhere else the flag is refused, whatever it says.
@@ -396,7 +409,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     let settle!: () => void;
     const ended = new Promise<void>((res) => { settle = res; });
     const task: BackgroundTask = {
-      id, session: o.caller.sessionId, bot: o.caller.bot, kind: o.caller.sessionKind, log, abort, ended,
+      id, sandboxed: !isOpenSandbox(sandbox), session: o.caller.sessionId, bot: o.caller.bot, kind: o.caller.sessionKind, log, abort, ended,
       levelAtStart: o.level?.(), levelNow: () => o.level?.(),
     };
     background.set(id, task);
@@ -452,7 +465,7 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
     `- \`timeout\`: milliseconds. Foreground defaults to ${WIN_SHELL_DEFAULT_TIMEOUT_MS}, at most ${WIN_SHELL_MAX_TIMEOUT_MS}. Background has no limit unless set, at most ${BACKGROUND_MAX_MS}.`,
     o.wake === undefined
       ? "- `run_in_background`: not available in this session; every command runs in the foreground."
-      : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it. At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the environment is busy.`,
+      : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it.${o.open === true ? "" : ` At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the environment is busy.`}`,
     o.open === true
       ? "- `dangerouslyDisableSandbox`: leave it out: there is no sandbox at this session's level."
       : o.kind === "bot"
