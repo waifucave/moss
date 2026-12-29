@@ -292,7 +292,7 @@ fun SettingsScreen(
                 }
                 model.hostError?.let { err ->
                     FadingText(
-                        err,
+                        phoneText(err),
                         MossType.footnote,
                         c.secondary,
                         maxLines = 2,
@@ -498,7 +498,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     val removedID = model.computer?.id
                     scope.launch {
-                        model.unpair()
+                        if (!model.unpair()) return@launch
                         val next = model.computer
                         if (next != null) {
                             onHostChanged?.invoke(next, removedID)

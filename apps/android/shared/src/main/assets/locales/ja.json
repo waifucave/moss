@@ -537,6 +537,7 @@
   "Couldn't send the task to the new session": "新しいセッションにタスクを送信できませんでした",
   "Couldn't start a session": "セッションを開始できませんでした",
   "Couldn't switch environment.": "環境を切り替えられませんでした。",
+  "Couldn't remove this environment. Try again.": "この環境を削除できませんでした。もう一度お試しください。",
   "Couldn’t answer. Try again.": "回答できませんでした。もう一度お試しください。",
   "Couldn’t archive this session": "このセッションをアーカイブできませんでした",
   "Couldn’t change mode.": "モードを変更できませんでした。",

@@ -686,7 +686,9 @@ class SettingsModel(
         confirmingRemoveHost = null
         hostError = null
         val wasActive = target.isActive
-        val next = client.removeHost(target.id)
+        val next = try { client.removeHost(target.id) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { hostError = REMOVE_FAILED; return null }
         if (wasActive) resetHostSettings()
         load()
         return HostRemovalResult(target.id, next, wasActive)
@@ -946,16 +948,22 @@ class SettingsModel(
         if (up && me != null) host.leave(me) else confirmingUnpair = true
     }
 
-    /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. */
-    suspend fun unpair() {
-        client.unpair()
+    /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. `false`: the phone
+     *  couldn't, which [hostError] says, and nothing of that environment is to be cleared away. */
+    suspend fun unpair(): Boolean {
+        hostError = null
+        try { client.unpair() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { hostError = REMOVE_FAILED; confirmingUnpair = false; return false }
         resetHostSettings()
         load()
         confirmingUnpair = false
+        return true
     }
 
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
+        private const val REMOVE_FAILED = "Couldn't remove this environment. Try again."
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
         private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "telemetry", "levels")
 
