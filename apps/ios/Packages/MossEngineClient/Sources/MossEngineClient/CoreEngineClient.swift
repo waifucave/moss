@@ -108,6 +108,9 @@ public actor CoreEngineClient: EngineClient {
     private var up = false
     private var lastUp: Int64?
     private var pairings: [String: PendingPairing] = [:]
+    /// The pairings whose environment is being asked, and those of them the person stopped.
+    private var asking: [String: PendingPairing] = [:]
+    private var stopped: Set<String> = []
     /// Sessions followed live (`session.attach`) and the last event seen in each, re-attached after a reconnect.
     private var attached: [String: UInt64] = [:]
     private var attachOrder: [String] = []
@@ -1256,8 +1259,13 @@ public actor CoreEngineClient: EngineClient {
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
         guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { throw PairingError.expired }
         let c: LinkComputer
+        asking[proposal.pairingId] = pending
+        defer { asking[proposal.pairingId] = nil; stopped.remove(proposal.pairingId) }
         do {
             c = try await pending.link.confirm()
+        } catch where stopped.contains(proposal.pairingId) {
+            await cleanUp(pending)
+            throw PairingError.computerDeclined
         } catch let e as LinkError {
             await drop(pending)
             switch e {
@@ -1307,8 +1315,18 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func cancelPairing(_ proposal: PairingProposal) async {
-        guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { return }
+        guard let pending = pairings.removeValue(forKey: proposal.pairingId) else {
+            // Its environment is being asked: it is told, and `confirmPairing` ends (paired, when the yes there came first).
+            guard let pending = asking[proposal.pairingId] else { return }
+            stopped.insert(proposal.pairingId)
+            return await pending.link.reject()
+        }
         await pending.link.reject()
+        await cleanUp(pending)
+    }
+
+    /// The person stopped it: nothing of it stays.
+    private func cleanUp(_ pending: PendingPairing) async {
         if pending.kept { return await drop(pending) }
         await pending.core.shutdown()
         if !pending.prefix.isEmpty {

@@ -622,7 +622,6 @@
 "Context" = "Context";
 "Context used" = "Context used";
 "Continue" = "Continue";
-"Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
 "Controls when MOSS asks for your approval before running commands." = "Controls when MOSS asks for your approval before running commands.";
 "Conversation" = "Conversation";
@@ -1141,7 +1140,6 @@
 "Go on" = "Go on";
 "Go on from here in a new session" = "Go on from here in a new session";
 "Go on from here in a session of its own" = "Go on from here in a session of its own";
-"Go on only if this code is on your own environment's screen." = "Go on only if this code is on your own environment's screen.";
 "Go on with a copy" = "Go on with a copy";
 "Go to chat" = "Go to chat";
 "Go to message" = "Go to message";
@@ -2008,7 +2006,6 @@
 "Pair again" = "Pair again";
 "Pair another environment" = "Pair another environment";
 "Pair this phone" = "Pair this phone";
-"Pair this phone with an environment?" = "Pair this phone with an environment?";
 "Pair with an environment" = "Pair with an environment";
 "Pair with your environment" = "Pair with your environment";
 "Pair with your environment to follow your coding sessions from this phone." = "Pair with your environment to follow your coding sessions from this phone.";
