@@ -156,13 +156,31 @@ function chat(over: Partial<SettingsTools> = {}, answer: (method: string) => unk
 }
 
 describe("what the chat could not do before", () => {
+  test("at automatic a routine and note go directly, at ask-risky only the bot's own routine does", async () => {
+    for (const level of ["automatic", "ask-risky"] as const) {
+      const removed: string[] = [];
+      const { act, cards } = chat({
+        level: () => level,
+        routines: () => ({
+          read: (id: string) => ({ routine: { id, name: "Morning", bot: "alpha" } }),
+          file: (id: string) => ({ byItself: id === "r_own" }),
+          remove: async (id: string) => { removed.push(id); },
+        }) as never,
+        texts: { set: async () => { removed.push("note"); } } as never,
+      });
+      for (const id of ["r_own", "r_morning"]) await act("routine.remove", { id, bot: "alpha" });
+      await act("coding.set", { project: "/work", note: "garden.md", text: null });
+      expect(removed).toEqual(level === "automatic" ? ["r_own", "r_morning", "note"] : ["r_own"]);
+      expect(cards).toHaveLength(level === "automatic" ? 0 : 2);
+    }
+  });
   test("deleting a routine with its runs or a coding note asks once in every turn", async () => {
     for (const origin of ["user", "routine"] as const) {
       let allowed = false;
       const removed: string[] = [], shown: unknown[] = [];
       const { act } = chat({
         origin: () => origin,
-        routines: () => ({ read: () => ({ routine: { id: "r_morning", name: "Morning", bot: "alpha" } }), remove: async () => { removed.push("routine"); } }) as never,
+        routines: () => ({ file: () => undefined, read: () => ({ routine: { id: "r_morning", name: "Morning", bot: "alpha" } }), remove: async () => { removed.push("routine"); } }) as never,
         texts: { set: async () => { removed.push("note"); } } as never,
         request: async r => { shown.push(r); return allowed; },
       });

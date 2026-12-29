@@ -571,6 +571,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
   };
   const levels: Record<string, Level> = { Studio: "ask-risky", Laptop: "automatic" };
   const check = botApprovalCheck(recorder, {
+    ownRoutine: (bot, id) => bot === "luna" && id === "r_own",
     hostTools: () => ["SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Secrets", "SendMessage", "ListAgents", "TaskStop", "Agent", "AgentModels", "Fork", "Glossary", "PluginValidate", "PluginStatus", "PluginInstall", "Suggest", "McpResources", "write_stdin", "get_file", "CreateRoutine", "EditRoutine", "ListRoutines", "DeleteRoutine", "MessagePerson", "UploadFiles", "EditMessage", "ReactToMessage", "SearchConversation", "ReadConversation"], bundledTool: bundled, toolPlugin: (_c, tool) => (tool.startsWith("mcp__web__") ? "moss/web" : undefined), readOnlyTool: readOnly, seenUrl: (c, u) => seen.seen(c.sessionId, u),
     fetchBudget: (c, u) => seen.take(c.sessionId, u), messageTarget: (_c, to) => targets[to], levelOf: (c) => levels[c],
   });
@@ -586,6 +587,9 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
       requests.length = 0;
       await check(session, () => "user")("DeleteRoutine", { id: "r_morning" }, { signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
       expect(requests[0]?.effect).toBe(level === "ask" ? "read" : "other");
+      requests.length = 0;
+      await check(session, () => "user")("DeleteRoutine", { id: "r_own" }, { signal: new AbortController().signal, toolUseID: "own", requestId: "r" });
+      expect(requests[0]?.effect).toBe("read");
     }
   });
 

@@ -28,3 +28,13 @@ export const changePolicy = {
   "session.delete": "owner",
   "home.erase": "owner",
 } as const;
+
+/** Only a routine this bot created belongs to it. Older autonomous routines have the
+ *  byItself marker. An edit, or starting the current turn, says nothing about authorship. */
+export function needsDeletionCard(level: Level | undefined, caller?: string, owner?: string, file?: { madeBy?: string; byItself?: boolean }): boolean {
+  return level !== "automatic" && !botMadeRoutine(caller, owner, file);
+}
+
+export function botMadeRoutine(caller?: string, owner?: string, file?: { madeBy?: string; byItself?: boolean }): boolean {
+  return caller !== undefined && caller === owner && (file?.madeBy === caller || (file?.madeBy === undefined && file?.byItself === true));
+}

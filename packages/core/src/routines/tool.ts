@@ -7,6 +7,7 @@
 // * The bot changes and deletes any of its routines, also one the person asked for, in every kind of turn (the owner, 2026-12-27).
 // * What it makes in a turn nobody asked for is marked by the engine (`byItself`): five at a time, a quarter of an hour apart at the closest, and none while the
 //   person has "Starts things by itself" off for it.
+import { needsDeletionCard } from "../settings-list/change-policy";
 import { namedFields } from "./file";
 import { levelAbove, ROUTINE_THREADS, type Level, type RoutineThread, type RoutineView } from "@waifucave/moss-protocol";
 import type { CoreToolDef } from "../bots/tools";
@@ -152,7 +153,7 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       if ("refused" in start) return no(start.refused);
       const mine = caller.level?.();
       const made = await routines.create(caller.bot, {
-        name, instructions, thread, ...(start.trigger === undefined ? { schedule } : { trigger: start.trigger }), ...(unasked ? { byItself: true as const } : {}),
+        name, instructions, thread, madeBy: caller.bot, ...(start.trigger === undefined ? { schedule } : { trigger: start.trigger }), ...(unasked ? { byItself: true as const } : {}),
         ...(mine !== undefined && levelAbove(deps.level(), mine) ? { level: mine } : {}),
       });
       return yes(`Created.\n${lineOf(made, deps)}`, ...start.says, await address(made.id), ownModel(i), costOf(deps, caller.bot, made.id));
@@ -194,9 +195,10 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       return yes([[lineOf(routine, deps), ...starts].join("\n"), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
         : `Its runs, the latest first:\n${runLines(runs)}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
     }),
-    def("DeleteRoutine", "Deletes one of your routines and its run history after the person confirms on a card.", { id: { type: "string", description: ROUTINE_ID } }, ["id"], async (_i, words, signal) => {
+    def("DeleteRoutine", "Deletes a routine and its run history. Remove your own when no longer needed. MOSS asks the person when required.", { id: { type: "string", description: ROUTINE_ID } }, ["id"], async (_i, words, signal) => {
       const { routine } = routines.read(words("id"), caller.bot);
-      if (!await caller.confirmRemoval?.(routine, signal)) return no("The person did not approve deleting the routine.");
+      const needsCard = needsDeletionCard(caller.level?.() ?? deps.level(), caller.bot, caller.bot, routines.file(routine.id));
+      if (needsCard && !await caller.confirmRemoval?.(routine, signal)) return no("The person did not approve deleting the routine.");
       if (routines.read(routine.id, caller.bot).routine.name !== routine.name) return no("The routine changed while the card was open.");
       await routines.remove(routine.id);
       return yes(`Deleted the routine ${routine.id} (${quoted(routine.name, 200)}).`);

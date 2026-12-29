@@ -659,6 +659,7 @@ export function botApprovalCheck(
   broker: Pick<ApprovalBroker, "request">,
   opts: {
     hostTools?: (ctx: BotSessionContext) => Iterable<string>; home?: string; localComputer?: string;
+    ownRoutine?: (bot: string, id: string) => boolean;
     [resultFiles]?: ReadonlySet<string>;
     resultTitle?: (command: string) => string | undefined;
     /** This computer's fence and its MOSS home: a path the fence refuses the bot (secrets, run/, writes to the
@@ -785,7 +786,9 @@ export function botApprovalCheck(
     const own = session.level ?? opts.levelOf?.(session.computer), at = judgedAt(own, () => opts.unasked?.(session.sessionId) === true);
     const ctx: BotSessionContext = at === own || at === undefined ? session : Object.create(session, { level: { value: at, enumerable: true } }) as BotSessionContext;
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
-    let known = await knownEffect(ctx, tool, input, hostTools, opts);
+    // Clearing its own schedule is handled inside the routine tool, like EditBot's own settings.
+    const ownSchedule = tool === "DeleteRoutine" && hostTools.has(tool) && typeof input.id === "string" && opts.ownRoutine?.(ctx.botId, input.id.trim()) === true;
+    let known: Known = ownSchedule ? { effect: "read" } : await knownEffect(ctx, tool, input, hostTools, opts);
     // The turn's origin, read once: it is fixed when the turn starts (the driver sets it from the input that starts
     // the turn), so text folded in mid-turn from a plugin or another bot never changes it — and that is accepted,
     // because the card still goes to the user who started the turn. Unknown is not the user's.

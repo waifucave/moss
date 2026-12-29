@@ -43,18 +43,33 @@ async function side(opts: { clock?: FakeClock; levelOf?: (c: string) => "ask-ris
 }
 
 describe("the routine tools and the engine on the bot side", () => {
-  test("DeleteRoutine keeps the routine until the person agrees, even at automatic", async () => {
-    const { b, call, make, answer, approvals } = await side();
-    const id = await make({ name: "Morning", schedule: "0 8 * * *" });
-    const removing = call("DeleteRoutine", { id });
-    await flush();
-    expect(b.side.routines!.list("alpha")).toHaveLength(1);
-    expect(approvals.cards()).toHaveLength(1);
-    expect(JSON.stringify(approvals.cards()[0]!.fields)).toContain("Morning");
-    await answer("deny");
-    expect((await removing).isError).toBe(true);
-    expect(b.side.routines!.list("alpha")).toHaveLength(1);
-    await b.shutdown();
+  test("only a person-made routine below automatic waits for a decision", async () => {
+    for (const level of ["ask", "ask-risky", "automatic"] as const) {
+      const { b, call, make, answer, approvals } = await side({ levelOf: () => level });
+      const mine = await make({ name: "Evening", schedule: "0 18 * * *" });
+      const clear = call("DeleteRoutine", { id: mine });
+      await flush();
+      expect(approvals.cards()).toHaveLength(0);
+      expect((await clear).isError).toBe(false);
+      const { id } = await b.side.routines!.create("alpha", { name: "Morning", instructions: "Look.", schedule: "0 8 * * *" });
+      const removing = call("DeleteRoutine", { id });
+      await flush();
+      if (level !== "automatic") {
+        expect(b.side.routines!.list("alpha")).toHaveLength(1);
+        expect(approvals.cards()).toHaveLength(1);
+        expect(JSON.stringify(approvals.cards()[0]!.fields)).toContain("Morning");
+        await answer("deny");
+        expect((await removing).isError).toBe(true);
+        const again = call("DeleteRoutine", { id });
+        await answer("approve");
+        expect((await again).isError).toBe(false);
+      } else {
+        expect(approvals.cards()).toHaveLength(0);
+        expect((await removing).isError).toBe(false);
+      }
+      expect(b.side.routines!.list("alpha")).toHaveLength(0);
+      await b.shutdown();
+    }
   });
   test("a routine the bot writes runs on its schedule in a side thread, and its report reaches the bot as a notification it writes up", async () => {
     const { b, clock, call } = await side();
@@ -111,7 +126,7 @@ describe("the routine tools and the engine on the bot side", () => {
   });
 
   test("a bot lists, reads, changes, pauses and deletes its routines, with when each runs next and how the last run ended", async () => {
-    const { b, clock, call, make, answer } = await side();
+    const { b, clock, call, make, approvals } = await side();
     expect((await call("ListRoutines")).text).toBe("You have no routine.");
     const id = await make({ name: "Brief", instructions: "Look at the issues.", schedule: "0 8 * * *", thread: "fork" }), first = timeWords(Date.parse("2026-11-06T08:00:00Z")), second = timeWords(Date.parse("2026-11-07T08:00:00Z"));
     expect((await call("ListRoutines")).text).toBe(`- ${id} · "Brief" · 0 8 * * * · active · thread fork · next ${first}`);
@@ -130,14 +145,15 @@ describe("the routine tools and the engine on the bot side", () => {
     expect(await call("EditRoutine", { id })).toEqual({ text: "Name what changes: name, instructions, schedule, trigger, thread or paused.", isError: true });
     expect((await call("ListRoutines", { id: "r_none" })).isError).toBe(true);
     const removing = call("DeleteRoutine", { id });
-    await answer("approve");
+    await flush();
+    expect(approvals.cards()).toHaveLength(0);
     expect((await removing).text).toBe(`Deleted the routine ${id} ("Morning").`);
     expect((await call("ListRoutines")).text).toStartWith("You have no routine.");
     await b.shutdown();
   });
 
   test("a bot changes, pauses and deletes a routine the person asked for in a turn of its own", async () => {
-    const { b, clock, as, call, make, answer } = await side();
+    const { b, clock, as, call, make, approvals } = await side();
     await b.host.sendUser("b_alpha", { text: "Look at the weather each evening, and at the mail at eight.", device: "d_1", sentAt: clock.now(), clientMessageId: "m_1" });
     await flush();
     const asked = await make({ name: "Weather", schedule: "0 20 * * *" }), other = await make({ name: "Mail", schedule: "0 8 * * *" });
@@ -151,7 +167,8 @@ describe("the routine tools and the engine on the bot side", () => {
     expect((await inside("EditRoutine", { id: asked, schedule: "0 21 * * *" })).text).toContain("0 21 * * *");
     expect((await inside("EditRoutine", { id: asked, paused: true })).text).toContain(" · paused");
     const removing = call("DeleteRoutine", { id: asked });
-    await answer("approve");
+    await flush();
+    expect(approvals.cards()).toHaveLength(0);
     expect((await removing).isError).toBe(false);
     expect(b.side.routines!.list("alpha").map((r) => r.name)).toEqual(["Mail"]);
     // Nothing of it stands in the conversation: the Routines page shows how it is.

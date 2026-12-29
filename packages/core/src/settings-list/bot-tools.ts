@@ -1,7 +1,7 @@
 import { attachFirst, withoutTarget } from "../tree/attach-first";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
-import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
+import { changePolicy, needsDeletionCard, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-words";
 import { setToolPermissions } from "./tool-change";
@@ -37,6 +37,7 @@ export interface SettingsTools {
   session: string;
   home: string;
   origin(): TurnOrigin;
+  level?(): import("@waifucave/moss-protocol").Level | undefined;
   /** What started the turn, for the card of a change nobody but another bot, an agent, a plugin or a routine asked for. */
   started?(): TurnInput | undefined;
   /** The name the person knows a bot, an agent, a session or a plugin by. */
@@ -48,7 +49,7 @@ export interface SettingsTools {
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
   step(params: { bot: string; provider?: string; index?: number }): Promise<unknown>;
-  routines(): Pick<RoutineEngine, "edit" | "read" | "remove"> | undefined;
+  routines(): Pick<RoutineEngine, "edit" | "read" | "remove" | "file"> | undefined;
   /** Something Settings shows beside the list changed here: an open Settings reads it again. */
   changed?(what: "reads" | "secrets" | "neighbours"): void;
   /** "Use moss in the terminal": the switch of the person's window, which takes no call but a window's. */
@@ -355,7 +356,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (a === "routine.remove") {
       const q = SESSIONS_METHODS.routineRemove.params.parse(p);
       const { routine } = routines.read(q.id, q.bot);
-      if (!await confirmRoutineRemoval(d, q.bot, routine, signal)) return NOT_ALLOWED;
+      if (needsDeletionCard(d.level?.(), d.bot, q.bot, routines.file(q.id)) && !await confirmRoutineRemoval(d, q.bot, routine, signal)) return NOT_ALLOWED;
       if (routines.read(q.id, q.bot).routine.name !== routine.name) return unchanged("The routine changed while the card was open.");
       await routines.remove(q.id);
       return ok(`Removed the routine ${JSON.stringify(routine.name)}.`);
@@ -370,7 +371,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (a === "coding.get") return show({ text: await d.texts.read(of) });
     if (text === null) {
       if (!of.note || !of.project) return unchanged("Name the project and note to remove.");
-      if (!await confirmChange(d, "Delete this note?", { Project: of.project, Note: of.note }, signal)) return NOT_ALLOWED;
+      if (needsDeletionCard(d.level?.()) && !await confirmChange(d, "Delete this note?", { Project: of.project, Note: of.note }, signal)) return NOT_ALLOWED;
     }
     await d.texts.set(of, text as string | null);
     return ok(`Changed. ${actions[a]}`);

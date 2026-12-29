@@ -50,7 +50,7 @@ export interface RoutineFile {
   model?: string;
   effort?: string;
   folder?: string;
-  /** The coding session whose agent made a coding routine. */
+  /** The creator of a routine, a bot id or a coding session id. */
   madeBy?: string;
   /** Where a bot's routine runs, and what it knows there: `ROUTINE_THREADS`. A coding one has none: each of its runs is a session of its own. */
   thread?: RoutineThread;

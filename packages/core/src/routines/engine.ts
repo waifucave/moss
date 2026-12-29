@@ -563,7 +563,7 @@ export class RoutineEngine {
 
   /** A new routine, the person's (`routine.create`, §7) or its bot's (`CreateRoutine`): its file in the bot's folder, then loaded. A run begins as a copy of the
    *  conversation where nothing else is said. A name another routine of the bot has is refused, and no file is written over. */
-  async create(bot: string, made: { name: string; instructions: string; schedule?: string; trigger?: { type: string; fields: Record<string, unknown> }; thread?: RoutineThread; byItself?: true; level?: Level }): Promise<RoutineView> {
+  async create(bot: string, made: { name: string; instructions: string; schedule?: string; trigger?: { type: string; fields: Record<string, unknown> }; thread?: RoutineThread; madeBy?: string; byItself?: true; level?: Level }): Promise<RoutineView> {
     if (!this.#o.bots.has(bot)) throw new ContractError("not_found", `no bot ${bot} on this environment`);
     const name = made.name.trim(), body = made.instructions.trim();
     if (name === "") throw new ContractError("invalid", "a routine needs a name");
@@ -578,6 +578,7 @@ export class RoutineEngine {
     const id = mintRoutineId();
     const text = serializeRoutine({
       id, name, missed: "run-once", body, thread: made.thread ?? "fork", triggers: [trigger],
+      ...(made.madeBy === undefined ? {} : { madeBy: made.madeBy }),
       ...(made.byItself === undefined ? {} : { byItself: true, unasked: true }), ...(made.level === undefined ? {} : { level: made.level }),
     });
     const read = parseRoutine(text, name);
