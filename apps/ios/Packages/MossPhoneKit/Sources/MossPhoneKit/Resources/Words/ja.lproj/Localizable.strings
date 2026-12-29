@@ -2972,6 +2972,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。";
 "This page couldn't load." = "ページを読み込めませんでした。";
+"This part couldn't be added to your message. Try again." = "この部分をメッセージに追加できませんでした。もう一度お試しください。";
 "This part couldn't be read. Choose it again." = "この部分を読み取れませんでした。もう一度選んでください。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
