@@ -110,6 +110,29 @@ final class CodeRestUITests: XCTestCase {
         try shot("terminal-attached")
     }
 
+    func testWhatAttachedKeysSend() {
+        open("Terminal", ["-keyboard", "attached"])
+        newTerminal()
+        shows("$", "the shell is there")
+        Thread.sleep(forTimeInterval: 1)
+        func say(_ step: String) {
+            Thread.sleep(forTimeInterval: 1.5)
+            let heard = app.descendants(matching: .any)["terminal-heard"].firstMatch, screen = app.staticTexts["terminal-screen"].firstMatch
+            print("IW KEYS \(step) | heard: \(heard.exists ? String(describing: heard.value) : "none") | screen: \(screen.exists ? screen.label.debugDescription : "none")")
+        }
+        app.typeKey("a", modifierFlags: []); say("a")
+        app.typeKey(.return, modifierFlags: []); say("return")
+        app.typeKey(.enter, modifierFlags: []); say("enter")
+        app.typeKey("\r", modifierFlags: []); say("CR")
+        app.typeKey("\n", modifierFlags: []); say("LF")
+        app.typeKey(.tab, modifierFlags: []); say("tab")
+        app.typeKey(.downArrow, modifierFlags: []); say("down")
+        app.typeKey("y", modifierFlags: []); say("y")
+        app.typeKey("c", modifierFlags: .control); say("control c")
+        app.typeKey(.escape, modifierFlags: []); say("escape")
+        app.typeText("b\n"); say("text b LF")
+    }
+
     /// A file is opened, changed and saved; one that changed meanwhile is asked about, and unsaved words are before they go.
     func testAFileIsChangedAndSaved() throws { try fileChanged("light", []) }
     func testAFileIsChangedAndSavedDark() throws { try fileChanged("dark", ["-dark"]) }

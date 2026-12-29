@@ -9,7 +9,7 @@ struct TerminalKeyboard: UIViewRepresentable {
     let type: (String, TerminalKey.Held) -> Void
     let paste: (String) -> Void
 
-    func makeUIView(context: Context) -> Keys { Keys() }
+    func makeUIView(context: Context) -> Keys { let keys = Keys(); keys.isAccessibilityElement = true; keys.accessibilityIdentifier = "terminal-heard"; return keys }
     func updateUIView(_ view: Keys, context: Context) {
         view.press = press; view.type = type; view.pasted = paste
         view.left = { if typing { typing = false } }
@@ -23,6 +23,7 @@ struct TerminalKeyboard: UIViewRepresentable {
         var type: (String, TerminalKey.Held) -> Void = { _, _ in }
         var pasted: (String) -> Void = { _ in }
         var left: () -> Void = {}
+        private func heard(_ what: String) { accessibilityValue = (accessibilityValue ?? "") + what + "; " }
 
         override var canBecomeFirstResponder: Bool { true }
         /// The keys are to come here, also where the view isn't on the page yet: then as soon as it is.
@@ -41,7 +42,7 @@ struct TerminalKeyboard: UIViewRepresentable {
         var smartDashesType: UITextSmartDashesType = .no
         var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
         /// A key is one letter. Several with a line break among them (a keyboard's clipboard, dictation) are a paste, which the environment asks about.
-        func insertText(_ text: String) { if text.count > 1, text.contains(where: \.isNewline) { pasted(text) } else { type(text, []) } }
+        func insertText(_ text: String) { heard("text \(text.unicodeScalars.map(\.value))"); if text.count > 1, text.contains(where: \.isNewline) { pasted(text) } else { type(text, []) } }
         func deleteBackward() { press(.backspace, []) }
 
         override func resignFirstResponder() -> Bool {
@@ -119,6 +120,7 @@ struct TerminalKeyboard: UIViewRepresentable {
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             // A key that was sent isn't passed on: it would arrive as text too.
+            for p in presses { heard("press \(p.key?.keyCode.rawValue ?? -1) flags \(p.key?.modifierFlags.rawValue ?? -1) first \(isFirstResponder)") }
             let rest = presses.filter { p in
                 guard let key = p.key, let act = Self.act(key.keyCode, key.modifierFlags, letters: key.characters, plain: key.charactersIgnoringModifiers) else { return true }
                 run(act)
@@ -152,6 +154,7 @@ struct TerminalKeyboard: UIViewRepresentable {
             }
         }
         @objc private func claims(_ command: UIKeyCommand) {
+            heard("command \((command.input ?? "none").unicodeScalars.map(\.value))")
             guard let one = Self.claimed.first(where: { $0.0 == command.input && $0.1 == command.modifierFlags }) else { return }
             let act = Act.key(one.2, one.3)
             // Its press came as well: it is sent already.
