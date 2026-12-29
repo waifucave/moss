@@ -226,6 +226,23 @@ final class ShopPictures: XCTestCase {
         }
     }
 
+    /// What needs a computer says so quietly, and the way out of the demo stays.
+    func testWhatNeedsAComputerInTheDemo() throws {
+        launch(); enter()
+        if code {
+            app.buttons["Environments"].firstMatch.tap()
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Screen'")).firstMatch.tap(); try picture("demo-screen-light")
+        } else {
+            app.buttons["bot-voice"].firstMatch.tap(); try picture("demo-talk-light")
+            for place in ["plugins", "computer", "agents", "screen"] {
+                launch(); enter()
+                app.buttons["More"].firstMatch.tap()
+                app.buttons["place-" + place].firstMatch.tap(); try picture("demo-place-\(place)-light")
+            }
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// The way to the privacy policy, in Settings, About.
     func testAboutLeadsToThePrivacyPolicy() throws {
         for (dark, largest) in [(false, false), (true, false), (false, true)] {

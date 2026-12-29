@@ -180,6 +180,21 @@ class DemoTest {
     @Test fun everyTabOfMoss() = everyTab(false, listOf("Routines", "Library", "More", "Chat"))
     @Test fun everyTabOfCode() = everyTab(true, listOf("Canvas", "Environments", "Home"))
 
+    /** What needs a computer says so quietly, and the way out of the demo stays. */
+    private fun needsAComputer(place: String) {
+        first(code = false)
+        compose.waitForIdle()
+        compose.onAllNodes(hasContentDescription("More") and hasClickAction()).onLast().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("place-$place", useUnmergedTree = true).performClick()
+        picture("demo-moss-android-place-${place.lowercase()}-light")
+        compose.onNodeWithTag("demo-line").assertExists()
+    }
+    @Test fun itsPlugins() = needsAComputer("Plugins")
+    @Test fun itsEnvironment() = needsAComputer("Computer")
+    @Test fun itsAgents() = needsAComputer("Agents")
+    @Test fun itsScreen() = needsAComputer("Screen")
+
     @Test fun withTheSwitchOffThereIsNoDemo() {
         val launch = FakeLaunch.of(scenario = Scenario.unpaired).still()
         val client = launch.client()
