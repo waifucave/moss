@@ -38,9 +38,9 @@ describe("the shells", () => {
     expect(shellArgv("bash", "bash.exe", "echo a && echo b")).toEqual(["bash.exe", "-c", "echo a && echo b"]);
   });
 
-  test("a PowerShell script that must start with its own `using` or `param` is handed over as written", () => {
-    for (const c of ["using namespace System.IO\n[Path]::GetTempPath()", "# mine\n  param($a = 1)\n$a", "<# mine #>\n[CmdletBinding()]\nparam()"]) expect(psCommand(c), c).toBe(c);
-    for (const c of ["Get-Date", "Write-Output 'using namespace'", "$param = 1; $param"]) expect(psCommand(c), c).toBe(`${PS_UTF8}\n${c}`);
+  test("a PowerShell script whose first statement must be its own is handed over as written", () => {
+    for (const c of ["using namespace System.IO\n[Path]::GetTempPath()", "# mine\n  param($a = 1)\n$a", "<# mine #>\n[CmdletBinding()]\nparam()", "[OutputType([string])]\nparam($a)\n$a", "[CmdletBinding(DefaultParameterSetName = 'a')][OutputType([int])] param()", "begin { $n = 0 }\nprocess { $n++ }\nend { $n }", "process { $_ }"]) expect(psCommand(c), c).toBe(c);
+    for (const c of ["Get-Date", "Write-Output 'using namespace'", "$param = 1; $param", "[Console]::WriteLine('x')", "[System.IO.Path]::GetTempPath()", "Get-Process (Get-Date)"]) expect(psCommand(c), c).toBe(`${PS_UTF8}\n${c}`);
   });
 });
 

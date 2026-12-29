@@ -146,11 +146,14 @@ export function windowsShells(env: Readonly<Record<string, string | undefined>> 
 }
 
 /** Windows PowerShell writes to a pipe, pipes to a program and reads its input in the console's OEM code page: a letter outside that page comes
- *  out as "?" (or as another letter, on a computer set to another language), and the engine reads and writes UTF-8. This line makes all
- *  three UTF-8, without a byte-order mark. Where a console won't take it, the command runs as it did. */
-export const PS_UTF8 = "try { [Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}";
-/** A script whose first statement must be its own (`using`, `param`): nothing may go before it. */
-const PS_OWN_FIRST = /^\s*(?:(?:<#[\s\S]*?#>|#[^\n]*\n)\s*)*(?:using\s+(?:namespace|module|assembly)\b|param\s*\(|\[\s*CmdletBinding)/i;
+ *  out as "?" (or as another letter, on a computer set to another language), and the engine reads and writes UTF-8. This line gives PowerShell
+ *  itself UTF-8, without a byte-order mark, and then puts the console's code page back: `cmd` reads a batch file in that page, so a person's
+ *  `.bat` with a name in their own letters runs as before (.NET keeps the encodings it was handed). The price: what `cmd` or another program
+ *  that writes in the console's page prints in such letters is still not readable, and PowerShell reads it as UTF-8 too. Where a console
+ *  won't take the change, the command runs as it did. */
+export const PS_UTF8 = "try { $mossPage = [Console]::OutputEncoding.CodePage; [Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false; & ($env:SystemRoot + '\\System32\\chcp.com') $mossPage > $null } catch {}";
+/** A script whose first statement must be its own (`using`, `param` with or without attributes, `begin`/`process`/`end`): nothing may go before it. */
+const PS_OWN_FIRST = /^\s*(?:(?:<#[\s\S]*?#>|#[^\n]*\n)\s*)*(?:using\s+(?:namespace|module|assembly)\b|(?:\[\s*[\w.]+\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\]\s*)*param\s*\(|(?:begin|process|end|dynamicparam)\s*\{)/i;
 /** `command` as Windows PowerShell is handed it: the UTF-8 line on a line of its own before it, so an error still shows only the command's. */
 export function psCommand(command: string, newline = "\n"): string {
   return PS_OWN_FIRST.test(command) ? command : `${PS_UTF8}${newline}${command}`;

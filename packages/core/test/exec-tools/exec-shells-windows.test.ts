@@ -3,7 +3,7 @@
 // argv (`windowsShells`, `shellArgv`, `runCommand`), with no sandbox account (the fence's own rows have those). Windows only: the windows
 // fence unit job runs it.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -79,13 +79,29 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
   // Words outside the console's code page (CI's is 437): a Japanese, a Russian and an accented name, as a person's files and commits have them.
   const WORDS = "こんにちは Zoë Юлия Ünal";
   for (const shell of ["powershell", "bash"] as const) {
-    test(`${shell}: words in other alphabets come back as written, from the shell, from cmd and through a pipe`, async () => {
-      const cmd = shell === "powershell" ? `Write-Output '${WORDS}'; cmd /c echo ${WORDS}; cmd /c echo ${WORDS} | Select-Object -First 1` : `echo '${WORDS}'; echo '${WORDS}' | cat; printf '%s\\n' '${WORDS}'`;
-      const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd, shell, yield_time_ms: 20_000 }, signal());
+    test(`${shell}: words in other alphabets come back as written, from the shell and from a program that writes UTF-8, also through a pipe`, async () => {
+      const folder = dir();
+      writeFileSync(join(folder, "say.js"), `console.log(${JSON.stringify(WORDS)});`);
+      const bun = `& '${process.execPath}' say.js`;
+      const cmd = shell === "powershell" ? `Write-Output '${WORDS}'; ${bun}; ${bun} | Select-Object -First 1` : `echo '${WORDS}'; echo '${WORDS}' | cat; printf '%s\\n' '${WORDS}'`;
+      const r = await tools().exec_command({ id: "s1", folder }, { cmd, shell, yield_time_ms: 20_000 }, signal());
       console.log(`${shell} words: ${JSON.stringify(r.text)}`);
       expect(r.text.split(WORDS).length - 1).toBe(3);
     }, 60_000);
   }
+
+  test("PowerShell: a batch file saved in the console's code page, with a folder's name in its own letters, runs as before", async () => {
+    const folder = dir();
+    mkdirSync(join(folder, "Café"));
+    // As an older editor saves it: "é" is one byte, 0x82, in the code page the runner's console has (437).
+    writeFileSync(join(folder, "old.bat"), Buffer.from("@echo off\r\ncd /d \"%~dp0Caf\x82\"\r\necho done> made.txt\r\n", "latin1"));
+    const r = await tools().exec_command({ id: "s1", folder }, { cmd: "Write-Output ('page=' + [Console]::OutputEncoding.CodePage); cmd /c chcp; .\\old.bat", yield_time_ms: 20_000 }, signal());
+    console.log(`batch file: ${JSON.stringify(r.text)}`);
+    expect(r.text).toContain("Process exited with code 0");
+    // The console keeps its own page, so cmd reads the file in it; PowerShell's own writing stays UTF-8.
+    expect(r.text).toContain("437");
+    expect(existsSync(join(folder, "Café", "made.txt"))).toBe(true);
+  }, 60_000);
 
   test("PowerShell reads what is written to it in other alphabets as written", async () => {
     const t = tools();
