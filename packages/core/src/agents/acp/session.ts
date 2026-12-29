@@ -838,7 +838,16 @@ export class AcpAgentSession implements AgentSession {
       await this.#call("session/set_model", { sessionId: this.#agentSessionId, modelId: value }, CONFIG_TIMEOUT_MS);
       reported.currentValue = value;
     } else await this.#setOption(reported?.id ?? named, value);
-    if (option === "model") this.#model = value;
+    if (option !== "model") return;
+    this.#model = value;
+    // A model without the mode it was in takes the agent to another (Claude Code: out of `auto`, into `acceptEdits`): the level's own again, at once.
+    if (this.#level !== undefined && this.#state !== "starting" && this.#pastLevel(this.#level)) await this.setLevel(this.#level);
+  }
+
+  /** Whether the agent names a mode the level, or its floor, doesn't allow. */
+  #pastLevel(level: Level): boolean {
+    const modes = this.#levelModes, floor = this.#modeFloor?.(level);
+    return this.#currentModes().some((m) => (modes !== undefined && modeAbove(modes, m, level)) || (floor !== undefined && !floorAllows(floor, m)));
   }
 
   /** The person's pick of one of the agent's other options (never the model, the effort or the approval level's mode:
