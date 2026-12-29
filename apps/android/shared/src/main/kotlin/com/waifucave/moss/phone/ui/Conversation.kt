@@ -1435,7 +1435,7 @@ internal fun MessageRow(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
-            } else Text(message.text, style = MossType.footnote, color = c.secondary,
+            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else message.text, style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }

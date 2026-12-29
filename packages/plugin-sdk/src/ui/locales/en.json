@@ -274,6 +274,8 @@
     "moss.kit.failure.store_error": "MOSS couldn't read or save this chat. Check available space and folder access.",
     "moss.kit.failure.store_lease": "This conversation is open in another MOSS on this environment. Close it there, then try again.",
     "moss.kit.failure.accountLimit": "{provider} is used up for now. Try again later, or choose another model.",
+    "moss.kit.failure.startExited": "The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try.",
+    "moss.kit.failure.startTimeout": "The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try.",
     "moss.kit.failure.notStarted": "The agent couldn't start; your next message tries once more.",
     "moss.kit.failure.notReopened": "This conversation couldn't be opened again; your next message tries once more.",
     "moss.kit.failure.stillLong": "This chat is still too long. Send just the details you need in a new chat.",

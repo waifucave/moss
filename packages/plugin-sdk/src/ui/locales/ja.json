@@ -268,6 +268,8 @@
     "moss.kit.failure.store_error": "チャットを読み込めないか、保存できませんでした。空き容量とフォルダのアクセス権を確認してください。",
     "moss.kit.failure.store_lease": "この会話は同じ環境の別のMOSSで開かれています。そちらで閉じてからもう一度お試しください。",
     "moss.kit.failure.accountLimit": "{provider}の利用枠を使い切りました。時間をおくか、別のモデルを選んでください。",
+    "moss.kit.failure.startExited": "エージェントのプロセスが終了したため、起動できませんでした。メッセージはMOSSに保存され、次に試すときに送信されます。",
+    "moss.kit.failure.startTimeout": "エージェントが時間内に応答しなかったため、起動できませんでした。メッセージはMOSSに保存され、次に試すときに送信されます。",
     "moss.kit.failure.notStarted": "エージェントを起動できませんでした。次のメッセージで起動を試みます。",
     "moss.kit.failure.notReopened": "この会話を開き直せませんでした。次のメッセージでもう一度試みます。",
     "moss.kit.failure.stillLong": "このチャットはまだ長すぎます。新しいチャットで必要な情報だけを送信してください。",

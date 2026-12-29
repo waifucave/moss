@@ -59,6 +59,10 @@ export interface FakeAcpConfig {
   selection: string;
   /** The models its session offers (the `model` option's values; `fake-model-a` and `fake-model-b` when not given). */
   modelValues?: string[];
+  exitOnNew?: boolean;
+  noEffortModel?: string;
+  /** Ask between turns when the client changes models. */
+  askOnModel?: Record<string, unknown>[];
   /** What its list command prints (`<program> <config> models`): the models as JSON, one `{ slug, display_name,
    *  visibility, levels }` each; the agent's own model list, as a real one's list command gives it. */
   modelsList?: { slug: string; display_name?: string; visibility?: string; levels?: { effort: string }[] }[];
@@ -169,7 +173,7 @@ function configOptions(): unknown[] {
     // No selection yet.
   }
   if (q.config.modelOption) out.push({ id: q.config.modelOption, name: "Model", category: "model", type: "select", currentValue: current.model ?? sel.model ?? "fake-model-a", options: (cfg.modelValues ?? ["fake-model-a", "fake-model-b"]).map((v) => ({ value: v, name: v })) });
-  if (q.config.effortOption) out.push({ id: cfg.effortId ?? q.config.effortOption, name: "Effort", category: "thought_level", type: "select", currentValue: current.effort ?? "medium", options: ["low", "medium", "high"].map((v) => ({ value: v, name: v })) });
+  if (q.config.effortOption && (cfg.noEffortModel === undefined || cfg.noEffortModel !== (current.model ?? sel.model ?? "fake-model-a"))) out.push({ id: cfg.effortId ?? q.config.effortOption, name: "Effort", category: "thought_level", type: "select", currentValue: current.effort ?? "medium", options: ["low", "medium", "high"].map((v) => ({ value: v, name: v })) });
   if (cfg.modes?.length) out.push({ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: current.mode ?? cfg.modes[0], options: cfg.modes.map((v) => ({ value: v, name: v })) });
   if (cfg.extraOption) out.push({ id: cfg.extraOption.id, name: cfg.extraOption.name, type: "select", currentValue: extra ?? cfg.extraOption.values[0], options: cfg.extraOption.values.map((v) => ({ value: v, name: v.toUpperCase() })) });
   return out;
@@ -246,6 +250,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       return cfg.outsidePages?.[cursor] ?? { sessions: [] };
     }
     case "session/new": {
+      if (cfg.exitOnNew) process.exit(1);
       if (cfg.cantBegin === true) throw new RpcError(-32603, "fake agent: no session can begin");
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
       sessionId = `fake-session-${cfg.ownIds === true ? `${process.pid}-` : ""}${++sessionSeq}`;
@@ -308,6 +313,13 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       }
       const option = id === q.config.modelOption ? "model" : id === (cfg.effortId ?? q.config.effortOption) ? "effort" : id === "mode" && cfg.modes?.length ? "mode" : undefined;
       if (!option) throw new RpcError(-32602, `no config option ${id}`);
+      if (option === "model") {
+        for (const params of cfg.askOnModel ?? []) {
+          const method = "elicitation/create";
+          const result = await ask(method, { sessionId, ...params });
+          report({ type: "client-call", method, result });
+        }
+      }
       current[option] = value;
       report({ type: "config", option, value });
       if (option === "model" && q.config.choicePersists) writeFileSync(cfg.selection, JSON.stringify({ model: value }));

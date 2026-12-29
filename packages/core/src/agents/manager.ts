@@ -510,6 +510,7 @@ interface Entry extends ReadState, Waits {
   heard?: boolean;
   /** What the person is told at the next turn of the agent's memory: it goes on without its own, or has it back (`#owe`). */
   tell?: string | undefined;
+  effortCleared?: true;
   /** For an agent run for another computer: what of the conversation that one keeps the agent is to be given before its next prompt. */
   owed?: { after?: string } | undefined;
   /** The older saved session it goes back to, as the computer that keeps the session says. */
@@ -592,7 +593,7 @@ export interface RemoteAgentEntry extends ReadState, Waits {
   };
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
-  started(agentSessionId: string): void;
+  started(agentSessionId: string, noEffort?: boolean): void;
   /** Whether the agent has said anything on the saved session the record names. */
   heard(): boolean | undefined;
   /** The older saved session it should go back to (`placeTaken`). */
@@ -1519,7 +1520,8 @@ export class AgentManager {
       record, daemon,
       driver: undefined as unknown as RemoteAgentEntry["driver"],
       promptOf: (input) => this.#withUnread(id, r, input, (i) => promptOf(i, (s) => this.#o.host.get(s)?.title, undefined, undefined, (s) => aboutSession(this.#o.host.get(s), this.#o.environments))),
-      started: (agentSessionId) => {
+      started: (agentSessionId, noEffort) => {
+        if (noEffort && r.effort !== undefined) this.#clearEffort(r);
         if (r.daemon.agentSessionId === agentSessionId) return;
         const { heard: _of, gaveUp: _older, ...before } = r.daemon;
         r.daemon = { ...before, agentSessionId };
@@ -2075,12 +2077,7 @@ export class AgentManager {
       },
       // Its model has ended: set to the one that takes its place, in its records and its view alike.
       moved: (to) => {
-        entry.model = to.model;
-        if (to.effort === undefined) delete entry.effort;
-        else entry.effort = to.effort;
-        const { effort: _was, ...record } = entry.record;
-        entry.record = { ...record, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
-        entry.transcript.writeRecord(entry.record);
+        this.#keepModel(entry, to.model, to.effort);
         if (entry.peer === undefined) this.#o.host.update?.(id, { model: to.model, effort: to.effort ?? null });
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
@@ -2108,6 +2105,11 @@ export class AgentManager {
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       keepsLines: (file) => this.#mayRead(entry, file),
       started: (s) => this.#o.modelsReported?.(backend, s),
+      takeEffortNotice: () => {
+        if (!entry.effortCleared) return false;
+        delete entry.effortCleared;
+        return true;
+      },
       // A turn another computer sent carries the prompt it built there (its images read there).
       promptOf: async (input) => {
         // The files as they are before the person's message is worked on: what they can go back to (`session.points`).
@@ -2812,6 +2814,12 @@ export class AgentManager {
     const startedAt = e.backend instanceof AcpAgentBackend && spec.level !== undefined ? e.backend.startKeyOf(spec.level) : undefined;
     const session = await e.backend.start({ ...spec, ...(detected === undefined ? {} : { detected }), mark: (step) => t.mark(step) } as AcpStartSpec);
     e.session = session;
+    // Some agents encode effort in the model itself. Others only reveal what a model takes after it is set.
+    if (spec.effort !== undefined && e.effort === spec.effort && e.model === spec.model && !e.backend.quirks.config.effortInModel &&
+        session.configOptions?.().length && session.takesEffort?.() === false) {
+      this.#clearEffort(e);
+      e.effortCleared = true;
+    }
     if (startedAt === undefined) delete e.startedAt; else e.startedAt = startedAt;
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
@@ -3831,26 +3839,34 @@ export class AgentManager {
   async setModel(sessionId: string, model: string, effort?: string): Promise<{ noEffort: true } | void> {
     const r = this.#remote.get(sessionId);
     if (r) {
-      await r.driver.setModel?.(model, effort);
-      r.record = { ...r.record, model, ...(effort === undefined ? {} : { effort }) };
-      r.transcript.writeRecord(r.record);
-      return;
+      const set = await r.driver.setModel?.(model, effort);
+      this.#keepModel(r, model, set?.noEffort ? undefined : effort ?? r.effort);
+      return set;
     }
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
     const before = this.#compactShareOf(e).compactAt;
     const none = (await e.driver.setModel(model, effort))?.noEffort === true;
-    // The agent started again after a failed turn starts on it.
-    e.model = model;
+    delete e.effortCleared;
+    this.#keepModel(e, model, none ? undefined : effort ?? e.effort);
     // A chosen size is another share of another window: the agent is opened again with that one.
     if (e.session !== undefined && this.#compactShareOf(e).compactAt !== before) e.toolsRestart = true;
-    if (none) delete e.effort;
-    else if (effort !== undefined) e.effort = effort;
-    const { effort: was, ...record } = e.record;
-    const kept = none ? undefined : effort ?? was;
-    e.record = { ...record, model, ...(kept === undefined ? {} : { effort: kept }) };
-    e.transcript.writeRecord(e.record);
     if (none) return { noEffort: true };
+  }
+
+  #clearEffort(e: Entry | RemoteAgentEntry): void {
+    this.#keepModel(e, e.model, undefined);
+    if (!("peer" in e && e.peer)) this.#o.host.update?.(e.id, { effort: null });
+  }
+
+  /** A restart or a new connection opens the agent with the same choice its transcript shows. */
+  #keepModel(e: Entry | RemoteAgentEntry, model: string | undefined, effort: string | undefined): void {
+    if (model !== undefined) e.model = model;
+    if (effort === undefined) delete e.effort;
+    else e.effort = effort;
+    const { effort: _was, ...record } = e.record;
+    e.record = { ...record, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }) };
+    e.transcript.writeRecord(e.record);
   }
 
   #closed = false;
