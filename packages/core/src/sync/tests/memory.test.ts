@@ -227,6 +227,30 @@ describe("a bot's memory across environments", () => {
     await waitFor(() => laptop.read("people/ada.md") === undefined);
   });
 
+  for (const how of ["while the engine runs", "before the engine starts"]) test(`a memory folder that went altogether ${how} takes nothing from the other environments, also once an empty one is in its place`, async () => {
+    const { w, studio, laptop, there, folder } = await both();
+    rmSync(folder, { recursive: true });
+    w.tick();
+    if (how === "while the engine runs") studio.sync.changed(BOT); else await studio.restart();
+    await Bun.sleep(50);
+    // As the bot side makes it at a start.
+    mkdirSync(folder, { recursive: true });
+    studio.sync.changed(BOT);
+    await studio.restart();
+    studio.sync.changed(BOT);
+    await Bun.sleep(200);
+    expect(there()).toBe(true);
+    // What is written there goes on as ever, and a file the person removes goes everywhere.
+    studio.write("MEMORY.md", "a new index");
+    await waitFor(() => laptop.read("MEMORY.md") === "a new index");
+    studio.remove("MEMORY.md");
+    await waitFor(() => laptop.read("MEMORY.md") === undefined);
+    laptop.write("people/ada.md", "likes coffee");
+    await waitFor(() => studio.read("people/ada.md") === "likes coffee");
+    studio.remove("people/ada.md");
+    await waitFor(() => laptop.read("people/ada.md") === undefined);
+  });
+
   test("a bot deleted on one environment never gets its memory back from the other: live pushes, catch-up and a restart all refused; the other keeps its copy", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.linkAll();
