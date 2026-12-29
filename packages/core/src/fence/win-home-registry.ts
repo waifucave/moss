@@ -34,6 +34,7 @@ import { installMarkerPath, parseInstallMarker, poolStateDir } from "./win-sandb
 import { dcomStatePath } from "./win-dcom";
 import { currentUserSid } from "../platform/win-pipe";
 import { blocking } from "../loop-watch";
+import { closeOne, personSddl } from "./win-close";
 import { runHelper } from "./win-profile";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
@@ -386,11 +387,13 @@ function* registerHome(dir: string, home: string, deps: HomeRegistryDeps): Work<
   return false;
 }
 
-/** Gives an existing file its own list, the person alone, inheritance off (`/L`: a link's own entry, never its target's); false
- *  when it can't. For a file made empty under a temporary name, before anything is written in it. */
+/** Gives an existing file its own list, the person alone, inheritance off (a link's own entry, never its target's); false
+ *  when it can't. Windows' own call, which starts no program: starting icacls holds this thread for as long as the disk takes. icacls
+ *  only where that call can't. For a file made empty under a temporary name, before anything is written in it. */
 export function lockToPersonSync(path: string, deps: HomeRegistryDeps = {}): boolean {
   const sid = deps.userSid === undefined ? currentUserSid() : deps.userSid;
   if (sid === null) return false;
+  if (deps.run === undefined && closeOne(path, sid, personSddl(sid)) === undefined) return true;
   return (deps.run ?? runDisk)([icaclsOf(deps), path, "/inheritance:r", "/grant:r", `*${sid}:F`, "/L"]) === 0;
 }
 

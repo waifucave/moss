@@ -81,7 +81,7 @@ struct SessionMenu: View {
 
     private func row(_ entry: Entry, trailing: MossIcon? = nil, half: Bool = false, press: @escaping () -> Void) -> some View {
         Button(action: press) {
-            HStack(spacing: half ? 10 : 14) {
+            HStack(spacing: 14) {
                 MossGlyph(entry.icon, size: 20).accessibilityHidden(true)
                 Text(entry.title).font(.body).foregroundStyle(entry.removes ? Color.red : Color.primary)
                 // Beside another one it is as wide as its word: of two equal halves the longer word lost its end.

@@ -434,6 +434,8 @@ export interface BotDriverDeps {
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal: AbortSignal | undefined, ctx: BotSessionContext): Promise<readonly string[] | void>;
+    /** What a plugin that is on still waits for, in words (`registry/waits.ts`), for `Glossary`; `ask` shows the person its sign-in here. */
+    waiting?(ctx: BotSessionContext, pluginId: string, ask: boolean): string | undefined;
     /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
     starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
     /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
@@ -2585,6 +2587,7 @@ export class BotSessionDriver implements SessionDriver {
       told: (change) => this.#textsTold(change),
       loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
       ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
+      ...(this.#d.mcp?.waiting === undefined ? {} : { waiting: (pluginId: string, ask: boolean) => this.#d.mcp!.waiting!(ctx, pluginId, ask) }),
       gone: { ...GONE_TWINS, ...(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS) },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
@@ -3305,6 +3308,8 @@ export class BotSessionDriver implements SessionDriver {
         // A fresh incarnation repairs damaged tool rounds on opening. Never
         // repeat the failed input, or close a runtime with work still running.
         if (failed.code === "malformed_request") this.#repairHistory = true;
+        // What didn't fit stays in the local model's own conversation, and nothing shortens that: the next turn begins a new one, or it would fail too.
+        if (failed.code === "context_overflow" && this.#d.small !== undefined) this.#smallFull = true;
         t.finish({
           reason: "failed", failure: "error", usage: { ...t.usage }, text: failed.code === "malformed_request" ? failed.message : typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
           said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),

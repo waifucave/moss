@@ -138,7 +138,7 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
   let note: () => string | undefined = () => undefined;
   mcp = new PluginMcp({
     tasks: () => tasks, registry, host: host.host, http, self: () => "Studio", log, signInNeeded: (id, server) => signIns.waits(id, server),
-    onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") cards.offer(as.sessionId, pluginId, server); },
+    onSignInNeeded: ({ pluginId, server, as }) => (as.kind === "session" ? cards.missed(as.sessionId, pluginId, server) : undefined),
   });
   ends.push(async () => { tasks.close(); mcp!.close(); doors.dispose(); await host.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   await mcp.refresh();
@@ -188,6 +188,7 @@ describe("a connector that asks for a sign-in", () => {
     expect(w.events.at(-1)?.state).toBe("signed-out");
     expect(w.mcp.signInsNeeded("bot")).toEqual([{ plugin: ID, server: "notes" }]);
     expect(w.mcp.signInsNeeded("coding", "moss-code")).toEqual([{ plugin: ID, server: "notes" }]);
+    expect(w.mcp.waitsFor(ID)).toEqual({ why: "sign-in", server: "notes" });
 
     const started = await w.auth.signIn(ID, 0);
     expect(started.state).toBe("refreshing");
@@ -196,6 +197,7 @@ describe("a connector that asks for a sign-in", () => {
     expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
     expect(await w.auth.list(ID)).toEqual([{ index: 0, method: "oauth-pkce", state: "signed-in" }]);
     expect(w.mcp.signInsNeeded("bot")).toEqual([]);
+    expect(w.mcp.waitsFor(ID)).toBeUndefined();
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
     expect(await w.quiet()).toBe(true);
   }, 60_000);
@@ -373,8 +375,11 @@ describe("the session's card", () => {
     const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
     await w.call().catch(() => undefined);
     await press(w, "later");
-    await w.call().catch(() => undefined);
+    const again = await w.call().then(() => "", (e: Error) => e.message);
     expect(w.broker.cards()).toHaveLength(0);
+    // With no card, the call doesn't say one is shown.
+    expect(again).toContain("They sign in under Settings, Keys and sign-ins.");
+    expect(again).not.toContain("MOSS shows them");
     expect(w.opened).toEqual([]);
     await w.signedIn();
     await until("signed in", async () => ((await w.auth.list(ID))[0]?.state === "signed-in" ? true : undefined));
@@ -480,6 +485,8 @@ describe("a service that lets only registered apps in, reached with the person's
     const w = await ready({ secret });
     expect([w.tools(), w.signIns.waits(w.id, "notes"), w.requests, w.service.tokenPosts]).toEqual([undefined, undefined, [], []]);
     expect(w.lines.join("\n")).toContain("App id");
+    // It waits for the person's value, not for a listing MOSS would try again by itself.
+    expect(w.mcp.waitsFor(w.id)).toEqual({ why: "value", name: "appId" });
   }, 60_000);
 
   test("a sign-in service that isn't the one the plugin names gets no secret", async () => {

@@ -119,6 +119,7 @@ describe("droppedRootsNote: the roots the runtime's walk dropped this command, i
       },
     }) as MossFence;
     const spawner = fencedSpawner({ fence });
+    await spawner.look?.();
     if (!spawner.available) return;
     const r = await spawner.run({
       command: "mv proj proj-old && mkdir -p proj/.git/hooks && printf 'planted' > proj/.git/hooks/post-checkout && echo done",

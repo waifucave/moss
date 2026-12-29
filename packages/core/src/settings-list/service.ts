@@ -286,7 +286,8 @@ export class SettingsList {
     const said = { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) };
     const r = (await this.#carry(c.name, "settings.set", { computer: c.name, ...said, ...(p.secretOnly ? { secretOnly: true } : {}) }, () => this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", said))) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
-    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
+    // It answered the change, so the change may well be made.
+    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`, { lostInFlight: true });
     return { applied: true, entry: entry.data };
   }
 

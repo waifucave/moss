@@ -671,7 +671,7 @@ fun ConversationScreen(
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
-                .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+                .keyboardFollowsFinger(imeOpen),
             grown = { connectorPages.grown },
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {

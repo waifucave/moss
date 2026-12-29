@@ -97,6 +97,8 @@ const KEPT: string[] = [
   "release: the engine has no login item; registered it so the new engine starts under supervise (ok)",
   "updater: an install of 0.125.0 came to nothing; it isn't tried again by itself yet",
   "updater: no engine runs, so nothing can be cut off",
+  "updater: the try can't be noted; nothing installs by itself until it can",
+  "release: the try can't be noted; nothing is installed until it can",
   "updater: 0.126.0 takes the place of 0.125.0",
   "updater: 0.125.0 is installed",
   "updater: 0.125.0 can't be taken: this copy runs from a disk image",
@@ -555,7 +557,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 10, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 22 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "install-attempts.ts": 2, "leaving.ts": 1, "release.ts": 11, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 23 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

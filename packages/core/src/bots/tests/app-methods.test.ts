@@ -323,6 +323,10 @@ describe("the archive of the previous app's sessions", () => {
     expect(all.more).toBe(false);
     expect((await list({ query: "BEANS" }, { caller: theUser } as never) as { sessions: { id: string }[] }).sessions.map((s) => s.id)).toEqual([code]);
     expect((await list({ query: "garden" }, { caller: theUser } as never) as { sessions: { id: string }[] }).sessions.map((s) => s.id)).toEqual([code]);
+    // The words in any order and over its fields; a phrase in quotes as it stands.
+    for (const [query, found] of [["beans garden", [code]], ['"the beans"', [code]], ['"beans the"', []], ["beans dinner", []]] as const) {
+      expect([query, (await list({ query }, { caller: theUser } as never) as { sessions: { id: string }[] }).sessions.map((s) => s.id)]).toEqual([query, [...found]]);
+    }
     const first = await list({ limit: 1 }, { caller: theUser } as never) as { sessions: { id: string; updatedAt: number }[]; more: boolean; cursor?: string };
     expect(first).toMatchObject({ more: true });
     const next = await list({ limit: 1, cursor: first.cursor }, { caller: theUser } as never) as { sessions: { id: string }[]; more: boolean; cursor?: string };

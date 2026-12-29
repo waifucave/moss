@@ -74,7 +74,7 @@ object Sealed {
             val bidi = v in 0x202A..0x202E || v in 0x2066..0x2069 || v == 0x200E || v == 0x200F || v == 0x061C
             val control = (v < 0x20 && v != 0x0A && v != 0x09) || v in 0x7F..0x9F || v == 0x200B || v == 0xFEFF
             // Marks and blanks that draw nothing at all (a soft hyphen, word joiners, fillers, tag characters).
-            val blank = v == 0xAD || v == 0x180E || v in 0x2060..0x2064 || v == 0x3164 || v == 0x115F || v == 0x1160 || v in 0xE0000..0xE007F
+            val blank = v == 0xAD || v == 0x180E || v in 0x2060..0x2064 || v == 0x2800 || v == 0x3164 || v == 0x115F || v == 0x1160 || v in 0xE0000..0xE007F
             if (bidi || control || blank) out.append("\\u{").append(Integer.toHexString(v).uppercase()).append("}") else out.appendCodePoint(v)
             i += Character.charCount(v)
         }

@@ -9,8 +9,9 @@
 // Parsing goes through git itself (`git config --file <copy> --list -z --no-includes`), with the built-in parser
 // below as fallback where git is missing or rejects the file. The revert writes a temp file and renames it over,
 // but only when the file hasn't changed since it was read.
-import { programAnswer } from "../platform/program-answer";
+import { type ProgramAnswer, programAnswer, programAnswerLater } from "../platform/program-answer";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { blocking } from "../loop-watch";
@@ -109,43 +110,80 @@ export interface WatchedGitChange {
   readonly after: readonly string[];
 }
 
+/** The watched keys of a config text as git reads it, with their values in order; null where git is missing or rejects the text. */
+export type GitReading = ReadonlyMap<string, readonly string[]> | null;
+const readingArgs = (file: string): string[] => ["config", "--file", file, "--list", "-z", "--no-includes"];
+const READING_MS = 10_000;
+
+function readingOf(r: ProgramAnswer): GitReading {
+  if (r.code !== 0) return null;
+  const m = new Map<string, string[]>();
+  for (const rec of r.stdout.split("\0")) {
+    if (rec === "") continue;
+    const nl = rec.indexOf("\n");
+    // A valueless key (`hooksPath` alone under `[core]`) is boolean true; git emits the bare key.
+    const key = nl < 0 ? rec : rec.slice(0, nl);
+    const value = nl < 0 ? "true" : rec.slice(nl + 1);
+    const s = splitDotted(key);
+    if (!watched(s, value)) continue;
+    const dotted = s.sub === null ? `${s.section}.${s.name}` : `${s.section}.${s.sub}.${s.name}`;
+    const arr = m.get(dotted) ?? [];
+    arr.push(value);
+    m.set(dotted, arr);
+  }
+  return m;
+}
+
 /** Parses a config file the way git reads it: through `git config --file <copy> --list -z --no-includes`
  *  (no includes, so a planted `include.path` can't smuggle keys into the parse). Null where git is missing or
  *  rejects the file — the caller falls back to the built-in parser. */
-export function parseGitConfigWithGit(text: string): Map<string, string[]> | null {
+export function parseGitConfigWithGit(text: string): GitReading {
   let dir = "";
   try {
     dir = mkdtempSync(join(tmpdir(), "moss-gitcfg-"));
     const f = join(dir, "config");
     writeFileSync(f, text, { mode: 0o600 });
-    const r = blocking("git config --list (child process)", () => programAnswer(gitProgram(), ["config", "--file", f, "--list", "-z", "--no-includes"], { limitMs: 10_000 }));
-    if (r.code !== 0) return null;
-    const m = new Map<string, string[]>();
-    for (const rec of r.stdout.split("\0")) {
-      if (rec === "") continue;
-      const nl = rec.indexOf("\n");
-      // A valueless key (`hooksPath` alone under `[core]`) is boolean true; git emits the bare key.
-      const key = nl < 0 ? rec : rec.slice(0, nl);
-      const value = nl < 0 ? "true" : rec.slice(nl + 1);
-      const s = splitDotted(key);
-      if (!watched(s, value)) continue;
-      const dotted = s.sub === null ? `${s.section}.${s.name}` : `${s.section}.${s.sub}.${s.name}`;
-      const arr = m.get(dotted) ?? [];
-      arr.push(value);
-      m.set(dotted, arr);
-    }
-    return m;
+    return readingOf(blocking("git config --list (child process)", () => programAnswer(gitProgram(), readingArgs(f), { limitMs: READING_MS })));
   } catch { return null; }
   finally { if (dir !== "") { try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ } } }
 }
 
+/** The same, git running beside the engine's event loop. */
+export async function parseGitConfigWithGitLater(text: string): Promise<GitReading> {
+  let dir = "";
+  try {
+    dir = await mkdtemp(join(tmpdir(), "moss-gitcfg-"));
+    const f = join(dir, "config");
+    await writeFile(f, text, { mode: 0o600 });
+    return readingOf(await programAnswerLater(gitProgram(), readingArgs(f), { limitMs: READING_MS }));
+  } catch { return null; }
+  finally { if (dir !== "") await rm(dir, { recursive: true, force: true }).catch(() => { /* best effort */ }); }
+}
+
+/** Git's reading of the texts a check is about to compare, made ahead with `parseGitConfigWithGitLater`, so that the check itself (read, compare
+ *  and put back, in one piece) starts no program. A text that wasn't read ahead (the file changed since) is read there and then. */
+export async function readAheadWithGit(pairs: Iterable<readonly [before: string | null, after: string | null]>): Promise<(text: string) => GitReading> {
+  const read = new Map<string, GitReading>();
+  const ask = async (text: string | null): Promise<void> => { if (text !== null && !read.has(text)) read.set(text, await parseGitConfigWithGitLater(text)); };
+  const known = (text: string): GitReading => { const r = read.get(text); return r === undefined ? parseGitConfigWithGit(text) : r; };
+  for (const [before, after] of pairs) {
+    if (before === after) continue;
+    await ask(before);
+    await ask(after);
+    // What the check would write in its place, which it reads once more before it does.
+    const changes = watchedGitChanges(before, after, known);
+    if (changes.length > 0) await ask(revertWatchedGitChanges(after ?? "", changes));
+  }
+  return known;
+}
+
 /** Which watched keys were added, changed or removed. A removed plain alias doesn't count (removing it only
  *  disarms it); everything else does. Parsed through git, with the built-in parser as fallback. */
-export function watchedGitChanges(before: string | null, after: string | null): WatchedGitChange[] {
+export function watchedGitChanges(before: string | null, after: string | null, read: (text: string) => GitReading = parseGitConfigWithGit): WatchedGitChange[] {
   if (before === after) return [];
-  const at = (text: string | null): Map<string, string[]> => {
+  const at = (text: string | null): ReadonlyMap<string, readonly string[]> => {
     if (text === null) return new Map();
-    const viaGit = parseGitConfigWithGit(text);
+    const viaGit = read(text);
     if (viaGit !== null) return viaGit;
     const m = new Map<string, string[]>();
     for (const k of parseGitConfigWatched(text)) {

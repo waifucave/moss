@@ -48,6 +48,23 @@ async function inFrame(win, html, classic) {
   return { frame: { width, height }, ...(await frame.executeJavaScript(MEASURE)) };
 }
 
+// A field's page as a part places it (SealedFrame): as wide as the part gives it and as high as the page says, on every report it makes. With
+// classic bars the page has them from the start, as on a computer that always shows them. `reports` is how many came once it had time to settle.
+async function asField(win, html, classic) {
+  const parent = PARENT.replace("window.__size = s;", 'window.__size = s; window.__reports = (window.__reports ?? 0) + 1; const f = document.getElementById("f"); f.style.height = Math.min(Math.ceil(s.height), 4000) + "px";').replace("iframe{border:0;display:block}", "iframe{border:0;display:block;width:368px;height:0}");
+  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(parent)}`);
+  const page = classic ? withStub(html).replace("</head>", `<style>${CLASSIC}</style></head>`) : withStub(html);
+  await win.webContents.executeJavaScript(`(() => { document.getElementById("f").srcdoc = ${JSON.stringify(page)}; })()`);
+  await wait(500);
+  const said = "window.__reports ?? 0";
+  const before = await win.webContents.executeJavaScript(said);
+  if (before === 0) return { error: "no size report" };
+  await wait(400);
+  const reports = (await win.webContents.executeJavaScript(said)) - before;
+  const height = await win.webContents.executeJavaScript('document.getElementById("f").clientHeight');
+  return { frame: { width: 368, height }, reports, ...(await win.webContents.mainFrame.frames[0].executeJavaScript(MEASURE)) };
+}
+
 async function asWindow(win, html, classic, o) {
   win.setContentSize(o.width, o.minHeight);
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(withStub(html))}`);
@@ -144,7 +161,7 @@ app.whenReady().then(async () => {
   for (const c of input.cases) {
     for (const classic of c.kind === "row" || c.kind === "look" ? [false] : [false, true]) {
       try {
-        const m = c.kind === "look" ? await asLook(win, c) : c.kind === "row" ? await asRow(win, c, classic) : c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
+        const m = c.kind === "look" ? await asLook(win, c) : c.kind === "row" ? await asRow(win, c, classic) : c.kind === "field" ? await asField(win, c.html, classic) : c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
         results.push({ name: c.name, classic, ...m });
       } catch (err) {
         results.push({ name: c.name, classic, error: String(err) });
