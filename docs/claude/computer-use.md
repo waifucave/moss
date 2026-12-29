@@ -32,6 +32,8 @@ To change what OpenSky itself does, change it there and move the pin here. Don't
 
 Its pages live in MOSS Code's program (`apps/desktop/src/main/browser`), or in a headless one the engine starts (`packages/core/src/browser/headless`). The engine's `browser/service.ts` owns the tabs, whoever looks at them: the panel, a phone, a bot. A person can take a tab over from any of their devices; the bot waits until they give it back (`browser/handback.ts`, `browser/remote-take.ts`). A bot uses a browser profile of its own unless the person lets it use theirs.
 
+What its pages may reach is decided at each connection (`browser/network.ts`, the same file in both programs): the proxy the person set (`browser.proxy`), and the bots they let on the local network (the bot's own `lan`). `daemon-parts.ts` follows both and tells the program that runs the pages, before its first tab and at each change (`app.browser.configure`). An open page takes them without loading again. A proxy address never holds a name or a password. A tab on a phone uses the phone's own network and takes neither.
+
 ## The older system
 
 The `computer_v2` tool (`packages/core/src/computer-use`, `capabilities/computer-v2.ts`) needs a signed Mac helper, "Winter Computer Use" (`apple/ComputerUse`), which MOSS doesn't ship. Without it the tool isn't offered.

@@ -38,11 +38,12 @@ describe("the setting", () => {
       { mode: "explicit", url: "http://x:1/path" }, { mode: "explicit", url: "not a url" }, { mode: "explicit", url: "http://x:1", bypass: "*.corp" }, null]) {
       expect(() => checkProxySetting(bad)).toThrow();
     }
-    // A refusal never repeats a password back.
-    try {
-      checkProxySetting({ mode: "explicit", url: "http://user:hunter2@x:1" });
-    } catch (e) {
-      expect(String(e)).not.toContain("hunter2");
+    // A refusal never repeats a password back, a mistyped address's either.
+    for (const url of ["http://user:hunter2@x:1", "http://user:hunter2@x:99999999", "user:hunter2 @x"]) {
+      let said = "";
+      try { checkProxySetting({ mode: "explicit", url }); } catch (e) { said = String(e); }
+      expect(said).not.toBe("");
+      expect(said).not.toContain("hunter2");
     }
   });
 
@@ -339,6 +340,58 @@ describe("the filter, chained to a proxy", () => {
     filter.setUpstream(undefined);
     await get(await filter.listenerFor(BOT_POLICY, "http"), "example.test", 80);
     expect(dialed).toContain(`${PUBLIC}:80`);
+  });
+
+  /** A kept connection through the filter, as a page holds one: the tunnel open, `get` asks over it. */
+  async function kept(listener: string, host: string, port: number) {
+    const socket = connect(Number(new URL(listener).port), "127.0.0.1");
+    let got = Buffer.alloc(0), closed = false;
+    socket.on("error", () => undefined);
+    socket.on("close", () => { closed = true; });
+    socket.on("data", (c: Buffer) => { got = Buffer.concat([got, c]); });
+    const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); return ok(); };
+    socket.write(Buffer.from([5, 1, 0]));
+    await until(() => got.length >= 2);
+    socket.write(Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), Buffer.from(host, "latin1"), Buffer.from([port >> 8, port & 255])]));
+    expect(await until(() => got.length >= 12)).toBe(true);
+    expect(got[3]).toBe(0);
+    open.push({ close: () => socket.destroy() });
+    return {
+      gone: () => until(() => closed),
+      ask: async () => { got = Buffer.alloc(0); socket.write(`GET /kept HTTP/1.1\r\nHost: ${host}\r\n\r\n`); return until(() => got.toString().includes("echo /kept")); },
+    };
+  }
+
+  test("a changed setting closes the kept connections to public addresses, and leaves those to this computer", async () => {
+    const { echo, proxy, filter } = await setup("http", { "example.test": [PUBLIC] });
+    const far = await kept(await filter.listenerFor(SESSION_POLICY, "http"), "example.test", 80);
+    const near = await kept(await filter.listenerFor(SESSION_POLICY, "http"), "localhost", echo.port);
+    expect([await far.ask(), await near.ask()]).toEqual([true, true]);
+    const other = await fakeProxy("http", echo.port);
+    open.push({ close: () => new Promise((r) => other.server.close(r)) });
+    filter.setUpstream(proxyRoutes({ mode: "explicit", url: `http://127.0.0.1:${other.port}` }));
+    expect(await far.gone()).toBe(true);
+    expect(await near.ask()).toBe(true);
+    expect(await get(await filter.listenerFor(SESSION_POLICY, "http"), "example.test", 80, "/again")).toEqual({ status: 200, body: "echo /again" });
+    expect([proxy.asked.length, other.asked]).toEqual([1, [`${PUBLIC}:80`]]);
+  });
+
+  test("a connection still being made when the setting changes is made the new way", async () => {
+    const echo = await echoServer();
+    open.push({ close: () => new Promise((r) => echo.server.close(r)) });
+    const [first, second] = [await fakeProxy("http", echo.port), await fakeProxy("http", echo.port)];
+    for (const p of [first, second]) open.push({ close: () => new Promise((r) => p.server.close(r)) });
+    let release = (): void => undefined;
+    const held = new Promise<void>((r) => { release = r; });
+    const route = (port: number, wait?: Promise<void>) => async () => { await wait; return [{ kind: "http" as const, host: "127.0.0.1", port }]; };
+    const filter = new NetworkFilter({ lookup: async () => [PUBLIC], dial: (port) => connect(port, "127.0.0.1"), upstream: route(first.port, held) });
+    open.push(filter);
+    const page = get(await filter.listenerFor(BOT_POLICY, "http"), "example.test", 80, "/new");
+    await new Promise((r) => setTimeout(r, 50));
+    filter.setUpstream(route(second.port));
+    release();
+    expect(await page).toEqual({ status: 200, body: "echo /new" });
+    expect(second.asked).toEqual([`${PUBLIC}:80`]);
   });
 
   test("a proxy setting never points at the filter's own listeners", async () => {

@@ -577,6 +577,23 @@ async function main(): Promise<void> {
     return { ok, detail: { lan, askedLan, loop, meta, asked: [...asked], direct: [...direct] } };
   });
 
+  await step("a page that is open when the proxy setting changes asks its next thing the new way, over no kept connection, and never loads again", async () => {
+    if (gamma === undefined) return { ok: false, detail: "no tab" };
+    const there = await go(gamma.id, `http://proxied.test:${port}/page?open`, 20_000);
+    const ask = async (what: string) => String(await evalIn(proxied, gamma!.id, `fetch("/page?${what}", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
+    await evalIn(proxied, gamma.id, "window.__kept = 'the same page'");
+    const over = await ask("over");
+    const [askedBefore, directBefore] = [asked.length, direct.length];
+    await proxied.configure({ proxy: { mode: "off" }, lanBots: ["gamma"] });
+    const after = await ask("after");
+    const kept = await evalIn(proxied, gamma.id, "window.__kept");
+    const wentDirect = direct.slice(directBefore).some((d) => d.startsWith(PUBLIC));
+    const ok = there && over === "answered 200" && after === "failed" && wentDirect && asked.length === askedBefore && kept === "the same page";
+    await proxied.configure({ proxy: { mode: "explicit", url: `http://127.0.0.1:${proxyPort}` }, lanBots: ["gamma"] });
+    direct.length = 0;
+    return { ok, detail: { there, over, after, wentDirect, askedMore: asked.length - askedBefore, kept } };
+  });
+
   await step("the proxy setting off: the next connection goes direct (the public address is never reached here), and the proxy is asked nothing more", async () => {
     if (gamma === undefined) return { ok: false, detail: "no tab" };
     await proxied.configure({ proxy: { mode: "off" }, lanBots: [] });

@@ -25,7 +25,7 @@ import {
   type StreamChunk, type StreamCodec, type TabOwner, type TabPlace, type TabView, type Viewport,
 } from "../contract";
 import { pageRequestAllowed, policyFor as defaultPolicyFor, type AddressPolicy, type NetworkFilter } from "../network";
-import { checkProxySetting, proxyRoutes, readSystemProxy, type RunCommand } from "../proxy";
+import { checkProxySetting, DEFAULT_PROXY_SETTING, proxyRoutes, readSystemProxy, type BrowserProxySetting, type RunCommand } from "../proxy";
 import type { BrowserNetworkConfig } from "../contract";
 import { BrowserError, checkCdpMethod, checkViewport, partitionFor } from "../policy";
 import type { AppTabPort } from "../service";
@@ -223,16 +223,18 @@ export class HeadlessBrowser implements AppTabPort {
   /** The owners' address policies may have changed (a per-bot setting, R13): a running profile whose proxy would now
    *  differ is started again with the new one, and its tabs reopen at their addresses (reported as `changed`; a tab
    *  that can't reopen as `closed` by `crash`). Returns the ids reopened. */
-  /** `app.browser.configure`'s counterpart (R13's per-bot LAN, R14's proxy): the proxy takes effect for each new
-   *  connection at once; a bot whose LAN setting changed has its browser started again on its new policy. A server
+  /** `app.browser.configure`'s counterpart (R13's per-bot LAN, R14's proxy): the proxy takes effect for every
+   *  connection at once, an open page's too; a bot whose LAN setting changed has its browser started again on its new policy. A server
    *  has no PAC evaluator, so a system setting that names a PAC file refuses connections rather than go round it. */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     const proxy = checkProxySetting(config.proxy);
     const run = this.opts.run ?? bunRun;
-    this.opts.network.setUpstream(proxyRoutes(proxy, {
+    // Setting the routes closes the open connections to public addresses, so only a proxy that changed sets them.
+    if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) this.opts.network.setUpstream(proxyRoutes(proxy, {
       readSystem: () => readSystemProxy({ platform: process.platform, run, env: process.env }),
       log: (line) => this.log(line),
     }));
+    this.proxy = proxy;
     this.lanBots = new Set(config.lanBots);
     await this.refreshPolicies();
   }
@@ -252,7 +254,7 @@ export class HeadlessBrowser implements AppTabPort {
       this.log(`the network policy of ${profile.name} changed: restarting its browser`);
       const tabs = [...profile.tabs].map((id) => this.tabs.get(id)).filter((t): t is Tab => t !== undefined && !t.closed);
       profile.leaving = true;
-      for (const tab of tabs) this.endStream(tab, "failed", "the browser restarted with a new network policy");
+      for (const tab of tabs) this.endStream(tab, "failed", "a network setting changed, so the page was opened again");
       this.profiles.delete(profile.name);
       clearTimeout(profile.idle);
       await profile.conn.close();
@@ -303,6 +305,7 @@ export class HeadlessBrowser implements AppTabPort {
   // -----------------------------------------------------------------------------------------------
 
   private lanBots: ReadonlySet<string> = new Set();
+  private proxy: BrowserProxySetting = DEFAULT_PROXY_SETTING;
 
   private policyFor(owner: TabOwner): AddressPolicy {
     return this.opts.policyFor?.(owner, this.lanBots) ?? defaultPolicyFor(owner, this.lanBots);

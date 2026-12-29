@@ -83,6 +83,9 @@ export interface AppTabPort {
   list(): Promise<TabView[]>;
   /** `app.browser.configure`: the proxy setting and the bots allowed their LAN (R13, R14). */
   configure(config: BrowserNetworkConfig): Promise<void>;
+  /** The running program behind this port, where a new port stands for the same one (`app-port.ts` makes one per call): the settings are
+   *  told once to each. Left out: the port itself. */
+  program?: object;
 }
 
 export type BrowserEvent =
@@ -199,7 +202,7 @@ export class BrowserService {
   constructor(private readonly opts: BrowserServiceOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `tab_${randomBytes(9).toString("base64url")}`);
-    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId });
+    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId, before: (app) => this.tell(app) });
     this.network = checkNetwork(opts.network ?? { proxy: DEFAULT_PROXY_SETTING, lanBots: [] });
     this.remote = opts.peers !== undefined ? new RemoteBrowsers(opts.peers, (e) => this.emit(e)) : undefined;
     const transport = opts.streams?.transport ?? opts.peers?.transport;
@@ -373,12 +376,29 @@ export class BrowserService {
     return { proxy: this.network.proxy, lanBots: [...this.network.lanBots] };
   }
 
-  /** A setting changed (the daemon calls this when Settings' `browser.proxy` or a bot's LAN setting changes): the app
-   *  (or the headless shell) gets the whole set at once. Without an app it is kept, and sent when one connects. */
+  /** A setting changed (`daemon.ts` calls this when `browser.proxy` or a bot's LAN setting changes): the app (or the
+   *  headless shell) gets the whole set at once. Without an app it is kept, and told before the next one opens a tab. */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     this.network = checkNetwork(config);
     const app = this.opts.app();
-    if (app !== undefined) await app.configure(this.networkConfig).catch((e) => { throw appFailed(e); });
+    if (app !== undefined) await this.tell(app);
+  }
+
+  private told: { program: object; config: BrowserNetworkConfig; done: Promise<void> } | undefined;
+
+  /** Tells the program that runs the pages the settings, unless it has them: at each change, and before a program that is new here opens
+   *  its first tab, so no page connects before its proxy and its LAN setting are in place. One set after another, never two at once. */
+  private tell(app: AppTabPort): Promise<void> {
+    const program = app.program ?? app, config = this.network, before = this.told?.program === program ? this.told : undefined;
+    if (before?.config === config) return before.done;
+    const done: Promise<void> = (before?.done ?? Promise.resolve()).catch(() => undefined)
+      .then(() => app.configure({ proxy: config.proxy, lanBots: [...config.lanBots] }))
+      .catch((e) => {
+        if (this.told?.done === done) this.told = undefined;
+        throw appFailed(e);
+      });
+    this.told = { program, config, done };
+    return done;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -438,6 +458,8 @@ export class BrowserService {
     if (args.url !== undefined) this.checkUrl(args.url);
     const port = phone !== undefined ? this.phones!.port(phone.device) : undefined;
     const app = port ?? this.app();
+    // (A phone's own web view takes neither setting.)
+    if (port === undefined) await this.tell(app);
     const id = this.newId();
     // Opened at the agent's size, drawing for a bot; a browser view that wants it calls `show` with its own size.
     // While it opens, the app's own reports about it are the open's to settle, never a stranger's tab to adopt.
@@ -672,7 +694,7 @@ export class BrowserService {
     // Streams the old app was encoding are gone with it.
     this.streams?.appGone();
     // The settings first, so no tab reopened below connects before its proxy and LAN setting are in place.
-    await app.configure(this.networkConfig);
+    await this.tell(app);
     const live = await app.list();
     const liveIds = new Set(live.map((t) => t.id));
     this.report(live.map((tab) => ({ kind: "changed" as const, tab })));

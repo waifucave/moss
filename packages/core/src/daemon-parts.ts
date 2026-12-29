@@ -54,7 +54,7 @@ import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./br
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
 import type { BrowserPictureBridge } from "./browser/picture-bridge";
 import { pluginDataFolder } from "./plugin-host/paths";
-import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
+import { DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
@@ -385,6 +385,8 @@ export interface DaemonBrowserInput {
   /** The person's input from another device to the host that runs the pages (`host.tab.input`); false: no host here, and the
    *  input goes as DevTools input (`browser/remote-take.ts`). */
   hostInput?: (tab: string, events: TabInputEvent[]) => Promise<boolean>;
+  /** The proxy setting (`browser.proxy`), read live, and its changes. The bots on the local network are the bot side's own. */
+  proxy?: { now(): BrowserProxySetting; changed(fn: () => void): () => void };
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -1523,6 +1525,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         },
         level: () => nd.registry.self().level,
       } : undefined;
+      // What its tabs may reach: the proxy the person set, and the bots they let on the local network.
+      const networkNow = () => ({ proxy: o.proxy?.now() ?? DEFAULT_PROXY_SETTING, lanBots: (side as BotSide | undefined)?.bots.lanBots() ?? [] });
+      let network = networkNow();
       const br = startBrowser({
         computer: here,
         home: input.mossHome,
@@ -1530,13 +1535,23 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(o.app ? { app: o.app } : {}),
         ...(browserPeers ? { peers: browserPeers } : {}),
         ...(links ? { devices: links.registry } : {}),
-        network: { proxy: DEFAULT_PROXY_SETTING, lanBots: [] },
+        network,
         ...(o.emit ? { emit: o.emit } : {}),
         ...(o.headlessOptions ? { headlessOptions: o.headlessOptions } : {}),
         log: (line) => log(`[browser] ${line}`),
       });
       closers.push(() => br.shutdown());
       browser = br;
+      const networkChanged = (): void => {
+        const next = networkNow();
+        if (JSON.stringify(next) === JSON.stringify(network)) return;
+        network = next;
+        // (Told again before the next tab opens, if the pages' program didn't take it now.)
+        br.configure(next).catch((e: unknown) => log(`[browser] the network settings didn't reach the open tabs: ${e instanceof Error ? e.message : String(e)}`));
+      };
+      const offProxy = o.proxy?.changed(networkChanged);
+      const offLan = (side as BotSide | undefined)?.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bot_deleted") networkChanged(); });
+      closers.push(() => { offProxy?.(); offLan?.(); });
       // A coding session's browser on another of the person's computers, shown in this one's panel (`browser/elsewhere.ts`).
       if (browserPeers !== undefined) {
         br.service.serveElsewhere({

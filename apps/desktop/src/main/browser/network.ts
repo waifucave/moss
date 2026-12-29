@@ -288,6 +288,10 @@ export class NetworkFilter {
   private readonly lookup: (host: string) => Promise<string[]>;
   private readonly dial: (port: number, ip: string) => Socket;
   private upstream: UpstreamRoutes | undefined;
+  /** How often the routes were set: a connection that was still being made then is made again on the new ones. */
+  private round = 0;
+  /** The open connections whose way the proxy setting decides (those to public addresses). */
+  private readonly routed = new Set<Socket>();
   private closed = false;
   /** Why the last connections didn't come about, by "host:port": Chromium hears only that its proxy couldn't connect. */
   private readonly failures = new Map<string, string>();
@@ -298,9 +302,14 @@ export class NetworkFilter {
     this.upstream = opts.upstream;
   }
 
-  /** The proxy setting's routes from now on (R14): each new connection takes them; open ones keep their path. */
+  /** The proxy setting's routes from now on (R14). Every connection takes them: an open one to a public address is closed, so a page that
+   *  was there before asks its next thing over the new way too (a kept connection would otherwise go the old way for as long as the page
+   *  stands). Connections to this computer and the local network never go through the proxy, and stay. */
   setUpstream(routes: UpstreamRoutes | undefined): void {
     this.upstream = routes;
+    this.round++;
+    for (const client of [...this.routed]) client.destroy();
+    this.routed.clear();
   }
 
   /** Why a page didn't load. Chromium's own word (`ERR_…`), unless that is only about its proxy, which is this filter: then what the filter knows of the page's
@@ -488,6 +497,7 @@ export class NetworkFilter {
     const local = ips.filter((ip) => classifyAddress(ip) !== "public");
     const outer = ips.filter((ip) => classifyAddress(ip) === "public");
     const attempts: { route: Upstream; ips: string[] }[] = [];
+    const round = this.round;
     let routes: Upstream[] = [{ kind: "direct" }];
     if (outer.length > 0 && this.upstream !== undefined) {
       routes = await this.upstream({ scheme, host: host.startsWith("[") ? host.slice(1, -1) : host, port }).catch((e: unknown) => {
@@ -514,6 +524,14 @@ export class NetworkFilter {
         if (client.destroyed) {
           upstream.destroy();
           return;
+        }
+        if (classifyAddress(ip[0]!) === "public") {
+          if (round !== this.round) {
+            upstream.destroy();
+            return this.join(client, host, port, rest, policy, scheme);
+          }
+          this.routed.add(client);
+          client.on("close", () => this.routed.delete(client));
         }
         this.sockets.add(upstream);
         upstream.on("error", () => undefined);

@@ -249,15 +249,17 @@ export class BrowserHost {
     return [...this.tabs.values()].filter((t) => !t.closed && !this.reads.has(t.id)).map((t) => t.toView());
   }
 
-  /** `app.browser.configure`: the proxy setting (R14) and the bots whose LAN setting is on. Each new connection takes
-   *  the proxy at once (open ones keep their path); a bot whose LAN setting changed has its partition pointed at its
+  /** `app.browser.configure`: the proxy setting (R14) and the bots whose LAN setting is on. Every connection takes
+   *  the proxy at once, an open page's too, and no page loads again for it; a bot whose LAN setting changed has its partition pointed at its
    *  new policy's filter, and its open connections closed, before this returns. A bad setting is refused whole. */
   async configure(config: BrowserNetworkConfig): Promise<void> {
     const proxy = checkProxySetting(config.proxy);
     if (!Array.isArray(config.lanBots) || config.lanBots.length > 10_000) throw new Error("lanBots is a list of bots' ids");
     for (const bot of config.lanBots) partitionFor({ kind: "bot", bot }); // refuses anything that isn't a bot's id
-    const routes = this.opts.network?.routes !== undefined ? this.opts.network.routes(proxy) : appProxyRoutes(proxy, this.opts.network?.log);
-    this.network.setUpstream(routes);
+    // Setting the routes closes the open connections to public addresses, so only a proxy that changed sets them.
+    if (JSON.stringify(proxy) !== JSON.stringify(this.proxy)) {
+      this.network.setUpstream(this.opts.network?.routes !== undefined ? this.opts.network.routes(proxy) : appProxyRoutes(proxy, this.opts.network?.log));
+    }
     this.proxy = proxy;
     const before = this.lanBots;
     this.lanBots = new Set(config.lanBots);

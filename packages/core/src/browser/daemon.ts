@@ -2,7 +2,7 @@
 //
 //   const browser = startBrowser({ computer, home, app: () => pair.browserPort(), headless: !hasDisplay, emit, ... });
 //   ipc.serve("browser.*", (caller, p) => browser.service.<method>(browserCallerOf(caller, toolCall), …));
-//   settings.on("browser.proxy" / a bot's LAN setting, () => browser.configure({ proxy, lanBots }));
+//   when `browser.proxy` or a bot's LAN setting changes: browser.configure({ proxy, lanBots });
 //   fence.deny(browser.filterPorts());  // lane C: the filter's listeners, denied to fenced commands
 //   on quit: await browser.shutdown();
 //
@@ -114,7 +114,7 @@ export function startBrowser(o: StartBrowserOptions): DaemonBrowser {
     ...(o.emit !== undefined ? { emit: o.emit } : {}),
   });
   const unserve = o.peers !== undefined ? serveBrowserPeers({ service, peers: o.peers }) : () => undefined;
-  if (headless !== undefined) void headless.configure(service.networkConfig).catch((e) => o.log?.(`browser: the network settings didn't apply: ${String(e)}`));
+  if (headless !== undefined) void service.configure(service.networkConfig).catch((e) => o.log?.(`browser: the network settings didn't apply: ${String(e)}`));
   return {
     service,
     headless,

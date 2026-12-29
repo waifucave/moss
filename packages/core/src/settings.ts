@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
+import { checkProxySetting, DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import { z } from "zod";
 import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
@@ -690,6 +691,9 @@ export const Settings = z.object({
   smallWindow: z.boolean().optional(),
   /** Show the agent's pointer in attached apps on this environment. */
   attachedPointer: z.boolean().optional(),
+  /** The built-in browser's tabs. `proxy`: how they reach the internet (`browser/proxy.ts`'s setting; read by `browserProxyFrom` alone, so an
+   *  unreadable one never spoils the file). `url` stays while the mode is another, for the person to go back to. Never a name or password. */
+  browser: z.object({ proxy: z.unknown().optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -1010,6 +1014,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   // How a window stands on this environment's own screen.
   "smallWindow",
   "attachedPointer",
+  // The proxy is this environment's network's.
+  "browser",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
@@ -1094,6 +1100,16 @@ export function pinsFor(settings: Settings | null | undefined): {
 
 export function attachedPointerFrom(settings: Settings | null | undefined): boolean {
   return settings?.attachedPointer !== false;
+}
+
+/** The ONE reader of `browser.proxy`: off when none is written, or what is written can't be read. */
+export function browserProxyFrom(settings: Settings | null | undefined): BrowserProxySetting {
+  try { return checkProxySetting(settings?.browser?.proxy); } catch { return DEFAULT_PROXY_SETTING; }
+}
+/** The proxy's address as written, kept while the mode is another; none that could hold a name or password. */
+export function browserProxyAddressFrom(settings: Settings | null | undefined): string {
+  const url = (settings?.browser?.proxy as { url?: unknown } | null | undefined)?.url;
+  try { return checkProxySetting({ mode: "explicit", url }).mode === "explicit" ? url as string : ""; } catch { return ""; }
 }
 
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */
