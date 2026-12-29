@@ -170,7 +170,8 @@ export interface RoutineEngineOptions {
     runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView>;
     /** Gives the bot's conversation what wakes it there (`BotService.wake`). Absent: there is none (the coding routines). */
     wake?(id: string, w: { routine: string; name: string; text: string; at: number; delivery: string; missed?: true; unasked?: true; brought?: Brought; joined?: (waiting: { text: string; brought?: Brought }) => { text: string; brought: Brought } }): Promise<string | undefined>;
-    onEvent?(fn: (event: { type: string }) => void): Unsubscribe;
+    archived?(): readonly string[];
+    onEvent?(fn: (event: { type: string; id?: string; reason?: string }) => void): Unsubscribe;
   };
   /** This computer's approval level (lane J's registry). */
   computerLevel(): Level;
@@ -285,6 +286,8 @@ export class RoutineEngine {
   readonly #o: RoutineEngineOptions;
   readonly #loaded = new Map<string, Loaded>();
   readonly #running = new Set<string>();
+  /** Archived files leave the folder entirely. Their return resumes a pause. */
+  readonly #archived = new Set<string>();
   readonly #times = new Map<string, { time: KeptTime; timer?: TimerHandle }>();
   /** Fires that came while a routine's run was going, by id: counted on that run, never a record each. */
   readonly #skippedWhileRunning = new Map<string, { count: number; why: string }>();
@@ -334,6 +337,7 @@ export class RoutineEngine {
     const waited = (this.#state as unknown as { waiting?: Record<string, unknown> }).waiting ?? {};
     for (const id of Object.keys(waited)) (this.#state.trying ??= {})[id] ??= { at: this.#state.fires[triggerKey(id, 0)] ?? this.#startedAt, why: "internet" };
     delete (this.#state as unknown as { waiting?: unknown }).waiting;
+    for (const bot of this.#o.bots.archived?.() ?? []) this.#archived.add(bot);
     await this.rescan({ catchUp: true });
     for (const id of Object.keys(this.#state.trying ?? {})) if (!this.#loaded.has(id)) this.#forgetTry(id);
     this.#tellSoon();
@@ -354,6 +358,8 @@ export class RoutineEngine {
     tick();
     this.#offSleep = this.#o.watchSleep?.(() => void this.wake().catch((err: unknown) => this.#warn(`the routines weren't re-armed after a wake: ${err instanceof Error ? err.message : String(err)}`)));
     this.#offBots = this.#o.bots.onEvent?.((e) => {
+      if (e.type === "bot_removed" && e.reason === "archived" && e.id !== undefined) this.#archived.add(e.id);
+      if (e.type === "bot_deleted" && e.id !== undefined) this.#archived.delete(e.id);
       if (e.type === "bot_changed" || e.type === "bot_removed") this.#soon();
     });
   }
@@ -792,6 +798,8 @@ export class RoutineEngine {
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
   async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {
     const found = this.#readFiles();
+    const restored = new Set([...this.#archived].filter((bot) => this.#o.bots.has(bot)));
+    for (const bot of restored) this.#archived.delete(bot);
     const seen = new Set<string>();
     const changedBots = new Set<string>();
     for (const f of found) {
@@ -804,7 +812,7 @@ export class RoutineEngine {
       }
       seen.add(f.routine.id);
       const before = this.#loaded.get(f.routine.id);
-      if (before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
+      if (!restored.has(f.bot) && before && before.hash === f.hash && before.path === f.path && before.state === this.#stateOf(f) && before.level === this.#levelOf(f)) {
         if (before.state === "active" && before.armedZone !== this.#timeZone(f.routine)) {
           // Start following the new local clock now, without replaying its earlier hours.
           for (const [i, t] of f.routine.triggers.entries()) if ("parsed" in t && t.parsed.kind === "cron") this.#setFire(triggerKey(f.routine.id, i), this.#o.clock.now());
@@ -839,7 +847,8 @@ export class RoutineEngine {
       // (Paused, it hears of nothing that came before.)
       if (l.state !== "active") this.#dropCalls(l.routine.id);
       changedBots.add(l.bot);
-      if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined, false, before !== undefined && before.state !== "active");
+      const resumed = restored.has(l.bot) || (before !== undefined && before.state !== "active");
+      if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined, false, resumed);
     }
     for (const [key, l] of [...this.#loaded]) {
       const id = key.includes("@") ? key.slice(0, key.indexOf("@")) : key;
