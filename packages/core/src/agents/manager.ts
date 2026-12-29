@@ -2663,6 +2663,15 @@ export class AgentManager {
       e.allRead = false;
       // Its folder's roots, that no thread answered for in time (the reason is in the log): the saved session, if there is one, wasn't touched.
       if (err instanceof ProjectKeysRefusal) throw new ContractError("failed", reattach === undefined ? NOT_STARTED : NOT_OPENED_AGAIN, { waited: true });
+      const anew = async () => {
+        e.token = this.#o.tokens.mint(e.id);
+        e.transcript.redact(e.token);
+        const session = await this.#startAgentTimed(e, undefined, t, warm);
+        this.#owe(e);
+        return session;
+      };
+      // One that opens no session again (Grok, Devin, or a version of another that says so): there is nothing to try a second time.
+      if (!own && reattach !== undefined && e.importHistory === undefined && isContractError(err, "refused") && err.detail?.reopens === false) return await anew();
       if (!failedToOpen(err, own)) throw err;
       // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
       if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
@@ -2670,11 +2679,7 @@ export class AgentManager {
       // either has it no more (it can't say which): it begins another, and is given the conversation as MOSS keeps it.
       if (!own && !warm && e.toldNotOpened === true) {
         e.toldNotOpened = false;
-        e.token = this.#o.tokens.mint(e.id);
-        e.transcript.redact(e.token);
-        const anew = await this.#startAgentTimed(e, undefined, t, warm);
-        this.#owe(e);
-        return anew;
+        return await anew();
       }
       if (!warm) e.notOpened = true;
       throw new ContractError("failed", NOT_OPENED_AGAIN, opening?.unsafeToRepeat || err instanceof SilentConfig ? { waited: true } : undefined);
