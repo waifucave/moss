@@ -70,7 +70,8 @@ data class AppLaunch(
     enum class Screen { home, conversation, cards, pairScan, pairWords, pairLink, pairLinkOther, session, settings, newSession, newBot, search, browser, screenWatch, notices, barIcons, barEdit }
 }
 
-/** The fake build's sample computer, as the screens' pictures show it. The real build has none. */
+/** The fake build's sample computer, as the screens' pictures show it. On the real build only the demo (`demo/DemoPhone.kt`) has one: with it nothing is kept on
+ * the phone or told to the system. */
 interface Sample {
     val now: Long
     val computerName: String
@@ -78,7 +79,7 @@ interface Sample {
     val bots: List<Bot>
     val sessions: List<SessionRow>
     /** The code the pairing screen's sample button scans. */
-    val pairCode: String
+    val pairCode: String?
     /** The app starts unpaired. */
     val unpaired: Boolean
     /** A message sent as a conversation opens (the picture of a failed send). */
@@ -89,6 +90,8 @@ interface Sample {
     val barSeed: List<String>? get() = null
     /** The person was in a chat last. */
     val chatLast: Boolean get() = false
+    /** Its bots and sessions are kept current while the app is away, as real ones are. */
+    val keptAway: Boolean get() = true
 }
 
 /**
@@ -394,7 +397,7 @@ fun MossApp(
                 LaunchedEffect(link) { link.run() }
                 // What the keep-current service keeps while the app is put away: the bots (asked for its line's permission once, with the first).
                 val botCount = bots.rows.size
-                LaunchedEffect(botCount) { KeepCount.set(botCount) }
+                LaunchedEffect(botCount) { KeepCount.set(if (sample?.keptAway == false) 0 else botCount) }
                 LaunchedEffect(botCount > 0) { if (botCount > 0 && sample == null) askNotifications() }
                 // Back in front: dial the computer now, without waiting out the core's backoff.
                 var wasInFront by remember { mutableStateOf(true) }
@@ -858,7 +861,7 @@ fun MossCodeApp(
                     LaunchedEffect(places.toSet(), shownSession) { AppShortcuts.put(context, hostID, "New session", places) }
                 }
                 val barItems = bar.items
-                LaunchedEffect(barItems.size) { KeepCount.set(barItems.size) }
+                LaunchedEffect(barItems.size) { KeepCount.set(if (sample?.keptAway == false) 0 else barItems.size) }
                 LaunchedEffect(barItems.isNotEmpty()) { if (barItems.isNotEmpty() && sample == null) askNotifications() }
                 // Back in front: dial the computer now; every bar session is followed again from its last event, in one pass.
                 var wasInFront by remember { mutableStateOf(true) }

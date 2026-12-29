@@ -26,6 +26,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // The demo's made-up content is one file for both systems.
+    sourceSets.getByName("main").assets.directories += "../../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Resources/Demo"
     // The engine client the screens run on: `real` (the real build's: no fake client, no sample data, nothing read from an
     // Intent) or `fake` (FakeEngineClient, SampleData and FakeLaunch, for pictures, JVM tests and the fake build). The
     // apps' flavours of the same name pick the matching one.

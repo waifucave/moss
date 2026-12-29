@@ -103,6 +103,8 @@ struct DaybreakPage<Actions: View>: View {
     let phase: DaybreakPhase
     let title: String
     let detail: String
+    /// What stands at the page's very bottom, below all the rest.
+    var foot: AnyView? = nil
     @ViewBuilder let actions: () -> Actions
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -110,17 +112,18 @@ struct DaybreakPage<Actions: View>: View {
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 18) {
-                    DaybreakScene(app: app, phase: phase, compact: typeSize.isAccessibilitySize || proxy.size.height < 550)
-                    Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    if !detail.isEmpty { Text(detail).foregroundStyle(Theme.subtle) }
-                    actions()
+                if let foot {
+                    // In the page's own column: on a small phone or with large text it comes after the rest, by scrolling.
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        page(proxy)
+                        Spacer(minLength: 0)
+                        foot
+                    }
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                } else {
+                    page(proxy).frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 430)
-                .padding(.horizontal, 24).padding(.vertical, 22)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -128,6 +131,19 @@ struct DaybreakPage<Actions: View>: View {
         }
         .background(Theme.color(hex: scheme == .dark ? "#1C1B19" : "#FCFBF7").ignoresSafeArea())
         .tint(Theme.accent)
+    }
+
+    private func page(_ proxy: GeometryProxy) -> some View {
+        VStack(spacing: 18) {
+            DaybreakScene(app: app, phase: phase, compact: typeSize.isAccessibilitySize || proxy.size.height < 550)
+            Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            if !detail.isEmpty { Text(detail).foregroundStyle(Theme.subtle) }
+            actions()
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 430)
+        .padding(.horizontal, 24).padding(.vertical, 22)
     }
 }
 

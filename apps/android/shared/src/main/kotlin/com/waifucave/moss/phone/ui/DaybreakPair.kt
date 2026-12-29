@@ -24,7 +24,7 @@ internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, s
     if (start) {
         DaybreakPage(model.app, Daybreak.Welcome, phoneText("Welcome to {0}", appName),
             if (model.app == PhoneApp.moss) phoneText("Pair with your environment to talk to your bots from this phone.")
-            else phoneText("Pair with your environment to follow your coding sessions from this phone.")) {
+            else phoneText("Pair with your environment to follow your coding sessions from this phone."), foot = { com.waifucave.moss.phone.demo.DemoLink() }) {
             Button(onClick = { start = false }, modifier = Modifier.fillMaxWidth()) { Text(phoneText("Get started")) }
         }
         return

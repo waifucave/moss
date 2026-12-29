@@ -11,10 +11,16 @@ struct PairingLinkOpening: ViewModifier {
     /// The check "is this phone paired" has answered.
     let checked: Bool
     let paired: Bool
+    /// The demo: the app under it hears the link.
+    var off = false
     @State private var waiting: String?
     @State private var alreadyPaired = false
 
     func body(content: Content) -> some View {
+        if off { content } else { listening(content) }
+    }
+
+    private func listening(_ content: Content) -> some View {
         content
             .onOpenURL {
                 // (MOSS opening MOSS Code: the app is in front, and that is all. No other link of that kind is read either.)
@@ -41,7 +47,7 @@ struct PairingLinkOpening: ViewModifier {
 }
 
 extension View {
-    func opensPairingLinks(_ pairing: PairingModel, appName: String, checked: Bool, paired: Bool) -> some View {
-        modifier(PairingLinkOpening(pairing: pairing, appName: appName, checked: checked, paired: paired))
+    func opensPairingLinks(_ pairing: PairingModel, appName: String, checked: Bool, paired: Bool, off: Bool = false) -> some View {
+        modifier(PairingLinkOpening(pairing: pairing, appName: appName, checked: checked, paired: paired, off: off))
     }
 }

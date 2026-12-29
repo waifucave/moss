@@ -1,0 +1,70 @@
+import XCTest
+@testable import MossPhoneKit
+
+/// The demo: each message the shops' reviewers are told to type gets its answer, in both languages, and nothing of it reaches a pairing.
+final class DemoTests: XCTestCase {
+    private func client(_ language: String = "en", leave: @escaping @Sendable () -> Void = {}) -> DemoEngineClient {
+        DemoEngineClient(content: .read(language: language), pace: .zero, leave: leave)
+    }
+    private func ask(_ client: DemoEngineClient, _ session: String, _ words: String, images: [String] = []) async -> String {
+        await client.send(session: session, text: words, clientMessageId: UUID().uuidString, images: images, files: [])
+        for _ in 0..<400 {
+            let row = await client.sessions().first { $0.id == session }, last = await client.history(session: session, before: nil, limit: 60).messages.last
+            let asks = await !client.cards().isEmpty
+            if asks { return "a card" }
+            if let last, last.role != .user, row?.status != .prompting { return last.text }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return "nothing"
+    }
+
+    func testEveryMessageOfTheReviewersNotesGetsItsAnswer() async {
+        let rows: [(String, Bool, [(String, String)])] = [
+            ("en", false, [("What is on my list today?", "Three things today"), ("Plan a quiet weekend by the sea", "Here is a quiet one")]),
+            ("en", true, [("Run the tests", "24 tests"), ("Make the title larger", "The title is larger"), ("Add a dark mode", "a dark look")]),
+            ("ja", false, [("今日の予定は？", "今日は3つ"), ("海辺で静かな週末を計画して", "静かなプラン")]),
+            ("ja", true, [("テストを実行して", "24件のテスト"), ("タイトルを大きくして", "24から32")]),
+        ]
+        for (language, code, asked) in rows {
+            let client = client(language)
+            let session = code ? await client.startSession(StartRequest(backend: "moss-code", computer: "Demo computer", root: "/demo/garden-site")) : await client.bots()[0].mainSession
+            for (words, answer) in asked {
+                let said = await ask(client, session, words)
+                XCTAssertTrue(said.contains(answer), "\(words): \(said)")
+            }
+        }
+    }
+
+    func testACardIsAllowedOrDenied() async throws {
+        let client = client()
+        let bot = await client.bots()[0].mainSession
+        for (session, words, yes, no) in [(bot, "Write to the hotel and ask for a late checkout", "Sent. I will tell you when they answer.", "All right, I sent nothing."),
+                                          ("demo-search", "Delete the old build folder", "The old build folder is gone. It held 240 MB.", "All right, I left the folder where it is.")] {
+            for (kind, said) in [(CardOption.Kind.approve, yes), (.deny, no)] {
+                let asked = await ask(client, session, words)
+                XCTAssertEqual(asked, "a card")
+                let cards = await client.cards(), card = try XCTUnwrap(cards.first)
+                XCTAssertEqual(card.session, session)
+                try await client.answer(card: card, option: XCTUnwrap(card.options.first { $0.kind == kind }), children: [])
+                let last = await client.history(session: session, before: nil, limit: 60).messages.last?.text
+                XCTAssertEqual(last, said)
+            }
+        }
+    }
+
+    func testAnythingElseSaysWhatCanBeTriedAndAnAttachmentStaysHere() async {
+        let client = client(), bot = await client.bots()[0].mainSession
+        let joke = await ask(client, bot, "Tell me a joke")
+        XCTAssertTrue(joke.contains("What is on my list today?"))
+        let picture = await ask(client, bot, "What is this?", images: [await client.stageImage(session: bot, data: Data([1]))])
+        XCTAssertTrue(picture.contains("stayed on this phone"))
+    }
+
+    func testAPairingIsRefusedAndUnpairingOnlyLeaves() async {
+        let left = expectation(description: "left")
+        let client = client { left.fulfill() }
+        do { _ = try await client.beginPairing(code: "anything"); XCTFail("paired") } catch { XCTAssertTrue(error is PairingError) }
+        await client.unpair()
+        await fulfillment(of: [left], timeout: 2)
+    }
+}

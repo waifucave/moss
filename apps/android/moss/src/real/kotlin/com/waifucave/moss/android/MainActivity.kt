@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import com.waifucave.moss.phone.demo.OffersDemo
 import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.BackgroundKeeper
@@ -49,7 +50,9 @@ class MainActivity : ComponentActivity() {
         // A recreation (a turned screen) keeps the Intent it was started with: that link was taken the first time.
         if (savedInstanceState == null) offer(intent)
         setContent {
-            MossApp(engine, links = links, foreground = foreground, askNotifications = ::askNotifications)
+            OffersDemo(PhoneApp.moss, links) {
+                MossApp(engine, links = links, foreground = foreground, askNotifications = ::askNotifications)
+            }
             com.waifucave.moss.phone.browser.PhoneBrowserSheet(engine.phoneBrowser)
         }
     }

@@ -1,0 +1,189 @@
+import Foundation
+
+/// The demo's engine: made-up bots and sessions in memory (`DemoContent`), gone when the demo is left. It has no link, no key and no store, and holds nothing
+/// of the real client, so a pairing can't be made, seen or changed from here. What it doesn't have answers as an environment that doesn't offer it.
+actor DemoEngineClient: EngineClient {
+    struct NotInDemo: Error {}
+    private let content: DemoContent
+    private let computer: PairedComputer
+    /// Unpairing in the demo's Settings leaves the demo.
+    private let leave: @Sendable () -> Void
+    /// How long an answer takes.
+    private let pace: Duration
+    private var botList: [Bot]
+    private var rows: [SessionRow]
+    private var said: [String: [ChatMessage]] = [:]
+    private var unread: Set<String>
+    private var asking: [String: (card: Card, asks: DemoContent.Asks)] = [:]
+    private var working: [String: Task<Void, Never>] = [:]
+    private var listeners: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
+    private var count = 0
+
+    init(content: DemoContent = .read(), pace: Duration = .milliseconds(1600), leave: @escaping @Sendable () -> Void = {}) {
+        self.content = content; self.pace = pace; self.leave = leave
+        let now = Self.now()
+        computer = PairedComputer(id: "demo", name: content.environment, deviceName: phoneText("Phone"))
+        botList = content.bots.map { Bot(id: $0.id, name: $0.name, face: $0.face, state: .idle, computer: content.environment, mainSession: "s-" + $0.id) }
+        rows = content.sessions.map {
+            SessionRow(id: $0.id, computer: content.environment, title: $0.title, status: .idle, startedAt: now - ($0.ago + 60) * 60_000, updatedAt: now - $0.ago * 60_000,
+                       backend: "moss-code", model: "demo", root: $0.root)
+        }
+        unread = Set(content.bots.filter { $0.unread == true }.map(\.id))
+        func messages(_ id: String, _ all: [DemoContent.Said], _ other: MessageRole) -> [ChatMessage] {
+            all.enumerated().map { ChatMessage(id: "\(id)#\($0.offset)", role: $0.element.me == true ? .user : other, text: $0.element.text, at: now - $0.element.ago * 60_000) }
+        }
+        for b in content.bots { said["s-" + b.id] = messages(b.id, b.messages, .bot) }
+        for s in content.sessions { said[s.id] = messages(s.id, s.messages, .agent) }
+    }
+
+    private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    private func emit(_ e: EngineEvent) { for l in listeners.values { l.yield(e) } }
+    private func bot(of session: String) -> Bot? { botList.first { $0.mainSession == session } }
+    private func summary(_ b: Bot) -> BotSummary {
+        BotSummary(id: b.id, last: said[b.mainSession]?.last.map { .init(text: $0.text, from: $0.role == .user ? .user : .bot, at: $0.at) }, unread: unread.contains(b.id))
+    }
+    private func change(_ session: String, _ edit: (inout SessionRow) -> Void) {
+        guard let i = rows.firstIndex(where: { $0.id == session }) else { return }
+        edit(&rows[i]); rows[i].updatedAt = Self.now()
+        emit(.sessionChanged(rows[i]))
+    }
+
+    // MARK: The environment
+
+    var pairedComputer: PairedComputer? { computer }
+    func connectionState() -> ConnectionState { .connected }
+    func beginPairing(code: String) throws -> PairingProposal { throw PairingError.unreachable }
+    func confirmPairing(_ proposal: PairingProposal) throws -> PairedComputer { throw PairingError.unreachable }
+    func cancelPairing(_ proposal: PairingProposal) {}
+    func unpair() { leave() }
+    func environmentStates() -> [CodeEnvironment] { [CodeEnvironment(name: content.environment, state: "online")] }
+    /// The phone's own pages of Settings are the demo's too; an environment's have nothing to set.
+    func settingsList(computer: String?) -> [SettingsComputerList] {
+        [SettingsComputerList(computer: content.environment, device: "demo", isSelf: true, online: true, entries: [])]
+    }
+    func events() -> AsyncStream<EngineEvent> {
+        let (stream, line) = AsyncStream.makeStream(of: EngineEvent.self)
+        let id = UUID()
+        listeners[id] = line
+        line.onTermination = { _ in Task { [weak self] in await self?.gone(id) } }
+        return stream
+    }
+    private func gone(_ id: UUID) { listeners[id] = nil }
+
+    // MARK: Bots and sessions
+
+    func bots() -> [Bot] { botList }
+    func botSummaries() -> [BotSummary] { botList.map(summary) }
+    func conversation(bot: String, before: Int64?, limit: Int) throws -> MessagePage {
+        guard let b = botList.first(where: { $0.id == bot }) else { throw NotInDemo() }
+        return history(session: b.mainSession, before: before, limit: limit)
+    }
+    func markRead(bot: String) {
+        guard unread.remove(bot) != nil, let b = botList.first(where: { $0.id == bot }) else { return }
+        emit(.botSummaryChanged(summary(b)))
+    }
+    func sessions() -> [SessionRow] { rows }
+    func history(session: String, before: Int64?, limit: Int) -> MessagePage { MessagePage(session: session, messages: before == nil ? said[session] ?? [] : []) }
+    func newBotOptions() -> NewBotOptions { NewBotOptions(models: [ModelChoice(id: "demo", name: "Demo")], defaultModel: "demo") }
+    func createBot(name: String, model: String?, instructions: String?) -> Bot {
+        count += 1
+        let b = Bot(id: "demo-bot-\(count)", name: name, state: .idle, computer: content.environment, mainSession: "s-demo-bot-\(count)")
+        botList.append(b); said[b.mainSession] = []
+        emit(.botChanged(b))
+        return b
+    }
+    func backends(on computer: String?) -> [AgentBackend] { [AgentBackend(id: "moss-code", name: "MOSS Code")] }
+    func startOptions(backend: String, on computer: String?) -> BackendOptions {
+        BackendOptions(backend: backend, models: [ModelOption(id: "demo", name: "Demo", efforts: [])], defaultModel: "demo")
+    }
+    func recentStart() -> RecentStart { RecentStart(last: .init(backend: "moss-code", model: "demo"), roots: Array(Set(content.sessions.map(\.root))).sorted()) }
+    func startSession(_ request: StartRequest) -> String {
+        count += 1
+        let id = "demo-session-\(count)", now = Self.now()
+        rows.insert(SessionRow(id: id, computer: content.environment, status: .idle, startedAt: now, updatedAt: now, backend: "moss-code", model: "demo", root: request.root, chat: request.chat), at: 0)
+        said[id] = []
+        emit(.sessionChanged(rows[0]))
+        return id
+    }
+
+    // MARK: Talking
+
+    func composerOffers(session: String, kind: ConversationKind) -> ComposerOffers { ComposerOffers(pictures: true, files: true, fileLimit: StagingLimits.maxFileBytes, maxFiles: 10) }
+    /// Nothing is copied or sent: only that there was something is kept.
+    func stageImage(session: String, data: Data) -> String { count += 1; return "demo/picture-\(count)" }
+    func stageFile(session: String, name: String, data: Data) -> StagedFile { count += 1; return StagedFile(path: "demo/\(count)/\(name)", name: name, size: Int64(data.count)) }
+
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) {
+        guard said[session]?.contains(where: { $0.id == clientMessageId }) != true else { return }
+        say(session, ChatMessage(id: clientMessageId, role: .user, text: text, at: Self.now()))
+        let of = bot(of: session)
+        let reply = images.isEmpty && files.isEmpty ? content.reply(to: text, code: of == nil)
+            : DemoContent.Reply(when: [], doing: phoneText("Thinking"), say: content.picture, card: nil)
+        change(session) { $0.status = .prompting; if $0.title == nil { $0.title = String(text.prefix(60)) } }
+        emit(.statusLine(subject: session, line: reply.doing))
+        emit(.turnStep(subject: session, text: reply.doing))
+        working[session]?.cancel()
+        working[session] = Task {
+            try? await Task.sleep(for: pace)
+            guard !Task.isCancelled else { return }
+            if let asks = reply.card { ask(asks, in: session, of: of) } else { finish(session, reply.say) }
+        }
+    }
+    func stop(session: String) {
+        working[session]?.cancel()
+        if let open = asking.values.first(where: { $0.card.session == session }) { asking[open.card.id] = nil; emit(.cardResolved(id: open.card.id)) }
+        finish(session, nil)
+    }
+    private func say(_ session: String, _ m: ChatMessage) {
+        said[session, default: []].append(m)
+        emit(.message(subject: session, m))
+        if let b = bot(of: session) { emit(.botSummaryChanged(summary(b))) }
+    }
+    private func finish(_ session: String, _ words: String?) {
+        working[session] = nil
+        if let words { count += 1; say(session, ChatMessage(id: "demo-answer-\(count)", role: bot(of: session) == nil ? .agent : .bot, text: words, at: Self.now())) }
+        emit(.turnStep(subject: session, text: nil))
+        emit(.statusLine(subject: session, line: nil))
+        change(session) { $0.status = .idle; $0.needsYou = nil }
+        if words != nil { emit(.answerFinished) }
+    }
+
+    // MARK: Cards
+
+    private func ask(_ asks: DemoContent.Asks, in session: String, of bot: Bot?) {
+        count += 1
+        let now = Self.now(), names = asks.fields.indices.map { "field\($0)" }
+        let card = Card(id: "demo-card-\(count)", kind: "demo", computer: content.environment, session: session, bot: bot?.id, issuedAt: now, expiresAt: now + 24 * 3_600_000, hash: "demo",
+                        fields: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { SealedValue.text($0[1]) })),
+                        options: [CardOption(id: "allow", kind: .approve, label: asks.allow), CardOption(id: "deny", kind: .deny, label: asks.deny)],
+                        say: .init(ask: asks.ask.replacingOccurrences(of: "{bot}", with: bot?.name ?? ""), labels: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { $0[0] }))))
+        asking[card.id] = (card, asks)
+        emit(.cardRequested(card))
+    }
+    func cards() -> [Card] { asking.values.map(\.card).sorted { $0.issuedAt < $1.issuedAt } }
+    func shows(_ card: Card, in app: PhoneApp) -> Bool { true }
+    func answer(card: Card, option: CardOption, children: [String]) throws {
+        guard let open = asking.removeValue(forKey: card.id), let session = card.session else { throw CardAnswerError.answeredElsewhere }
+        emit(.cardResolved(id: card.id))
+        finish(session, option.kind == .approve ? open.asks.yes : open.asks.no)
+    }
+
+    // MARK: The other tabs: there, with nothing in them yet
+
+    func routines(bot: String) -> RoutineListing { RoutineListing(routines: []) }
+    func library(_ ask: LibraryAsk, cursor: String?) -> LibraryPage { LibraryPage(items: [], next: nil) }
+    func librarySpace() -> LibrarySpace { LibrarySpace(on: content.environment, bytes: 0, waiting: 0) }
+    func watchableTabs(on: String?) -> [ViewableTab] { [] }
+
+    // MARK: Not in the demo
+
+    func setMode(session: String, option: String, mode: String) throws { throw NotInDemo() }
+    func setModel(session: String, model: String?, effort: String?) throws { throw NotInDemo() }
+    func libraryPreview(_ id: String) -> Data? { nil }
+    func filePiece(_ at: FileAt, offset: Int64) throws -> FilePiece { throw NotInDemo() }
+    func runCommand(session: String, command: String) throws { throw NotInDemo() }
+    func pendingQuestion(session: String) -> AskQuestion? { nil }
+    func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) throws { throw NotInDemo() }
+    func skipQuestion(session: String, question: AskQuestion) throws { throw NotInDemo() }
+    func watchTab(id: String, on: String?) throws -> TabWatching { throw NotInDemo() }
+}

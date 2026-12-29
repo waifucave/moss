@@ -1,0 +1,109 @@
+{
+  "$comment": "The demo of both phone apps, on iPhone and Android: all of it is made up. The apps' own code around it is DemoEngineClient (Demo/ here, demo/ in apps/android/shared). `when`: the message holds one of these words. `ago`: minutes.",
+  "en": {
+    "environment": "Demo computer",
+    "otherwise": "This is a demo, so I know only a few answers. Ask me “What is on my list today?”, “Plan a quiet weekend by the sea” or “Write to the hotel and ask for a late checkout”.",
+    "otherwiseCode": "This is a demo, so I know only a few answers. Try “Run the tests”, “Make the title larger” or “Delete the old build folder”.",
+    "picture": "Your attachment stayed on this phone: in the demo nobody looks at it.",
+    "bots": [
+      { "id": "demo-poppy", "name": "Poppy", "face": { "shape": "drop", "color": "coral", "eyes": "round" }, "unread": true, "messages": [
+        { "me": true, "ago": 190, "text": "Can you keep an eye on the train prices for Saturday?" },
+        { "ago": 189, "text": "I will look every morning and tell you when they fall." },
+        { "ago": 12, "text": "They fell this morning. The 9:12 to the coast is now 24 euros, 15 less than yesterday.\n\n| Train | Arrives | Price |\n|:--|:--|--:|\n| 9:12 | 11:40 | €24 |\n| 10:12 | 12:52 | €31 |\n| 11:42 | 14:05 | €39 |\n\nShall I hold two seats?" }
+      ] },
+      { "id": "demo-basil", "name": "Basil", "face": { "shape": "ball", "color": "sky", "eyes": "round" }, "messages": [
+        { "me": true, "ago": 1500, "text": "What did we spend on food in November?" },
+        { "ago": 1499, "text": "**€412**, from 18 receipts. That is €35 less than in October.\n\n- Groceries: €268\n- Eating out: €97\n- Coffee: €47" }
+      ] },
+      { "id": "demo-thistle", "name": "Thistle", "face": { "shape": "tile", "color": "gold", "eyes": "round" }, "messages": [
+        { "ago": 300, "text": "Good morning. Two things today: the dentist at 10:30, and Mira’s birthday. I put a reminder for flowers at noon." }
+      ] }
+    ],
+    "replies": [
+      { "when": ["list", "today"], "doing": "Looking at your day", "say": "Three things today:\n\n1. **10:30** Dentist, 20 minutes on foot\n2. **12:00** Flowers for Mira\n3. **18:00** Call with the band\n\nNothing clashes. I can remind you half an hour before each." },
+      { "when": ["weekend", "sea"], "doing": "Comparing small places by the sea", "say": "Here is a quiet one:\n\n| | Plan |\n|:--|:--|\n| Saturday | The 9:12 train, a walk along the cliffs, supper at the harbour |\n| Sunday | Breakfast late, the lighthouse, home by 18:00 |\n\nTwo people pay about **€180**, with the room. Say so if you want it warmer or cheaper." },
+      { "when": ["hotel", "checkout"], "doing": "Writing to the hotel", "card": {
+        "ask": "{bot} wants to send an email",
+        "fields": [["To", "Harbour Hotel (made up)"], ["Subject", "Late checkout on Sunday"], ["Message", "Hello, could we keep our room until 13:00 on Sunday? Thank you."]],
+        "allow": "Allow once", "deny": "Deny",
+        "yes": "Sent. I will tell you when they answer.", "no": "All right, I sent nothing." } }
+    ],
+    "sessions": [
+      { "id": "demo-start-page", "title": "Make the start page faster", "root": "/demo/garden-site", "ago": 4, "messages": [
+        { "me": true, "ago": 26, "text": "The start page takes three seconds. Find out why and fix it." },
+        { "ago": 5, "text": "It loaded every photo at once. Now it loads the ones you can see.\n\n- First view: **3.1 s → 0.8 s**\n- `gallery.ts` loads a photo when it comes into view\n- All 24 tests pass\n\n```ts\nimage.loading = near(image) ? \"eager\" : \"lazy\";\n```" }
+      ] },
+      { "id": "demo-search", "title": "Search finds words with accents", "root": "/demo/garden-site", "ago": 70, "messages": [
+        { "me": true, "ago": 82, "text": "Searching for “cafe” should find “café”." },
+        { "ago": 70, "text": "Done. The search now compares words without their accents, and three new tests hold it." }
+      ] },
+      { "id": "demo-notes", "title": "Write the release notes", "root": "/demo/notes-app", "ago": 1700, "messages": [
+        { "me": true, "ago": 1710, "text": "Write short release notes from this week’s changes." },
+        { "ago": 1700, "text": "**This week**\n\n- Notes open twice as fast\n- You can pin a note\n- Fixed: a long title no longer covers the date" }
+      ] }
+    ],
+    "repliesCode": [
+      { "when": ["test"], "doing": "Running the tests", "say": "All **24 tests** pass, in 3 seconds. The slowest is the search, with 0.4 s." },
+      { "when": ["title", "larger"], "doing": "Editing header.css", "say": "The title is larger: 32 instead of 24. On a narrow phone it still fits in one line. It is one changed line in `header.css`." },
+      { "when": ["dark"], "doing": "Editing colours.css", "say": "There is a dark look now. It follows the phone’s own setting, and the photos keep their colours." },
+      { "when": ["delete", "build"], "doing": "Waiting for you", "card": {
+        "ask": "The agent wants to run a command",
+        "fields": [["Command", "rm -r build-old"], ["Folder", "/demo/garden-site"]],
+        "allow": "Allow once", "deny": "Deny",
+        "yes": "The old build folder is gone. It held 240 MB.", "no": "All right, I left the folder where it is." } }
+    ]
+  },
+  "ja": {
+    "environment": "デモ用コンピュータ",
+    "otherwise": "これはデモなので、答えられることは限られています。「今日の予定は？」「海辺で静かな週末を計画して」「ホテルにレイトチェックアウトをお願いするメールを書いて」と聞いてみてください。",
+    "otherwiseCode": "これはデモなので、答えられることは限られています。「テストを実行して」「タイトルを大きくして」「古いビルドフォルダを削除して」を試してください。",
+    "picture": "添付したものはこのデバイスに残っています。デモでは誰も見ません。",
+    "bots": [
+      { "id": "demo-poppy", "name": "Poppy", "face": { "shape": "drop", "color": "coral", "eyes": "round" }, "unread": true, "messages": [
+        { "me": true, "ago": 190, "text": "土曜日の電車の料金を見ておいてくれる？" },
+        { "ago": 189, "text": "毎朝確認して、下がったらお知らせします。" },
+        { "ago": 12, "text": "今朝下がりました。海岸行きの9:12発が2,400円で、昨日より1,500円安いです。\n\n| 出発 | 到着 | 料金 |\n|:--|:--|--:|\n| 9:12 | 11:40 | ¥2,400 |\n| 10:12 | 12:52 | ¥3,100 |\n| 11:42 | 14:05 | ¥3,900 |\n\n2席取っておきましょうか？" }
+      ] },
+      { "id": "demo-basil", "name": "Basil", "face": { "shape": "ball", "color": "sky", "eyes": "round" }, "messages": [
+        { "me": true, "ago": 1500, "text": "11月の食費はいくらだった？" },
+        { "ago": 1499, "text": "レシート18枚で**41,200円**です。10月より3,500円少なくなりました。\n\n- 食料品：26,800円\n- 外食：9,700円\n- コーヒー：4,700円" }
+      ] },
+      { "id": "demo-thistle", "name": "Thistle", "face": { "shape": "tile", "color": "gold", "eyes": "round" }, "messages": [
+        { "ago": 300, "text": "おはようございます。今日は10:30に歯医者、それからミラさんの誕生日です。正午に花を買うリマインダーを入れました。" }
+      ] }
+    ],
+    "replies": [
+      { "when": ["予定", "今日", "list", "today"], "doing": "今日の予定を確認中", "say": "今日は3つあります。\n\n1. **10:30** 歯医者（歩いて20分）\n2. **12:00** ミラさんへの花\n3. **18:00** バンドとの電話\n\n重なりはありません。それぞれ30分前にお知らせできます。" },
+      { "when": ["週末", "海", "weekend", "sea"], "doing": "海辺の小さな町を比べています", "say": "静かなプランです。\n\n| | 予定 |\n|:--|:--|\n| 土曜日 | 9:12の電車、崖沿いの散歩、港で夕食 |\n| 日曜日 | 遅めの朝食、灯台、18:00までに帰宅 |\n\n2人で宿泊込み約**18,000円**です。もっと暖かい所や安い所がよければ教えてください。" },
+      { "when": ["ホテル", "チェックアウト", "hotel", "checkout"], "doing": "ホテルへのメールを書いています", "card": {
+        "ask": "{bot}がメールを送ろうとしています",
+        "fields": [["宛先", "ハーバーホテル（架空）"], ["件名", "日曜日のレイトチェックアウト"], ["本文", "こんにちは。日曜日は13:00まで部屋を使えますか？よろしくお願いします。"]],
+        "allow": "許可する", "deny": "許可しない",
+        "yes": "送信しました。返事が来たらお知らせします。", "no": "わかりました。何も送っていません。" } }
+    ],
+    "sessions": [
+      { "id": "demo-start-page", "title": "トップページを速くする", "root": "/demo/garden-site", "ago": 4, "messages": [
+        { "me": true, "ago": 26, "text": "トップページの表示に3秒かかる。原因を調べて直して。" },
+        { "ago": 5, "text": "すべての写真を一度に読み込んでいました。見えているものだけを読み込むようにしました。\n\n- 最初の表示：**3.1秒 → 0.8秒**\n- `gallery.ts`は写真が見えたときに読み込みます\n- 24件のテストはすべて成功\n\n```ts\nimage.loading = near(image) ? \"eager\" : \"lazy\";\n```" }
+      ] },
+      { "id": "demo-search", "title": "アクセント付きの単語も検索", "root": "/demo/garden-site", "ago": 70, "messages": [
+        { "me": true, "ago": 82, "text": "「cafe」で「café」も見つかるようにして。" },
+        { "ago": 70, "text": "できました。アクセントを除いて単語を比べます。新しいテストを3件追加しました。" }
+      ] },
+      { "id": "demo-notes", "title": "リリースノートを書く", "root": "/demo/notes-app", "ago": 1700, "messages": [
+        { "me": true, "ago": 1710, "text": "今週の変更から短いリリースノートを書いて。" },
+        { "ago": 1700, "text": "**今週の変更**\n\n- ノートが2倍速く開きます\n- ノートをピン留めできます\n- 修正：長いタイトルが日付に重ならなくなりました" }
+      ] }
+    ],
+    "repliesCode": [
+      { "when": ["テスト", "test"], "doing": "テストを実行中", "say": "**24件のテスト**が3秒ですべて成功しました。いちばん遅いのは検索の0.4秒です。" },
+      { "when": ["タイトル", "大きく", "title", "larger"], "doing": "header.cssを編集中", "say": "タイトルを24から32に大きくしました。幅の狭いスマートフォンでも1行に収まります。変更は`header.css`の1行です。" },
+      { "when": ["ダーク", "dark"], "doing": "colours.cssを編集中", "say": "ダークモードができました。デバイスの設定に合わせて切り替わり、写真の色はそのままです。" },
+      { "when": ["削除", "ビルド", "delete", "build"], "doing": "確認を待っています", "card": {
+        "ask": "エージェントがコマンドを実行しようとしています",
+        "fields": [["コマンド", "rm -r build-old"], ["フォルダ", "/demo/garden-site"]],
+        "allow": "許可する", "deny": "許可しない",
+        "yes": "古いビルドフォルダを削除しました。240 MBありました。", "no": "わかりました。フォルダはそのままです。" } }
+    ]
+  }
+}

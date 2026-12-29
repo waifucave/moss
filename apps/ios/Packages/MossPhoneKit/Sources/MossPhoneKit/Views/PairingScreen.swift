@@ -11,6 +11,7 @@ public struct PairingScreen: View {
     let onPaired: (PairedComputer) -> Void
     @State private var welcome: Bool
     @State private var scanning = false
+    @Environment(\.demoDoor) private var demoDoor
 
     public init(model: PairingModel, appName: String, simulatedCamera: Bool, welcome: Bool = false, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
         _welcome = State(initialValue: welcome)
@@ -57,7 +58,7 @@ public struct PairingScreen: View {
         .tint(Theme.accent)
         .interactiveDismissDisabled(!model.canDismiss)
         .onChange(of: model.step) { _, step in
-            if step != .scanning { scanning = false; welcome = false }
+            if step != .scanning { scanning = false; welcome = false; demoDoor?.isOpen = false }
             if case .paired(let computer) = step { onPaired(computer) }
         }
     }

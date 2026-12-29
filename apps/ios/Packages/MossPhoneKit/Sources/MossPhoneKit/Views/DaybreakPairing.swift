@@ -69,7 +69,8 @@ struct DaybreakWelcome: View {
     var body: some View {
         DaybreakPage(app: app, phase: .welcome, title: phoneText("Welcome to {0}", app.displayName),
                      detail: app == .moss ? phoneText("Pair with your environment to talk to your bots from this phone.") :
-                        phoneText("Pair with your environment to follow your coding sessions from this phone.")) {
+                        phoneText("Pair with your environment to follow your coding sessions from this phone."),
+                     foot: AnyView(DemoLink())) {
             DaybreakAction(title: phoneText("Get started"), action: start)
         }
     }
