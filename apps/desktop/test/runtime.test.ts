@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LayerMessage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { readUiEntry, readUiPlugins, type UiPlugin } from "../src/main/ui/model";
-import { MOUNT_TOKEN_TTL_MS, UiRuntime, type FrameRef } from "../src/main/ui/runtime";
+import { MOUNT_TOKEN_TTL_MS, surfaceSettingHolds, UiRuntime, type FrameRef } from "../src/main/ui/runtime";
 import { SealedFrames, type SealedCard } from "../src/main/sealed";
 import { FIXTURES, alphaView, mossViews, folderView } from "./fake-core/registry";
 
@@ -1338,6 +1338,14 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.rt.surfaceOf(mountShell(s).shellFrame)).toBeUndefined();
     // In safe mode only moss's surfaces open.
     expect(setup(surface, { safeMode: true }).rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["island", "on-screen", "pill"]);
+  });
+
+  test("a surface that opens by one of several switches: closed while they are unread or all off", () => {
+    const character = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/character/moss.json"), "utf8")) as { contributes: { ui: Record<string, unknown>[] } };
+    const [read] = readUiPlugins([{ ...folderView(join(FIXTURES, "fixture-surface")), ui: character.contributes.ui.filter((e) => e.spot === "app.surface") }] as never);
+    const surface = setup([read!]).rt.surfaceEntries().find((e) => e.pluginId === "fixture-surface")!;
+    const holds = (have: Record<string, unknown> | undefined) => surfaceSettingHolds(surface.setting, have === undefined ? undefined : new Map(Object.entries(have)), surface.anySetting);
+    expect([holds(undefined), holds({}), holds({ onScreen: false, botOnScreen: false }), holds({ onScreen: true, botOnScreen: false }), holds({ onScreen: false, botOnScreen: true })]).toEqual([undefined, false, false, true, true]);
   });
 
   test("background parts: app.background components that may run, each in a window of its own whose root shows only it; audio only for a plugin holding it", () => {

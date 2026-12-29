@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { layerCallParams } from "./layer-call";
 import { unlockGivenOf } from "@waifucave/moss-protocol";
 import { nativeText } from "../native-words";
 import { Answers } from "@waifucave/moss-app-release/leaving";
@@ -25,7 +26,7 @@ import { LayerError, isInstanceId, type FrameRef, type PartEnd, type Starting, t
 import { HANG_PING_MS } from "../hang";
 import { liveFrames } from "../live-frames";
 import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
-import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute } from "./tree-calls";
+import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute, settingField } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
@@ -1000,7 +1001,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),
       entries: (spot) => runtime.entries(s.frame, mount, spot),
       layer: () => {
-        const got = hooks.api(pluginId, method, a.params);
+        const got = method !== "plugin.layer.call" ? hooks.api(pluginId, method, a.params)
+          : layerCallParams(a.params, { field: (key) => settingField({ request: hooks.treeRequest }, pluginId, key), press: () => press(s.windowId) }).then((params) => hooks.api(pluginId, method, params));
         // The `browser` area, by the visible part that asked for it (a background part's ask was refused above).
         const areas = (a.params as { areas?: unknown } | undefined)?.areas;
         if ((method === "events.subscribe" || method === "events.unsubscribe") && Array.isArray(areas) && areas.includes("browser")) {

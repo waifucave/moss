@@ -102,6 +102,8 @@ export const SMALL_TEXTURES = 96;
 /** How often, and how many times, the figure asks its renderer to say its names again before they arrive. */
 const ASK_EVERY_MS = 1_000;
 const ASK_TIMES = 15;
+/** The longest a model may take to load. */
+export const LOAD_MS = 60_000;
 
 /** The renderer drawing this mount: what it reported (its names and box), and how to send it a cue. */
 function useRendererLink(mount: string, format: FormatDecl | undefined): { report: FigureReport | undefined; shape: FigureShape | undefined; failed: string | undefined; cue(c: FigureCue): void } {
@@ -155,7 +157,7 @@ export interface OnScreen {
   /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
   bot?: string;
   figure?: string;
-  heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; play(cue: FigureCue): void }): void;
+  heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; /** There is no figure to draw, or nothing that draws it. */ nothing: boolean; play(cue: FigureCue): void }): void;
 }
 
 export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
@@ -164,6 +166,15 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   const format = shown === undefined ? undefined : formats.find((f) => f.format === shown.format);
   const mount = useMemo(() => `${place}-${Math.random().toString(36).slice(2, 10)}`, [place]);
   const link = useRendererLink(mount, format);
+  // A model that isn't there after LOAD_MS is given up, and its loading with it: its bot's face stands in its place.
+  const loading = shown === undefined || format === undefined || link.report?.names !== undefined || link.failed !== undefined ? undefined : `${shown.id} ${shown.version ?? ""}`;
+  const [late, setLate] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (loading === undefined) return;
+    const t = setTimeout(() => setLate(loading), LOAD_MS);
+    return () => clearTimeout(t);
+  }, [loading]);
+  const failed = link.failed ?? (loading !== undefined && late === loading ? S.tookTooLong : undefined);
   const reportRef = useRef(link.report);
   reportRef.current = link.report;
   const cueRef = useRef(link.cue);
@@ -238,16 +249,22 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   heard.current = screen?.heard;
   const { box, names: said } = link.report ?? {};
   useEffect(() => {
-    heard.current?.({ id: shown?.id, name: shown?.name, whole: shown?.whole === true, box, shape: link.shape, names: said, failed: link.failed, play: (c) => { playRef.current(c); } });
-  }, [shown?.id, shown?.name, shown?.whole, box, link.shape, said, link.failed]);
+    heard.current?.({ id: shown?.id, name: shown?.name, whole: shown?.whole === true, box, shape: link.shape, names: said, failed, nothing: shown === undefined || !hasFormat, play: (c) => { playRef.current(c); } });
+  }, [shown?.id, shown?.name, shown?.whole, box, link.shape, said, failed, hasFormat]);
 
-  // Why a bot's own character can't be shown is kept for its look page (the host half says it with the pick).
-  const kept = useSetting<string>("botFigureFailed", bot);
+  // Where nothing is drawn, or the face is instead, the log has why.
+  const why = failed ?? (ready && shown === undefined ? "there is no figure" : ready && !hasFormat ? `nothing here draws ${shown?.format} figures` : undefined);
+  useEffect(() => { if (why !== undefined) console.error(`the figure isn't drawn (${place}): ${why}`); }, [why, place]);
+
+  // Why a bot's own character can't be shown is kept for its look page (the host half says it with the pick), each place its own word: the
+  // chat's drawing and the screen's may end differently.
+  const word = place === "screen" ? "botScreenFailed" : "botFigureFailed";
+  const kept = useSetting<string>(word, bot);
   useEffect(() => {
     if (bot === undefined || kept === undefined || shown === undefined || shown.id !== screen?.figure) return;
-    const now = link.failed ?? (names !== undefined ? "" : undefined);
-    if (now !== undefined && failureOf(shown.id, now) !== kept) void api.settings.set("botFigureFailed", failureOf(shown.id, now), { bot }).catch(() => undefined);
-  }, [api, bot, kept, shown?.id, screen?.figure, link.failed, names === undefined]);
+    const now = failed ?? (names !== undefined ? "" : undefined);
+    if (now !== undefined && failureOf(shown.id, now) !== kept) void api.settings.set(word, failureOf(shown.id, now), { bot }).catch(() => undefined);
+  }, [api, bot, word, kept, shown?.id, screen?.figure, failed, names === undefined]);
 
   if (!ready) return null;
   // A bot whose character is gone (its plugin removed) shows none, never another's.
@@ -255,9 +272,11 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
   return (
     <div ref={setEl} className="cl-figure" data-place={place} data-stands={place === "screen" && shown?.whole !== true ? "" : undefined} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>
+      {/* On the screen only the figure itself stands: never a word that floats there. */}
       {shown === undefined
-        ? <p className="cl-figure__empty" role="status">{S.noFigure}</p>
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>} fill />}
+        ? place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noFigure}</p>
+        : late !== undefined && late === loading ? null
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
       {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );

@@ -69,4 +69,4 @@ async function start() {
   scheme.addEventListener("change", () => receive({ type: "tokens", tokens: Object.fromEntries([...owners.keys()].map((m) => [m, tokens()])) }));
   createRoot(document.getElementById("moss-root")!).render(<LayerRoot info={root} />);
 }
-void start().catch(() => says(false));
+void start().catch((e: unknown) => { console.error("the part didn't start:", e instanceof Error ? e.message : String(e)); says(false); });

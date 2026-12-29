@@ -102,8 +102,8 @@ export function FigureOnScreen() {
   // Shown once its shape is known: until then it would take clicks where nothing stands.
   const size = windowSize(now?.box);
   const whole = now?.whole === true;
-  // One that can't be drawn isn't shown at all: its bot's look page says why.
-  const failed = now?.failed !== undefined;
+  // One that can't be drawn isn't shown at all (its bot's look page says why), nor is a window with no figure to draw.
+  const failed = now?.failed !== undefined || now?.nothing === true;
   useEffect(() => {
     if (!known) return;
     surface({ visible: on && !failed, stands: !whole, ...size });

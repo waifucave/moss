@@ -457,7 +457,8 @@ export function Live2dAvatar(props: Live2dAvatarProps): ReactElement {
 
   // What its pictures cost, and so how many there are (the product's limits: draw-budget.ts).
   const budget = useRef(new DrawBudget());
-  const meter = useRef(new DrawMeter(budget.current));
+  // (Mochi2D times its own pictures.)
+  const meter = useRef(new DrawMeter(budget.current, undefined, () => shown.current?.live?.renderer?.stats?.gpuMs?.totalMs));
 
   /** Writes the mouth for these weights, then draws `dt` seconds on. */
   const drawNow = (dt: number, weights: VisemeWeights) => {

@@ -47,6 +47,7 @@
 //   `invalid` with the bundler's message.
 // * Entry ids and titles a spot reserves (`island.tab`'s Needs you) are the bundled `moss` tree's alone (lane G's review, R12):
 //   another plugin's such entry is refused. An always-on-top surface is any plugin's with the `overlay` capability (F4).
+import { SPOTS } from "@waifucave/moss-plugin-sdk";
 import type { PluginProvenance, PluginState, PluginSummary, ValidationIssue } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "./common";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
@@ -180,4 +181,4 @@ export const UNIQUE_ENTRY_FIELD: Readonly<Partial<Record<keyof CoreEntries, stri
 };
 
 /** The spots the app's own plugin runtime declares (§5.3 "App core points"). Every other spot is a plugin's. */
-export const CORE_SPOTS: readonly string[] = ["app.root", "app.surface", "app.background"];
+export const CORE_SPOTS: readonly string[] = SPOTS.filter((s) => s.declaredBy === "app").map((s) => s.name);

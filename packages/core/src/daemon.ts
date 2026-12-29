@@ -5876,7 +5876,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     maybeStartSettingsSync();
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
-      registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
+      registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot, byHand) => hostSettings.layerSet(id, key, value, bot, byHand) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
       shown: ({ open, listed, opened }) => {
         starts.expect({ ...(open === undefined ? {} : { open }), ...(listed === undefined ? {} : { listed }) });
         if (opened !== undefined) void openedLast.opened(opened);

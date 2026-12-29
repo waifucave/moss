@@ -205,7 +205,7 @@ export interface PluginUiOptions {
   registry: Pick<PluginRegistry, "list" | "entries" | "watch"> & Partial<Pick<PluginRegistry, "get" | "points">>;
   /** A plugin's settings as its own layer reads and changes them (`PluginSettings.layerView`, `layerSet`). Absent: both
    *  are refused. */
-  settings?: { layerView(pluginId: string, key?: string, bot?: string): Promise<unknown>; layerSet(pluginId: string, key: string, value: unknown, bot?: string): void };
+  settings?: { layerView(pluginId: string, key?: string, bot?: string): Promise<unknown>; layerSet(pluginId: string, key: string, value: unknown, bot?: string, byHand?: boolean): void };
   /** The capability gate with no process check (`createApiRouter`'s): a component's call comes from the `ui` side. */
   router: ApiRouter;
   /** What the window shows of plugins (`plugin.shown`). Absent: nothing waits for it. */
@@ -333,7 +333,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
   // with no card, at most LAYER_SETTING_WRITES_PER_MINUTE a minute. No capability: they are its own, as its own events
   // are (§5.4).
   const settingWrites = new Map<string, number[]>();
-  const ownSettings = async (pluginId: string, call: "settings.get" | "settings.set", args: readonly unknown[]): Promise<unknown> => {
+  const ownSettings = async (pluginId: string, call: "settings.get" | "settings.set", args: readonly unknown[], byHand: boolean): Promise<unknown> => {
     const key = args[0];
     const keyOk = typeof key === "string" && key.length > 0 && key.length <= 128;
     // The last argument may be `{ bot }`, as the host half's `settings.get(key, { bot })` and `set(key, value, { bot })`.
@@ -353,7 +353,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
     const now = Date.now();
     const recent = (settingWrites.get(top) ?? []).filter((t) => now - t < 60_000);
     if (recent.length >= LAYER_SETTING_WRITES_PER_MINUTE) throw new ContractError("refused", `${top}'s pages changed its settings ${LAYER_SETTING_WRITES_PER_MINUTE} times this minute; try again in a moment`);
-    o.settings.layerSet(pluginId, key as string, args[1], bot);
+    o.settings.layerSet(pluginId, key as string, args[1], bot, byHand);
     recent.push(now);
     settingWrites.set(top, recent);
     return null;
@@ -520,7 +520,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
         const pluginId = ctx.caller.pluginId;
         sized("plugin.layer.call", p.call, p.args);
         if (!LAYER_UNRATED_CALLS.has(p.call)) rated(pluginId);
-        if (p.call === "settings.get" || p.call === "settings.set") return { result: await ownSettings(pluginId, p.call, p.args) };
+        if (p.call === "settings.get" || p.call === "settings.set") return { result: await ownSettings(pluginId, p.call, p.args, p.byHand === true) };
         try {
           return { result: await componentCall(pluginId, p.call, p.args) };
         } catch (err) {

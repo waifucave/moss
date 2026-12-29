@@ -4,7 +4,7 @@
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
 
-export const CHARACTER_SCREEN_STEP = "the figure on the screen: none while it is off; switched on, the background host opens its floating window, which never takes the keyboard; a press on the figure drags it along the screen's lower edge, a right press opens its menu, where a size is picked; it stands still while the computer sleeps; after a restart of the engine and the host it stands there again with nothing else asked for, and switched off its window is gone";
+export const CHARACTER_SCREEN_STEP = "the figure on the screen: none while it is off; switched on, the background host opens its floating window, which never takes the keyboard; a press on the figure drags it along the screen's lower edge, a right press opens its menu, where a size is picked; it stands still while the computer sleeps; after a restart of the engine and the host it stands there again with nothing else asked for; MOSS Code quit from its own menu, with no other window of MOSS, takes it along, and switched off its window is gone";
 
 const REF = "moss/character#on-screen";
 const page = (cdp: Cdp) => [...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=on-screen"));
@@ -17,13 +17,16 @@ export async function characterScreenStep(o: {
   play(command: string): Promise<void>;
   /** The engine and the host, ended and started again. */
   again(): Promise<void>;
+  /** The run's own connection closed and MOSS Code started; what it gives back quits it by its own menu's path, and the run is connected again
+   *  once `gone` came. */
+  code(): Promise<(gone: () => Promise<unknown>) => Promise<void>>;
   until<T>(what: string, ms: number, fn: () => Promise<T | undefined> | T | undefined, every?: number): Promise<T>;
   fail(why: string): never;
 }): Promise<string> {
   const { until, fail } = o;
   const said = (re: RegExp, from = 0): number => (o.hostLog().slice(from).match(re) ?? []).length;
   const opened = /surface: moss\/character#on-screen opened/g, closed = /surface: moss\/character#on-screen closed/g;
-  const set = async (on: boolean) => { await (await o.c()).request("plugin.settings.set", { id: "moss/character", key: "onScreen", value: on }); };
+  const set = async (on: boolean) => { await (await o.c()).request("plugin.settings.set", { id: "moss/character", key: "onScreen", value: on, ...(on ? { byHand: true } : {}) }); };
 
   if (said(opened) > 0) fail(`the host opened ${REF} while it was off`);
   await set(true);
@@ -75,8 +78,14 @@ export async function characterScreenStep(o: {
   await until("the figure's window after a restart", 90_000, () => (said(opened) > 0 ? true : undefined), 300);
   cdp = await o.hostCdp();
   await until("the figure drawn after a restart", 120_000, part, 500);
+  // MOSS Code alone, then quit as the person does: the figure goes with it, though the engine and the host keep working.
+  const stands = (): boolean => said(opened) > said(closed);
+  const quit = await o.code();
+  await until("the figure with MOSS Code's window alone", 30_000, () => (stands() ? true : undefined), 300);
+  await quit(() => until("the figure gone once MOSS Code was quit", 20_000, () => (stands() ? undefined : true), 200));
+  await until("the figure back with MOSS", 60_000, () => (stands() ? true : undefined), 300);
   await set(false);
-  await until("its window gone once it is off", 20_000, () => (said(closed) > 0 ? true : undefined), 200);
+  await until("its window gone once it is off", 20_000, () => (stands() ? undefined : true), 200);
   cdp.close();
-  return `its window opened by its switch (${drawn.w}x${drawn.h}, never with the keyboard), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone when off`;
+  return `its window opened by its switch (${drawn.w}x${drawn.h}, never with the keyboard), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off`;
 }

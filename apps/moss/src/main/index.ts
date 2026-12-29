@@ -1,4 +1,5 @@
 import { windowText } from "../shared/window-words";
+import { PicturesSent } from "../shared/view-pictures";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import japanese from "../window/locales/ja.json" with { type: "json" };
 import { parseBasicReply, sessionKey } from "../shared/basic-reply";
@@ -374,7 +375,7 @@ const editors = new Editors({
   client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "editor"),
   version: app.getVersion(), window: () => mainWindow, pressed: pressedInPage, place: (bot, file) => engine.placeOf(bot, file),
 });
-const figures = new Figures({ client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "figure"), version: app.getVersion(), window: () => mainWindow });
+const figures = new Figures({ client: () => connection.client, token: appToken, home, assets: join(here, "..", "renderer", "figure"), version: app.getVersion(), window: () => mainWindow, log });
 engine.onConnectionLost(() => { editors.disconnect(); figures.disconnect(); });
 const connection = new EngineConnection({
   endpoint: daemonEndpoint(home),
@@ -791,6 +792,8 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   const id = win.id;
   win.webContents.on("console-message", (event) => {
     if (event.frame === win.webContents.mainFrame && REPLY_FAILURE.test(event.message)) log(event.message);
+    // Why a bot's character isn't drawn: the page shows its face then and says nothing.
+    if (event.level === "error" && event.frame !== null && event.frame !== undefined) figures.trouble(event.frame.url, event.message);
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -1766,15 +1769,21 @@ function wireBridge(): void {
     log(`picture: input refused (watch only): a ${kind} on the bot's screen reaches nothing`);
   });
 
+  const picturesSent = new WeakMap<Electron.WebContents, PicturesSent>();
   engine.onView((v) => {
     menuLanguage(v.language);
     followScreenUse();
     menuPanel?.update(v);
     const rows = headless ? undefined : botIconRows(v);
     if (rows !== undefined) iconMenu.show(rows);
-    menuPanel?.window?.webContents.send("moss:view", v);
+    const send = (to: Electron.WebContents, view: Parameters<Parameters<typeof engine.onView>[0]>[0]): void => {
+      if (!picturesSent.has(to)) picturesSent.set(to, new PicturesSent());
+      to.send("moss:view", picturesSent.get(to)!.slim(view));
+    };
+    const panel = menuPanel?.window?.webContents;
+    if (panel !== undefined) send(panel, v);
     const w = mainWindow;
-    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
+    if (w !== undefined && !w.isDestroyed()) send(w.webContents, { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
     pushPresence();
   });
   engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });

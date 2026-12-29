@@ -3,7 +3,7 @@
   "name": "Avatar",
   "description": "Characters for your bots: give a bot one on its look page in MOSS, and it stands on your screen and does what the bot does. In MOSS Code, one figure beside your sessions. Characters come from avatar packs.",
   "engines": {
-    "moss": "^1.0.0"
+    "moss": "^1.1.0"
   },
   "client": {
     "entry": "client/index.tsx",
@@ -35,7 +35,8 @@
       "title": "On the screen",
       "description": "The figure also stands on your screen, over other windows, while MOSS runs.",
       "default": false,
-      "scope": "device"
+      "scope": "device",
+      "userOnly": true
     },
     "botFigure": {
       "type": "string",
@@ -90,6 +91,13 @@
     "botFigureFailed": {
       "type": "string",
       "title": "Why it can't be shown",
+      "default": "",
+      "scope": "bot-device",
+      "hidden": true
+    },
+    "botScreenFailed": {
+      "type": "string",
+      "title": "Why it can't be shown on the screen",
       "default": "",
       "scope": "bot-device",
       "hidden": true

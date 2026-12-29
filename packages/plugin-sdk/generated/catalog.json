@@ -1,6 +1,6 @@
 {
-  "catalog": 1,
-  "pluginApi": "1.0.0",
+  "catalog": 2,
+  "pluginApi": "1.1.0",
   "capabilities": [
     {
       "name": "conversation.read",

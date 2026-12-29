@@ -8264,6 +8264,22 @@ async function characterScreenRun(app: { exe: string; args: string[] }): Promise
     await start();
     record(n, "PASS", await characterScreenStep({
       c: async () => c!, hostLog: () => readLog(log).slice(from), again: start, until, fail,
+      code: async () => {
+        c?.close();
+        c = undefined;
+        const screen = join(root, "character-screen-app");
+        writeFileSync(screen, "");
+        const one = startChild("character-screen-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${freePort()}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SCREEN_FILE: screen, MOSS_DEV_DEBUG: "1" });
+        await until("MOSS Code's window, beside the host", 120_000, () => {
+          if (!alive(one.proc)) fail(`the app exited (${one.proc.exitCode ?? one.proc.signalCode}): ${lastLines(one.log)}`);
+          return /mount: \{"mainWindow":true,"surfaces":false/.test(readLog(one.log)) ? true : undefined;
+        }, 300);
+        return async (gone) => {
+          if (!await quitApp({ proc: one.proc, screen }, 30_000)) fail(`MOSS Code didn't quit by its own menu: ${lastLines(one.log)}`);
+          await gone();
+          c = (await appDriver()).client;
+        };
+      },
       hostCdp: () => until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(port); } catch { return undefined; } }, 250),
       play: async (command) => {
         k++;

@@ -230,17 +230,22 @@ export class PluginSettings {
     const slot = this.#slot(values, field, key, bot, true)!;
     if (stored === undefined) delete slot[key];
     else slot[key] = stored;
+    // Without what it depends on, a switch only the person turns on is off again: a value given later by a tool or another device finds it off.
+    const off: string[] = [];
+    if (perBot(field) && (stored ?? field.default) === field.default) {
+      for (const [k, f] of this.fields(pluginId)) if (f.userOnly === true && f.dependsOn === key && perBot(f) && slot[k] === true) { delete slot[k]; off.push(k); }
+    }
     this.#o.backend.write(pluginId, values);
-    this.#changes.emit({ pluginId, key, ...(perBot(field) && bot !== undefined ? { bot } : {}) });
+    for (const k of [key, ...off]) this.#changes.emit({ pluginId, key: k, ...(perBot(field) && bot !== undefined ? { bot } : {}) });
   }
 
   /** The plugin's own change, through the plugin API: a setting that feeds a host its keys or requests go to is
    *  refused (the controller's ruling: only the user moves a host, on the card; a template may be the whole host). */
-  setByPlugin(pluginId: string, key: string, value: unknown, bot?: string): void {
+  setByPlugin(pluginId: string, key: string, value: unknown, bot?: string, byHand = false): void {
     if (settingTemplated(this.#o.registry.get(pluginId)?.manifest, key)) {
       throw new ContractError("refused", `${key} is written into what the plugin runs or reaches: only the user changes it, on a sealed card`);
     }
-    this.#handOnly(pluginId, key, value);
+    if (!byHand) this.#handOnly(pluginId, key, value);
     this.set(pluginId, key, value, bot);
   }
 
@@ -263,7 +268,7 @@ export class PluginSettings {
       const moves = this.#hostsMoved(pluginId, key, value, bot);
       if (moves.length === 0) {
         this.set(pluginId, key, value, bot);
-// The person's own first pick here of what such a switch depends on switches it on.
+        // The person's own first pick here of what such a switch depends on switches it on.
         if (o.byHand === true && bot !== undefined && perBot(field) && value !== null && value !== undefined && value !== field.default) {
           for (const [k, f] of this.fields(pluginId)) if (f.userOnly === true && f.dependsOn === key && perBot(f) && !Object.hasOwn(this.#o.backend.read(pluginId).bot[bot] ?? {}, k)) this.set(pluginId, k, true, bot);
         }
@@ -428,14 +433,15 @@ export class PluginSettings {
    *  plugin API's own rule (`setByPlugin`: a setting written into what the plugin runs or reaches is refused; a `bot`
    *  field names its bot, any bot, as the host half's does), and besides never a `secret` field (only the app's key
    *  dialog sets one) and nothing over LAYER_SETTING_MAX characters of JSON. The value is checked against the field's
-   *  kind; `null` goes back to the default. Its change is the plugin's own `plugin_settings_changed`. */
-  layerSet(pluginId: string, key: string, value: unknown, bot?: string): void {
+   *  kind; `null` goes back to the default. Its change is the plugin's own `plugin_settings_changed`. `byHand`: the app says that it is
+   *  the person's own press in that page, which a setting only they switch on takes. */
+  layerSet(pluginId: string, key: string, value: unknown, bot?: string, byHand = false): void {
     const field = this.field(pluginId, key);
     if (field.type === "secret") throw new ContractError("refused", `${key} is a key: it is entered only in MOSS's own key dialog`);
     let size = Infinity;
     try { size = JSON.stringify(value ?? null).length; } catch { /* not JSON */ }
     if (size > (this.field(pluginId, key).about === "portrait" ? PORTRAIT_SETTING_MAX + 16 : LAYER_SETTING_MAX)) throw new ContractError("invalid", `${key}: the value is too large`);
-    this.setByPlugin(pluginId, key, value, perBot(field) ? bot : undefined);
+    this.setByPlugin(pluginId, key, value, perBot(field) ? bot : undefined, byHand);
   }
 
   watch(fn: (change: SettingChange) => void): Unsubscribe {

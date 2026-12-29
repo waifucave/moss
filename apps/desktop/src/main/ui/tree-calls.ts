@@ -756,9 +756,10 @@ interface PageSettingField {
   min?: unknown;
   max?: unknown;
   scope?: unknown;
+  userOnly?: unknown;
 }
 
-async function settingField(r: TreeRoute, id: string, key: string): Promise<PageSettingField | undefined> {
+export async function settingField(r: Pick<TreeRoute, "request">, id: string, key: string): Promise<PageSettingField | undefined> {
   const got = (await r.request("plugin.get", { id })) as { plugin?: { manifest?: { settings?: Record<string, PageSettingField> } } };
   const settings = got.plugin?.manifest?.settings;
   const f = settings !== undefined && Object.hasOwn(settings, key) ? settings[key] : undefined;
@@ -981,6 +982,8 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         r.log(`tree: ${part}: plugin.settings.set refused (${why})`);
         throw r.refuse(why);
       }
+      // The press this call was let through with is the person's own: a switch only they turn on takes it.
+      if (field?.userOnly === true) return r.request(r.method, { ...(shaped.params as object), byHand: true });
     }
     if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
@@ -1107,7 +1110,7 @@ async function editorSetting(r: TreeRoute, part: string): Promise<unknown> {
     throw r.refuse(why);
   }
   // The bot is named to the core only for a setting kept per bot.
-  const { bot: _named, ...rest } = shaped.params as { bot?: unknown };
+  const { bot: _named, ...said } = shaped.params as { bot?: unknown }, rest = field?.userOnly === true ? { ...said, byHand: true } : said;
   return r.request("plugin.settings.set", botsOwn(field) ? { ...rest, bot } : rest);
 }
 

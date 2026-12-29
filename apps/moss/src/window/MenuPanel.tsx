@@ -1,4 +1,5 @@
 import { showLanguage, windowText } from "./window-text";
+import { followView } from "../shared/view-pictures";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { FaceCanvas, faceCss, makeBot, NEUTRAL } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -36,10 +37,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const api = bridge();
   useEffect(() => {
-    let updated = false;
-    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
-    const off = api.onView(v => { updated = true; show(v); });
-    void api.view().then(v => { if (!updated) show(v); });
+    const off = followView(api, (v) => { showLanguage(v.language); setView(v); });
     if (preview) setPrefs({ selected: preview, enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
     else void api.menuPreferences?.().then(setPrefs);
     return off;

@@ -946,6 +946,8 @@ export const PLUGINS_METHODS = {
       // `notYet`) goes through the same capability gate, fence and limits as its host half's call, as the plugin from
       // the `ui` side; a member that takes a listener is `plugin.layer.watch`'s. The core refuses any other name (the
       // protocol can't read the SDK's catalog: the core holds the list to it, and a test holds the core to the catalog).
+      /** The person's own press in the plugin's page (main sets it): a `settings.set` that turns on a setting only they switch on takes it. */
+      byHand: z.literal(true).optional(),
       call: utf16(128, 1),
       /** The call's parameters in order: `host.call` takes the handler's name, its args and options (`timeoutMs`);
        *  `storage.synced.get` the key; `settings.get` a key, or nothing for every key; `settings.set` the key and the

@@ -866,6 +866,17 @@ describe("MOSS connections (C-M1)", () => {
       expect(b.pair.status()).toMatchObject({ stopping: null, startPending: null });
       expect(b.stops).toEqual([]);
     });
+    test("(2) MOSS Code's Quit while a host runs: it says so and goes alone; the engine stays", async () => {
+      const b = await boot();
+      const code = await Client.connect(b.socketPath);
+      await code.hello("app", b.appToken, { surface: "code" });
+      b.moss.hostScreen(true);
+      expect((await code.request("pair.quit", { handOver: false })).result).toEqual({ ok: true });
+      code.close();
+      await settle();
+      expect(b.pair.status()).toMatchObject({ stopping: null, startPending: null });
+      expect(b.stops).toEqual([]);
+    });
     test("(3) no host and MOSS Code is the last window: its Quit stops the engine, as today's single app's does", async () => {
       const b = await boot();
       const code = await Client.connect(b.socketPath);

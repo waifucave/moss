@@ -1,7 +1,9 @@
 // A bot's switches that open something on the screen: kept on this environment alone, switched on by the person's hand alone, and read as on
 // for any bot that is there, whichever of the settings, the bots and the plugin's own half came first.
 import { describe, expect, test } from "bun:test";
-import type { Manifest } from "@waifucave/moss-plugin-sdk";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { catalogPointDecl, type Manifest } from "@waifucave/moss-plugin-sdk";
 import { BOT_PORTRAIT_MAX } from "@waifucave/moss-protocol";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { pluginSettingsSource } from "../../sync/settings";
@@ -16,7 +18,7 @@ const manifest = {
     shows: { type: "boolean", title: "On the screen", scope: "bot-device", default: false, userOnly: true, dependsOn: "figure" },
     stays: { type: "boolean", title: "Stays", scope: "bot-device", default: false, dependsOn: "shows" },
     picture: { type: "string", title: "Picture", scope: "bot", default: "", hidden: true, about: "portrait", dependsOn: "figure" },
-    general: { type: "boolean", title: "General", default: false, scope: "device" },
+    general: { type: "boolean", title: "General", default: false, scope: "device", userOnly: true },
   },
 } as unknown as Manifest;
 
@@ -47,6 +49,34 @@ describe("on the screen", () => {
     expect(await m.some()).toBe(true);
     // Off is anyone's: the plugin's own menu on it, or a tool the person asked.
     m.settings.setByPlugin("acme", "shows", false, "juniper");
+    expect(await m.some()).toBe(false);
+  });
+  test("the person's own figure is switched on by their hand too: in Settings, or by their press in the plugin's page; never by a tool, another device or the plugin itself", async () => {
+    const m = make(), on = () => m.settings.get("acme", "general");
+    await expect(m.settings.setByUser("acme", "general", true)).rejects.toThrow("Only the person");
+    expect(() => m.settings.layerSet("acme", "general", true)).toThrow("Only the person");
+    expect(on()).toBe(false);
+    m.settings.layerSet("acme", "general", true, undefined, true);
+    expect(on()).toBe(true);
+    m.settings.layerSet("acme", "general", false);
+    await m.settings.setByUser("acme", "general", true, undefined, { byHand: true });
+    expect(on()).toBe(true);
+  });
+  test("no figure any more: its place on the screen is off with it, and one given later by a tool stands nowhere until the person says so", async () => {
+    const m = make(() => ["juniper"]), told: string[] = [];
+    await m.hand("figure", "fox");
+    m.settings.watch((c) => told.push(`${c.key} ${c.bot}`));
+    await m.hand("figure", "none");
+    expect([told, m.settings.get("acme", "shows", "juniper")]).toEqual([["figure juniper", "shows juniper"], false]);
+    await m.settings.setByUser("acme", "figure", "owl", "juniper");
+    expect(await m.some()).toBe(false);
+    // Their own next pick is a first one again; one they had switched off stays off.
+    await m.hand("figure", "none");
+    await m.hand("figure", "fox");
+    expect(await m.some()).toBe(true);
+    await m.hand("shows", false);
+    await m.hand("figure", "none");
+    await m.hand("figure", "fox");
     expect(await m.some()).toBe(false);
   });
   test("the settings first and the bots after, or the bots first: the same answer; a bot that is gone counts for nothing", async () => {
@@ -105,5 +135,14 @@ describe("a bot's picture", () => {
     for (const v of ["fox\nhttps://example.com/a.webp", "fox\ndata:text/html;base64,AAAA", `fox\ndata:image/webp;base64,${"A".repeat(BOT_PORTRAIT_MAX)}`, PICTURE, 4]) expect(() => set(v)).toThrow();
     set(`fox\ndata:image/webp;base64,${"A".repeat(BOT_PORTRAIT_MAX - 23)}`);
     set("");
+  });
+});
+
+describe("MOSS's own parts at the app's spots", () => {
+  test("the character's and the pill's every part takes its place: none waits for a spot nobody declares", () => {
+    const plugins = ["", "plugins/character", "plugins/pill"].map((n) => ({ id: `moss${n.replace("plugins", "")}`, manifest: JSON.parse(readFileSync(join(import.meta.dir, "../../../../../plugins/moss", n, "moss.json"), "utf8")) as Manifest }));
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins } as never);
+    const at = registry.entries("ui").map((c) => [c.pluginId, (c.value as { spot: string }).spot, c.state]).filter(([id, spot]) => id !== "moss" && /^(app\.|bot\.head)/.test(spot!));
+    expect(at).toEqual([["moss/character", "bot.head", "active"], ["moss/character", "app.surface", "active"], ["moss/character", "app.tray", "active"], ["moss/pill", "app.tray", "active"], ["moss/pill", "app.surface", "active"]]);
   });
 });

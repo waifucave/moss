@@ -201,11 +201,12 @@ describe("plugin.ui and plugin.layer.api", () => {
     const routed: unknown[] = [];
     const asked: unknown[] = [];
     const wrote: unknown[] = [];
+    const hands: boolean[] = [];
     const states: Record<string, { enabled: boolean; state: string }> = { luna: { enabled: true, state: "running" }, "luna/panel": { enabled: true, state: "waiting" }, sol: { enabled: true, state: "stopped" }, off: { enabled: false, state: "running" } };
     const registry = { list: () => [], entries: () => [], get: (id: string) => states[id], watch: () => () => {} } as never;
     const ui = pluginUi({
       registry, router: async (call) => (routed.push(call.path), null), emit: () => {},
-      settings: { layerView: async (id, key, bot) => (asked.push(bot === undefined ? [id, key] : [id, key, bot]), key === undefined ? { greeting: "hi", token: { set: true } } : "hi"), layerSet: (id, key, value, bot) => void wrote.push(bot === undefined ? [id, key, value] : [id, key, value, bot]) },
+      settings: { layerView: async (id, key, bot) => (asked.push(bot === undefined ? [id, key] : [id, key, bot]), key === undefined ? { greeting: "hi", token: { set: true } } : "hi"), layerSet: (id, key, value, bot, byHand) => void (hands.push(byHand === true), wrote.push(bot === undefined ? [id, key, value] : [id, key, value, bot])) },
     });
     try {
       const own = ui.methods[PLUGINS_METHODS.pluginLayerCall.name]!;
@@ -230,6 +231,9 @@ describe("plugin.ui and plugin.layer.api", () => {
       for (const args of [["order"], [1, "x"], ["order", "x", "y"], ["order", "x", { bot: "alpha", id: "sol" }]]) expect(((await own({ call: "settings.set", args }, as("luna")).catch((x: unknown) => x)) as Error).message).toContain("settings.set takes");
       expect(await own({ call: "settings.set", args: ["nick", "Lu", { bot: "alpha" }] }, as("luna"))).toEqual({ result: null });
       expect(wrote.at(-1)).toEqual(["luna", "nick", "Lu", "alpha"]);
+      // The app's word that the person's own press was behind it.
+      await own({ call: "settings.set", args: ["shows", true], byHand: true }, as("luna"));
+      expect(hands).toEqual([false, false, true]);
       expect(((await own({ call: "settings.set", args: ["order", "x"] }, as("sol")).catch((x: unknown) => x)) as Error).message).toContain("isn't running");
       let capped: Error | undefined;
       for (let i = 0; i < LAYER_SETTING_WRITES_PER_MINUTE + 5 && capped === undefined; i++) {
