@@ -2,6 +2,12 @@
 import { OlderPlace } from "../../agents/older-place";
 import { expect, test } from "bun:test";
 import { ContractError } from "../../contracts/common";
+import { DEVICES_METHODS } from "@waifucave/moss-protocol";
+import { AnyPlace } from "../../agents/places";
+import { SystemClock } from "../../clock/system-clock";
+import { makeLinkCluster } from "../../links/testing";
+import { toMethodError } from "../../rpc/handler";
+import { failureOf, refusalOf } from "../../settings-list/bot-tools";
 import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
 const SESSIONS: Record<string, { kind: string; computer: string }> = {
@@ -52,6 +58,59 @@ test("the person's calls go by the one door, a file is asked for by its place; a
   const out = new KeptThere({ host, send: async () => ({ seq: 3 }), ask: async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); }, out: () => true });
   expect(await why(out.act("Laptop", act))).toBe("Laptop isn't one of your environments any more, and this session is there.");
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
+});
+
+test("what a handler there threw stands as that environment's refusal, with no words of MOSS's to repeat", async () => {
+  const here = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
+  const thrown = (err: Error) => actHere({ host: here, method: () => async () => { throw toMethodError(err); }, self: () => ({ name: "Studio", level: "ask" }) },
+    { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => [(e as ContractError).code, (e as ContractError).detail?.["said"]]);
+  expect(await thrown(new Error("EACCES: permission denied, open '/x/y'"))).toEqual(["refused", ""]);
+  expect(await thrown(new ContractError("refused", "The model isn't there."))).toEqual(["refused", undefined]);
+});
+
+/** What comes back of an error a handler there threw, as the one who says it reads it. */
+const carriedBack = async (err: Error): Promise<unknown> => actHere({ host: { get: () => ({ kind: "coding" }), keptHere: () => true } as never, method: () => async () => { throw toMethodError(err); }, self: () => ({ name: "Studio", level: "ask" }) },
+  { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => e);
+
+test("a coded error marked as none of MOSS's words there stays so here", async () => {
+  const written = "GET https://api.example.test/?key=sample-key-123 failed";
+  expect(refusalOf(await carriedBack(new ContractError("refused", written, { said: "" })))).toBeUndefined();
+  expect(refusalOf(await carriedBack(new ContractError("refused", "voice is only partly removed: the store is locked", { said: "voice is only partly removed." })))).toBe("voice is only partly removed.");
+});
+
+test("a call there that was lost in flight may have been done here too", async () => {
+  expect(failureOf(await carriedBack(new ContractError("computer_offline", "Laptop can't be reached now.", { lostInFlight: true })))).toBe("It may have been done: Laptop can't be reached now.");
+});
+
+test("a change carried there whose link drops mid-call may have been done, by the real way there", async () => {
+  const c = await makeLinkCluster(["studio", "laptop"], { clock: new SystemClock() });
+  try {
+    const studio = c.devices.get("studio")!, laptop = c.devices.get("laptop")!;
+    let heard = false;
+    laptop.transport.handle(DEVICES_METHODS.linkAgentPlace.name, () => { heard = true; return new Promise(() => {}); });
+    const places = new AnyPlace({ self: () => "studio", link: { registry: studio.registry, transport: studio.transport } } as never);
+    const kept = new KeptThere({ host, send: async () => ({ seq: 1 }), ask: (computer, call, params) => places.ask(computer, call, params as never) });
+    const carried = kept.carry("laptop", "settings.set", { id: "appearance.theme", value: "dark" }, async () => "older").catch((e: unknown) => e as ContractError);
+    for (let i = 0; !heard && i < 500; i++) await Bun.sleep(10);
+    await laptop.transport.close();
+    const err = (await carried) as ContractError;
+    expect([err.code, err.detail?.["lostInFlight"]]).toEqual(["computer_offline", true]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("a call asked for once more keeps that the first try had gone out, though the second never left", async () => {
+  let tries = 0;
+  const p = part(async () => { throw new ContractError("computer_offline", "Laptop can't be reached now.", tries++ === 0 ? { lostInFlight: true } : undefined); });
+  const err = await p.act("Laptop", { method: "session.setModel", params: { id: "c_there" }, once: "a".repeat(24) } as never).catch((e: unknown) => e);
+  expect([tries, (err as ContractError).detail?.["lostInFlight"]]).toEqual([2, true]);
+});
+
+test("an answer lost in flight stays marked as one that may have been done", async () => {
+  const lost = async () => { throw new ContractError("computer_offline", "Laptop can't be reached now.", { lostInFlight: true }); };
+  const err = await part(lost).act("Laptop", { method: "session.setModel", params: { id: "c_there" } }).catch((e: unknown) => e);
+  expect((err as ContractError).detail?.["lostInFlight"]).toBe(true);
 });
 
 test("one whose MOSS is older takes a picture and a file's pieces, and deletes, by the calls it knows", async () => {

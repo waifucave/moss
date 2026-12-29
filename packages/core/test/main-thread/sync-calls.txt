@@ -202,8 +202,9 @@ agents/plugin-reach.ts | Glob.scanSync | 1 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | statSync | 2 | NOT YET JUDGED (LS)
-agents/program-path.ts | existsSync | 1 | NOT YET JUDGED (LS)
-agents/program-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+agents/program-path.ts | Bun.which | 1 | kept sync: Windows only, the one lookup of node on the PATH for a program whose start waits for it (backend.ts looks its programs up the same way)
+agents/program-path.ts | existsSync | 3 | kept sync: Windows only, one small .cmd and the files it names, beside the program whose start waits for them
+agents/program-path.ts | readFileSync | 2 | kept sync: Windows only, one small .cmd and the files it names, beside the program whose start waits for them
 agents/records.ts | appendFileSync | 2 | kept sync: one line added to a small file in MOSS's own run folder when an agent session begins; written before anything runs on it
 agents/records.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
 agents/records.ts | readFileSync | 4 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
@@ -492,7 +493,6 @@ computer-use/browser/engine.ts | realpathSync | 4 | NOT YET JUDGED (LS)
 computer-use/browser/engine.ts | rmSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/engine.ts | rmdirSync | 3 | NOT YET JUDGED (LS)
 computer-use/browser/engine.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-computer-use/browser/engine.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/extension/host-server.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/extension/host-server.ts | rmSync | 2 | NOT YET JUDGED (LS)
 computer-use/browser/extension/manifest.ts | existsSync | 1 | NOT YET JUDGED (LS)

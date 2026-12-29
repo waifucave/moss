@@ -26,7 +26,7 @@ const WATCH_MS = 8_000;
 const osName = (): string => (process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux");
 const out = (line: string): void => console.error(`hang ${osName()} ${line.replace(/\s+/g, " ").slice(0, 3200)}`);
 
-/** The test build's stack file (run.ts gives every app `<root>/logs/main-hang-stacks.txt`; the MOSS home is `<root>/user/.moss`). */
+/** The test build's stack file (run.ts gives every app `<root>/logs/main-hang-stacks.txt`; the MOSS home is `<root>/<person>/.moss`). */
 const stackFile = (ctx: ExampleCtx): string => join(dirname(dirname(ctx.home)), "logs", "main-hang-stacks.txt");
 const stacksNow = (ctx: ExampleCtx): string => (existsSync(stackFile(ctx)) ? readFileSync(stackFile(ctx), "utf8") : "");
 

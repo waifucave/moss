@@ -91,7 +91,7 @@ export interface AgentHooks {
   /** The agents `ListAgents` lists. */
   agents: AgentRows;
   /** `session.setModel` on an agent or coding session. */
-  setAgentModel(id: string, model: string, effort?: string): Promise<void>;
+  setAgentModel(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   agentOffers?(id: string): Promise<AgentOffers>;

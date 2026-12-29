@@ -98,6 +98,12 @@ function unreachable(err: unknown): boolean {
   return typeof code === "string" && ["ConnectionRefused", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"].includes(code);
 }
 
+/** A request that failed with nothing to send it over: its name wasn't looked up, or no connection was made. */
+export function neverConnected(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return unreachable(err) || code === "ENOTFOUND" || code === "EAI_AGAIN";
+}
+
 /** Whether a host name says it is on this computer or its local network (spec §5.3): `localhost`, `*.localhost`,
  *  `*.local`. */
 export function localHostName(host: string): boolean {

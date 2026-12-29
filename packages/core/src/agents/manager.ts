@@ -347,7 +347,8 @@ const PAUSE_POLL_MS = 1_000;
  *  `BotServiceOptions.reattach`. */
 export interface AgentSessionHooks {
   agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined>; placedOff?(id: string): Promise<string | undefined>; resumable?(id: string): boolean };
-  setAgentModel(id: string, model: string, effort?: string): Promise<void>;
+  /** `noEffort`: the agent has no efforts for that model, so none is kept. */
+  setAgentModel(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** What its agent takes: for `session.offers`. */
   agentOffers(id: string): Promise<AgentOffers>;
@@ -446,6 +447,8 @@ export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
 interface Entry extends ReadState, Waits {
   pictureTask?: "user" | "bot" | "session" | "routine";
+  /** Aborted once nobody waits for the start that runs (`AgentDriverOptions.start`). */
+  startOver?: AbortSignal;
   /** What started its turn. */
   began?: TurnInput;
   /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
@@ -2045,6 +2048,7 @@ export class AgentManager {
         return () => this.#o.clock.clearTimeout(h);
       },
       start: async (o) => {
+        entry.startOver = o?.over;
         if (started) {
           // Started again after a turn failed: the old process's token went with it, so a fresh one; and the agent takes up its
           // session by its history if it has said anything, afresh if not (`#reattachOf`).
@@ -2659,24 +2663,30 @@ export class AgentManager {
         return await open();
       }
     } catch (err) {
-      if (opening?.signal.aborted) throw err;
+      // (Given up, not failed: its saved session is as good as it was.)
+      if (opening?.signal.aborted || e.startOver?.aborted === true) throw err;
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
       e.allRead = false;
       // Its folder's roots, that no thread answered for in time (the reason is in the log): the saved session, if there is one, wasn't touched.
       if (err instanceof ProjectKeysRefusal) throw new ContractError("failed", reattach === undefined ? NOT_STARTED : NOT_OPENED_AGAIN, { waited: true });
-      if (!failedToOpen(err)) throw err;
+      const anew = async () => {
+        e.token = this.#o.tokens.mint(e.id);
+        e.transcript.redact(e.token);
+        const session = await this.#startAgentTimed(e, undefined, t, warm);
+        this.#owe(e);
+        return session;
+      };
+      // One that opens no session again (Grok, Devin, or a version of another that says so): there is nothing to try a second time.
+      if (!own && reattach !== undefined && e.importHistory === undefined && isContractError(err, "refused") && err.detail?.reopens === false) return await anew();
+      if (!failedToOpen(err, own)) throw err;
       // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
       if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
       // The saved session is kept, and the next message tries it again: the person is told that. Another maker's agent that can't open it then
       // either has it no more (it can't say which): it begins another, and is given the conversation as MOSS keeps it.
       if (!own && !warm && e.toldNotOpened === true) {
         e.toldNotOpened = false;
-        e.token = this.#o.tokens.mint(e.id);
-        e.transcript.redact(e.token);
-        const anew = await this.#startAgentTimed(e, undefined, t, warm);
-        this.#owe(e);
-        return anew;
+        return await anew();
       }
       if (!warm) e.notOpened = true;
       throw new ContractError("failed", NOT_OPENED_AGAIN, opening?.unsafeToRepeat || err instanceof SilentConfig ? { waited: true } : undefined);
@@ -2770,6 +2780,7 @@ export class AgentManager {
       fence: this.#fenceOf(e, opensAt(this.#levelOf(e), this.#o.opensOn?.())),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
       ...(e.daemon.cacheOf === undefined ? {} : { cacheOf: e.daemon.cacheOf }),
+      ...(e.backend instanceof AcpAgentBackend ? { over: AbortSignal.any([e.startOver, e.driver.currentSignal()].filter((x): x is AbortSignal => x !== undefined)) } : {}),
       begunAnew: () => {
         if (e.daemon.agentSessionId !== undefined && this.#reattachOf(e, e.daemon.agentSessionId) !== undefined) this.#owe(e);
       },
@@ -2810,7 +2821,7 @@ export class AgentManager {
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
-    session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
+    session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, childSignal));
     const asks = session as Partial<Pick<AcpAgentSession, "onQuestion" | "onPage">>;
     asks.onQuestion?.((form, signal) => this.#question(e, form, signal));
     asks.onPage?.((page, signal) => this.#page(e, page, signal));
@@ -2932,8 +2943,11 @@ export class AgentManager {
     }
     // An outside agent's finished plan (MOSS's own agent's comes through `planAsked`).
     // (One it wrote with no plan asked for is put the same way, but where the session only reads: that is refused as any change is.)
-    if (raw.toolKind === "switch_mode" && childSignal === undefined && (this.#o.host.get(e.id)?.planning !== undefined
-      || (e.bot === undefined && this.#levelOf(e) !== "read-only" && typeof (raw.rawInput as { plan?: unknown } | undefined)?.plan === "string"))) {
+    const plan = raw.toolKind === "switch_mode" && (this.#o.host.get(e.id)?.planning !== undefined
+      || (e.bot === undefined && this.#levelOf(e) !== "read-only" && typeof (raw.rawInput as { plan?: unknown } | undefined)?.plan === "string"));
+    // (Sent with no turn running, it has none to go on in: no level answers it.)
+    if (plan && childSignal !== undefined && (e.backend as { inProcess?: boolean }).inProcess !== true) return { outcome: "cancelled" };
+    if (plan && childSignal === undefined) {
       const said = await this.#plan(e, raw.toolCallId, raw.rawInput, AbortSignal.any([signal, e.gone.signal].filter((x): x is AbortSignal => x !== undefined)));
       if (said !== undefined) {
         // Its refusal carries no words, so the person's reach it as their next message.
@@ -3275,7 +3289,8 @@ export class AgentManager {
   }
 
   /** `TaskStop`: a bot stops one of its own agents (the user may stop any). */
-  async stop(sessionId: string, by: { bot?: string } = {}): Promise<void> {
+  /** `hadEnded`: it was over before this call, and the call sent nothing anywhere. */
+  async stop(sessionId: string, by: { bot?: string } = {}): Promise<{ hadEnded: boolean }> {
     const view = this.#o.host.get(sessionId);
     if (!view || (view.kind !== "agent" && view.kind !== "coding")) throw new ContractError("not_found", `no agent ${sessionId}`);
     if (by.bot !== undefined && view.bot !== by.bot) throw new ContractError("refused", "a bot may stop only its own agents");
@@ -3287,12 +3302,15 @@ export class AgentManager {
       throw new ContractError("computer_offline", `Not delivered: ${placed.computer} is off, so ${sessionId} wasn't stopped and may still be running there`, { computer: placed.computer, notDelivered: true });
     }
     const ended = view.status === "stopped" || view.status === "failed";
+    // (A stop that computer never took is sent again below: it reads as ended here, and this call is the one that stops it.)
+    const owed = this.#peers?.stopOwed(sessionId) === true;
     await this.#o.host.stop(sessionId, "stopped");
     // The stop that computer didn't take within the window (its link dropped meanwhile) is given up, never kept: the bot
     // is never told "Stopped" before it is. A TaskStop of the ended session tries it again.
     const failed = await this.#peers?.stopSettled(sessionId, { again: ended });
     if (failed?.why === "unreachable") throw new ContractError("computer_offline", `Not delivered: ${failed.computer} is off, so the stop didn't reach it; ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
     if (failed !== undefined) throw new ContractError("timeout", `Not confirmed: ${failed.computer} didn't confirm the stop, so ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
+    return { hadEnded: ended && !owed };
   }
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by
@@ -3809,7 +3827,7 @@ export class AgentManager {
   }
 
   /** `session.setModel` on an agent or coding session (item 90's model picker). */
-  async setModel(sessionId: string, model: string, effort?: string): Promise<void> {
+  async setModel(sessionId: string, model: string, effort?: string): Promise<{ noEffort: true } | void> {
     const r = this.#remote.get(sessionId);
     if (r) {
       await r.driver.setModel?.(model, effort);
@@ -3820,14 +3838,18 @@ export class AgentManager {
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
     const before = this.#compactShareOf(e).compactAt;
-    await e.driver.setModel(model, effort);
+    const none = (await e.driver.setModel(model, effort))?.noEffort === true;
     // The agent started again after a failed turn starts on it.
     e.model = model;
     // A chosen size is another share of another window: the agent is opened again with that one.
     if (e.session !== undefined && this.#compactShareOf(e).compactAt !== before) e.toolsRestart = true;
-    if (effort !== undefined) e.effort = effort;
-    e.record = { ...e.record, model, ...(effort === undefined ? {} : { effort }) };
+    if (none) delete e.effort;
+    else if (effort !== undefined) e.effort = effort;
+    const { effort: was, ...record } = e.record;
+    const kept = none ? undefined : effort ?? was;
+    e.record = { ...record, model, ...(kept === undefined ? {} : { effort: kept }) };
     e.transcript.writeRecord(e.record);
+    if (none) return { noEffort: true };
   }
 
   #closed = false;

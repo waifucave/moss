@@ -23,7 +23,7 @@ import type { Clock, TimerHandle } from "../contracts/clock";
 import { afterRunning } from "../clock/running-time";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import {
-  CRASH_LIMIT, CRASH_WINDOW_MS, crashStopReason, MCP_INVOCATION_META, PLUGIN_CALL_MAX_TIMEOUT_MS, PLUGIN_CALL_TIMEOUT_MS, RELOAD_GRACE_MS, crashBackoffMs, hostProcessFor,
+  CRASH_LIMIT, CRASH_WINDOW_MS, crashStopReason, MCP_INVOCATION_META, PLUGIN_CALL_MAX_TIMEOUT_MS, PLUGIN_CALL_TIMEOUT_MS, RELOAD_GRACE_MS, crashBackoffMs, hostProcessFor, stopSaid,
   type ApiRouter, type HostedState, type HostedStatus, type InstallRecord, type InvokeRequest, type McpChannel, type PluginHost, type StreamRequest,
 } from "../contracts/plugin-host";
 import { apiChannel } from "./api-channel";
@@ -277,7 +277,9 @@ export class CorePluginHost implements PluginHost {
             ...(req.streamId === undefined ? {} : { streamId: req.streamId }),
           });
           if (input !== undefined) void this.#feed(peer, callId, input, () => settled);
-          const { result } = (await answer) as { result: unknown };
+          // What comes back from the plugin's process is the plugin's, whatever its code (a handler may let any error through
+          // with words of its own), so none of it is the engine's to repeat: `said: ""`. Stopped and timed out are said here.
+          const { result } = (await answer.catch((err: unknown) => { throw err instanceof ContractError ? new ContractError(err.code, err.message, { ...err.detail, said: "" }) : err; })) as { result: unknown };
           finish(() => resolve(result as R));
         } catch (err) {
           call.reject(err instanceof ContractError ? err : new ContractError("failed", err instanceof Error ? err.message : String(err)));
@@ -559,7 +561,7 @@ export class CorePluginHost implements PluginHost {
   }
 
   #stoppedError(pluginId: string, h: Hosted): ContractError {
-    return new ContractError("plugin_stopped", `plugin stopped: ${h.reason ?? "stopped"}`, { pluginId });
+    return new ContractError("plugin_stopped", `plugin stopped: ${stopSaid(h.reason)}`, { pluginId });
   }
 
   #set(pluginId: string, h: Hosted, state: HostedState, reason?: string): void {
