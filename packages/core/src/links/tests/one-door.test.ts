@@ -6,6 +6,9 @@ import { MethodError } from "../../rpc/handler";
 import { OlderPlace } from "../../agents/older-place";
 import { OneDoor, pagesWhere } from "../one-door";
 import { startedId } from "../../agents/started-id";
+import { actHere } from "../../sessions/kept-there";
+import { toMethodError } from "../../rpc/handler";
+import { refusalOf } from "../../settings-list/bot-tools";
 
 const APP: Caller = { kind: "user", client: "app" };
 const PHONE: Caller = { kind: "user", client: "ios", device: "phone" };
@@ -36,6 +39,16 @@ describe("the one door", () => {
       expect(await press(method, { [key]: "agent_here" })).toBe("here");
     }
     expect(went).toEqual([]);
+  });
+
+  test("a read that environment failed at stands as its answer, and none of what it threw is MOSS's to repeat", async () => {
+    const host = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
+    const there = { others: () => ["Laptop"], linked: () => true, settled: async () => {}, acts: () => undefined, act: () => actHere({ host, method: () => async () => { throw toMethodError(new Error("EACCES: permission denied, open '/x/y'")); }, self: () => ({ name: "Laptop", level: "ask" }) },
+      { method: "projects.get", params: { id: FAR } }, "laptop0000000000000a") };
+    const door = new OneDoor({ projectAt: () => "Laptop", phoneMay: () => true, there: () => there as never });
+    const err = await door.through("projects.get", { id: FAR }, APP, () => "here").then(() => "answered from here", (e: unknown) => e);
+    expect(refusalOf(err)).toBeUndefined();
+    expect((err as MethodError).message).toContain("EACCES");
   });
 
   test("a routine the person makes is made where that bot runs", async () => {

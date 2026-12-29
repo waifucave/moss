@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { ToolPermission } from "../contracts/tool-settings";
-import { confirmChange, type SettingsTools } from "./bot-tools";
+import { confirmChange, failureOf, refusalOf, type SettingsTools } from "./bot-tools";
 import { TOOLS_ASK } from "./change-words";
 
 export const TOOL_GROUPS = ["read-only", "can-change"] as const;
@@ -59,8 +59,12 @@ export async function setToolPermissions(d: SettingsTools, raw: unknown, signal?
 
 /** What a coding session's agent gets of it, beside the settings list: reading the tools, and that one change (`agents/bridge/settings.ts`). */
 export function toolPermissionTools(d: SettingsTools): CoreToolDef[] {
-  const run = (f: (raw: unknown, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>): CoreToolDef["run"] => async (raw, extra) => {
-    try { return await f(raw, extra?.signal); } catch { return no("It couldn't be read here now."); }
+  const run = (f: (raw: unknown, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>, reading = false): CoreToolDef["run"] => async (raw, extra) => {
+    try { return await f(raw, extra?.signal); } catch (err) {
+      const why = refusalOf(err), said = failureOf(err, undefined, reading);
+      if (said?.startsWith("It may") === true) return { text: said, isError: true };
+      return why === undefined ? { text: "That couldn't be done here now: read the tools again before you try once more.", isError: true } : no(why);
+    }
   };
   return [
     { name: "ToolPermissions", description: "", readOnly: true, inputSchema: {}, run: run(async (raw) => {
@@ -70,7 +74,7 @@ export function toolPermissionTools(d: SettingsTools): CoreToolDef[] {
       if (row === undefined) return no(`No connector or plugin ${JSON.stringify(p.server.slice(0, 80))} lists tools here.`);
       const of = (readOnly: boolean) => Object.fromEntries(row.tools.filter((t) => (t.readOnly === true) === readOnly).map((t) => [t.name, t.permission]));
       return { text: JSON.stringify({ server: row.server, name: row.name, "read-only": of(true), "can-change": of(false) }), isError: false };
-    }) },
+    }, true) },
     { name: "SetToolPermissions", description: "", inputSchema: {}, run: run((raw, signal) => setToolPermissions(d, raw, signal)) },
   ];
 }
