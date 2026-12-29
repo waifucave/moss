@@ -100,7 +100,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
           if (made.outcome !== "made") return fail("The bot wasn't made.");
           let left = "";
           for (const r of found.rows) {
-            try { await deps.settings!.set({ kind: "app" }, { computer: found.computer, id: `bot:${made.id}.${r.key}`, value: r.to, byBot: true }); } catch { left += ` Its ${r.title} wasn't set; try EditBot.`; }
+            try { await deps.settings!.set({ kind: "app" }, { computer: found.computer, id: `bot:${made.id}.${r.key}`, value: r.to, byBot: true, confirmed: true }); } catch { left += ` Its ${r.title} wasn't set; try EditBot.`; }
           }
           return { text: `Made ${made.id}.${left} It has its own conversation now: message it with SendMessage, and change its instructions with Write and Edit.`, isError: false };
         } finally {

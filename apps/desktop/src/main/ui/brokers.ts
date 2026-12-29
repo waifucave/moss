@@ -654,10 +654,10 @@ export function sendImages(v: unknown, most = USER_SEND_PICTURES_MAX): { mediaTy
   return out;
 }
 
-/** Whether these pictures go with the words in one `user.send`: at most four, and together within its one request. A coding session
+/** Whether these pictures go with the words in one `user.send`: at most four, and with the words within its one request. A coding session
  *  takes more, or larger ones, each on its own (`sent-with.ts`). */
-export function fitsOneCall(images: readonly { data: string }[]): boolean {
-  return images.length <= 4 && images.reduce((n, i) => n + i.data.length, 0) <= STAGE_IMAGE_B64_MAX_LENGTH;
+export function fitsOneCall(images: readonly { data: string }[], words = ""): boolean {
+  return images.length <= 4 && images.reduce((n, i) => n + i.data.length, Buffer.byteLength(words)) <= STAGE_IMAGE_B64_MAX_LENGTH;
 }
 
 function text(v: unknown, max: number): string | undefined {

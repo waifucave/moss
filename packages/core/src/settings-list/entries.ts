@@ -13,6 +13,7 @@ import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, Rela
 import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { categories, switches } from "@waifucave/moss-service-shared/telemetry";
 import type { Reporting } from "../telemetry";
+import { parseProxyUrl, type BrowserProxySetting } from "../browser/proxy";
 import { blocking, during, point } from "../loop-watch";
 import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
@@ -33,6 +34,10 @@ export interface SetHow {
   hand: boolean;
 }
 
+/** Why a proxy's address isn't taken, where the person types it. The address itself is never said back. */
+export const PROXY_SIGN_IN = "MOSS can't use a proxy with a name and password. Type an address without them.";
+export const PROXY_ADDRESS = "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080.";
+
 /** One entry of this environment's list, with the setter that calls the owning handler (none: it is shown only). */
 export interface OwnSetting {
   entry: SettingsRecordEntry;
@@ -43,6 +48,16 @@ export interface OwnSetting {
 
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
+
+/** Why this text is no proxy's address MOSS can use; undefined for one that is. Never what was typed. */
+export function proxyAddressRefused(typed: string): string | undefined {
+  const address = typed.trim();
+  if (address === "") return undefined;
+  if (address.includes("@")) return PROXY_SIGN_IN;
+  try { parseProxyUrl(address); return undefined; } catch { return PROXY_ADDRESS; }
+}
+
+export interface BrowserProxyRow { mode: BrowserProxySetting["mode"]; address: string }
 
 export type LocalFilesAct = "on" | "paused" | "removed" | "again";
 
@@ -121,6 +136,11 @@ export interface SettingsSources {
   setSmallWindow?(on: boolean): Promise<void>;
   attachedPointer?(): boolean | undefined;
   setAttachedPointer?(on: boolean): Promise<void>;
+  /** How the built-in browser reaches the internet (settings.ts's readers), and the address kept for it; and its writer. */
+  browserProxy?(): BrowserProxyRow;
+  setBrowserProxy?(next: BrowserProxyRow): Promise<void>;
+  /** Whether a bot's pages may open what is on the local network. */
+  botLan?(bot: string): boolean;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
@@ -274,14 +294,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  return { self, browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "telemetry" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -332,7 +352,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   return {
     ui, pluginUi, model, keys, fields, botFields, tools,
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
-    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id), lan: s.botLan?.(b.id) })),
     toolType: s.toolType?.(),
     coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
   };
@@ -609,6 +629,28 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       apps: BOTH, kind: "toggle", value: state.attachedPointer, belongs: "computer", rule: "open",
     }, async (value) => { await s.setAttachedPointer!(value as boolean); });
   }
+  const proxy = state.browserProxy;
+  if (proxy !== undefined && s.setBrowserProxy !== undefined) {
+    const save = s.setBrowserProxy;
+    put({
+      id: "browser.proxy", section: APP_ACCESS_SECTION, title: "Proxy for MOSS's browser", apps: BOTH, kind: "choice", value: proxy.mode, belongs: "computer", rule: "open",
+      choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }, ...(proxy.address === "" ? [] : [{ value: "explicit", title: "Your own address" }])],
+      help: "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.",
+    }, async (value) => {
+      if (value === "explicit" && proxy.address === "") throw new ContractError("invalid", PROXY_ADDRESS);
+      await save({ mode: value as BrowserProxyRow["mode"], address: proxy.address });
+    });
+    put({
+      id: "browser.proxyAddress", section: APP_ACCESS_SECTION, title: "Your proxy's address", apps: BOTH, kind: "text", value: proxy.address, belongs: "computer", rule: "open",
+      help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
+    }, async (value) => {
+      const address = (value as string).trim();
+      if (address === "") return save({ mode: proxy.mode === "explicit" ? "off" : proxy.mode, address: "" });
+      const refused = proxyAddressRefused(address);
+      if (refused !== undefined) throw new ContractError("invalid", refused);
+      await save({ mode: "explicit", address });
+    });
+  }
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({
@@ -726,6 +768,10 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     });
     put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: starts things by itself`, help: "Its own first words, and a look a few times a day for something useful to do. It writes only when it has something, and asks before anything that can't be undone.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
+    });
+    if (bot.lan !== undefined) put({ id: `bot:${bot.id}.lan`, section, title: `${name}: local network`, help: "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.", apps: MOSS, kind: "toggle", value: bot.lan, belongs, rule: "open" }, async (value) => {
+      if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
+      await s.call("bot.setUserLayer", { id: bot.id, patch: { lan: value ? true : null } });
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {

@@ -1,7 +1,7 @@
 // What the talk button records from (src/recorder.ts): the audio's shape and the generated clip a test or acceptance build
 // takes in place of the microphone. None of this opens a device or raises a system prompt; the tone is made here.
 import { describe, expect, test } from "bun:test";
-import { Downsampler, LISTEN_RATE, clipSource, floatToPcm16, testBuild } from "../src/recorder";
+import { Downsampler, LISTEN_RATE, clipSource, floatToPcm16, micSource, testBuild } from "../src/recorder";
 
 const tone = (seconds: number, rate: number, hz = 440): Float32Array => Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate) * 0.5);
 
@@ -72,5 +72,43 @@ describe("the generated clip the test and acceptance builds use in place of a mi
 
   test("a run with neither mark defined (bun test) is not a test build by the app's convention", () => {
     expect(testBuild()).toBe(false);
+  });
+});
+
+describe("the microphone's own source, with a stand-in for the browser's", () => {
+  /** `rates`: what each audio context runs at, in turn; undefined: that one doesn't open. */
+  async function opened(rates: (number | undefined)[], rate?: number) {
+    const w = { stopped: 0, closed: 0, asked: [] as unknown[], heard: 0 };
+    const had = [Object.getOwnPropertyDescriptor(globalThis.navigator, "mediaDevices"), (globalThis as { AudioContext?: unknown }).AudioContext] as const;
+    const track = { stop: () => { w.stopped++; }, addEventListener: () => undefined };
+    Object.defineProperty(globalThis.navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) } });
+    const node = () => ({ connect: () => undefined, disconnect: () => undefined, gain: { value: 1 }, onaudioprocess: null });
+    (globalThis as { AudioContext?: unknown }).AudioContext = class {
+      sampleRate: number;
+      destination = {};
+      constructor(o: { sampleRate?: number }) { w.asked.push(o); const r = rates.shift(); if (r === undefined) throw new Error("no audio here"); this.sampleRate = r; }
+      createMediaStreamSource = node; createScriptProcessor = node; createGain = node;
+      close = async () => { w.closed++; };
+    };
+    try {
+      const got = await micSource(rate)({ chunk: () => { w.heard++; }, end: () => undefined }).then((handle) => ({ handle }), (error: unknown) => ({ error }));
+      return { ...w, got, stop: () => { (got as { handle: { stop(): void } }).handle.stop(); return w; } };
+    } finally {
+      if (had[0] !== undefined) Object.defineProperty(globalThis.navigator, "mediaDevices", had[0]); else delete (globalThis.navigator as { mediaDevices?: unknown }).mediaDevices;
+      (globalThis as { AudioContext?: unknown }).AudioContext = had[1];
+    }
+  }
+
+  test("where the sound can't be worked on, the microphone it had opened closes again", async () => {
+    const w = await opened([undefined]);
+    expect("error" in w.got).toBe(true);
+    expect(w.stopped).toBe(1);
+  });
+
+  test("beside a loudspeaker that runs slower than speech is written down from (an old headset), it is heard at the rate asked for", async () => {
+    const w = await opened([8_000, LISTEN_RATE]);
+    expect("handle" in w.got).toBe(true);
+    expect(w.asked).toEqual([{}, { sampleRate: LISTEN_RATE }]);
+    expect(w.stop()).toMatchObject({ stopped: 1, closed: 2 });
   });
 });

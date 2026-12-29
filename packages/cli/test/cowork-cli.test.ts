@@ -174,7 +174,7 @@ describe("typed Cowork CLI against a private daemon with disabled production pro
     await expect(client.cowork("workspace.get", { workspaceId, grantRef: "forged" } as never)).rejects.toThrow();
     const fake = Object.create(MossClient.prototype) as MossClient;
     Object.assign(fake, { request: async () => ({ ...summary, policy: { ceiling: {} } }) });
-    await expect(fake.cowork("workspace.get", { workspaceId })).rejects.toThrow("invalid result from server");
+    await expect(fake.cowork("workspace.get", { workspaceId })).rejects.toThrow("can't read MOSS's answer");
   });
 });
 

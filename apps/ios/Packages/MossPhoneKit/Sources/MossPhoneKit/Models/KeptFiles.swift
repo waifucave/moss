@@ -133,11 +133,11 @@ public final class KeptFiles {
     func word(_ file: ChatReplyFile) -> String? {
         guard let kept = file.file.flatMap({ states[$0] }) else { return nil }
         switch kept.state {
-        case .deleted: return "Deleted from the library"
-        case .away: return here.contains(kept.id) ? nil : kept.on.map { "On \($0), which is off" } ?? "On an environment that is off"
+        case .deleted: return phoneText("Deleted from the library")
+        case .away: return here.contains(kept.id) ? nil : kept.on.map { phoneText("On {0}, which is off", $0) } ?? phoneText("On an environment that is off")
         case .ready: return nil
         // (A reply's is opened from its place, as ever; what the person attached has only the library's copy.)
-        case .none: return file.state == "attached" ? "This file wasn't kept" : nil
+        case .none: return file.state == "attached" ? phoneText("This file wasn't kept") : nil
         }
     }
 
@@ -146,18 +146,18 @@ public final class KeptFiles {
     func shut(_ file: ChatReplyFile) -> Bool { word(file) != nil || (file.file == nil && (file.state == "too_large" || file.state == "attached")) }
     /// The line under its name: how it stands, else where it is and how large.
     func line(_ file: ChatReplyFile, in message: ChatMessage) -> String? {
-        if file.state == "too_large", file.file == nil { return "Too large for this device" }
+        if file.state == "too_large", file.file == nil { return phoneText("Too large for this device") }
         if let word = word(file) { return word }
         return line(Self.key(file, message), kept: file.file != nil, size: size(file))
     }
     func line(_ key: String, kept: Bool, size: Int64?) -> String? {
         if let c = coming[key] {
-            let waits = c.waits ? "Waiting for \(states[key]?.on ?? "your environment")" : nil
-            guard let all = c.size, all > 2_000_000 else { return waits ?? "Getting it" }
+            let waits = c.waits ? phoneText("Waiting for {0}", states[key]?.on ?? phoneText("your environment")) : nil
+            guard let all = c.size, all > 2_000_000 else { return waits ?? phoneText("Getting it") }
             return [waits, Self.words(c.got, of: all)].compactMap { $0 }.joined(separator: " · ")
         }
-        if let words = refused[key] { return words }
-        let on = !kept ? nil : here.contains(key) ? "On this phone" : states[key]?.on.map { "On \($0)" }
+        if let words = refused[key] { return phoneText(words) }
+        let on = !kept ? nil : here.contains(key) ? phoneText("On this phone") : states[key]?.on.map { phoneText("On {0}", $0) }
         let parts = [on, size.map(Self.words)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

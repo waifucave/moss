@@ -1202,13 +1202,13 @@ describe("the composer and dropped things", () => {
     expect(released[2]!.sort()).toEqual(["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9"]);
   });
 
-  test("a picture over 10 MB that went as a file is said in one plain line", async () => {
+  test("a picture too large to go as one that went as a file is said in one plain line", async () => {
     const { fireEvent } = await import("@testing-library/react");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const composer = r.container.querySelector("[data-composer]")!;
-    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is over 10 MB, so it goes as a file, not as a picture." }];
+    (window as unknown as { moss: MossBridge }).moss.dropAttachments = async () => [{ id: "b1", name: "big.png", kind: "file", note: "“big.png” is too large to go as a picture, so it goes as a file." }];
     await act(async () => { fireEvent.drop(composer, { dataTransfer: { files: [new File(["x"], "big.png", { type: "image/png" })] } }); });
-    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is over 10 MB, so it goes as a file, not as a picture.");
+    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.png” is too large to go as a picture, so it goes as a file.");
     r.unmount();
   });
 });

@@ -255,6 +255,8 @@ export interface SessionTaskReporter {
   retrying?(session: string, retry: ProviderRetry): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
+  /** For the running turn: what was stopped since its agent last heard (`TurnControl.takeStopped`). */
+  takeCut?(session: string): string | undefined;
 }
 
 
@@ -446,6 +448,8 @@ export class MossCodeBackend implements AgentBackend {
     const restart = async (to: "own" | "local", why: string): Promise<void> => {
       const id = current.agentSessionId;
       await current.stop();
+      // Its tasks went with it: said before the new runtime gets anything (the old one's own word of it may come later).
+      this.#deps.tasks?.gone(spec.sessionId);
       // Resuming: the transcript is the runtime's own; the system prompt, with the instructions, is given again.
       const next = to === "local" ? await startLocal()
         : ownId !== undefined ? await this.#startOnce({ ...nowSpec(), ...(model === undefined ? {} : { model }), reattach: { agentSessionId: ownId } })
@@ -492,6 +496,9 @@ export class MossCodeBackend implements AgentBackend {
       else if (idle && now !== signature) await restart(on, "for changed read rules, level, tool type or instruction files");
       if (idle) signature = now;
       refused = false;
+      // What the runtime started again for this very message stopped goes with it (never with a command of the agent's own, "/…").
+      const stoppedNow = input.late === true || input.text.trimStart().startsWith("/") ? undefined : this.#deps.tasks?.takeCut?.(spec.sessionId);
+      const asked = stoppedNow === undefined ? input : { ...input, text: `${stoppedNow}\n\n${input.text}` };
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
       const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
         if (stopped) return { stopReason: "cancelled", text: "" };
@@ -524,11 +531,11 @@ export class MossCodeBackend implements AgentBackend {
         refused = true;
         return { stopReason: "cancelled", text: "", held: true };
       };
-      if (own === undefined) return onOwn(input);
+      if (own === undefined) return onOwn(asked);
       const kept = own.meanwhile(spec.sessionId);
       if (on === "own") {
         const whole = begun ? own.kept?.(spec.sessionId) : undefined;
-        const end = await onOwn({ ...input, text: whole === undefined ? caughtUp(kept.list(), input.text) : `${whole}\n\n${input.text}` });
+        const end = await onOwn({ ...asked, text: whole === undefined ? caughtUp(kept.list(), asked.text) : `${whole}\n\n${asked.text}` });
         // Until it has answered, the saved session is the local model's, which holds more.
         if (begun && end.stopReason === "end_turn") {
           begun = false;
@@ -538,7 +545,7 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const end = await current.prompt(input);
+      const end = await current.prompt(asked);
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS;
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });

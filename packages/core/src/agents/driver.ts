@@ -505,8 +505,12 @@ export class AgentDriver implements SessionDriver {
       // Only for what the agent began on its own: no words of the session's go with it.
       const late = input.from === "task" && input.task === LATE_RESULT_TASK;
       // (A command's words are its own: what waits goes with the next message.)
-      const notes = late || (input.from === "user" && input.text.trimStart().startsWith("/")) ? [] : ctl.takeNotes?.() ?? [];
-      const prompt = notes.length === 0 ? made : { ...made, text: [...notes.map(noteText), made.text].join("\n\n") };
+      const command = input.from === "user" && input.text.trimStart().startsWith("/");
+      const notes = late || command ? [] : ctl.takeNotes?.() ?? [];
+      // (And what of its background commands was stopped since it last heard, ahead of them all.)
+      const stopped = late || command ? undefined : ctl.takeStopped?.();
+      const ahead = [...(stopped === undefined ? [] : [stopped]), ...notes.map(noteText)];
+      const prompt = ahead.length === 0 ? made : { ...made, text: [...ahead, made.text].join("\n\n") };
       const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : late ? { ...prompt, late: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();

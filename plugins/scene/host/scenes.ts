@@ -44,12 +44,18 @@ export class Scenes {
   /** Applies one operation to a scope's scene: saved, then announced; a refusal changes and announces nothing. */
   apply(scope: Scope, op: unknown): Promise<ApplyResult> {
     return this.store.locked(scope, async () => {
-      const result = applyOp(await this.store.read(scope), op);
+      let doc: SceneDoc;
+      try {
+        doc = await this.store.read(scope);
+      } catch (e) {
+        return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+      }
+      const result = applyOp(doc, op);
       if ("error" in result) return { ok: false as const, error: result.error };
       const saved = await this.store.save(scope, result.doc);
       if (!saved.ok) return { ok: false as const, error: saved.error };
       await this.announce(scope, result.doc);
-      return { ok: true as const, doc: result.doc, ...(result.id === undefined ? {} : { id: result.id }), ...(result.note === undefined ? {} : { note: result.note }) };
+      return { ok: true as const, doc: result.doc, ...(result.id === undefined ? {} : { id: result.id }), ...(result.note === undefined ? {} : { note: result.note }), ...(saved.dropped === undefined ? {} : { dropped: saved.dropped }) };
     });
   }
 

@@ -18,6 +18,37 @@ export function rasterType(bytes: Uint8Array): RasterType | undefined {
   return undefined;
 }
 
+/** What a JPEG's tag (EXIF 0x0112) says: 2 to 8, that its pixels lie turned or mirrored; 1, that they don't, as one that says nothing. */
+export function jpegTurn(b: Uint8Array): number {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return 1;
+  for (let at = 2; at + 4 <= b.length && b[at] === 0xff; ) {
+    const marker = b[at + 1]!;
+    if (marker === 0xff) { at++; continue; }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { at += 2; continue; }
+    const length = (b[at + 2]! << 8) | b[at + 3]!;
+    if (marker === 0xd9 || marker === 0xda || length < 2) return 1;
+    if (marker === 0xe1 && ascii(b, at + 4, 6) === "Exif\0\0") return turnIn(b.subarray(at + 10, at + 2 + length));
+    at += 2 + length;
+  }
+  return 1;
+}
+
+function turnIn(tiff: Uint8Array): number {
+  const little = tiff[0] === 0x49 && tiff[1] === 0x49;
+  if (tiff.length < 8 || (!little && !(tiff[0] === 0x4d && tiff[1] === 0x4d))) return 1;
+  const v = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
+  const first = v.getUint32(4, little);
+  if (first + 2 > tiff.length) return 1;
+  for (let i = 0, n = v.getUint16(first, little); i < n; i++) {
+    const at = first + 2 + i * 12;
+    if (at + 12 > tiff.length) return 1;
+    if (v.getUint16(at, little) !== 0x0112) continue;
+    const turn = v.getUint16(at + 8, little);
+    return turn >= 2 && turn <= 8 ? turn : 1;
+  }
+  return 1;
+}
+
 function ascii(b: Uint8Array, at: number, n: number): string {
   let s = "";
   for (let i = at; i < at + n && i < b.length; i++) s += String.fromCharCode(b[i]!);
