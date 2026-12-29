@@ -171,6 +171,17 @@ describe("two environments", () => {
     expect(await shown(b, X)).toEqual([["table", "chair", "lamp"], []]);
   });
 
+  test("a version too large for the full store: the older copy of it there is taken for nothing, here or on the other environment", async () => {
+    const [a, b] = await two({ limit: 1_500 });
+    await add(a, X, "table");
+    await sync(a, b);
+    for (let i = 0; i < 9; i++) await add(a, X, `chair ${i} ${"with a long name ".repeat(3)}`);
+    expect([await names(a, X), a.store.has(storeKey(X))]).toEqual([expect.objectContaining({ length: 10 }), false]);
+    await sync(a, b);
+    expect(await names(a, X)).toHaveLength(10);
+    expect(await b.scenes.get(X)).toMatchObject({ doc: { nodes: [{ name: "table" }] }, elsewhere: { by: "Studio" } });
+  });
+
   test("many scenes and a small store: both environments come to rest and every scene is on one of them, none empty without a word", async () => {
     const [a, b] = await two({ limit: 6_000 });
     const scopes = Array.from({ length: 24 }, (_, i): Scope => ({ session: `s${i}` }));
