@@ -408,6 +408,8 @@ function personAway(): boolean {
 /** Whether the person is at this computer, for the engine (`app.atDesk`). */
 const atDesk = new AtDesk(process.platform);
 let screenIsLocked = false;
+/** Whether nothing answers on the engine's endpoint and its process has ended, within `maxMs`. */
+const noEngine = (maxMs?: number) => engineGone({ home, log, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }, maxMs);
 /** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {
@@ -430,7 +432,8 @@ const installs = new InstallGate({
   unsavedHeldAgain: () => { updateConsent.reset(); unsavedReport.resume(); },
   changed: () => updateRow.changed(),
   stopApp: () => leaveApp(),
-  daemonGone: () => engineGone({ home, log, answers: async () => { const c = await dialDaemon(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
+  daemonGone: () => noEngine(),
+  engineDown: async () => (updateConsent.given || unsavedPanels().length === 0) && await noEngine(1_000),
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   began: (version) => attempts.began(version),

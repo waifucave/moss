@@ -85,6 +85,8 @@ export interface MossInstallGateDeps {
   /** What came of earlier installs of this version (`InstallAttempts`). */
   mayTry?(version: string): boolean;
   began?(version: string): void;
+  /** Whether no engine runs at all. */
+  engineDown?(): Promise<boolean>;
   after(ms: number, fn: () => void): void;
   every(ms: number, fn: () => void): () => void;
   log(line: string): void;
@@ -121,6 +123,7 @@ export function mossInstallGateDeps(d: MossInstallGateDeps): InstallGateDeps {
     recover: d.recover,
     ...(d.mayTry ? { mayTry: d.mayTry } : {}),
     ...(d.began ? { began: d.began } : {}),
+    ...(d.engineDown ? { engineDown: async () => d.dirty?.() !== true && await d.engineDown!() } : {}),
     after: d.after,
     every: d.every,
     log: d.log,

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRelease, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/release";
-import { checkAndDownload, InstallAttempts, InstallGate, INSTALL_QUIT_MS, isOfflineError, runsFromImage, StallWatch, verifyingExecutor } from "../src/updater";
+import { checkAndDownload, InstallAttempts, IDLE_POLL_MS, InstallGate, INSTALL_QUIT_MS, PRESSED_POLL_MS, isOfflineError, runsFromImage, StallWatch, verifyingExecutor } from "../src/updater";
 
 const homes: string[] = [];
 const home = (): string => { const h = mkdtempSync(join(tmpdir(), "update-fails-")); homes.push(h); return h; };
@@ -66,6 +66,40 @@ describe("an install that came to nothing", () => {
     await settle();
     expect(installs).toBe(2);
     expect(notices.at(-1)).toEqual({ kind: "cannot", needs: "1.1.0", way: "download" });
+  });
+});
+
+describe("an engine that doesn't start", () => {
+  function gate(down: () => boolean) {
+    const did: string[] = [], ticks = new Map<number, () => void>();
+    const g = new InstallGate({
+      status: async () => undefined, apply: async () => { did.push("apply"); return undefined; }, exiting: async () => { did.push("exiting"); return false; },
+      stopApp: () => {}, daemonGone: async () => true, install: (relaunch) => { did.push(relaunch ? "install, then start" : "install"); return true; }, recover: () => {},
+      after: () => {}, every: (ms, fn) => { ticks.set(ms, fn); return () => { ticks.delete(ms); }; }, log: () => {}, engineDown: async () => down(),
+    });
+    const poll = async (ms: number, times: number) => { for (let i = 0; i < times; i++) { ticks.get(ms)?.(); await settle(); } };
+    return { g, did, poll };
+  }
+  test("gets the update that mends it, once it has been gone for a while; a press doesn't wait that long", async () => {
+    const alone = gate(() => true);
+    await alone.g.downloaded("1.1.0");
+    await alone.poll(IDLE_POLL_MS, 8);
+    expect(alone.did).toEqual([]);
+    await alone.poll(IDLE_POLL_MS, 1);
+    expect(alone.did).toEqual(["install, then start"]);
+    const pressed = gate(() => true);
+    await pressed.g.downloaded("1.1.0");
+    await pressed.g.press();
+    await pressed.poll(PRESSED_POLL_MS, 4);
+    expect(pressed.did).toEqual(["install, then start"]);
+  });
+  test("one that runs and only doesn't answer is never installed over", async () => {
+    const h = gate(() => false);
+    await h.g.downloaded("1.1.0");
+    await h.g.press();
+    await h.poll(PRESSED_POLL_MS, 20);
+    expect(h.did).toEqual([]);
+    expect(h.g.stand).toEqual({ kind: "waiting", busy: [] });
   });
 });
 

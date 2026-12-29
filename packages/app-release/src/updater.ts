@@ -254,6 +254,8 @@ export const UPDATE_CHECK_MS = 4 * 60 * 60 * 1000;
 export const IDLE_POLL_MS = 60_000;
 /** While the person has pressed and the update waits for running work, how often the app asks: they are looking at the row. */
 export const PRESSED_POLL_MS = 2_000;
+/** How often in a row the engine can't be asked before the app looks whether there is one at all: ten minutes by itself, ten seconds after a press. */
+export const NO_ANSWER_POLLS = 10, NO_ANSWER_PRESSED_POLLS = 5;
 /** How long nobody has used this computer before an update restarts the app by itself. Long enough that a person who reads, thinks or takes
  *  a call never finds the app gone; short enough that a computer which only runs bots is current the same day. */
 export const AWAY_INSTALL_MS = 30 * 60_000;
@@ -300,6 +302,9 @@ export interface InstallGateDeps {
   mayTry?(version: string): boolean;
   /** An install of this version starts now. */
   began?(version: string): void;
+  /** Whether no engine runs (nothing answers, its process has ended) and nothing of the person's is unsaved here: then nothing can be cut off, and
+   *  the update may be the one that mends an engine which doesn't start. Asked only after it couldn't be asked for a while. */
+  engineDown?(): Promise<boolean>;
 }
 
 /** When a downloaded update installs: at the person's press or their Quit, and by itself at the daemon's first idle moment (`away`). */
@@ -317,6 +322,8 @@ export class InstallGate {
   /** Said once, not every minute. */
   #saidUsed = false;
   #saidFailed = false;
+  /** How often in a row the engine gave no answer. */
+  #unanswered = 0;
 
   constructor(private readonly d: InstallGateDeps, private readonly pollMs = IDLE_POLL_MS) {}
 
@@ -408,7 +415,15 @@ export class InstallGate {
         if (stale()) return;
       }
       if (this.#pressed && status?.idle !== true) this.#stands({ kind: "waiting", busy: status?.busy ?? [] });
-      if (status === undefined) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
+      this.#unanswered = status === undefined ? this.#unanswered + 1 : 0;
+      if (status === undefined) {
+        const down = this.#unanswered >= (this.#pressed ? NO_ANSWER_PRESSED_POLLS : NO_ANSWER_POLLS) && await this.d.engineDown?.().catch(() => false) === true;
+        if (stale()) return;
+        if (!down) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
+        this.d.log("updater: no engine runs, so nothing can be cut off");
+        await this.#install(true, false);
+        return;
+      }
       if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
       const at = await this.d.apply().catch(() => undefined);
       if (stale()) return;

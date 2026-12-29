@@ -112,3 +112,4 @@ Test files:
 - **A copy that can't be replaced** (opened from its disk image, or macOS' read-only copy of a download) downloads nothing and says to move it to Applications. **A full disk** is said once per version. **A deb or rpm** behind its engine says to use apt or dnf.
 - **A server that doesn't answer:** each request ends after a minute and a download that hasn't moved for five is given up. electron-updater's own limits never fire under Electron.
 - **A server install's own update** (`packages/cli/src/self-update.ts`) gives up a download that hasn't moved for two minutes, however long the whole takes.
+- **An engine that doesn't start** can't say it is idle, and the update may be what mends it: once it hasn't answered for ten minutes (ten seconds after a press) and its process has ended, and nothing is unsaved, the update installs without asking it.
