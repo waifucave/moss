@@ -939,3 +939,15 @@ test("phone and desktop share notification preferences and see the setup state",
   }
   w.list.stop();
 });
+
+test("instructions as long as a setting takes are saved, and can be changed again", async () => {
+  const w = world();
+  let text = "";
+  w.sources.coding = { instructions: async () => text, setInstructions: async (t) => { text = t; }, memory: () => true, setMemory: async () => {}, branchPrefix: () => "", setBranchPrefix: async () => {}, transcript: () => "standard", setTranscript: async () => {} };
+  const id = "coding.instructions", longest = "あ".repeat(8192);
+  expect((await w.list.set(app, { computer: "Studio", id, value: longest })).entry).toMatchObject({ kind: "text", value: longest });
+  expect((await w.list.set(app, { computer: "Studio", id, value: "Short." })).entry.value).toBe("Short.");
+  text = "x".repeat(8193);
+  await w.list.refresh();
+  expect((await w.list.list(app, "Studio"))[0]!.entries.find((e) => e.id === id)).toMatchObject({ kind: "state", value: "Too long to change here" });
+});

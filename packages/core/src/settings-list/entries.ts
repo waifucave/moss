@@ -99,7 +99,7 @@ export interface SettingsSources {
   agentsPerBot?(): number;
   helperLimit?(): number;
   setHelperLimit?(n: number): Promise<void>;
-  /** MOSS's coding agent: the person's instructions (undefined: longer than a setting holds), its memory, and what its branches start with. */
+  /** MOSS's coding agent: the person's instructions (undefined: they can't be read), its memory, and what its branches start with. */
   coding?: {
     instructions(): Promise<string | undefined>; setInstructions(text: string): Promise<void>;
     memory(): boolean; setMemory(on: boolean): Promise<void>;
@@ -175,6 +175,8 @@ export function plainText(t: unknown): string {
   return "";
 }
 
+/** The longest text a setting takes and shows (the protocol's `SettingValue`): one limit for both, so what was saved can be changed again. */
+const TEXT_MAX = 8192;
 const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
 const hereLine = (name: string) => `Do this on ${name}`;
 
@@ -244,12 +246,14 @@ function pluginField(pluginId: string, v: PluginSettingView, bot?: string): Pick
   }
 }
 
+const shortEnough = (text: string | undefined): string | undefined => (text !== undefined && text.length <= TEXT_MAX ? text : undefined);
+
 /** A plugin setting's value as the list shows it: a plain value, never an object, never a secret. */
 function shownValue(v: PluginSettingView): SettingValue | undefined {
   const x = v.value;
   if (x === undefined) return undefined;
   if (x === null || typeof x === "boolean" || (typeof x === "number" && Number.isFinite(x))) return x;
-  if (typeof x === "string") return x.length <= 8192 ? x : undefined;
+  if (typeof x === "string") return shortEnough(x);
   return undefined;
 }
 
@@ -332,7 +336,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
-    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
+    coding: s.coding && await quiet(async () => ({ instructions: shortEnough(await s.coding!.instructions()), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.(), statusLabels: s.coding!.statusLabels?.() })),
   };
 }
 
