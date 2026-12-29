@@ -6,7 +6,6 @@ import SwiftUI
 struct FadingName: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var direction
-    @State private var reading: LayoutDirection? = nil
     /// Use nil for a scrolling page where the row can grow with the text.
     var wrapLines: Int? = 3
     /// Fade at every size, the accessibility sizes too (a name in a one-line control that must not grow, like the model chip).
@@ -23,21 +22,21 @@ struct FadingName: ViewModifier {
         } else if typeSize.isAccessibilitySize && !alwaysFade {
             content.lineLimit(nil)
         } else {
-            // Layout mirrors the positions for the window. Reverse both the
-            // crop and gradient when the shaped text reads the other way.
-            let trailing = keepsEnd != ((reading ?? direction) != direction)
-            FadeFit(keepsEnd: trailing) {
-                content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                // Erases what is under it (this strip only has any width when the name overflows).
-                LinearGradient(colors: [.black.opacity(0), .black], startPoint: trailing ? .trailing : .leading, endPoint: trailing ? .leading : .trailing)
-                    .blendMode(.destinationOut)
-                    .accessibilityHidden(true)
-            }
-            .onPreferenceChange(Text.LayoutKey.self) { layouts in
-                reading = layouts.first?.layout.first?.first?.layoutDirection
-            }
-            .compositingGroup()
-            .clipped()
+            // Resolve the shaped text and its direction in the same layout
+            // pass. An offscreen render has no later preference-change pass.
+            content.lineLimit(1).fixedSize(horizontal: false, vertical: true).hidden()
+                .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                    let reading = layouts.first?.layout.first?.first?.layoutDirection ?? direction
+                    let trailing = keepsEnd != (reading != direction)
+                    FadeFit(keepsEnd: trailing) {
+                        content.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        LinearGradient(colors: [.clear, .black], startPoint: trailing ? .trailing : .leading, endPoint: trailing ? .leading : .trailing)
+                            .blendMode(.destinationOut)
+                            .accessibilityHidden(true)
+                    }
+                    .compositingGroup()
+                    .clipped()
+                }
         }
     }
 }

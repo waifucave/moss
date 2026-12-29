@@ -60,32 +60,13 @@ final class ComposerNamesTests: XCTestCase {
 
     private struct Ink { var width: Int; var height: Int; var dark: [Double] }  // 0 = paper, 1 = black, row-major
 
-    /// A view drawn black on white at 1 pixel per point: hosted in a window (a real layout pass, as on a phone), and printed as a
-    /// profile of ink per column (`FADE` lines) so a failing row can be read from the log.
+    /// SwiftUI renders both the letters and destination-out compositing.
+    /// A CALayer snapshot omits the blend and drawHierarchy needs a render server.
     private func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, label: String = "") async throws -> Ink {
         let content = view.frame(width: width, height: height, alignment: .leading).background(Color.white).environment(\.colorScheme, .light)
-        // Tiny windows shorter than the system insets leave even plain Text
-        // blank. Host the same fixed-size sample centrally and capture only it.
-        let margin: CGFloat = 100
-        let host = UIHostingController(rootView: content.padding(.vertical, margin))
-        host.safeAreaRegions = []
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height + 2 * margin))
-        window.overrideUserInterfaceStyle = .light
-        window.rootViewController = host
-        window.isHidden = false
-        host.view.frame = window.bounds
-        try await Task.sleep(nanoseconds: 500_000_000)
-        host.view.layoutIfNeeded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1; format.opaque = true
-        // A headless test host can return an all-black drawHierarchy image.
-        // Render its laid-out layer directly and reject a blank capture.
-        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
-            context.cgContext.translateBy(x: 0, y: -margin)
-            host.view.layer.render(in: context.cgContext)
-        }
-        window.isHidden = true
-        let cg = try XCTUnwrap(image.cgImage)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 1
+        let cg = try XCTUnwrap(renderer.cgImage)
         let w = cg.width, h = cg.height
         var raw = [UInt8](repeating: 0, count: w * h * 4)
         try raw.withUnsafeMutableBytes { pixels in
@@ -137,7 +118,7 @@ final class ComposerNamesTests: XCTestCase {
         XCTAssertEqual(FadeFit.stripWidth(ideal: 800, width: 20), 20, "the strip is never wider than the room")
     }
 
-    /// The pixels of a long name drawn in a window, as a profile (`FADE ...`) to read in the log; the fade itself is seen in the
+    /// The pixels of a long name, as a profile (`FADE ...`) to read in the log; the fade itself is seen in the
     /// pictures (names-*), where the screen is a real one. The name is not cut by an ellipsis: its letters reach the strip.
     func testALongNameIsDrawnWholeUpToItsFade() async throws {
         let fade = try await render(Text(long).font(.body).foregroundStyle(.black).fadesWhenLong(wrapLines: 1), width: 180, height: 30, label: "long name")
