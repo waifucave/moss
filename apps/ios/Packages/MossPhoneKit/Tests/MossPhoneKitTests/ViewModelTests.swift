@@ -606,7 +606,10 @@ final class ViewModelTests: XCTestCase {
         run.cards = true
         XCTAssertTrue(run.pick(number: 1))
         XCTAssertTrue(run.pick(number: 2))
+        // The second question takes several choices. Return submits the picks.
+        run.goOn()
         await barEventually("the first send finishes") { !run.sending }
+        XCTAssertEqual(attempts.count, 1)
         XCTAssertEqual(run.turn, 1)
         XCTAssertTrue(run.draft.isPicked(0, in: 0))
         XCTAssertTrue(run.draft.isPicked(1, in: 1))
