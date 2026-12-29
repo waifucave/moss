@@ -356,7 +356,7 @@ export class BrowserService {
   }
 
   /** `browser.picture`: the newest picture of this computer's tab, for a device that may watch it (`stream`'s own rule). It starts no stream. */
-  async picture(caller: BrowserCaller, id: string, after?: number): Promise<{ image?: { number: number; width: number; height: number; data: string } }> {
+  async picture(caller: BrowserCaller, id: string, after?: number): Promise<{ image?: { number: number; width: number; height: number; data: string }; loading?: true }> {
     const entry = this.entry(caller, id, { lookOnly: true });
     if (entry.phone !== undefined) throw new BrowserError("not_yours", "a tab on the phone is watched on the phone; it isn't shown from here");
     const image = await this.pictures.newest(entry.view, after);
