@@ -12,8 +12,12 @@ struct DemoPhone: View {
     init(app: PhoneApp, line: Bool = true, leave: @escaping () -> Void) {
         self.app = app; self.line = line; self.leave = leave
         _engine = State(initialValue: DemoEngineClient(leave: { Task { @MainActor in leave() } }))
+        Self.kept?.removePersistentDomain(forName: Self.name)
     }
 
+    /// What a page arranges for itself goes to a place of the demo's own, emptied each time the demo opens and closes.
+    static let name = "moss.demo"
+    static var kept: UserDefaults? { UserDefaults(suiteName: name) }
     /// The line's height, which the app under it keeps free as if it were the status bar's.
     @State private var top: CGFloat = 52
     @Environment(\.locale) private var locale
@@ -33,6 +37,8 @@ struct DemoPhone: View {
             if app == .moss { MossRoot(launch: AppLaunch(), engine: engine, demo: true) } else { MossCodeRoot(launch: AppLaunch(), engine: engine, demo: true) }
         }
         .environment(\.demoDoor, nil)
+        .defaultAppStorage(Self.kept ?? .standard)
+        .onDisappear { Self.kept?.removePersistentDomain(forName: Self.name) }
     }
 }
 
