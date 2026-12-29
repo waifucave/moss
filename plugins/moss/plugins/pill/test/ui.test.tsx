@@ -44,6 +44,10 @@ describe("the bar", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledTimes(2);
+    // Not the Escape that only cancels a Japanese word's conversion.
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(field, { key: "Escape", keyCode: 229 });
+    expect(onEscape).toHaveBeenCalledTimes(0);
     fireEvent.keyDown(field, { key: "Escape" });
     expect(onEscape).toHaveBeenCalledTimes(1);
   });

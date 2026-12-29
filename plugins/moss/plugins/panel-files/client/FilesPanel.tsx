@@ -121,7 +121,7 @@ function TextFile({ open, entries, children }: { open: { path: string; text: str
   );
 }
 
-export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen, open, onSearch, matches }: FilesPanelProps) {
+export function FilesPanel({ openers, root, listing, unread, onList, initialOpen, onOpen, open, onSearch, matches }: FilesPanelProps) {
   // The filter and the open folders are the user's place: kept across a reload of the window's document (a plugin with its own
   // layer installed loads it again), per root. An unmount (the panel closed) drops them, as plain state would.
   const [filter, setFilter] = useKept<string>(`files.filter:${root}`, "");
@@ -155,7 +155,7 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
   const walk = (folder: string, depth: number, parent: string | undefined, seen: ReadonlySet<string>) => {
     const entries = listing[folder];
     if (entries === undefined) {
-      shown.push({ entry: { path: `${folder}\0listing`, name: S.loading, type: "other" }, depth, open: false, parent, listing: true });
+      shown.push({ entry: { path: `${folder}\0listing`, name: unread?.has(folder) ? S.unreadFolder : S.loading, type: "other" }, depth, open: false, parent, listing: true });
       return;
     }
     const inside = new Set(seen).add(folder);
@@ -302,7 +302,8 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
             aria-label={S.filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && filter.trim().startsWith("?") && onSearch) {
+              // Not the Return that ends a Japanese or Chinese word's conversion.
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && filter.trim().startsWith("?") && onSearch) {
                 e.preventDefault();
                 onSearch(filter.trim().slice(1).trim());
               }
@@ -311,7 +312,7 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
         </label>
         {matches && filter.trim().startsWith("?") && filter.trim().slice(1).trim() === matches.query ? (
           <ul className="cl-files__matches" aria-label={S.matches(matches.query)}>
-            {matches.items.length === 0 && <li className="cl-files__loading">{S.noInside(matches.query)}</li>}
+            {matches.items.length === 0 && <li className="cl-files__loading" role={matches.failed ? "status" : undefined}>{matches.failed ? S.searchFailed : S.noInside(matches.query)}</li>}
             {matches.items.map((m) => {
               const rel = m.path.startsWith(`${root}/`) ? m.path.slice(root.length + 1) : m.path;
               return (

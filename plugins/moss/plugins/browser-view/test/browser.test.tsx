@@ -131,6 +131,21 @@ describe("the chrome", () => {
     expect(onNavigate).toHaveBeenCalledWith("moss.dev/docs");
   });
 
+  test("Return that only ends a Japanese word's conversion goes nowhere; the next Return goes", () => {
+    const onNavigate = mock((_u: string) => undefined);
+    render(<BrowserChrome tab={TABS[0]} onNavigate={onNavigate} />);
+    const address = screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement;
+    fireEvent.change(address, { target: { value: "てんき" } });
+    fireEvent.keyDown(address, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(address, { key: "Enter", keyCode: 229 });
+    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(address, { key: "Escape", isComposing: true });
+    expect(address.value).toBe("てんき");
+    fireEvent.change(address, { target: { value: "天気" } });
+    fireEvent.keyDown(address, { key: "Enter" });
+    expect(onNavigate.mock.calls).toEqual([["天気"]]);
+  });
+
   test("Escape gives the bar back to the page; a blank address goes nowhere", () => {
     const onNavigate = mock((_u: string) => undefined);
     render(<BrowserChrome tab={TABS[0]} onNavigate={onNavigate} />);

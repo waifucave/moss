@@ -4,6 +4,7 @@
 // (lane J) and hands the view its output as text with styles. Until B pins it, the host passes the
 // output it has (`chunks`) and gets the user's keys (`onInput`) and pastes (`onPaste`) apart. The terminal
 // is a code session's only: a bot's tab never shows it.
+import type { ReactNode } from "react";
 import type { TerminalChunk } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { Platform } from "./keys";
 
@@ -20,6 +21,8 @@ export interface TerminalTab {
 }
 
 export interface TerminalPanelProps {
+  /** A line of the host's under the terminal (another one couldn't be opened). */
+  note?: ReactNode;
   tabs: TerminalTab[];
   active: string;
   /** The active terminal's output so far. */

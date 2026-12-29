@@ -27,8 +27,8 @@ interface ServiceStep {
    *  without a URL or a binding, its host. */
   index: number;
   path: string;
-  /** What a removed device's id is put after, at a service that keeps something of a device. */
-  devices?: string;
+  /** What a removed device's id is put after. */
+  devices: string;
   url: keyof Pick<Env, "HOOKS_URL" | "PUSH_URL" | "HANDSHAKE_URL" | "CLOUD_URL">;
   binding: keyof Pick<Env, "HOOKS_SERVICE" | "PUSH_SERVICE" | "HANDSHAKE_SERVICE" | "CLOUD_SERVICE">;
 }
@@ -37,7 +37,7 @@ const SERVICES: Record<Exclude<DeletionStep, "sign-in">, ServiceStep> = {
   hooks: { index: 0, path: "/v1/account", devices: "/v1/devices/", url: "HOOKS_URL", binding: "HOOKS_SERVICE" },
   push: { index: 1, path: "/v1/account", devices: "/v1/devices/", url: "PUSH_URL", binding: "PUSH_SERVICE" },
   handshake: { index: 2, path: "/v1/accounts/self", devices: "/v1/accounts/self/devices/", url: "HANDSHAKE_URL", binding: "HANDSHAKE_SERVICE" },
-  cloud: { index: 3, path: "/v1/account", url: "CLOUD_URL", binding: "CLOUD_SERVICE" },
+  cloud: { index: 3, path: "/v1/account", devices: "/v1/devices/", url: "CLOUD_URL", binding: "CLOUD_SERVICE" },
 };
 
 const AUD_RE = /^[a-z0-9.-]{1,253}$/;
@@ -76,7 +76,7 @@ export async function runDeletionStep(env: Env, account: string, step: DeletionS
   }
 }
 
-/** The services that run and are told of a removed device. */
+/** The services that run, each told of a removed device. */
 export function revokeStepsOf(env: Pick<Env, "DELETION_SERVICES">): RevokeStep[] {
   const running = listed(env.DELETION_SERVICES);
   return REVOKE_STEPS.filter((s) => running.includes(s));

@@ -20,6 +20,8 @@
     "moss.panel-files.loading": "一覧を読み込み中…",
     "moss.panel-files.reading": "ファイルを読み込んでいます",
     "moss.panel-files.failed": "このファイルを読み込めませんでした。",
+    "moss.panel-files.unreadFolder": "このフォルダを読み込めませんでした。",
+    "moss.panel-files.searchFailed": "検索を実行できませんでした。",
     "moss.panel-files.retry": "再試行",
     "moss.panel-files.first": "最初のページ",
     "moss.panel-files.previous": "前のページ",

@@ -130,7 +130,8 @@ export function SettingsFrame(props: SettingsFrameProps) {
       data-app-settings={props.backLabel ? true : undefined}
       onKeyDown={(e) => {
         props.root?.onKeyDown?.(e);
-        if (e.key === "Escape") {
+        // Not the Escape that only cancels a Japanese or Chinese word's conversion.
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
           e.stopPropagation();
           leave.current();
         }
