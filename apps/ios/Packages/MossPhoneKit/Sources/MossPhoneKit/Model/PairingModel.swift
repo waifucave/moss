@@ -81,7 +81,7 @@ public final class PairingModel {
 
     /// The phone joins once. The computer alone presents the decision.
     public func confirm() async {
-        guard !joining, case .confirming(let p) = step else { return }
+        guard !joining, !cancelling, case .confirming(let p) = step else { return }
         joining = true
         defer { joining = false; cancelling = false }
         do {
@@ -95,9 +95,10 @@ public final class PairingModel {
     public func cancel() async {
         guard step != .checking, !cancelling else { return }
         guard case .confirming(let p) = step else { step = .scanning; return }
-        cancelling = joining
+        cancelling = true
+        let asked = joining
         await client.cancelPairing(p)
-        if !cancelling, step == .confirming(p) { step = .scanning }
+        if !asked { cancelling = false; step = .scanning }
     }
     public func retry() { step = .scanning }
 }

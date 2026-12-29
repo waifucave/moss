@@ -211,6 +211,8 @@ class MossEndToEndTest {
             linked.opened("https://moss.waifucave.com/pair/moss#" + Runner.json("/pair?hold=1").getString("qr"))
             assertEquals("Studio", (linked.step as? PairingModel.Step.Confirming)?.proposal?.computer)
             val asking = launch { linked.confirm() }
+            // Its part is sent before anything is looked at (this test's one thread is given to it).
+            delay(1_000)
             eventually("the environment asks its person") { Runner.json("/adds").getInt("waiting") == 1 }
             assertTrue("waits: ${linked.step}", linked.step is PairingModel.Step.Confirming)
             linked.cancel()

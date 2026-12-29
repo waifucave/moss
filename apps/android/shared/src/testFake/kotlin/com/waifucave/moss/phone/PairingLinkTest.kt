@@ -165,6 +165,18 @@ class PairingLinkTest {
         }
     }
 
+    @Test fun cancelInTheMomentTheWordsAppearSendsNothingMore() = runTest {
+        val c = fake().also { it.waitingForComputer = true }
+        val m = PairingModel(c, PhoneApp.moss)
+        m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        val asked = launch { m.confirm() }
+        m.cancel()
+        asked.join()
+        assertEquals(PairingModel.Step.Scanning, m.step)
+        assertEquals(0, c.confirmationCount)
+        assertFalse(m.cancelling)
+    }
+
     @Test fun aLinkKeepsWhatWasTypedOfACodeUntilThePhoneIsPaired() = runTest {
         val m = PairingModel(fake(), PhoneApp.moss)
         m.typedCode = "ABCD-EF"

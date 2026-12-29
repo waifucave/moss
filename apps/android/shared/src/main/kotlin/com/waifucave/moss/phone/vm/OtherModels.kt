@@ -327,7 +327,7 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
     private var submitted = false
     suspend fun confirm() {
         val s = step as? Step.Confirming ?: return
-        if (submitted) return
+        if (submitted || cancelling) return
         submitted = true
         step = try { Step.Paired(client.confirmPairing(s.proposal)).also { typedCode = "" } }
         catch (e: CancellationException) { throw e }
@@ -344,9 +344,10 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
         if (step == Step.Checking || cancelling) return
         val s = step as? Step.Confirming
         if (s == null) { step = Step.Scanning; return }
-        cancelling = submitted
+        cancelling = true
+        val asked = submitted
         client.cancelPairing(s.proposal)
-        if (!cancelling && step == s) step = Step.Scanning
+        if (!asked) { cancelling = false; step = Step.Scanning }
     }
     fun retry() { submitted = false; step = Step.Scanning }
 }

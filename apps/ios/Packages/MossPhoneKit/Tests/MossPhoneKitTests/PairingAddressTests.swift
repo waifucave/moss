@@ -136,6 +136,19 @@ final class PairingAddressTests: XCTestCase {
         }
     }
 
+    func testCancelInTheMomentTheWordsAppearEndsAtTheScanner() async {
+        let c = FakeEngineClient(scenario: .unpaired, waitForComputer: true)
+        let m = PairingModel(client: c, app: .moss)
+        await m.opened("https://moss.waifucave.com/pair/moss#moss-pair:abc")
+        let stop = Task { await m.cancel() }
+        let asked = Task { await m.confirm() }
+        await stop.value; await asked.value
+        XCTAssertEqual(m.step, .scanning)
+        XCTAssertFalse(m.cancelling)
+        let paired = await c.pairedComputer
+        XCTAssertNil(paired)
+    }
+
     func testALinkKeepsWhatWasTypedOfACodeUntilThePhoneIsPaired() async {
         let m = PairingModel(client: fake(), app: .moss)
         m.typedCode = "ABCD-EF"
