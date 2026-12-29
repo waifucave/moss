@@ -1733,6 +1733,32 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
     expect(text).toContain("The cut turn was not resumed; a message waiting for it starts its next turn.");
   });
 
+  test("an archived coding session refuses messages until the person restores it, even after a stop", async () => {
+    const { host } = botAndAgent();
+    const id = "c_mine";
+    host.open({ id, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    let starts = 0;
+    host.setResumer(async () => {
+      starts++;
+      host.reopenStopped(id, new FakeSessionDriver());
+      return true;
+    });
+    const send = () => host.deliver(id, { from: "session", session: "a_one", text: "hello" });
+    host.organize(id, { archived: true });
+    for (const stopped of [false, true]) {
+      if (stopped) await host.stop(id, "stopped");
+      const before = host.history(id).length;
+      await expect(send()).rejects.toThrow(/archived.*[Rr]estore/);
+      await expect(host.sendUser(id, user("hello"))).rejects.toThrow(/archived.*[Rr]estore/);
+      expect(host.history(id)).toHaveLength(before);
+      expect(host.canResume(id)).toBe(false);
+      expect(starts).toBe(0);
+    }
+    host.organize(id, { archived: false });
+    expect((await send()).disposition).toBe("turn");
+    expect(starts).toBe(1);
+  });
+
   test("stop, resume, stop again: its bot hears Stopped each time, and what was queued at a stop is told it was stopped", async () => {
     const { host } = botAndAgent();
     host.setResumer(async (view) => {

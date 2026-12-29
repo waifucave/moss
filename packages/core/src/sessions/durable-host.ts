@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { archivedMessage } from "./send-message";
 import { HEARD_MAX, isIdleNotice, type IdleNotice } from "./session-watches";
 import { isWatched, WATCHED_MAX, type WatchedPr } from "./work/watches";
 import { MOVES_KEPT, type Moved } from "./named-files";
@@ -1148,6 +1149,10 @@ function renamed(r: SessionRecord, id: string, as: string): SessionRecord {
 const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMeta, "moved"> => (moved === undefined ? {} : { moved: [...(meta.moved ?? []), moved].slice(-MOVES_KEPT) });
 
 /** Why a session being handed over takes nothing here, with what the person can do. */
+function refuseArchived(s: Hosted): void {
+  if (s.meta.archived) throw new ContractError("closed", archivedMessage());
+}
+
 function handingRefusal(h: SessionHanding): ContractError {
   if (h.quiet === true) return awayError(h.to, { out: undefined, there: "this session is there" }); // (Out, it is here again: `SessionMoves.settle`.)
   return new ContractError("refused", h.copy === undefined
@@ -1530,12 +1535,14 @@ export class DurableSessionHost implements SessionHost {
     // A message after a stop starts the agent's next turn in its saved conversation, the person's as another session's.
     const stopped = this.#sessions.get(id);
     if (stopped?.meta.handing !== undefined) throw handingRefusal(stopped.meta.handing);
-    if (stopped !== undefined && this.#resumable(stopped)) {
+    if (stopped !== undefined && (stopped.meta.archived || this.#resumable(stopped))) {
       // A resend the log already holds is answered by it, never by a second start.
       this.#logOf(stopped);
       const seen = stopped.clientIds.get(input.clientMessageId);
       if (seen) return this.#answered(stopped, seen);
+      refuseArchived(stopped);
       await this.#resume(stopped);
+      refuseArchived(stopped);
     }
     // A synced copy of a session another computer runs takes no message from the person: it would sit in the copy and never reach
     // the session. Said where it runs, so it is sent there; nothing is written.
@@ -1758,9 +1765,11 @@ export class DurableSessionHost implements SessionHost {
       if (seen !== undefined) return this.#answered(known, seen);
     }
     if (known.meta.handing !== undefined) throw handingRefusal(known.meta.handing);
+    refuseArchived(known);
     // A message after a stop starts the agent's next turn in its saved conversation (the stop means "stop now", not "ended for good").
     if (this.#resumable(known)) {
       await this.#resume(known);
+      refuseArchived(known);
       // The resume may have taken a while: a delivery with this id that landed meanwhile is answered by its record, never recorded again.
       if (typeof deliveryId === "string") {
         const seen = seenDelivery(known.deliveryIds, deliveryId);
@@ -2270,7 +2279,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** Whether a message may start a stopped agent again: stopped by a person's or a bot's stop (never deleted, archived, removed, failed to start), its bot still holding it. */
   #resumable(s: Hosted): boolean {
-    if (this.#resumer === undefined || s.view.status !== "stopped" || (s.meta.kind !== "agent" && s.meta.kind !== "coding")) return false;
+    if (s.meta.archived || this.#resumer === undefined || s.view.status !== "stopped" || (s.meta.kind !== "agent" && s.meta.kind !== "coding")) return false;
     if (s.meta.handing !== undefined || !RESUMABLE_STOP_REASONS.has(s.stopReason ?? s.meta.ended?.reason ?? "")) return false;
     if (s.meta.kind === "agent" && this.#botLetGo(this.#botOf(s))) return false;
     return !this.#elsewhere(s);
