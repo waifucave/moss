@@ -1,8 +1,10 @@
 // Who is signed in: the caller's Supabase access token, checked with waifucave's Supabase project itself
 // (GET /auth/v1/user). Asking the project, rather than checking the JWT here, works whichever way the project signs
-// its tokens and refuses a session that was signed out. Nothing of the token or of the answer is logged or kept.
+// its tokens and refuses a session that was signed out. Nothing of the token or of the answer is logged, and nothing is kept but a hash of the
+// session's id (the token's `session_id`, the same over its refreshes), by which a removed device's session is known (account-do.ts).
 
 import { fetchableUrl } from "../../shared/web";
+import { b64u, fromB64u } from "../../shared/encoding";
 import { ACCOUNT_RE } from "./wire";
 
 export interface AuthEnv {
@@ -12,9 +14,11 @@ export interface AuthEnv {
   AUTH_ANON_KEY: string;
 }
 
-export type Session = { account: string } | { refused: true } | { unavailable: true };
+/** `session`: which sign-in it is, when its token names one. */
+export type Session = { account: string; session?: string } | { refused: true } | { unavailable: true };
 
 const TIMEOUT_MS = 5_000;
+const SESSION_ID_RE = /^[0-9a-f-]{16,64}$/i;
 const MAX_ANSWER_BYTES = 64 * 1024;
 
 export async function sessionOf(accessToken: string, env: AuthEnv, fetcher: typeof fetch = fetch): Promise<Session> {
@@ -48,5 +52,17 @@ export async function sessionOf(accessToken: string, env: AuthEnv, fetcher: type
   if (user === null || typeof user !== "object" || typeof user.id !== "string") return { unavailable: true };
   // An anonymous Supabase sign-in is not a waifucave account.
   if (!ACCOUNT_RE.test(user.id) || user.is_anonymous === true) return { refused: true };
-  return { account: user.id };
+  const session = await sessionIn(accessToken);
+  return { account: user.id, ...(session === undefined ? {} : { session }) };
+}
+
+/** Which sign-in a token is of, from its own claims: the project just took the token, so they are its word. */
+async function sessionIn(accessToken: string): Promise<string | undefined> {
+  try {
+    const id = (JSON.parse(new TextDecoder().decode(fromB64u(accessToken.split(".")[1]!))) as { session_id?: unknown } | null)?.session_id;
+    if (typeof id !== "string" || !SESSION_ID_RE.test(id)) return undefined;
+    return b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id))));
+  } catch {
+    return undefined;
+  }
 }
