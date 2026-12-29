@@ -72,7 +72,8 @@ test.skipIf(process.platform === "win32")("a save whose folder can't be flushed 
     if (file === at) throw Object.assign(new Error("the folder can't be flushed"), { code: "EIO" });
     return real(file, ...rest);
   }) as typeof fs.openSync);
-  try { change(path); } finally { spy.mockRestore(); }
+  // (By the replace path on every system: a file written into itself flushes no folder afterwards.)
+  try { saveJsonFile(path, setProviderModel(loadSettings(path), MODEL), { platform: "win32" }); } finally { spy.mockRestore(); }
   expect(loadSettings(path).provider?.model).toBe(MODEL);
   expect(readdirSync(at)).toEqual(["settings.json"]);
   expect(readFileSync(path, "utf8")).toContain(MODEL);

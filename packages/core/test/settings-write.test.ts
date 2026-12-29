@@ -5,6 +5,7 @@ import { chmodSync, linkSync, lstatSync, mkdtempSync, readFileSync, statSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSettings, saveSettings, setProviderModel } from "../src/settings";
+import { saveJsonFile } from "../src/sessions/atomic-file";
 import { SettingsWatcher } from "../src/settings-watcher";
 
 const MODEL = "anthropic/claude-sonnet-5" as Parameters<typeof setProviderModel>[1];
@@ -58,7 +59,8 @@ test("the watcher hears every save, not only the first, with no look at the file
   watcher.start(loadSettings(path));
   try {
     for (const model of [MODEL, "codex-oauth/gpt-5.6-sol", "anthropic/claude-haiku-5"]) {
-      saveSettings(path, setProviderModel(loadSettings(path), model as typeof MODEL));
+      // (Replaced, as on macOS and Windows, on every system: that is the save a watch on the file itself stops hearing after.)
+      saveJsonFile(path, setProviderModel(loadSettings(path), model as typeof MODEL), { platform: "win32" });
       const by = Date.now() + 4_000;
       while (!seen.includes(model) && Date.now() < by) await Bun.sleep(20);
       expect(seen).toContain(model);

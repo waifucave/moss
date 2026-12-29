@@ -99,7 +99,7 @@ describe("a bot's routine lives on the main environment", () => {
     await g.write("Laptop");
     await g.passes(HOUR + MIN);
     await g.start("Studio"); g.off.clear();
-    const history = () => [...new Bun.Glob("**/runs/*.jsonl").scanSync({ cwd: g.env("Studio").home, dot: true })];
+    const history = () => [...new Bun.Glob("**/runs/*.ndjson").scanSync({ cwd: g.env("Studio").home, dot: true })];
     // Room for half of the history, once.
     const [write, file] = [fs.writeSync, fs.writeFileSync];
     const noRoom = () => Object.assign(new Error("no room"), { code: "ENOSPC" });
