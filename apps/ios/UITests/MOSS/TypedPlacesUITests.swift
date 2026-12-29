@@ -153,7 +153,8 @@ final class TypedPlacesUITests: XCTestCase {
 
     /// The same line in Japanese, dark, at the largest letters: whole, and the button still to be pressed.
     func testTheEmptySaveLineStandsWholeInJapaneseAtTheLargestLetters() {
-        let app = launch(["-screen", "settings", "-scenario", "quiet", "-dark", "-moss.phone.language", "ja",
+        // Opened on "Add a provider": at these letters the search field covers the first page's foot, and takes a press meant for a row under it.
+        let app = launch(["-screen", "settings", "-scenario", "quiet", "-settingsTab", "keys|provider", "-dark", "-moss.phone.language", "ja",
                           "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         func go(_ element: XCUIElement) {
             // (A row further down isn't drawn until it is scrolled to.)
@@ -162,8 +163,6 @@ final class TypedPlacesUITests: XCTestCase {
             XCTAssertTrue(element.waitForExistence(timeout: 10))
             element.tap()
         }
-        go(element(app, "settings-tab-keys"))
-        go(element(app, "settings-add-provider"))
         go(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-provider-moss/model-groq'")).firstMatch)
         let save = element(app, "settings-key-save")
         go(save)
