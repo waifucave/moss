@@ -87,7 +87,7 @@ function changesShown(changes: readonly TreePatchChange[]): string {
   return changes.map((c, i) => {
     const before = c.from?.was ?? c.was ?? "", after = c.now ?? "";
     const head = changes.length === 1 ? "" : `${i + 1}.\n`;
-    const lines = c.now === null ? undefined : before.length + after.length > COMPARED_MAX ? undefined : before === after ? "(its text stays as it is)\n" : shownCommand(computeLineDiff(before, after, 1).patch);
+    const lines = c.now === null || left <= 0 || before.length + after.length > COMPARED_MAX ? undefined : before === after ? "(its text stays as it is)\n" : shownCommand(computeLineDiff(before, after, 1).patch);
     if (lines !== undefined && lines.length <= left) {
       left -= lines.length;
       return `${head}${lines}`;
