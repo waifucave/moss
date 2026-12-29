@@ -3,7 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.node.ViewRootForTest
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -50,7 +50,7 @@ class RenameAwayTest {
             compose.runOnUiThread {
                 val roots = android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap(::find)
                 println("PROBE $label: " + roots.joinToString { "root ${it.width}x${it.height} pending=" + (it as ViewRootForTest).hasPendingMeasureOrLayout + " requested=" + it.isLayoutRequested } +
-                    " recompose=" + Recomposer.runningRecomposers.value.map { r -> r.currentState })
+                    " recompose=" + Recomposer.runningRecomposers.value.map { r -> r.hasPendingWork })
             }
         }
     }
