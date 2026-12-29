@@ -8,6 +8,8 @@ struct MadeFilePreview: ViewModifier {
     @Binding var file: URL?
     var enabled = true
     var textFile = false
+    /// The file can be changed here.
+    var edit: FileEdit?
     static let customTypes: Set<String> = ["htm", "html", "whiteboard", "datapage", "svg"]
     private var custom: Bool {
         guard enabled, let file else { return false }
@@ -18,17 +20,47 @@ struct MadeFilePreview: ViewModifier {
             .quickLookPreview(Binding(get: { custom ? nil : file }, set: { if !custom { file = $0 } }))
             .sheet(isPresented: Binding(get: { custom }, set: { if !$0 { file = nil } })) {
                 if let file {
-                    if Self.customTypes.contains(file.pathExtension.lowercased()) { MadeFilePage(url: file) }
+                    if let edit { EditableFile(url: file, edit: edit, made: Self.customTypes.contains(file.pathExtension.lowercased())) }
+                    else if Self.customTypes.contains(file.pathExtension.lowercased()) { MadeFilePage(url: file) }
                     else { NativeFilePage(url: file, textFile: textFile) }
                 }
             }
     }
 }
 
+/// A file as it is read, and Edit. What was saved is what the page shows afterwards.
+private struct EditableFile: View {
+    let url: URL
+    let edit: FileEdit
+    let made: Bool
+    @Environment(SessionsListModel.self) private var sessions
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
+    var body: some View {
+        Group {
+            if editing {
+                NavigationStack {
+                    FileEditor(edit: edit, away: { dismiss() }) {
+                        try? edit.kept.write(to: url, options: [.atomic, .completeFileProtection])
+                        sessions.endEdit(edit)
+                        edit.drop()
+                        editing = false
+                    }
+                    .navigationTitle(Sealed.visible(edit.name)).navigationBarTitleDisplayMode(.inline)
+                }.tint(.primary)
+            } else if made { MadeFilePage(url: url, onEdit: begin) }
+            else { NativeFilePage(url: url, textFile: true, onEdit: begin) }
+        }
+        .onAppear { if edit.dirty { editing = true } }
+    }
+    private func begin() { sessions.keep(edit); editing = true }
+}
+
 /// Keep the original URL for Save to Files and sharing, including when there is no native viewer for the format.
 private struct NativeFilePage: View {
     let url: URL
     let textFile: Bool
+    var onEdit: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.codeAppearance) private var appearance
     @State private var part: CodeTextPage?
@@ -61,6 +93,7 @@ private struct NativeFilePage: View {
             .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: offsets.last) {
@@ -97,6 +130,7 @@ struct CodeTextPage: Sendable {
 
 private struct MadeFilePage: View {
     let url: URL
+    var onEdit: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var document: MadeContent?
     @State private var source = false
@@ -121,6 +155,7 @@ private struct MadeFilePage: View {
             .navigationTitle(Sealed.visible(url.lastPathComponent)).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: url) {

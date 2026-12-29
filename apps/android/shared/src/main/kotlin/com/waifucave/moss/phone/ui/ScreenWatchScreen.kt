@@ -333,10 +333,10 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                     Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-pictures-note"))
                 }
                 model.computerNotice?.let {
-                    Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
+                    Text(phoneText(it), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
                 }
                 model.session?.words?.let {
-                    Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-session"))
+                    Text(phoneText(it), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-session"))
                 }
                 // The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
                 Box((if (fits) Modifier else Modifier.weight(1f, fill = false)).fillMaxWidth().pictureHeight(display) { scale.doubleValue }.clip(RoundedCornerShape(8.dp))) {

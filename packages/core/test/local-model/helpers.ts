@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeLocalEngineManifest } from "@waifucave/clover-provider-runtime";
-import { LocalModelService } from "../../src/local-model/service";
+import { LocalModelService, type LocalModelServiceOptions } from "../../src/local-model/service";
 import { MOSS_LOCAL_MODEL, type LocalModelFacts } from "../../src/local-model/model";
 
 const GIB = 1024 ** 3;
@@ -33,19 +33,21 @@ export function madeUpModel(o: { id?: string; at?: string; weights?: Buffer; vis
 }
 
 /** A folder as an app that carries the model has it (every release up to 1094), with stand-ins for the engine and the weights. */
-export function stagedFolder(): string {
+export function stagedFolder(withModel = true): string {
   const dir = temp();
   mkdirSync(join(dir, "engine"));
-  mkdirSync(join(dir, "model"));
+  if (withModel) mkdirSync(join(dir, "model"));
   writeFileSync(join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"), "");
   const model = madeUpModel();
-  for (const f of [model.weights, model.vision]) writeFileSync(join(dir, "model", f.name), madeUp(f.name));
+  if (withModel) for (const f of [model.weights, model.vision]) writeFileSync(join(dir, "model", f.name), madeUp(f.name));
   writeLocalEngineManifest(dir, model);
   return dir;
 }
 
 export interface FakeLocal {
   service: LocalModelService;
+  /** The engine's program, as the app has it. */
+  program: string;
   /** The requests the engine got, parsed. */
   asked(): { messages: { role: string; content: unknown }[]; tools?: { function: { name: string; description: string } }[] }[];
   starts(): number;
@@ -56,21 +58,22 @@ export interface FakeLocal {
   orders(): string[];
 }
 
-export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number } = {}): FakeLocal {
+export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number; /** The most of a request, in characters, that fits its window. */ window?: number; /** It ends at once at its start, with this said. */ dies?: string; /** It ends without a word when it is asked. */ crashes?: true; /** What is started in its place. */ program?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
   const log = join(temp(), "log");
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const dir = stagedFolder(o.files === undefined);
   const service = new LocalModelService({
-    dir: stagedFolder(), model: madeUpModel(), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
+    dir, model: madeUpModel(), ...(o.files === undefined ? {} : { files: o.files }), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
     engine: {
       ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
-      memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: 8 * GIB }),
-      launch: (args: string[], env: Record<string, string>) => spawn(process.execPath, [join(import.meta.dir, "fake-llama-server.mjs"), ...args],
-        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900) }, stdio: ["ignore", "ignore", "pipe"] }),
+      memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: (o.freeGb ?? 8) * GIB }),
+      launch: (args: string[], env: Record<string, string>) => spawn(o.program ?? process.execPath, [...(o.program === undefined ? [join(import.meta.dir, "fake-llama-server.mjs")] : []), ...args],
+        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }), ...(o.crashes === undefined ? {} : { FAKE_CRASH: "1" }) }, stdio: ["ignore", "ignore", "pipe"] }),
     },
   });
   cleanups.push(() => service.close());
   return {
-    service,
+    service, program: join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"),
     asked: () => lines().filter((l) => l.startsWith("ask ")).map((l) => JSON.parse(l.slice(4))),
     starts: () => lines().filter((l) => l.startsWith("start ")).length,
     ended: () => lines().filter((l) => l.startsWith("start ")).filter((l) => { try { process.kill(Number(l.split(" ")[1]), 0); return false; } catch { return true; } }).length,

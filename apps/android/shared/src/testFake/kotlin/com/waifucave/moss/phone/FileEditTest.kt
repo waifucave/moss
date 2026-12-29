@@ -92,6 +92,14 @@ class FileEditTest {
         assertTrue(edit.unanswered); assertFalse(edit.failed); assertTrue(edit.dirty)
     }
 
+    @Test fun aCardIsTheSavesOwnByItsFilesWholePathAlsoWhereTheNameHoldsAJoinedEmoji() {
+        val family = "\uD83D\uDC69\u200D\uD83D\uDC67\uFE0F.md"
+        // As the engine writes the path on its card.
+        val card = saveCard("k", "home/Laptop/work/\uD83D\uDC69\uD83D\uDC67.md")
+        assertTrue(card.asksToWrite("c1", "home/Laptop/work", family)); assertTrue(card.asksToWrite("c1", "home/Laptop/work/", family))
+        assertFalse(card.asksToWrite("c2", "home/Laptop/work", family)); assertFalse(card.asksToWrite("c1", "home/Laptop", family)); assertFalse(card.asksToWrite("c1", "home/Laptop/work", "notes.md"))
+    }
+
     @Test fun lineEndsAndTheMarkBeforeTheFirstWordStayAsTheyWere() = runBlocking {
         val c = FakeEngineClient()
         c.files["notes.md"] = "\uFEFFone\r\ntwo\r\n".toByteArray() to 1L

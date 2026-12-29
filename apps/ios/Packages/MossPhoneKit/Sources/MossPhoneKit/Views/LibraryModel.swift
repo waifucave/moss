@@ -60,14 +60,21 @@ final class LibraryModel {
         do {
             let page = try await client.library(asked, cursor: nil)
             guard asked == ask, !Task.isCancelled else { return false }
-            computers.formUnion(page.items.map(\.on))
+            met(page.items)
             let first = page.items.filter { !gone.contains($0.id) }
-            if of != asked || items.count <= Self.page { items = first; next = page.next } else {
+            if of != asked || items.count <= Self.page {
+                if items != first { items = first }
+                if next != page.next { next = page.next }
+            } else {
                 // What was scrolled to stays under them, after the last one both know.
                 let known = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a }), new = Set(first.map(\.id))
-                items = first + items.dropFirst(first.last { known[$0.id] != nil }.map { known[$0.id]! + 1 } ?? Self.page).filter { !new.contains($0.id) }
+                let all = first + items.dropFirst(first.last { known[$0.id] != nil }.map { known[$0.id]! + 1 } ?? Self.page).filter { !new.contains($0.id) }
+                if items != all { items = all }
             }
-            of = asked; failed = false; loaded = !(items.isEmpty && page.asking)
+            of = asked
+            if failed { failed = false }
+            let here = !(items.isEmpty && page.asking)
+            if loaded != here { loaded = here }
             if let said = try? await client.librarySpace(), said != space { space = said }
             let unknown = items.compactMap(\.kept.first).filter { kept.states[$0] == nil }
             if !unknown.isEmpty { await kept.ask(unknown) }
@@ -79,6 +86,12 @@ final class LibraryModel {
             return false
         }
     }
+    /// The environments the files lie on. Told only when there is a new one: the list is read again every few seconds, and what the page is told of then
+    /// draws its open menu anew, which goes back to its first entry under the finger.
+    private func met(_ items: [LibraryItem]) {
+        let on = Set(items.map(\.on))
+        if !on.isSubset(of: computers) { computers.formUnion(on) }
+    }
     /// The last one shown came into view.
     func more(after item: LibraryItem) async { if item.id == items.last?.id { await more() } }
     func more() async {
@@ -87,7 +100,7 @@ final class LibraryModel {
         defer { paging = false }
         let asked = ask
         guard let page = try? await client.library(asked, cursor: from), asked == ask, next == from, of == asked, !Task.isCancelled else { return }
-        computers.formUnion(page.items.map(\.on))
+        met(page.items)
         let have = gone.union(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))

@@ -27,6 +27,7 @@
     "moss.usage.read": "Read {ago}",
     "moss.usage.lastAt": "{percent}% at {time}",
     "moss.usage.lastOn": "{percent}% on {time}",
+    "moss.usage.smallerShare": "Today’s share is smaller because many people use MOSS Cloud.",
     "moss.usage.unread": "Not read yet",
     "moss.usage.inMinutes": {
       "one": "in 1 min",

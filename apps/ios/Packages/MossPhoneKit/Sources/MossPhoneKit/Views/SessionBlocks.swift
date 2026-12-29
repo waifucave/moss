@@ -150,7 +150,12 @@ struct SessionBlock: View {
                     // The marks grow with the words: they stand above them, so a name has the whole width.
                     VStack(alignment: .leading, spacing: 4) {
                         HStack { mark(row, missing); Spacer(); if !missing, row?.isTask != true { opens } }.frame(height: marksHigh)
-                        Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).lineLimit(2, reservesSpace: true)
+                        // Two lines are always kept for the name; a longer one fades at the end of the second.
+                        ZStack(alignment: .topLeading) {
+                            Text(verbatim: " ").lineLimit(2, reservesSpace: true).accessibilityHidden(true)
+                            Text(verbatim: name).foregroundStyle(missing ? Theme.subtle : Color.primary).modifier(ConversationTitle())
+                        }
+                        .font(.body.weight(.medium))
                         Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2, reservesSpace: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

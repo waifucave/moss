@@ -98,6 +98,17 @@ describe("session.diff's folder read", () => {
     expect(of("a")).toEqual(["modified", ["del 1 - a", "del 2 - ", "del 3 - end", "add - 1 c"]]);
     expect(of("both")[1]).toContain("add - 4 theirs");
   });
+  test("a renamed file keeps to its own lines beside another whose name is the end of its new one", async () => {
+    const dir = temp("renamed"), text = Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join("");
+    git(dir, "init", "-q", "-b", "main");
+    mkdirSync(join(dir, "src")); mkdirSync(join(dir, "web", "src"), { recursive: true });
+    writeFileSync(join(dir, "util.ts"), text); writeFileSync(join(dir, "src", "util.ts"), "one\n");
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first");
+    git(dir, "mv", "util.ts", "web/src/util.ts");
+    writeFileSync(join(dir, "web", "src", "util.ts"), text.replace("line 0", "first")); writeFileSync(join(dir, "src", "util.ts"), "two\n");
+    const files = (await folderDiff(dir)).files.map((f) => [f.path, f.status, f.hunks?.flatMap((h) => h.lines.filter((l) => l.kind !== "context").map((l) => l.text))]);
+    expect(files).toEqual([["src/util.ts", "modified", ["one", "two"]], ["web/src/util.ts", "renamed", ["line 0", "first"]]]);
+  });
   test("a new symlink is shown as its target's path, never followed; a file past the bound is listed without lines and said", async () => {
     const dir = repo();
     const secret = join(temp("outside"), "secret.txt");
@@ -112,6 +123,18 @@ describe("session.diff's folder read", () => {
     expect(d.notice).toContain("too big to show here");
   });
 
+  test("a folder that was deleted, and a computer without git, are said as such", async () => {
+    const dir = temp("gone");
+    git(dir, "init", "-q", "-b", "main");
+    // (On a Mac MOSS finds Apple's git beside the PATH.)
+    if (process.platform !== "darwin") {
+      const path = process.env.PATH;
+      process.env.PATH = temp("nothing");
+      try { expect((await folderDiff(dir)).notice).toBe("git isn't installed on this environment. Install it there first."); } finally { process.env.PATH = path; }
+    }
+    rmSync(dir, { recursive: true, force: true });
+    expect(await folderDiff(dir)).toMatchObject({ files: [], notice: "This folder isn't there any more." });
+  });
   test("a folder that isn't a git repository answers no files and says why; a repository with no commits shows its files as added", async () => {
     const plain = temp("plain");
     writeFileSync(join(plain, "a.txt"), "x\n");
@@ -319,7 +342,7 @@ describe("the session panels' reads", () => {
           stat: async (path) => ({ path, type: "file", size: text.length, modifiedAt: 5, executable: false }),
           list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
           write: async (_path, data, opts) => {
-            asked.push(opts);
+            asked.push({ as: opts.as, level: opts.level });
             if (level === "read-only") throw new ContractError("refused", why);
             text = data.encoding === "base64" ? Buffer.from(data.data, "base64").toString() : data.text;
           },
@@ -333,6 +356,27 @@ describe("the session panels' reads", () => {
     expect(await save()).toMatchObject({ saved: true, size: 4 });
     expect(text).toBe("mine");
     expect(asked).toEqual(Array(2).fill({ as: { kind: "session", sessionId: "s_code", sessionKind: "coding" }, level: "ask" }));
+  });
+
+  test("a file whose id could be read only after the yes is the same file: the save goes through", async () => {
+    const dir = repo(), root = "home/Laptop/work", phone = { caller: { kind: "user", client: "android", device: "phone00000000000000" } } as const;
+    for (const [before, after, saved] of [[undefined, "7", true], ["7", undefined, true], ["7", "8", false]] as const) {
+      let id: string | undefined = before, written = false;
+      const m = sessionPanelMethods({
+        home: dir, view: () => view({ root }), history: () => [], length: () => 0, localFolder: () => ({ reason: "on Laptop" }),
+        access: {
+          self: "Studio", refused: async () => undefined,
+          tree: {
+            resolve: (path) => ({ computer: "Laptop", path, area: "home" }),
+            stat: async (path) => ({ path, type: "file", size: 3, modifiedAt: 5, executable: false, ...(id === undefined ? {} : { id }) }),
+            list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
+            write: async (_path, _data, opts) => { id = after; await opts.afterAnswer!(); written = true; },
+          },
+        },
+      });
+      expect(await m["session.saveFile"]!({ id: "s_code", path: "a.txt", data: "bWluZQ==", was: { size: 3, modified: 5 } }, phone)).toEqual(saved ? { saved: true, size: 3, modified: 5 } : { saved: false, why: "changed" });
+      expect(written).toBe(saved);
+    }
   });
 
   test("a phone saves the file it opened, never one that changed since unless the person chose to, and never a private one, a link or a path outside", async () => {
