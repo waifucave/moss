@@ -21,7 +21,7 @@ export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.fold
 export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
 
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
-export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-in"]);
+export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "cloud", "sign-in"]);
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -443,7 +443,7 @@ export const DEVICES_METHODS = {
     chat: { action: "account.delete" },
     params: z.object({ confirm: z.literal(true).optional(), typed: z.string().max(16).optional() }),
     result: z.union([
-      z.object({ applied: z.literal(true), pending: z.array(AccountDeletionStep).max(4) }),
+      z.object({ applied: z.literal(true), pending: z.array(AccountDeletionStep).max(5) }),
       z.object({ applied: z.literal(false), card: CardId }),
     ]),
     doc: "Deletes the waifucave account: at waifucave the account's devices, push addresses, webhook keys and waiting webhooks, connection records and the sign-in itself; here the sign-in and the devices the account alone added. Conversations, bots, memory, settings and files stay. `pending` names what waifucave still confirms; it finishes on its own.",

@@ -54,7 +54,7 @@ export const leaveStatement = (account: string, device: string, t: number): Uint
 
 /** The account deletion's steps at the services, as the account service names them; each one it hasn't confirmed yet
  *  it retries on its own. */
-export type AccountDeletionStep = "hooks" | "push" | "handshake" | "sign-in";
+export type AccountDeletionStep = "hooks" | "push" | "handshake" | "cloud" | "sign-in";
 /** Why the account ended here without a sign-out (`whenEnded`). */
 export type AccountEnd = "deleted";
 export interface AccountDeletion {
@@ -262,7 +262,7 @@ export class AccountClient {
     const out = (await res.json()) as { deletion?: { deletedAt?: unknown; pending?: unknown } };
     const d = out.deletion;
     if (!d || typeof d.deletedAt !== "number" || !Array.isArray(d.pending)) throw new ContractError("failed", "the account service answered without the deletion's state");
-    const known: AccountDeletionStep[] = ["hooks", "push", "handshake", "sign-in"];
+    const known: AccountDeletionStep[] = ["hooks", "push", "handshake", "cloud", "sign-in"];
     return { deletedAt: d.deletedAt, pending: d.pending.filter((p): p is AccountDeletionStep => known.includes(p as AccountDeletionStep)) };
   }
 
