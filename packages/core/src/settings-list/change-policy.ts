@@ -3,7 +3,10 @@ import { Level, levelAbove, type SettingValue, type SettingsEntry } from "@waifu
  *  or a message of anyone else's. */
 export const PERSONS_TURN_ONLY: ReadonlySet<string> = new Set(["bots.agentsPerBot", "bots.helperLimit"]);
 // The single change policy. 'owner' means the existing RPC owns both the card and the continuation.
+export const isReviewSetting = (id: string) => id === "model.reviewer" || id === "model.reviewer.effort";
+
 export const changePolicy = {
+  "model.reviewer": () => true,
   "computer.level": (e: Pick<SettingsEntry, "value">, v: SettingValue) => levelAbove(Level.parse(v), Level.parse(e.value)),
   /** What a tool may do is changed by an agent only with the person's yes, Ask and Always block too (the owner, 2026-12-25). */
   "tools:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => e.value !== v,

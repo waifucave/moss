@@ -568,6 +568,8 @@
 "Comfortable" = "Comfortable";
 "Command" = "Command";
 "Command failed" = "Command failed";
+"Command safety check" = "Command safety check";
+"Command safety check effort" = "Command safety check effort";
 "Commands" = "Commands";
 "Compact" = "Compact";
 "Compact session" = "Compact session";
@@ -627,6 +629,8 @@
 "Controls when MOSS asks for your approval before running commands." = "Controls when MOSS asks for your approval before running commands.";
 "Conversation" = "Conversation";
 "Conversation header" = "Conversation header";
+"Conversation title effort" = "Conversation title effort";
+"Conversation titles" = "Conversation titles";
 "Conversation unavailable in MOSS Code." = "Conversation unavailable in MOSS Code.";
 "Conversations" = "Conversations";
 "Cool" = "Cool";
@@ -812,6 +816,7 @@
 "Days" = "Days";
 "Declined" = "Declined";
 "Default" = "Default";
+"Default effort" = "Default effort";
 "Default model" = "Default model";
 "Delete" = "Delete";
 "Delete a file?" = "Delete a file?";
@@ -1493,6 +1498,8 @@
 "Measure" = "Measure";
 "Medium" = "Medium";
 "Memory" = "Memory";
+"Memory upkeep" = "Memory upkeep";
+"Memory upkeep effort" = "Memory upkeep effort";
 "Menu" = "Menu";
 "Merged" = "Merged";
 "Message" = "Message";
@@ -2462,6 +2469,8 @@
 "Session" = "Session";
 "Session ID" = "Session ID";
 "Session actions" = "Session actions";
+"Session cleanup" = "Session cleanup";
+"Session cleanup effort" = "Session cleanup effort";
 "Session controls" = "Session controls";
 "Session files" = "Session files";
 "Session icon" = "Session icon";

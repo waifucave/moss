@@ -81,7 +81,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "telemetry" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "jobs" | "telemetry" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -189,6 +189,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.coding ? { coding: o.coding } : {}),
     toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, helperLimit: o.helperLimit, setHelperLimit: o.setHelperLimit, talks: o.talks, setTalks: o.setTalks, smallWindow: o.smallWindow, setSmallWindow: o.setSmallWindow,
     attachedPointer: o.attachedPointer, setAttachedPointer: o.setAttachedPointer, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
+    ...(o.jobs ? { jobs: o.jobs } : {}),
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),

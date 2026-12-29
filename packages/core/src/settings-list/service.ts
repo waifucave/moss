@@ -19,12 +19,12 @@ import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
 import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
-import { changePolicy } from "./change-policy";
+import { changePolicy, isReviewSetting } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { JOB_MODELS, gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -304,6 +304,7 @@ export class SettingsList {
     if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
     }
+    if (p.byBot && !p.confirmed && isReviewSetting(e.id)) throw new ContractError("refused", "The command safety check needs your confirmation.");
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;
     const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
@@ -311,6 +312,10 @@ export class SettingsList {
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };
     checkValue(e, p.value);
+    if (JOB_MODELS.some(([id]) => id === e.choicesFrom)) {
+      const picked = (await this.choicesHere(e.choicesFrom!)).find(x => x.value === p.value);
+      if (!picked || picked.off) throw new ContractError("invalid", "Choose an available model.");
+    }
     if (e.choicesFrom === "models" && typeof p.value === "string") {
       const row = activeCatalog().models.find((m) => m.key === p.value);
       const why = row && placeRefusal(row);
@@ -350,6 +355,14 @@ export class SettingsList {
     }
     const field = pluginOfChoiceList(list);
     if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
+    const job = JOB_MODELS.find(([id]) => id === list);
+    if (job && this.#o.sources.jobs) {
+      const info = this.#o.sources.jobs.get(job[1]);
+      const allowed = new Set(info.permitted.flatMap(p => p.models));
+      const models = (await this.choicesHere("models")).filter(c => allowed.has(String(c.value)));
+      if (job[1] !== "reviewer.model") models.unshift({ value: "auto", title: "Automatic" });
+      return models.slice(0, 10_000);
+    }
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];

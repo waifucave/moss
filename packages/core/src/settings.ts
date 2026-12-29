@@ -2667,7 +2667,7 @@ export function describeInternalJobModels(settings: Settings | null | undefined,
     const tag = internalRoleEffectiveTag(settings, role, snapshot);
     let why: string;
     if (explicitInternalRolePin(settings, role) !== undefined) why = "set in settings";
-    else if (tag === null) why = role === "reviewer.model" ? "no review can run: the chosen model's provider can't be used for it; pin a model in Settings › Roles" : "not running: no light model of the chosen model's family can be had on its provider; pin a model in Settings › Roles";
+    else if (tag === null) why = role === "reviewer.model" ? "no review can run: the chosen model's provider can't be used for it; pin a model in Settings › Models" : "not running: no light model of the chosen model's family can be had on its provider; pin a model in Settings › Models";
     else if (internalRoleLight(settings, role, snapshot) === undefined) why = "the default model itself: its provider serves no family's light model";
     else {
       const fam = internalRoleLight(settings, role, snapshot)!.choice.family;
@@ -2727,7 +2727,7 @@ export function internalRoleEffectiveTag(
  *
  *  - `"no-credential"`: nothing MOSS's jobs can use holds a credential. Fix: sign in / add a key.
  *  - `"no-default-model"`: a provider IS credentialed, but MOSS will not choose a model on it
- *    (no family slot, and it is not the session default's provider). Fix: pick one in Settings › Roles.
+ *    (no family slot, and it is not the session default's provider). Fix: pick one in Settings › Models.
  *
  * `undefined` when the role HAS a tag — there is nothing to explain.
  */
@@ -3245,7 +3245,7 @@ function assertCatalogBackedTag(tag: string, role: ModelRole): void {
  *   - a string — set, validated against the model this call leaves the role on (see
  *     `assertRoleEffortSelectable`).
  */
-export function setModelRole(settings: Settings, role: ModelRole, model?: string | null, effort?: string | null): Settings {
+export function setModelRole(settings: Settings, role: ModelRole, model?: string | null, effort?: string | null, internal?: InternalProviderSnapshot): Settings {
   if (model === undefined && effort === undefined) {
     throw new TypeError(`${role}: neither model nor effort was given — there is nothing to change (pass model to change the pin, effort to change the reasoning level, or both)`);
   }
@@ -3277,7 +3277,7 @@ export function setModelRole(settings: Settings, role: ModelRole, model?: string
   // Validated against the POST-WRITE model, never the one the role sat on when the call arrived: a
   // single call that moves a role to a new model and picks an effort for it must be checked as the
   // state it is creating, not the one it is leaving.
-  if (effort !== null) assertRoleEffortSelectable(withModel, role, effort);
+  if (effort !== null) assertRoleEffortSelectable(withModel, role, effort, internal);
   return writeRoleEffort(withModel, role, effort);
 }
 
@@ -3306,7 +3306,7 @@ export function setModelRole(settings: Settings, role: ModelRole, model?: string
  *     an off-catalog endpoint offers this daemon no evidence either way, so refusing would be a guess
  *     dressed as a rule.
  */
-function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort: string): void {
+function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort: string, internal?: InternalProviderSnapshot): void {
   if (isClientEffort(effort)) {
     if (!roleAcceptsClientEffort(role)) {
       throw new TypeError(
@@ -3345,7 +3345,8 @@ function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort:
         `supported: ${REASONING_EFFORTS.join(", ")}.`,
     );
   }
-  const model = modelRoleModel(settings, role).model;
+  // The unpinned job may be on a light model with a different vocabulary from the default.
+  const model = internal && isInternalJobRole(role) ? internalRoleEffectiveTag(settings, role, internal) : modelRoleModel(settings, role).model;
   if (model === null) {
     // Only `runtimes.advisorModel` can reach this: cleared, it has no model at all (see
     // `modelRoleConstraint`). Storing an effort for a model that does not exist yet would be an orphan
