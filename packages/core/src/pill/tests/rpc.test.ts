@@ -2,7 +2,7 @@
 // conversation or a session through lane D's session.send, a pill.target entry's handler as the plugin's own call, and
 // only the user may send them.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { BOT_FILES_MAX, BOT_FILE_MAX_BYTES } from "@waifucave/moss-protocol";
 import { APP_METHODS, MOSS_ERR, ERR, allowedMethods, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
@@ -279,6 +279,18 @@ describe("user.send with files", () => {
     writeFileSync(join(elsewhere, "a.txt"), "second");
     expect(await ask()).toEqual(one);
     expect(readFileSync(join(home, "scratch", "alpha", "attachments", "f-retry", "1-a.txt"), "utf8")).toBe("second");
+  });
+
+  test("a copy of a file outside the home keeps its name's ending, however long the name, and a joined emoji in it", async () => {
+    const { userHome, home } = await setup();
+    const elsewhere = tempDir("moss-usb-");
+    const names = [`${"report ".repeat(30)}.pdf`, "\u{1F468}\u200D\u{1F467}.txt"];
+    for (const name of names) writeFileSync(join(elsewhere, name), "x");
+    await attachFilesForBot({ home, userHome, computer: "Studio" }, { bot: "alpha", clientMessageId: "f-long", files: names.map((name) => ({ path: join(elsewhere, name) })) });
+    const [long, emoji] = readdirSync(join(home, "scratch", "alpha", "attachments", "f-long")).sort();
+    expect(long).toStartWith("1-report report");
+    expect(long).toEndWith(".pdf");
+    expect(emoji).toBe(`2-${names[1]}`);
   });
 
   test("the marks: one for each file the text doesn't name yet", () => {
