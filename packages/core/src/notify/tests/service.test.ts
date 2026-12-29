@@ -233,6 +233,8 @@ test("a UI layer's notify.send is its connection's plugin's, through the same ro
 
 test("a failing desktop choice hands its notice to the bundled notifier, which also gets the next after switch-off", async () => {
   const calls: InvokeRequest[] = [];
+  const home = mkdtempSync(join(tmpdir(), "moss-notifier-choice-"));
+  temps.push(home);
   let enabled = true;
   const registry = {
     get: (id: string) => ({ id, name: id, enabled: id === NOTIFIER || enabled, state: "running", source: id === NOTIFIER ? "bundled" : "local" }) as never,
@@ -242,7 +244,7 @@ test("a failing desktop choice hands its notice to the bundled notifier, which a
     chosen: () => ({ pluginId: "banner", entryId: "desktop" }),
   };
   const service = new NotifyService({
-    home: world().home, computer: "Studio", clock: { now: () => 1 }, registry,
+    home, computer: "Studio", clock: { now: () => 1 }, registry,
     host: () => ({ invoke: async <R,>(req: InvokeRequest) => {
       calls.push(req);
       if (req.pluginId === "banner") throw new Error("unavailable");
