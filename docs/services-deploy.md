@@ -78,7 +78,8 @@ Worker without a line in the manifest fails it).
 
 | In the product | Points at | Through |
 |---|---|---|
-| the engine's account client | accounts (`https://waifucave.com/auth`), handshake | `PRODUCTION_ACCOUNT_SERVICE` in `packages/core/src/identity/account-config.ts` and `WAIFUCAVE_DEVICE_SERVICES` in `packages/core/src/devices/account-devices.ts`, built in. A release build ignores `MOSS_ACCOUNT_*` and `MOSS_HANDSHAKE_URL` (dev and test builds take them). The sign-in project's `authUrl` and `anonKey` come from `<home>/account.json`. |
+| the engine's account client | accounts (`https://waifucave.com/auth`), handshake | `PRODUCTION_ACCOUNT_SERVICE` in `packages/core/src/identity/account-config.ts` and `WAIFUCAVE_DEVICE_SERVICES` in `packages/core/src/devices/account-devices.ts`, built in. A release build ignores `MOSS_ACCOUNT_*` and `MOSS_HANDSHAKE_URL` (dev and test builds take them). The sign-in project's `authUrl` and `anonKey` are built in too (`PRODUCTION_ACCOUNT_SETTINGS`); a dev build may take them from `<home>/account.json`. |
+| the engine's notices to the paired phones | push | `packages/core/src/notify/phone-push.ts` (`WAIFUCAVE_DEVICE_SERVICES`); the plugin below isn't needed for them |
 | `plugins/moss/plugins/push` | push | `DEFAULT_ORIGIN` in its `host/index.ts`, capability `network:push.waifucave.com`; parked `not-yet`, reason `push-origin` |
 | `plugins/moss/plugins/forwarder` (and `trigger-webhook`) | forwarder | `DEFAULT_ORIGIN`, `network:hooks.waifucave.com`; on |
 | `plugins/moss/plugins/companion-web` | handshake, web | `DEFAULT_HANDSHAKE`, `DEFAULT_WEB`; parked, reason `pairing-registry` |
