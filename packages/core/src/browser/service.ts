@@ -682,7 +682,7 @@ export class BrowserService {
       throw new BrowserError("bad_viewport", "quality is a whole number from 1 to 100");
     }
     const shot = (await this.command(id, { kind: "screenshot", format, ...(opts.quality !== undefined ? { quality: opts.quality } : {}) })) as Screenshot;
-    if (entry.phone === undefined && typeof shot?.data === "string") this.pictures.took(id, shot.data);
+    if (entry.phone === undefined && typeof shot?.data === "string") this.pictures.took(entry.view, shot.data);
     return shot;
   }
 
@@ -694,7 +694,7 @@ export class BrowserService {
     const answer = await this.command(id, { kind: "cdp", method, ...(params !== undefined ? { params } : {}) });
     // The agent's picture of the page (one cut out of it isn't).
     const shot = method === "Page.captureScreenshot" && params?.["clip"] === undefined ? (answer as { data?: unknown } | null)?.data : undefined;
-    if (entry.phone === undefined && typeof shot === "string") this.pictures.took(id, shot);
+    if (entry.phone === undefined && typeof shot === "string") this.pictures.took(entry.view, shot);
     return answer;
   }
 

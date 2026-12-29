@@ -24,7 +24,7 @@ describe("a watched tab's pictures", () => {
     expect(await look()).toBe("1 asked 1");
     s.now += 5_000;
     expect([await look(1), s.asks]).toEqual([undefined, 1]);
-    pictures.took("t", b64("agent"));
+    pictures.took(tab(), b64("agent"));
     expect(await look(1)).toBe("2 agent");
     expect([await look(2), await look(), s.asks, s.made]).toEqual([undefined, "2 agent", 1, 2]);
   });
@@ -34,7 +34,7 @@ describe("a watched tab's pictures", () => {
     s.latest = { data: b64("frame"), at: 9_000 };
     expect(await look()).toBe("1 frame");
     s.now += 2_000;
-    pictures.took("t", b64("agent"));
+    pictures.took(tab(), b64("agent"));
     expect(await look(1)).toBe("2 agent");
     s.now += 2_000;
     s.latest = { data: b64("later frame"), at: s.now };
@@ -44,7 +44,7 @@ describe("a watched tab's pictures", () => {
   test("however often it is looked at, one a second is made at most", async () => {
     const { s, pictures, look } = setup();
     await look();
-    for (let i = 0; i < 5; i++) { s.now += 100; pictures.took("t", b64(`p${i}`)); expect(await look(1)).toBeUndefined(); }
+    for (let i = 0; i < 5; i++) { s.now += 100; pictures.took(tab(), b64(`p${i}`)); expect(await look(1)).toBeUndefined(); }
     s.now += 600;
     expect([await look(1), s.made]).toEqual(["2 p4", 2]);
   });
@@ -60,6 +60,14 @@ describe("a watched tab's pictures", () => {
     }
   });
 
+  test("the agent's picture of a page it has left since isn't shown as the page it is on", async () => {
+    const { s, pictures, look } = setup();
+    pictures.took(tab(), b64("the page before"));
+    s.now += 1_000;
+    pictures.event({ type: "tab_changed", tab: tab({ url: "https://b.example/" }) });
+    expect(await look(undefined, tab({ url: "https://b.example/" }))).toBe("1 asked 1");
+  });
+
   test("one that couldn't be taken is asked for again a few seconds later; two devices that look at once share one", async () => {
     let fails = true;
     const { s, look } = setup({ asked: async () => { if (fails) throw new Error("the tab stopped drawing"); return b64("ok"); } });
@@ -71,7 +79,7 @@ describe("a watched tab's pictures", () => {
 
   test("a closed tab leaves nothing behind", async () => {
     const { pictures, look, s } = setup();
-    pictures.took("t", b64("agent"));
+    pictures.took(tab(), b64("agent"));
     pictures.event({ type: "tab_closed", id: "t", computer: "Studio" });
     expect([await look(), s.asks]).toEqual(["1 asked 1", 1]);
   });
