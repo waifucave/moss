@@ -148,11 +148,11 @@ public struct TabWatchScreen: View {
     }
     @ViewBuilder private var hold: some View {
         if model.held {
-            Button { Task { await model.giveBack() } } label: { Text("Give back").fixedSize() }
+            Button { Task { await model.giveBack() } } label: { Text("Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                 .accessibilityIdentifier("tab-give-back")
         } else if model.canTakeOver {
-            Button { Task { await model.takeOver() } } label: { Text("Take over").fixedSize() }
+            Button { Task { await model.takeOver() } } label: { Text("Take over").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                 .accessibilityIdentifier("tab-take-over")
         }

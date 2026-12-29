@@ -179,6 +179,8 @@ final class CodeRestUITests: XCTestCase {
         at(120, 262).tap()
         XCTAssertTrue(name.wait(for: \.label, toEqual: "Button “Download”", timeout: 10), name.label)
         try shot("page-part-\(look)")
+        let window = app.windows.firstMatch.frame, add = app.buttons["point-add"].firstMatch.frame
+        XCTAssertTrue(window.contains(add) && window.contains(page.frame), "the page and its buttons stand inside the screen: \(add) \(page.frame)")
         app.buttons["point-add"].firstMatch.tap()
         XCTAssertTrue(page.waitForNonExistence(timeout: 10))
         let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'What the page says'")).firstMatch

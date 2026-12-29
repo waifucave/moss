@@ -96,7 +96,7 @@ struct PointControls: View {
     @ViewBuilder private var buttons: some View {
         Button("Cancel") { model.stopPointing() }.buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
             .keyboardShortcut(.cancelAction).frame(minHeight: 44).accessibilityIdentifier("point-stop")
-        Button { Task { if await model.addPointed() { added() } } } label: { Text("Add to message").fixedSize().foregroundStyle(Color(uiColor: .systemBackground)) }
+        Button { Task { if await model.addPointed() { added() } } } label: { Text("Add to message").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).foregroundStyle(Color(uiColor: .systemBackground)) }
             .buttonStyle(.borderedProminent).tint(Theme.accent).disabled(model.chosen == nil || model.pointBusy)
             .keyboardShortcut(.defaultAction).frame(minHeight: 44).accessibilityIdentifier("point-add")
     }
