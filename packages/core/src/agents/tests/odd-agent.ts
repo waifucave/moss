@@ -70,8 +70,8 @@ export interface OddWorld {
   close(): Promise<void>;
 }
 
-export async function oddWorld(body: string, o: WorldOptions & { odd?: Partial<AgentQuirks>; backend?: Partial<AcpBackendOptions>; model?: string } = {}): Promise<OddWorld> {
-  const { odd, backend, model, ...rest } = o;
+export async function oddWorld(body: string, o: WorldOptions & { odd?: Partial<AgentQuirks>; backend?: Partial<AcpBackendOptions>; model?: string; effort?: string } = {}): Promise<OddWorld> {
+  const { odd, backend, model, effort, ...rest } = o;
   let notes = "";
   const world = new World({
     durableHost: true, warmStart: false, ...rest,
@@ -89,7 +89,7 @@ export async function oddWorld(body: string, o: WorldOptions & { odd?: Partial<A
       })];
     },
   });
-  const id = (await world.manager.start({ caller: { kind: "user", device: DEVICE, clientMessageId: "m0" }, backend: "odd", prompt: "", root: "home/Studio/project1", ...(model === undefined ? {} : { model }) })).sessionId;
+  const id = (await world.manager.start({ caller: { kind: "user", device: DEVICE, clientMessageId: "m0" }, backend: "odd", prompt: "", root: "home/Studio/project1", ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }) })).sessionId;
   const noted = () => readFileSync(notes, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l) as { [key: string]: unknown });
   const events = () => world.host.history(id).flatMap((r) => (r.type === "driver" ? [r.event as { type: string; [key: string]: unknown }] : []));
   const texts = (type: string) => events().flatMap((e) => (e.type === type ? [String(e["text"] ?? e["message"])] : []));

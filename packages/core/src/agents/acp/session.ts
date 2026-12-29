@@ -786,15 +786,16 @@ export class AcpAgentSession implements AgentSession {
   async setConfig(option: "model" | "effort", value: string): Promise<void> {
     if (this.#state === "stopped" || this.#state === "failed") throw new ContractError("closed", "the agent's session has ended");
     const q = this.#quirks.config;
-    const named = option === "model" ? q.modelOption : q.effortOption;
-    if (named === null) {
+    const category = option === "model" ? "model" : "thought_level";
+    // (One the plugin names none for is set where the agent reports one, as it is offered there: `reportedModels`.)
+    const named = (option === "model" ? q.modelOption : q.effortOption) ?? (option === "effort" && q.effortInModel ? undefined : this.#config.find((c) => c.category === category)?.id);
+    if (named === undefined) {
       throw new ContractError("refused", `this agent takes no ${option} option${option === "effort" && q.effortInModel ? "; its effort is part of the model" : ""}`);
     }
     // The id sent is the AGENT'S OWN id for that option: the one the plugin names when the agent reports an option under it,
     // else the reported option of that category. A plugin may name the category where the agent's id differs: Codex reports
     // its effort as `reasoning_effort` in the category `thought_level`, and a set under `thought_level` is refused as invalid
     // params, which failed every turn of a session that had an effort (the owner's installed build, 2026-11-23).
-    const category = option === "model" ? "model" : "thought_level";
     const reported = this.#config.find((c) => c.id === named) ?? this.#config.find((c) => c.category === category);
     await this.#setOption(reported?.id ?? named, value);
     if (option === "model") this.#model = value;
