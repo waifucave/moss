@@ -7,6 +7,7 @@
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
 import type { ToolsAnswer } from "../../../../plugins/moss/plugins/settings/client/door";
+import { PAIRING_REMOVED_THERE } from "@waifucave/moss-protocol";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1102,6 +1103,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
         if (o.pairCard === true && params.code === "PAIRED") pairSteps("pair_join", "Pixel", true);
+        // The other device says that this one was removed: the longest of what a pairing ends with.
+        if (o.pairCard === true && params.code === "REMOVED") setTimeout(() => event("devices", { type: "pairing_changed", pairingId: "pair_join", step: "failed", reason: PAIRING_REMOVED_THERE }), 150);
         return { pairingId: "pair_join", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };

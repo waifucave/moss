@@ -4,6 +4,7 @@ import { DEFAULT_SHARD, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import { settingsDoor, toolsView, type SettingsDoor } from "../client/door";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
+import { PAIRING_REMOVALS, S } from "../client/strings";
 import type { SettingsDevice, SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { OwnCardPicture, PairCardFrame } from "./pair-card";
@@ -259,6 +260,8 @@ export const settingsStories: Story[] = [
   { id: "settings/card-main", title: "Settings: another main environment, the card over it", notes: "The card stands in the middle over the window, in the shape of a permission card; its button says what the row's button said.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" cards={<OwnCardPicture of="main" />} /> },
   { id: "settings/card-plugin", title: "Settings: a plugin being removed, the card over it", notes: "Which plugin stands on a row of its own under the question, never in the question.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" cards={<OwnCardPicture of="plugin" />} /> },
   { id: "settings/card-long", title: "Settings: the longest question, in the narrowest window", notes: "The question stands whole on the lines it needs, never cut.", width: 640, height: 420, render: () => <SettingsDemo start="plugins" cards={<OwnCardPicture of="long" />} /> },
+  { id: "settings/pairing-removed", title: "Settings: a pairing with an environment that was removed", notes: "It ends with what happens next, whole, on the lines it needs.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: S.pairFailed(PAIRING_REMOVALS.removedThere) }} /> },
+  { id: "settings/pairing-new-key", title: "Settings: this environment was removed, in a narrow window", notes: "MOSS starts again for its new key by itself, and says so.", width: 640, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: S.pairFailed(PAIRING_REMOVALS.newKey) }} /> },
   { id: "settings/paired", title: "Settings: the device is paired", notes: "After the words matched and the card was answered: the page says so and the device is in the list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: "The device was added." }} paired /> },
   { id: "settings/pairing-code", title: "Settings: a code to scan", notes: "The code (and its picture for a phone to scan) with the time it stops working.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ code: "KQ7-M2P", qr: "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", expiresAt: Date.now() + 9 * 60_000 }} /> },
   {
