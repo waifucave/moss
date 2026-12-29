@@ -25,15 +25,19 @@ export interface KeptFound extends KeptOf {
   stopped?: true;
 }
 
-export type KeptToHost =
-  /** `disk` false: a private chat, or a tab that isn't known yet. The copy stays in memory and goes a minute after the panel. */
+/** The panel that asks, and the tab it is in: one copy is one panel's, or its tab's next page. */
+export interface KeptBy { panel: string; tab?: string }
+
+export type KeptToHost = { by?: KeptBy } & (
+  /** `disk` false: a private chat, or a tab that isn't known yet. The copy stays in memory and goes a minute after the panel. Answers `taken` when
+   *  another panel has this copy: this one's gets a name of its own. */
   | { op: "kept-save"; id: string; of: KeptOf; disk: boolean }
   /** The newest copy of this tab (`tab`), of this file (`file`), of a new document that was edited outside a session (`fresh`), or this very one (`id`). */
   | { op: "kept-find"; app: string; tab?: string; file?: string; fresh?: true; id?: string; /** But not this one. */ not?: string }
-  /** The document of this copy is open in this panel, and stands. Answers whether the copy is there. */
+  /** The document of this copy is open in this panel, and stands. Answers whether the copy is there, and this panel's. */
   | { op: "kept-hold"; id: string }
   | { op: "kept-read"; id: string }
-  | { op: "kept-drop"; id: string };
+  | { op: "kept-drop"; id: string });
 
 export const isKeptMessage = (m: unknown): m is KeptToHost => typeof (m as { op?: unknown } | null)?.op === "string" && (m as { op: string }).op.startsWith("kept-");
 

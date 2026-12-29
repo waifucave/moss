@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
-import { KEPT_MAX, type KeptFound, type KeptOf, type KeptToHost } from "../shared/kept-wire";
+import { KEPT_MAX, type KeptBy, type KeptFound, type KeptOf, type KeptToHost } from "../shared/kept-wire";
 
 /** How long a copy waits for the person. */
 export const KEPT_MS = 14 * 24 * 60 * 60_000;
@@ -35,6 +35,9 @@ export const fileNow = (files: () => Pick<FilesApi, "stat" | "readBytes">, piece
 
 interface Kept extends KeptFound { size: number; copy?: string; bytes?: Uint8Array }
 
+/** Who holds a copy: a channel, and the panel and tab behind it, which a new channel of the same ones takes over. */
+interface Holder { channel?: Channel; by?: KeptBy }
+
 const ID = /^[a-z0-9-]{8,64}$/;
 /** Two spellings of one place (a Mac's and Windows' disks take both for one name, Linux' don't). */
 const placeKey = (file: string): string => { const at = file.replace(/\\/g, "/").replace(/\/+/g, "/"); return process.platform === "linux" ? at : at.toLowerCase(); };
@@ -44,7 +47,7 @@ const text = (v: unknown, max = 4096): string | undefined => (typeof v === "stri
 export class KeptCopies {
   readonly #kept = new Map<string, Kept>();
   /** The panel each copy is of, while it is there. */
-  readonly #owner = new Map<string, Channel>();
+  readonly #owner = new Map<string, Holder>();
   /** Copies a page took to open and hasn't said to stand. */
   readonly #opening = new Set<string>();
   #read?: Promise<void>;
@@ -155,14 +158,20 @@ export class KeptCopies {
     return at;
   }
 
+  /** Another panel is working on this copy. The page before this one in its own tab isn't another, though it may not be gone yet. */
+  #others(id: string, who: Holder | undefined): boolean {
+    const has = this.#owner.get(id);
+    if (has === undefined || (who?.channel !== undefined && has.channel === who.channel)) return false;
+    return !(who?.by !== undefined && has.by !== undefined && (has.by.panel === who.by.panel || (has.by.tab !== undefined && has.by.tab === who.by.tab)));
+  }
+
   /** The newest copy of what is asked for, with what the person must know of it: that its file changed since is said, and never a reason to let it go. */
-  async find(by: { app: string; tab?: string; file?: string; fresh?: true; id?: string; not?: string }, who: Channel | undefined, now: FileNow): Promise<KeptFound | undefined> {
+  async find(by: { app: string; tab?: string; file?: string; fresh?: true; id?: string; not?: string }, who: Holder | undefined, now: FileNow): Promise<KeptFound | undefined> {
     await this.#load();
     await this.#prune();
-    const there = (k: Kept) => { const o = this.#owner.get(k.id); return o !== undefined && o !== who; };
     const file = by.file === undefined ? undefined : placeKey(by.file);
-    const of = [...this.#kept.values()].filter((k) => k.app === by.app && k.id !== by.not && (by.id !== undefined ? k.id === by.id && !there(k) : by.tab !== undefined ? k.tab === by.tab
-      : !there(k) && (file !== undefined ? k.file !== undefined && placeKey(k.file) === file : by.fresh === true && k.file === undefined && k.tab === undefined)));
+    const of = [...this.#kept.values()].filter((k) => k.app === by.app && k.id !== by.not && !this.#others(k.id, who) && (by.id !== undefined ? k.id === by.id : by.tab !== undefined ? k.tab === by.tab
+      : (file !== undefined ? k.file !== undefined && placeKey(k.file) === file : by.fresh === true && k.file === undefined && k.tab === undefined)));
     for (const k of of.sort((a, b) => b.at - a.at)) {
       // Taken away with its conversation.
       if (k.copy !== undefined && this.#dir !== undefined && await stat(join(this.#dir, k.id, k.copy)).then(() => false, missing)) {
@@ -185,11 +194,12 @@ export class KeptCopies {
   }
 
   /** `id` is this panel's document from now on. When the panel goes, a copy in memory goes too, a while later. */
-  #own(id: string, channel: Channel): void {
-    if (this.#owner.get(id) === channel) return;
-    this.#owner.set(id, channel);
+  #own(id: string, channel: Channel, by: KeptBy | undefined): void {
+    const was = this.#owner.get(id);
+    this.#owner.set(id, { channel, ...(by !== undefined ? { by } : {}) });
+    if (was?.channel === channel) return;
     channel.onClose(() => {
-      if (this.#owner.get(id) !== channel) return;
+      if (this.#owner.get(id)?.channel !== channel) return;
       this.#owner.delete(id);
       const later = this.o.later ?? ((fn: () => void, ms: number) => { (setTimeout(fn, ms) as { unref?(): void }).unref?.(); });
       if (this.#kept.get(id)?.copy === undefined) later(() => { if (!this.#owner.has(id) && this.#kept.get(id)?.copy === undefined) this.#kept.delete(id); }, PRIVATE_MS);
@@ -200,33 +210,39 @@ export class KeptCopies {
   serve(channel: Channel, m: KeptToHost, bytes: Uint8Array | undefined, reply: { (msg: unknown, bytes?: Uint8Array): Promise<void>; fail(text: string): Promise<void> }, now: FileNow): Promise<void> {
     return this.#serial(async () => {
       try {
+        const panel = text(m.by?.panel, 64), tab = text(m.by?.tab), by = panel === undefined ? undefined : { panel, ...(tab !== undefined ? { tab } : {}) };
+        const who: Holder = { channel, ...(by !== undefined ? { by } : {}) };
         switch (m.op) {
           case "kept-save": {
             const app = text(m.of?.app, 64), name = text(m.of?.name, 512);
             if (bytes === undefined || app === undefined || name === undefined) throw new Error("no copy came");
+            if (this.#others(m.id, who)) return void (await reply({ taken: true }));
             const at = await this.save(m.id, { ...m.of, app, name }, bytes, m.disk === true);
-            this.#own(m.id, channel);
+            this.#own(m.id, channel, by);
             this.#opening.delete(m.id);
             return void (await reply({ at }));
           }
           case "kept-find":
-            return void (await reply({ kept: (await this.find(m, channel, now)) ?? null }));
+            return void (await reply({ kept: (await this.find(m, who, now)) ?? null }));
           case "kept-read": {
+            if (this.#others(m.id, who)) throw new Error("another panel has this copy open");
             const got = await this.read(m.id);
-            this.#own(m.id, channel);
+            this.#own(m.id, channel, by);
             this.#opening.add(m.id);
             return void (await reply({ ok: true }, got));
           }
           case "kept-hold": {
             await this.#load();
-            const there = this.#kept.has(m.id);
-            if (there) this.#own(m.id, channel);
-            this.#opening.delete(m.id);
+            const there = this.#kept.has(m.id) && !this.#others(m.id, who);
+            if (there) {
+              this.#own(m.id, channel, by);
+              this.#opening.delete(m.id);
+            }
             return void (await reply({ there }));
           }
           case "kept-drop":
             await this.#load();
-            await this.#forget(m.id);
+            if (!this.#others(m.id, who)) await this.#forget(m.id);
             return void (await reply({ ok: true }));
         }
       } catch (e) {

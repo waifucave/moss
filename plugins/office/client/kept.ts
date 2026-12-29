@@ -70,6 +70,7 @@ export class KeptWork {
   #tab?: string;
   #disk = false;
   #id: string = crypto.randomUUID();
+  readonly #panel: string = crypto.randomUUID();
   #unsaved = false;
   #touched = false;
   /** When the first thing was done that the copy hasn't. */
@@ -84,6 +85,8 @@ export class KeptWork {
   #ended = false;
   #tooLarge = false;
   #sent?: string;
+  /** A copy under this name was handed over, whether or not its answer came. */
+  #handed = false;
   #sentOnDisk = false;
   #hand = 0;
   #down = false;
@@ -108,6 +111,11 @@ export class KeptWork {
   }
 
   #tell(): void { this.#told = this.state; this.o.changed(); }
+
+  /** To the plugin's half, with who says it: one copy is one panel's. */
+  #say(m: KeptToHost, bytes?: Uint8Array): Promise<{ msg: unknown; bytes?: Uint8Array }> {
+    return this.o.ask({ ...m, by: { panel: this.#panel, ...(this.#tab !== undefined ? { tab: this.#tab } : {}) } }, bytes);
+  }
 
   #now(): number { return (this.o.now ?? Date.now)(); }
 
@@ -157,11 +165,12 @@ export class KeptWork {
   #let(): void {
     clearInterval(this.#timer);
     this.#timer = undefined;
-    const id = this.#id, had = this.#sent !== undefined;
+    const id = this.#id, had = this.#sent !== undefined || this.#handed;
     this.#id = crypto.randomUUID();
+    this.#handed = false;
     this.#sent = this.#last = undefined;
     this.#touched = this.#tooLarge = false;
-    if (had) void this.o.ask({ op: "kept-drop", id }).catch(() => undefined);
+    if (had) void this.#say({ op: "kept-drop", id }).catch(() => undefined);
     this.#made = false;
     if (had) this.#tell();
   }
@@ -199,7 +208,14 @@ export class KeptWork {
       const is = await sum(bytes);
       if (is === undefined || is !== this.#sent || this.#sentOnDisk !== this.#disk) {
         const disk = this.#disk;
-        await this.o.ask({ op: "kept-save", id: this.#id, of: { ...of, app: this.o.app, ...(this.#tab !== undefined ? { tab: this.#tab } : {}) }, disk }, bytes);
+        const hand = () => {
+          this.#handed = true;
+          return this.#say({ op: "kept-save", id: this.#id, of: { ...of, app: this.o.app, ...(this.#tab !== undefined ? { tab: this.#tab } : {}) }, disk }, bytes);
+        };
+        if (((await hand()).msg as { taken?: boolean } | undefined)?.taken === true) {
+          this.#id = crypto.randomUUID();
+          await hand();
+        }
         this.#sent = is;
         this.#sentOnDisk = disk;
       }
@@ -216,7 +232,7 @@ export class KeptWork {
   }
 
   async #find(by: { tab?: string; file?: string; fresh?: true; id?: string; not?: string }): Promise<KeptFound | undefined> {
-    return ((await this.o.ask({ op: "kept-find", app: this.o.app, ...by })).msg as { kept?: KeptFound | null } | undefined)?.kept ?? undefined;
+    return ((await this.#say({ op: "kept-find", app: this.o.app, ...by })).msg as { kept?: KeptFound | null } | undefined)?.kept ?? undefined;
   }
 
   /** The editor is up and the plugin's half answers. The first time, with nothing open, this tab's own work comes back: answers when it is from. It is
@@ -241,9 +257,11 @@ export class KeptWork {
 
   async #again(): Promise<void> {
     const id = this.#id;
-    const is = await this.o.ask({ op: "kept-hold", id }).then((r) => (r.msg as { there?: boolean } | undefined)?.there, () => undefined);
+    const is = await this.#say({ op: "kept-hold", id }).then((r) => (r.msg as { there?: boolean } | undefined)?.there, () => undefined);
     if (is !== false || id !== this.#id || this.#ended) return;
+    this.#id = crypto.randomUUID();
     this.#sent = undefined;
+    this.#handed = false;
     this.#made = false;
     this.#behind();
     this.#tell();
@@ -293,11 +311,11 @@ export class KeptWork {
   async #open(k: KeptFound): Promise<string | undefined> {
     this.#busy = true;
     try {
-      const { bytes } = await this.o.ask({ op: "kept-read", id: k.id });
+      const { bytes } = await this.#say({ op: "kept-read", id: k.id });
       if (bytes === undefined) throw new Error("this copy isn't there any more");
       const why = this.o.unsaved() ? "something here isn't saved" : await this.o.restore({ ...k, bytes });
       if (why !== undefined) {
-        void this.o.ask({ op: "kept-hold", id: k.id }).catch(() => undefined);
+        void this.#say({ op: "kept-hold", id: k.id }).catch(() => undefined);
         return why;
       }
       this.#id = k.id;
@@ -306,7 +324,7 @@ export class KeptWork {
       this.#last = this.#now();
       this.#touched = false;
       this.#made = this.#unsaved = true;
-      this.#stands = setTimeout(() => void this.o.ask({ op: "kept-hold", id: k.id }).catch(() => undefined), STANDS_MS);
+      this.#stands = setTimeout(() => void this.#say({ op: "kept-hold", id: k.id }).catch(() => undefined), STANDS_MS);
       this.offer = undefined;
       this.#timer ??= setInterval(() => void this.tick(), LOOK_MS);
       return undefined;
@@ -330,7 +348,7 @@ export class KeptWork {
   discard(): void {
     const offer = this.offer;
     this.offer = undefined;
-    if (offer !== undefined) void this.o.ask({ op: "kept-drop", id: offer.id }).catch(() => undefined);
+    if (offer !== undefined) void this.#say({ op: "kept-drop", id: offer.id }).catch(() => undefined);
     this.#tell();
     void this.#next();
   }
@@ -338,7 +356,7 @@ export class KeptWork {
   /** The person puts the document away with its changes: its copy goes with it, and no other is made. */
   async forget(): Promise<void> {
     this.dispose();
-    await this.o.ask({ op: "kept-drop", id: this.#id }).catch(() => undefined);
+    await this.#say({ op: "kept-drop", id: this.#id }).catch(() => undefined);
   }
 
   dispose(): void {

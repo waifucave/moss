@@ -220,7 +220,7 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
   );
 }
 
-function Media({ props }: { props: EditProps }) {
+function Media({ props, ...tests }: { props: EditProps; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
   const app = appById(props.extension === "ecproj" ? "effectcraft" : "filmcraft")!;
   const [why, setWhy] = useState<string>();
@@ -229,7 +229,7 @@ function Media({ props }: { props: EditProps }) {
     void api.host.call<{ failed?: string; unsaved?: string }>("open", { path: props.path, documentId: props.id, app: app.id }, { timeoutMs: 160_000 })
       .then(r => setWhy(r.failed ?? r.unsaved), e => setWhy(String(e)));
   }, [props.id]);
-  return <>{why && <p role="alert">{why}</p>}<MediaPanel aside={{ awaits: props.path !== undefined }} app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} closing={props.closing} /></>;
+  return <>{why && <p role="alert">{why}</p>}<MediaPanel aside={{ awaits: props.path !== undefined }} app={app} documentId={props.id} sequenceFrom={props.path} onFile={props.onFile} closing={props.closing} {...tests} /></>;
 }
 export const VideoEdit = Media;
 export const MotionEdit = Media;

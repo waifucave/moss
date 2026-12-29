@@ -125,13 +125,89 @@ test("a copy that can't be read just now stays, and is there once it can", async
 });
 
 test("a copy another panel is working on isn't offered; the same tab gets its own", async () => {
-  const a = host(home()), p = a.panel(), q = a.panel();
+  const a = host(home()), p = as(a.panel(), "p1", "s/t"), q = a.panel();
   await save(p, 1, "x", { file: "f", tab: "s/t" });
   expect(await find(q, { file: "f" })).toBeNull();
-  expect(await find(q, { tab: "s/t" })).toMatchObject({ id: id(1) });
+  expect(await find(as(q, "p2", "s/t"), { tab: "s/t" })).toMatchObject({ id: id(1) });
   expect(await find(q, { fresh: true })).toBeNull();
   p.close();
   expect(await find(q, { file: "f" })).toMatchObject({ id: id(1) });
+});
+
+const as = (p: Panel, panel: string, tab?: string) => ({ ...p, ask: (m: KeptToHost, b?: Uint8Array) => p.ask({ ...m, by: { panel, ...(tab !== undefined ? { tab } : {}) } }, b) }) as Panel;
+
+test("one panel has a copy at a time: another tab's or a file's of its own is told it isn't there; the next page of the same tab, or the same panel after its connection was gone, has it", async () => {
+  const a = host(home()), file = as(a.panel(), "p-file"), chat = as(a.panel(), "p-chat", "s/t");
+  a.t.files.set("f", { held: "v1", at: 0 });
+  const first = a.panel();
+  await save(first, 1, "mine", { file: "f", tab: "s/t", was: "v1" });
+  first.close();
+  expect(dec((await file.ask({ op: "kept-read", id: id(1) })).bytes)).toBe("mine");
+  expect([await find(chat, { tab: "s/t" }), await find(chat, { file: "f" }), await find(chat, { id: id(1) })]).toEqual([null, null, null]);
+  expect((await chat.ask({ op: "kept-hold", id: id(1) })).msg).toEqual({ there: false });
+  await expect(chat.ask({ op: "kept-read", id: id(1) })).rejects.toThrow("another panel");
+  expect((await save(chat, 1, "theirs")).msg).toEqual({ taken: true });
+  await chat.ask({ op: "kept-drop", id: id(1) });
+  expect((await as(a.panel(), "p-file").ask({ op: "kept-hold", id: id(1) })).msg).toEqual({ there: true });
+  await save(chat, 2, "chat's", { tab: "s/t" });
+  expect(await find(as(a.panel(), "p-next", "s/t"), { tab: "s/t" })).toMatchObject({ id: id(2) });
+});
+
+test("the file's own panel keeps the work after a restart, and the chat it was made in is opened: each has a copy of its own, and saving one leaves the other's", async () => {
+  const dir = home(), h = host(dir), made = panelOf(h, { tab: "s/t" });
+  h.t.files.set("f", { held: "v1", at: 0 });
+  made.doc.file = "f"; made.type("mine");
+  await made.after(3_000);
+  made.stop();
+  const file = panelOf(h);
+  file.doc.file = "f";
+  await file.w.opened("f");
+  expect(await file.w.keep()).toBeUndefined();
+  const chat = panelOf(h, { tab: "s/t" });
+  expect(await chat.w.connected()).toBeUndefined();
+  expect([chat.doc.text, chat.w.offer]).toEqual(["", undefined]);
+  chat.type("new");
+  await chat.after(3_000);
+  expect([file.w.kept, chat.w.kept, readdirSync(join(dir, "kept")).length]).toEqual([true, true, 2]);
+  chat.doc.saved = chat.doc.text;
+  chat.w.look();
+  await chat.settled();
+  expect(readdirSync(join(dir, "kept"))).toHaveLength(1);
+  file.stop();
+  expect(await find(h.panel(), { file: "f" })).toMatchObject({ name: "Plan.docx" });
+  chat.stop();
+});
+
+test("while the connection was gone another panel took the copy: this one's work has one of its own again", async () => {
+  const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" });
+  h.t.files.set("f", { held: "v1", at: 0 });
+  a.doc.file = "f"; a.type("mine");
+  await a.after(3_000);
+  a.drop();
+  const b = panelOf(h);
+  await b.w.opened("f");
+  await b.w.keep();
+  a.src.ask = h.panel().ask;
+  await a.w.connected();
+  expect(a.w.kept).toBe(false);
+  a.type("+");
+  await a.after(20_000);
+  expect([a.w.kept, b.w.kept, readdirSync(join(dir, "kept")).length]).toEqual([true, true, 2]);
+  a.stop(); b.stop();
+});
+
+test("a first copy that was stored though its answer never came goes with the save", async () => {
+  const dir = home(), a = panelOf(host(dir), { tab: "s/t" }), ask = a.src.ask;
+  a.src.ask = async (m, b) => { await ask(m, b); throw new Error("no answer"); };
+  a.type("H");
+  await a.after(3_000);
+  expect([a.w.kept, readdirSync(join(dir, "kept")).length]).toEqual([false, 1]);
+  a.src.ask = ask;
+  a.doc.saved = a.doc.text;
+  a.w.look();
+  await a.settled();
+  expect(readdirSync(join(dir, "kept"))).toEqual([]);
+  a.stop();
 });
 
 test("copies are bounded in size, number and age; one that is being worked on stays", async () => {
@@ -187,7 +263,7 @@ function panelOf(h: ReturnType<typeof host>, o: { tab?: string; disk?: boolean; 
   const type = (s: string) => { doc.text += s; on.get("keydown")!(); w.look(); };
   const after = async (ms: number) => { clock.now += ms; await w.tick(); };
   const settled = async () => { for (let i = 0; i < 5; i++) await Bun.sleep(1); };
-  return { w, doc, type, after, on, src, settled, stop: () => { w.dispose(); p.close(); } };
+  return { w, doc, type, after, on, src, settled, drop: () => p.close(), stop: () => { w.dispose(); p.close(); } };
 }
 
 test("a copy is made once the hands are off it, not again while nothing was done, and at most every fifteen seconds", async () => {
@@ -383,6 +459,6 @@ test("the connection was gone: the copy is the panel's again, and one that isn't
   expect(a.w.kept).toBe(false);
   await a.after(16_000);
   expect([a.w.state, a.doc.takes]).toEqual(["current", 2]);
-  expect(await find(again.panel(), { tab: "s/t" })).toMatchObject({ name: "Plan.docx" });
+  expect(await find(as(again.panel(), "p2", "s/t"), { tab: "s/t" })).toMatchObject({ name: "Plan.docx" });
   a.stop();
 });

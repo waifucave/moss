@@ -55,7 +55,7 @@ const NOT_LINES = ["cancelled", "nothing was picked", "X. Choose where to save."
 test("every line the panels write has its Japanese", () => {
   japanese();
   const own = ["Not renamed: there is already a Logo.svg here", "a.psd is already there. Choose where to save.", "Added 1 photo.", "Added 2 photos: x.txt isn't a photo format Photo library takes", UNREADABLE_NOTE, TOO_BIG_NOTE, FIG_COPY, JSON_READ_ONLY, SVG_NOTE, SAVE_GUARD_SENTENCE, WHY_DOTDOT, WHY_ABSOLUTE, exportExists("a.jpg"), madeText(["a.jpg"]), madeText(["a.jpg", "b.jpg"]), lostText(["a.jpg"]), lostText(["a.jpg", "b.zip"]),
-    `${restoreFailed("why")} ${HELD_NOTE}`, keptWords("a.png"), keptWords("a.png", "a.psd"), ...(["unchecked", "changed", "removed", undefined] as const).map((how) => refusalLine({ kinds: "charts", ...(how !== undefined ? { how } : {}) }))];
+    `${restoreFailed("why")} ${HELD_NOTE}`, keptWords("a.png"), keptWords("a.png", "a.psd"), ...(["unchecked", "changed", "removed", "gone", undefined] as const).map((how) => refusalLine({ kinds: "charts", ...(how !== undefined ? { how } : {}) }))];
   const written: string[] = [];
   for (const file of ["office/client/controller.ts", "office/client/index.tsx", "creative/client/controller.ts", "creative/client/index.tsx", "creative/client/library.ts", "media/client/controller.ts", "media/client/index.tsx"]) {
     const code = readFileSync(join(import.meta.dir, "..", "..", file), "utf8");

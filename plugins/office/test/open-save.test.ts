@@ -291,6 +291,27 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty]).toEqual(["A-original+one+two", false]);
     });
 
+    test("while a save is being written the work stays unsaved and keeps its copy; a write that fails leaves both, and the copy goes once the file is written", async () => {
+      const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+one");
+      await w.rest();
+      const during: unknown[] = [], end = w.fs.writeEnd, is = () => [w.ctl.view.dirty, w.ctl.view.kept];
+      w.fs.writeEnd = async () => { during.push(is()); throw new Error("ENOSPC: no space left on device"); };
+      expect(await w.ctl.save(true)).toMatchObject({ saved: false });
+      w.picks.save = { grants: [{ token: "grant:Other", name: `Other.${ext}`, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: false });
+      expect([...during, is()]).toEqual([[true, "current"], [true, "current"], [true, "current"]]);
+      expect(await w.engine.copies.find({ app: appId, tab: "s1/t" }, undefined, async () => undefined)).toBeUndefined();
+      w.ctl.dispose();
+      const x = await world(appId, {}, { of: w, tab: "s1/t" });
+      for (let i = 0; i < 400 && !x.ctl.view.dirty; i++) await new Promise((r) => setTimeout(r, 5));
+      expect([textOf(x.fs.store.get(A)), x.ctl.view.name]).toEqual(["A-original", `A.${ext}`]);
+      x.fs.writeEnd = async (h, o) => { during.push([x.ctl.view.dirty, x.ctl.view.kept]); return end(h, o); };
+      expect(await x.ctl.save(true)).toMatchObject({ saved: true });
+      expect([during.at(-1), textOf(x.fs.store.get(A)), x.ctl.view.dirty, x.ctl.view.kept]).toEqual([[true, "current"], "A-original+one", false, undefined]);
+    });
+
     test("the file is gone since it was opened: a save says so and offers Save as, the work stays unsaved, and nothing is written back unasked", async () => {
       const w = await world(appId, { [A]: a0 });
       await w.tool("OfficeOpen", { path: A, app: appId });

@@ -495,19 +495,22 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
   // nothing of this window's to drop.
   const dropTab = (id: string) => { if (pinned === undefined) setTabs((t) => (t.includes(id) ? t.filter((x) => x !== id) : t)); };
+  /** The panels shown that hold unsaved work, and their names in one line. */
+  const heldViews = () => viewIds.filter((v) => guard.holds(elOfView(v)));
+  const titlesOf = (held: string[]) => held.map((v) => titleOfView(v)).join(", ");
   const closeTab = (id: string): boolean => {
     if (shown?.route !== "agent" || shown.params.session !== id) {
       dropTab(id);
       return true;
     }
     const away: ShellRoute = onSide === "chat" ? newRoute("chat") : { route: "start", params: {} };
-    const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
-    if (heldId === undefined) {
+    const held = heldViews();
+    if (held.length === 0) {
       dropTab(id);
       go(away);
       return true;
     }
-    guard.request(titleOfView(heldId), elOfView(heldId), () => letGo(heldId, () => { dropTab(id); go(away); }));
+    guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, () => { dropTab(id); go(away); }));
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
@@ -680,9 +683,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
     const leave = () => { dropTab(id); go(to); };
     const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
-    const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
-    if (heldId === undefined) finish();
-    else guard.request(titleOfView(heldId), elOfView(heldId), () => letGo(heldId, finish));
+    const held = heldViews();
+    if (held.length === 0) finish();
+    else guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, finish));
   };
   // A page's tab closes back to the session last shown here, if its tab is still open, else to the last tab, else to the start page.
   const lastSession = useRef<string | undefined>(undefined);
@@ -912,8 +915,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const termControl = (tabId: string) => { let c = termControls.current.get(tabId); if (c === undefined) termControls.current.set(tabId, (c = { current: null })); return c; };
   /** A tab's name: its panel's, and its place among the tabs of its kind when the kind has several. */
   const nameOf = (t: T.PanelTab, base: string) => { const same = T.tabsOfKind(model, t.kind); return same.length > 1 && !shared(t.kind) ? `${base} ${same.findIndex((x) => x.id === t.id) + 1}` : base; };
-  /** The view whose tab the person closes with changes in it. */
-  const [closingView, setClosing] = useState<string | undefined>(undefined);
+  /** The views the person closes with changes in them. */
+  const [closingViews, setClosing] = useState<readonly string[]>([]);
   const views: PanelView[] = kind
     ? [...new Set(model.tabs.map(viewOf))]
         .map((id) => {
@@ -935,7 +938,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               id,
               title: tabTitles.titleOf(id) ?? title,
               content: (header: HTMLElement | null, usedLast: boolean) => (
-                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, ...(session !== undefined ? { tab: `${tabSession}/${id}`, privateChat: isPrivate(tabSession) } : {}), ...(closingView === id ? { closing: true } : {}), sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
+                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, ...(session !== undefined ? { tab: `${tabSession}/${id}`, privateChat: isPrivate(tabSession) } : {}), ...(closingViews.includes(id) ? { closing: true } : {}), sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
               ),
             };
           }
@@ -993,12 +996,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Pages the session's browser holds (a bot opened one) join the row whatever the panel is doing: while no browser page is in front, a hidden view watches.
   const watchesPages = kind !== undefined && settled && filled.has("browser") && !(model.shown && T.frontTab(model)?.kind === "browser");
 
-  /** "Close anyway" is the person's word that the changes may go: the part lets its copy of them go first (it holds nothing then), or a second is up. */
-  const letGo = (vid: string, done: () => void) => {
-    if (!guard.holds(elOfView(vid), true)) return done();
-    setClosing(vid);
+  /** "Close anyway" is the person's word that the changes may go: each part lets its copy of them go first (it holds nothing then), or a second is up. */
+  const letGo = (vids: string[], done: () => void) => {
+    const kept = vids.filter((v) => guard.holds(elOfView(v), true));
+    if (kept.length === 0) return done();
+    setClosing(kept);
     const until = Date.now() + 1_000;
-    const look = () => { if (guard.holds(elOfView(vid)) && Date.now() < until) return void setTimeout(look, 30); setClosing(undefined); done(); };
+    const look = () => { if (kept.some((v) => guard.holds(elOfView(v))) && Date.now() < until) return void setTimeout(look, 30); setClosing([]); done(); };
     setTimeout(look, 30);
   };
   /** Closes one tab. A tab whose frame (or one under it) holds unsaved work asks first. A browser page's tab closes its page. */
@@ -1015,7 +1019,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.closeTab(m, id));
     };
     const el = shared(tab.kind) ? null : elOfView(vid);
-    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, () => letGo(vid, done));
+    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, () => letGo([vid], done));
     else done();
   };
   /** What a side chat's tab says of a question on its way, or one that didn't go. */

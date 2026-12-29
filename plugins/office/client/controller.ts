@@ -429,12 +429,13 @@ export class PanelController {
         }).finally(() => void this.#arriving--));
       }
       case "call": {
-        const wasDirty = this.view.dirty;
+        const wasDirty = this.view.dirty, saves = savesInPage(m.method, m.args);
+        // What a bot has the editor itself save stays in the page: no file holds it.
+        if (saves) this.#stillUnsaved(wasDirty);
         this.#relaying++;
         this.#work?.touched();
         const result = await e.call(m.method, m.args).finally(() => void this.#relaying--);
-        // What a bot has the editor itself save stays in the page: no file holds it.
-        if (savesInPage(m.method, m.args)) this.#stillUnsaved(wasDirty);
+        if (saves) this.#stillUnsaved(wasDirty);
         return reply({ result });
       }
       case "save":
@@ -675,6 +676,8 @@ export class PanelController {
     if (this.#blocked !== undefined && plan.target.kind === "path") return this.#refuse({ kinds: this.#blocked }, false);
     try {
       this.#update({ busy: "Saving…" });
+      // The editor calls the document saved as it hands it over; it is unsaved here, and has its copy, until the file is written.
+      this.#stillUnsaved(wasDirty);
       const r = await this.#o.editor.save(plan.format);
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
@@ -683,6 +686,7 @@ export class PanelController {
       const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
       this.#unwritten = false;
       this.#o.editor.saved(targetName(plan.target));
+      this.#fromEditor();
       this.#update({ note: { text: `Saved to ${to}.` } });
       return { saved: true, name: targetName(plan.target), to };
     } catch (e) {
@@ -739,6 +743,7 @@ export class PanelController {
       // In the document's own format it is the editor's own save that is written there: a copy leaves the editor calling the
       // document changed, though every change is in the file.
       const own = wasDirty && this.view.target !== undefined && extOf(this.view.name ?? "") === f.format;
+      this.#stillUnsaved(wasDirty);
       const r = own ? await this.#o.editor.save(f.format) : await this.#o.editor.copy(f.format, g.name, false, wasDirty);
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
       const { path } = g as { path?: string };
@@ -750,6 +755,7 @@ export class PanelController {
       this.#checkId++;
       this.#o.editor.saved(g.name);
       await this.#o.editor.bindActive(g.name);
+      this.#fromEditor();
       this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
       return { saved: true, name: g.name, to: g.name };
     } catch (e) {
