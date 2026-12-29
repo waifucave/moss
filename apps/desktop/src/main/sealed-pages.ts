@@ -113,7 +113,7 @@ const FRESH_SCRIPT = `
       if (own) { io.unobserve(btn); io.observe(btn); return; }
       o.unobserve(btn); o.observe(btn);
     };
-    if (own) freshWatch = onEntries;
+    if (own) freshWatch = (entries) => onEntries(entries.filter((x) => x.target === btn));
     else o = new IntersectionObserver(onEntries, { threshold: [0, 1], trackVisibility: true, delay: 100 });
     look();
   });`;
@@ -548,13 +548,8 @@ export function ownCardPage(input: {
   // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
   // a width, and it is said when it does (the observer fires as the body takes its width).
   // Placed in MOSS Code's window, it tells the part that holds it, as a sealed field does.
-  const framed = window.parent !== window;
-  if (framed) document.documentElement.dataset.framed = "";
-  const size = () => { try {
-    if (window.innerWidth < 120) return;
-    if (framed) window.parent.postMessage({ mossSealedSize: { height: Math.ceil(document.querySelector("main").getBoundingClientRect().height) } }, "*");
-    else b.size?.(Math.ceil(document.documentElement.scrollHeight));
-  } catch (e) { /* no window to tell */ } };
+  if (window.parent !== window) document.documentElement.dataset.framed = "";
+  const size = () => { try { if (window.innerWidth < 120) return; if (window.parent !== undefined && window.parent !== window) window.parent.postMessage({ mossSealedSize: { height: Math.ceil(document.querySelector("main").getBoundingClientRect().height) } }, "*"); else b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
@@ -599,7 +594,13 @@ export function ownCardPage(input: {
     });
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireKids); else wireKids();
-  const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };${FRESH_SCRIPT}${UNLOCK_ENTRY_SCRIPT}
+  const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };
+  // Its answers are watched from the start, as a part's button is: placed in a window, frames within frames, the first look at a button waits until
+  // that window has worked out what lies over it, and a press that began the watching ran out of time (every press "late").
+  let freshWatch = null;
+  const io = new IntersectionObserver((entries) => { if (freshWatch !== null) freshWatch(entries); }, { threshold: [0, 1], trackVisibility: true, delay: 100 });
+  const watchAnswers = () => { for (const a of document.querySelectorAll(".seal-button")) io.observe(a); };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", watchAnswers); else watchAnswers();${FRESH_SCRIPT}${UNLOCK_ENTRY_SCRIPT}
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) { say("untrusted"); return; }
     const press = numberPress(e);
