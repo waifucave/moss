@@ -97,7 +97,7 @@ import { readJson, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
-import { unaskedTurn } from "../bots/unasked";
+import { goesBackToABot, unaskedTurn } from "../bots/unasked";
 import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
@@ -1845,7 +1845,7 @@ export class DurableSessionHost implements SessionHost {
     const sender = from === undefined ? undefined : this.#sessions.get(from);
     if (sender === undefined || this.#elsewhere(sender)) return input;
     const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
-    return (this.unasked(from!) ? { ...rest, unasked: true } : rest) as DeliveredInput;
+    return (goesBackToABot(this, from!, sentOffNow(from!)) ? { ...rest, unasked: true } : rest) as DeliveredInput;
   }
 
   /** Whether the person has written into the session themselves (their window, phone or command line), ever: no message of a bot, another session, a

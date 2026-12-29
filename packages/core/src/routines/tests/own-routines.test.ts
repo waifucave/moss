@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { TurnInput } from "../../contracts/session-host";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { routineFilePath } from "../engine";
 import { copyCostLine, quietCopyCost, warmReportCost } from "../copy-cost";
@@ -172,6 +173,23 @@ describe("who began a turn goes with each message", () => {
         [from, to] = [to, from];
       }
       w.b.drivers.for(from).end({ text: "" }); await w.settle();
+    }
+    await w.b.shutdown();
+  });
+
+  test("a coding session that passes the word on passes on who began it too", async () => {
+    const w = await world(), other = await w.b.bots.createBot({ name: "Luna", instructions: "You are Luna.", model: "fireworks/kimi-k3" }, { kind: "user" });
+    await w.settle();
+    const luna = `b_${other.id}`, code = new FakeSessionDriver({ canFold: false });
+    w.b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "codex", startedBy: { kind: "user" } }, code);
+    w.b.drivers.for(luna).end({ text: "Hi." }); await w.settle();
+    for (const asked of [false, true]) {
+      if (asked) await w.tells("Ask the coding session.");
+      await w.b.host.deliver("s_code", { from: "session", session: w.main, text: "Tell Luna." }); await w.settle();
+      w.b.drivers.for(w.main).end({ text: "" }); await w.settle();
+      await w.b.host.deliver(luna, { from: "session", session: "s_code", text: "From the other bot." }); await w.settle();
+      expect([asked, w.b.side.unasked(luna)]).toEqual([asked, !asked]);
+      code.end({ text: "" }); w.b.drivers.for(luna).end({ text: "" }); await w.settle();
     }
     await w.b.shutdown();
   });

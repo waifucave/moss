@@ -34,9 +34,14 @@ function begunAlone(host: UnaskedHost, id: string): boolean {
   return false;
 }
 
+/** Whether the bot's turn is one nobody asked for, and so judged as such. */
 export function unaskedTurn(host: UnaskedHost, id: string, sentOffBy?: string): boolean {
-  const view = host.get(id);
-  if (view === undefined || view.bot === undefined) return false;
+  return host.get(id)?.bot !== undefined && goesBackToABot(host, id, sentOffBy);
+}
+
+/** Whether the session's turn goes back to a bot alone: what its messages carry on. Any session's, also one that is no bot's and only passes the word on. */
+export function goesBackToABot(host: UnaskedHost, id: string, sentOffBy?: string): boolean {
+  if (host.get(id) === undefined) return false;
   const inputs = host.turnInputs(id, sentOffBy);
   if (inputs.some((i) => isUserTurn(originOf(i)))) return false;
   if (inputs.some(alone)) return true;

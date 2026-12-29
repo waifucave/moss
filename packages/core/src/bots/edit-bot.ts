@@ -86,7 +86,7 @@ export function botFields(edit: boolean): Record<string, unknown> {
     effort: text(32, "The model's effort, as the model names it.", "the model's own"),
     greeting: text(20_000, "What it says first in an empty conversation.", "none"),
     visualAnswers: { type: "boolean", description: "Links, photos, maps and sessions in its replies." },
-    ownWork: { type: "boolean", description: "Sets routines by itself, without being asked. On unless turned off; set false when the person says they don't want that. Off: those it made by itself stand paused, and it makes one only when asked." },
+    ownWork: { type: "boolean", description: "Sets routines by itself, without being asked. On unless turned off; set false when the person says they don't want that. Off: it makes one only when asked, and those it made on its own time, with no message of the person's, stand paused." },
     settings: { type: "object", additionalProperties: { type: ["string", "number", "boolean", "null"] }, description: "The rest of its settings page, such as its voice or tool type: each setting's id after `bot:<id>.` in SettingsSearch, with its value." },
   };
 }
