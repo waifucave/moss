@@ -113,7 +113,7 @@ test("Settings can pick a conversation button with only a positional id", async 
   registry.points = () => [];
   registry.chosen = () => picked;
   registry.choose = (_point, ref) => { picked = ref; };
-  const row = oneAtATimeViews(registry).find(p => p.point === "phone.talk")!;
+  const row = oneAtATimeViews(registry).find(p => p.point === "phone.conversation")!;
   expect(row.fillers[1]!.entryId).toBe("0");
   await commandListMethods(registry)["point.active.set"]!({ point: row.point, entry: { pluginId: "speaker", entryId: "0" } }, { caller: { kind: "user", client: "app" } });
   expect(phoneSpeakers(registry)[0]).toBe("speaker");
