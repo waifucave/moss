@@ -235,8 +235,12 @@ public final class RoutineEditModel: Identifiable {
             && (routine.schedule == nil || (isNew && trigger != nil) || schedule.complete)
             && trigger?.form.contains { $0.required == true && filled($0.key).isEmpty } != true
     }
-    /// The form goes while its change is still checked: that goes on, and what comes of it stands beside the routine.
-    public func close() { if checking, !closed { closed = true; if !isNew { list.checks(id) } } }
+    /// The form goes while its change is still on its way or checked: that goes on, and what comes of it stands beside the routine.
+    public func close() {
+        guard saving, !closed else { return }
+        closed = true
+        if checking, !isNew { list.checks(id) }
+    }
     /// True once it is kept and the form is there to be closed.
     public func save() async -> Bool {
         guard canSave else { return false }
