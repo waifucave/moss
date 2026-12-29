@@ -184,7 +184,7 @@ export class ScreenRemote {
   }
 
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */
-  async watch(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+  async watch(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; stream: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     if (this.closed) throw new ScreenRemoteError("closed", "this environment's screen control is closing");
     const device = this.o.deviceOf(a.computer);
     if (device === undefined) throw new ScreenRemoteError("not_found", `no environment named ${a.computer}`);
@@ -207,7 +207,7 @@ export class ScreenRemote {
     }
   }
 
-  private async watchOne(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+  private async watchOne(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; stream: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     const raw = await this.call(a.computer, "screen.watch", { display: a.display, ...(a.preview ? { preview: true } : {}), ...(a.maxKbps !== undefined ? { maxKbps: a.maxKbps } : {}), ...(a.window !== undefined ? { window: a.window } : {}) });
     const answer = WatchAnswer.safeParse(raw);
     if (!answer.success) throw new ScreenRemoteError("failed", `${a.computer} answered the watch in a form this one doesn't read`);
@@ -246,7 +246,7 @@ export class ScreenRemote {
     s.attachTimer = setTimeout(() => this.finish(s, "the app's view didn't attach in time", true, "failed"), this.o.attachMs ?? SCREEN_REMOTE_ATTACH_MS);
     (s.attachTimer as { unref?: () => void }).unref?.();
     return {
-      session: id, viewer: s.viewer, computer: a.computer, display: answer.data.display, window: answer.data.window,
+      session: id, viewer: s.viewer, stream: remote, computer: a.computer, display: answer.data.display, window: answer.data.window,
       ...(answer.data.relayed ? { relayed: true as const } : {}), ...(answer.data.mode ? { mode: "stills" as const } : {}),
     };
   }
