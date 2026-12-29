@@ -129,7 +129,7 @@ describe("the question over MCP", () => {
   test("two calls of one session at once: a card is for the one that still runs, whichever began last, and for both when it can't be told", async () => {
     const w = await world({ confirms: true, apart: true, waits: true });
     const heard: [string, boolean][] = [];
-    const { mcpServers } = withCardWaits({ mcpServers: { sky: { type: "sdk", name: "sky", instance: { listTools: () => [], callTool: (_tool: string, args: Record<string, unknown>) => w.js("s_alpha", args) } } } } as never, (extra) => extra?._meta?.id as string, (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { sky: { instance: { callTool(tool: string, args: Record<string, unknown>, extra: unknown): Promise<string> } } } };
+    const { mcpServers } = withCardWaits({ mcpServers: { sky: { type: "sdk", name: "sky", instance: { listTools: () => [], callTool: (_tool: string, args: Record<string, unknown>) => w.js(args.of as string, args) } } } } as never, (extra) => extra?._meta?.id as string, (id, open) => { heard.push([id, open]); }) as unknown as { mcpServers: { sky: { instance: { callTool(tool: string, args: Record<string, unknown>, extra: unknown): Promise<string> } } } };
     const call = (id: string, args: Record<string, unknown>) => mcpServers.sky.instance.callTool("js", args, { _meta: { id } });
     const answered = async () => {
       for (let i = 0; i < 200 && w.broker.cards().length === 0; i++) await Bun.sleep(5);
@@ -138,15 +138,16 @@ describe("the question over MCP", () => {
     };
     /** Once `n` calls run that ask later, the one that began as `which` asks. */
     const asks = async (n: number, which: number) => { for (let i = 0; i < 200 && w.sky.later.length < n; i++) await Bun.sleep(5); w.sky.later[which]!(); };
-    const first = call("first", { later: true });
-    expect(await call("second", { quick: true })).toBe("quick");
+    const first = call("first", { of: "s_alpha", later: true });
+    expect(await call("second", { of: "s_alpha", quick: true })).toBe("quick");
     await asks(1, 0);
     await answered();
     expect(await first).toContain("told");
     expect(heard).toEqual([["first", true], ["first", false]]);
     heard.length = 0;
-    const third = call("third", { later: true });
-    void call("fourth", { later: true }).catch(() => {});
+    // (Another session: what the first was allowed holds until its turn ends.)
+    const third = call("third", { of: "s_beta", later: true });
+    void call("fourth", { of: "s_beta", later: true }).catch(() => {});
     await asks(3, 1);
     await answered();
     expect(await third).toContain("told");
