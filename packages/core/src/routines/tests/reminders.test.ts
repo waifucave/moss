@@ -115,6 +115,40 @@ test("a slot that passed during a deliberate pause is skipped silently even with
   engine.stop();
 });
 
+test("a one-time reminder resumed before its time runs then, one resumed after stays silent until rescheduled", async () => {
+  for (const delay of [-MIN, 3 * MIN, HOUR]) {
+    const { engine, boot, clock, told, ran, write, pass } = setup();
+    write("at 2026-12-28 08:00");
+    await engine.start();
+    await engine.edit(ID, BOT, { paused: true });
+    clock.stall(HOUR + delay);
+    await engine.edit(ID, BOT, { paused: false });
+    await pass(0);
+    await pass(TELL_MS);
+    expect([ran, told, engine.runs(ID).runs]).toEqual([[], [], []]);
+    if (delay < 0) {
+      expect(engine.get(ID)?.nextRunAt).toBe(START + HOUR);
+      await pass(MIN - TELL_MS);
+      expect(ran).toHaveLength(1);
+      engine.stop();
+      continue;
+    }
+    expect(engine.get(ID)).toMatchObject({ state: "paused", pausedWhy: expect.stringContaining("while it was paused") });
+    expect(engine.get(ID)?.nextRunAt).toBeUndefined();
+    engine.stop();
+    const again = boot();
+    await again.start();
+    await pass(TELL_MS);
+    const list = routineToolDefs({ routines: again, level: () => "ask" }, { bot: BOT }).find((t) => t.name === "ListRoutines")!;
+    expect((await list.run({})).text).toContain("while it was paused");
+    expect([ran, told, again.runs(ID).runs]).toEqual([[], [], []]);
+    await again.edit(ID, BOT, { schedule: "in 10m" });
+    await pass(10 * MIN);
+    expect([ran.length, told.length]).toEqual([1, 0]);
+    again.stop();
+  }
+});
+
 test("a resumed coding routine never catches up a deliberate pause at wake or restart", async () => {
   for (const how of ["wake", "restart"]) {
     const { engine, boot, clock, ran, write, pass } = setup();

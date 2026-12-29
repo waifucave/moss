@@ -922,13 +922,22 @@ export class RoutineEngine {
 
   #stateOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): RoutineView["state"] {
     if (!this.#o.bots.has(f.bot)) return "bot-removed";
-    if (f.routine.paused) return "paused";
+    if (f.routine.paused || this.#passedWhilePaused(f.routine)) return "paused";
     return "active";
   }
 
   #levelOf(f: { routine: RoutineFile; bot: string; path: string; hash: string }): Level {
     const computer = this.#o.computerLevel(), want = f.routine.level;
     return want === undefined || levelAbove(want, computer) ? computer : want;
+  }
+
+  /** A paused reminder can be given another time. Its old time is not a run,
+   *  and it must not come back as one on a wake, restart or handover. */
+  #passedWhilePaused(r: RoutineFile): boolean {
+    const at = this.#state.fires[`${r.id}#paused`];
+    if (at === undefined || r.triggers.length !== 1) return false;
+    const once = onceOf(r);
+    return once !== undefined && onceAt(once, this.#timeZone(r)) === at;
   }
 
   #timeZone(r: RoutineFile): string {
@@ -957,6 +966,11 @@ export class RoutineEngine {
         if (l.routine.ran !== undefined) continue;
         if (this.#didntRun(l) !== undefined) continue;
         const at = onceAt(t.parsed, tz);
+        if (resumed && at <= now) this.#setFire(`${id}#paused`, at);
+        if (this.#state.fires[`${id}#paused`] === at) {
+          if (l.routine.triggers.length === 1) l.state = "paused";
+          continue;
+        }
         next = next === undefined ? at : Math.min(next, at);
         if (this.#state.trying?.[id]?.at !== at) this.#armOnce(l, at, at);
       } else if (t.type === "schedule" && "parsed" in t && t.parsed.kind !== "once") {
@@ -1582,6 +1596,9 @@ export class RoutineEngine {
       ...(off === undefined ? l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {} : { pausedWhy: off.slice(0, 300) }),
       ...(didnt === undefined ? {} : { pausedWhy: `It didn't run: ${didnt.why}. Its bot is told as soon as it can work.` }),
       ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.thread === undefined ? {} : { thread: l.routine.thread }), ...(l.routine.timezone === undefined || l.routine.timezone === (this.#o.userTimeZone?.() ?? "UTC") ? {} : { zone: l.routine.timezone }), ...(l.routine.thread === "fork" ? { chat: true as const } : {}),
+      ...(l.state === "paused" && this.#passedWhilePaused(l.routine) ? { pausedWhy: new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("ja")
+        ? "一時停止中に予定時刻を過ぎました。新しい時刻を設定してください。"
+        : "Its time passed while it was paused. Set a new time." } : {}),
       ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
       ...(last === undefined ? {} : { lastRunAt: last }),
