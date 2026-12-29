@@ -252,7 +252,7 @@ test("a script in an attached coding session: its runtime hears when the attache
   const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => phone.ask });
   await cluster.join();
   const routing = { shellMode: "attached", attachedComputer: beta.node.registry.self().device };
-  for (const script of [true, undefined]) {
+  for (const script of [true, undefined] as const) {
     const cards: [string, boolean][] = [];
     const { s, options } = await started(alpha, routing, { cards, ...(script === undefined ? {} : { script }) });
     expect(toolResult(await preTool(options, "Write", { file_path: "asked.txt", content: "yes" }, "w1"))?.isError).toBeFalsy();
