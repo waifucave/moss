@@ -261,6 +261,29 @@ describe("devices", () => {
     expect(await removedOf(session)).toEqual([fillers[0]]);
     expect(listed).toEqual(expect.arrayContaining([...fillers.slice(1), devices[0]!.id, devices[1]!.id]));
   }, 60_000);
+
+  test("a revoked device whose row went to make room still can't register again", async () => {
+    const session = await signIn();
+    const device = await newDevice();
+    expect((await register(session, device)).status).toBe(201);
+    expect((await call("DELETE", `/v1/devices/${device.id}`, { session })).status).toBe(204);
+    // The account's rows are full of devices revoked later than this one, so its row is the next to go.
+    const later = Date.now() + 1000;
+    await runInDurableObject(env.ACCOUNTS.getByName(session.account), async (_o: AccountDO, state) => {
+      for (let i = 1; i < LIMITS.maxRows; i++) {
+        state.storage.sql.exec(
+          "INSERT INTO devices (id, public_key, box_key, name, kind, os, added_at, revoked_at, last_t) VALUES (?, 'k', 'b', 'old', 'desktop', NULL, 1, ?, 1)",
+          `filler${String(i).padStart(26, "a")}`,
+          later + i,
+        );
+      }
+    });
+    expect((await register(session, await newDevice())).status).toBe(201);
+    expect((await listOf(session)).map((d) => d.id)).not.toContain(device.id);
+    const again = await register(session, device);
+    expect(again.status).toBe(403);
+    expect(await again.json()).toEqual({ error: "revoked" });
+  });
 });
 
 describe("removing a device that never was on the list", () => {
