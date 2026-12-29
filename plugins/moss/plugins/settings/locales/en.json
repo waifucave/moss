@@ -773,6 +773,7 @@
     "moss.settings.said.yourOwnNameApiKeyFrom": "Your own {name} API key, from your account on {site}. MOSS keeps it in your secret store and adds it to {owner} requests itself; this plugin never sees it.",
     "moss.settings.list.theRelaykeyYouGaveYourRelay": "The RELAY_KEY you gave your relay Worker (wrangler secret put RELAY_KEY): at least 32 random bytes, base64url.",
     "moss.settings.list.yourSlackAppsAppLevelToken": "Your Slack app's app-level token with connections:write, which begins with xapp-. With it Slack tells MOSS at once when a message comes; without it MOSS looks every two minutes. MOSS keeps it in your secret store and adds it to that one request itself.",
-    "moss.settings.list.optionalForXRepliesUseYour": "Optional for X replies. Use your own X API OAuth 2.0 user access token with tweet.read and users.read. X may charge for API reads. MOSS uses it only for requested replies on api.x.com."
+    "moss.settings.list.optionalForXRepliesUseYour": "Optional for X replies. Use your own X API OAuth 2.0 user access token with tweet.read and users.read. X may charge for API reads. MOSS uses it only for requested replies on api.x.com.",
+    "moss.settings.list.reportingIsUnavailable": "Reporting is unavailable. Nothing is sent."
   }
 }

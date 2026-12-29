@@ -1395,6 +1395,16 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     ];
   }
   // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
+  // What the engine says itself, in a Japanese window (render.ts `wordsJa`).
+  if (only === "words-ja") {
+    const has = (word: string) => `(async () => { for (let i = 0; i < 80; i++) { if (document.body.innerText.includes(${JSON.stringify(word)})) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error("not in Japanese: " + ${JSON.stringify(word)}); })()`;
+    const page = (section: string, word: string) => ({ name: `words-ja-${section}`, go: { page: "settings" as const, section, strip: false }, run: has(word) });
+    return [
+      page("opensky", "操作中のアプリにポインタを表示"), page("telemetry", "エラー報告"), page("models", "ダウンロード中"), page("notifications", "スマートフォン"), page("levels", "承認レベル"), page("voice", "音声"),
+      { name: "words-ja-card", go: { bot: "juniper", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
+      { name: "words-ja-bell", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 1200)); document.querySelector(".bell > button").click(); await new Promise((r) => setTimeout(r, 400)); })()` },
+    ];
+  }
   if (only === "language-3") {
     const ready = (selector: string, word: string) => `(async () => {
       for (let i = 0; i < 80; i++) {

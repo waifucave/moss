@@ -765,6 +765,7 @@
     "moss.settings.said.yourOwnNameApiKeyFrom": "{site}のアカウントで取得した{name}のAPIキーです。MOSSがシークレットストアに保存し、{owner}へのリクエストに自動で付加します。プラグインにキーは渡されません。",
     "moss.settings.list.theRelaykeyYouGaveYourRelay": "中継用Workerに設定したRELAY_KEYです（wrangler secret put RELAY_KEY）。32バイト以上のランダムな値をbase64urlで指定します。",
     "moss.settings.list.yourSlackAppsAppLevelToken": "connections:writeを付けたSlackアプリのアプリレベルトークンです（xapp-で始まります）。設定するとメッセージの到着がすぐにMOSSへ通知されます。設定しない場合、MOSSは2分ごとに確認します。MOSSがシークレットストアに保存し、そのリクエストにだけ自動で付加します。",
-    "moss.settings.list.optionalForXRepliesUseYour": "Xの返信を読むための任意の設定です。tweet.readとusers.readを付けた、自分のX API OAuth 2.0ユーザーアクセストークンを使ってください。APIの読み取りにはXの料金がかかる場合があります。MOSSは、依頼された返信をapi.x.comで読むときだけ使います。"
+    "moss.settings.list.optionalForXRepliesUseYour": "Xの返信を読むための任意の設定です。tweet.readとusers.readを付けた、自分のX API OAuth 2.0ユーザーアクセストークンを使ってください。APIの読み取りにはXの料金がかかる場合があります。MOSSは、依頼された返信をapi.x.comで読むときだけ使います。",
+    "moss.settings.list.reportingIsUnavailable": "報告機能は利用できません。何も送信されません。"
   }
 }
