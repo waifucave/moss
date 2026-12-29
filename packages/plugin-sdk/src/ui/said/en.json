@@ -1093,6 +1093,7 @@
     "moss.kit.said.downloadNoRoom": "It needs 3 GB of free space, and there is {size}.",
     "moss.kit.said.downloadCantSave": "It can't be saved in {folder}. See whether that disk works and MOSS may write there.",
     "moss.kit.said.theFileChangedWhileTheSave": "The file changed while the save waited for its answer",
-    "moss.kit.said.theLocalModelIsOff": "The local model is off. Turn it on first."
+    "moss.kit.said.theLocalModelIsOff": "The local model is off. Turn it on first.",
+    "moss.kit.said.sessionCantBeReadOnThis": "Session {id} can't be read on this environment now. Try again in a moment."
   }
 }
