@@ -4,7 +4,7 @@ name: Android rows on an emulator
 on:
   push:
     branches: ["lane/hunt-android"]
-    paths: [".github/workflows/android-rows.yml", "apps/android/changesTest/**", "apps/android/moss/src/main/AndroidManifest.xml", "apps/android/code/src/main/AndroidManifest.xml"]
+    paths: [".github/workflows/android-rows.yml", "apps/android/code/src/androidTestFake/**", "apps/android/changesTest/**", "apps/android/moss/src/main/AndroidManifest.xml", "apps/android/code/src/main/AndroidManifest.xml"]
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
-          script: gradle --no-daemon --continue -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.phone.changes.KeptThroughChangesTest :moss:connectedFakeDebugAndroidTest :code:connectedFakeDebugAndroidTest
+          script: gradle --no-daemon --continue -Pandroid.testInstrumentationRunnerArguments.class=com.waifucave.moss.code.android.RenameProbe :code:connectedFakeDebugAndroidTest
       - name: What failed
         if: failure()
         working-directory: apps/android
