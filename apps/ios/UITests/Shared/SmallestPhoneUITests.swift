@@ -25,8 +25,17 @@ final class SmallestPhoneUITests: XCTestCase {
         app.launchArguments = arguments + ["-stillMotion", "-UIPreferredContentSizeCategoryName", AuditRunner.largest]
         app.launch()
     }
+    /// Where the session's menu can stand: from its button down to the message box. A row scrolled out of it is still in the tree, and a press there, beside
+    /// the menu, closes it.
+    private var menuRoom: CGRect?
     private func press(_ element: XCUIElement, for time: TimeInterval = 0, line: UInt = #line) {
         XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 40), "\(element)", line: line)
+        let box = item("chrome-composer")
+        if element.identifier == "session-more", box.exists {
+            let top = element.frame.maxY
+            menuRoom = CGRect(x: screen.minX, y: top, width: screen.width, height: box.frame.minY - top)
+            print("IW ROOM of the session's menu \(menuRoom!)")
+        }
         if time > 0 { element.press(forDuration: time) } else { element.tap() }
     }
 
@@ -37,7 +46,8 @@ final class SmallestPhoneUITests: XCTestCase {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .menuItem]
         func held(_ box: XCUIElementSnapshot) -> [Entry] {
             // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own.
-            let room = box.elementType == .collectionView ? nil : AuditRunner.descendants(box).first { $0.elementType == .scrollView }?.frame ?? screen
+            let own = AuditRunner.descendants(box).first { $0.elementType == .scrollView }?.frame ?? screen
+            let room = box.elementType == .collectionView ? nil : box.identifier == "session-menu" ? menuRoom.map { $0.intersection(own) } ?? own : own
             return AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }
                 .map { Entry(label: $0.label, frame: $0.frame, room: room, overKeys: box.identifier == "attachment-card") }.sorted { $0.frame.minY < $1.frame.minY }
         }
