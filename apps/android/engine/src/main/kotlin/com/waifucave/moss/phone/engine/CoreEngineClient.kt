@@ -389,7 +389,7 @@ class CoreEngineClient(
         if (s != ConnectionState.Connected) {
             voiceConnection = Any()
             calls.controls.value = PhoneControls()
-            calls.terminalText.value = emptyMap()
+            calls.forgetTerminals()
         }
         if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))

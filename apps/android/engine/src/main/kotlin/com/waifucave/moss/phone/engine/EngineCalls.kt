@@ -372,23 +372,38 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return UsagePage(amounts(o["rows"]), o["next"].str())
     }
     override val terminalText = kotlinx.coroutines.flow.MutableStateFlow<Map<String, TerminalText>>(emptyMap())
-    private fun terminalData(o: JsonElement?): TerminalText {
-        val data = o["data"].str().orEmpty().takeLast(128000)
-            .replace(Regex("\\u001b\\[[0-?]*[ -/]*[@-~]"), "").replace("\r\n", "\n").replace('\r', '\n')
-        return TerminalText(clean(data), o["exited"].obj() != null, o["exited"]["code"].long(), o["pipes"].bool() == true)
+    /** The size an agent's terminal has, whoever looks at it (core computers/agent-terminals.ts). */
+    private val AGENTS_SIZE = 100 to 30
+    /** The screen of each terminal this phone looks at, and the size it was given from here. */
+    private val screens = mutableMapOf<String, TerminalScreen>()
+    private val sizes = mutableMapOf<String, Pair<Int, Int>>()
+    private fun screenOf(tab: String) = TerminalScreen(clean).also { s -> (sizes[tab] ?: AGENTS_SIZE).let { (cols, rows) -> s.resize(cols, rows) } }
+    private fun shown(tab: String, screen: TerminalScreen, old: TerminalText, o: JsonElement?) {
+        val look = screen.look()
+        val exited = o["exited"].obj()
+        val now = TerminalText(look.text, exited != null || old.ended, exited["code"].long() ?: old.exitCode, old.pipes || o["pipes"].bool() == true, look)
+        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to now)).toMap()
+        screens.keys.retainAll(terminalText.value.keys)
     }
     @Synchronized fun terminalEvent(o: JsonElement?) {
         val tab = o["terminalId"].str() ?: return
-        val old = terminalText.value[tab] ?: TerminalText()
-        val got = terminalData(o)
-        val current = got.copy(data = (old.data + got.data).takeLast(128000), pipes = old.pipes || got.pipes)
-        terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to current)).toMap()
+        val screen = screens.getOrPut(tab) { screenOf(tab) }
+        screen.write(o["data"].str().orEmpty())
+        shown(tab, screen, terminalText.value[tab] ?: TerminalText(), o)
     }
+    /** Nothing of a terminal stays when the link ends: it is joined again. */
+    @Synchronized fun forgetTerminals() { screens.clear(); terminalText.value = emptyMap() }
     override suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int) =
-        requireNotNull(call("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str())
+        requireNotNull(call("terminal.open", p("session" to id, "computer" to computer, "cols" to cols, "rows" to rows))["terminalId"].str()).also { sized(it, cols, rows) }
+    /** Only a terminal opened from here takes this phone's size. */
+    @Synchronized private fun sized(tab: String, cols: Int, rows: Int) { sizes[tab] = cols to rows; screens[tab]?.resize(cols, rows) }
     override suspend fun joinTerminal(id: String, tab: String) {
-        val kept = terminalData(call("terminal.join", p("session" to id, "terminalId" to tab)))
-        synchronized(this) { terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to kept)).toMap() }
+        val kept = call("terminal.join", p("session" to id, "terminalId" to tab))
+        synchronized(this) {
+            val screen = screenOf(tab).also { screens[tab] = it }
+            screen.write(kept["data"].str().orEmpty())
+            shown(tab, screen, TerminalText(), kept)
+        }
     }
     override suspend fun pauseTerminal(id: String, tab: String) {
         call("terminal.join", p("session" to id, "terminalId" to tab, "watch" to false))
@@ -400,10 +415,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int) {
         check(call("terminal.resize", p("session" to id, "terminalId" to tab, "cols" to cols, "rows" to rows))["ok"].bool() == true)
+        if (synchronized(this) { tab in sizes }) sized(tab, cols, rows)
     }
     override suspend fun closeTerminal(id: String, tab: String) {
         check(call("terminal.close", p("session" to id, "terminalId" to tab))["ok"].bool() == true)
-        synchronized(this) { terminalText.value = terminalText.value - tab }
+        synchronized(this) { terminalText.value = terminalText.value - tab; screens.remove(tab); sizes.remove(tab) }
     }
     override suspend fun previews(id: String, callId: String, after: Long) =
         call("session.toolPreview", p("id" to id, "call" to callId, "after" to after))["items"].arr().take(8).mapNotNull { image ->

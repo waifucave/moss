@@ -869,6 +869,7 @@
 "Don’t unlock" = "Don’t unlock";
 "Dots" = "Dots";
 "Dotted" = "Dotted";
+"Down" = "Down";
 "Down arrow" = "Down arrow";
 "Download" = "Download";
 "Download the local model ({0}) on {1}?" = "Download the local model ({0}) on {1}?";
@@ -1355,6 +1356,7 @@
 "Leave off this environment" = "Leave off this environment";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
+"Left" = "Left";
 "Left arrow" = "Left arrow";
 "Lemon" = "Lemon";
 "Less detail: another device is watching through a relay" = "Less detail: another device is watching through a relay";
@@ -2021,6 +2023,9 @@
 "Paste it first, up to 8,192 characters." = "Paste it first, up to 8,192 characters.";
 "Paste it here" = "Paste it here";
 "Paste the new one" = "Paste the new one";
+"Paste {0} lines?" = "Paste {0} lines?";
+"Paste %@ lines?" = "Paste %1$@ lines?";
+"Paste %lld lines?" = "Paste %1$lld lines?";
 "Pause" = "Pause";
 "Pause schedule" = "Pause schedule";
 "Paused" = "Paused";
@@ -2299,6 +2304,7 @@
 "Review on site" = "Review on site";
 "Review the request in Needs you." = "Review the request in Needs you.";
 "Review web page" = "Review web page";
+"Right" = "Right";
 "Right arrow" = "Right arrow";
 "Risk" = "Risk";
 "Rose" = "Rose";
@@ -2757,6 +2763,7 @@
 "That question changed while you answered. Read it again." = "That question changed while you answered. Read it again.";
 "That question was answered or skipped on another device." = "That question was answered or skipped on another device.";
 "That session isn't there any more." = "That session isn't there any more.";
+"That’s too much to paste at once." = "That’s too much to paste at once.";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves.";
 "The agent couldn't start; your next message tries once more." = "The agent couldn't start; your next message tries once more.";
 "The agent hasn’t reported context usage." = "The agent hasn’t reported context usage.";
@@ -3066,6 +3073,7 @@
 "Untitled" = "Untitled";
 "Untitled chat" = "Untitled chat";
 "Untitled session" = "Untitled session";
+"Up" = "Up";
 "Up a folder" = "Up a folder";
 "Up arrow" = "Up arrow";
 "Up one level" = "Up one level";

@@ -347,6 +347,43 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneTerminalProgram() = program("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneTerminalProgramLargest() = program("phone-largest", 2f)
+
+    /** A program that draws the whole screen: its colours, the line it stands on, and the keys that go to it one by one. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun program(device: String, scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val esc = "\u001b"
+        val screen = com.waifucave.moss.phone.model.TerminalScreen().also { it.resize(44, 18) }
+        screen.write("$esc[?1049h$esc[?1h$esc[2J$esc[H$esc[1mWhich checks should run?$esc[0m\r\n\r\n")
+        listOf("Tests", "Types", "Links", "Pictures").forEachIndexed { i, name ->
+            screen.write(if (i == 1) "$esc[36m❯ ◉ $name$esc[0m\r\n" else "  $esc[32m◯$esc[0m $name\r\n")
+        }
+        screen.write("\r\n$esc[90mSpace to choose, Enter to go on$esc[0m$esc[18;1H$esc[7m 1 chosen $esc[0m$esc[4;3H")
+        val look = screen.look()
+        val sent = mutableListOf<String>()
+        val keys = com.waifucave.moss.phone.vm.TerminalKeys(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { text, _ -> sent += text }
+        compose.setContent {
+            Themed(dark, scale) {
+                Surface { Column(Modifier.fillMaxSize()) {
+                    com.waifucave.moss.phone.ui.TerminalView(TerminalText(look.text, look = look), keys, 400.dp, true)
+                } }
+            }
+        }
+        compose.onNodeWithTag("terminal-output").assertIsDisplayed()
+        compose.onNodeWithTag("terminal-key-down").performScrollTo().performClick()
+        compose.onNodeWithTag("terminal-key-Ctrl").performScrollTo().performClick()
+        compose.onNodeWithTag("terminal-input").performTextInput("d")
+        compose.onNodeWithTag("terminal-key-enter").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("${esc}OB", "\u0004", "\r"), sent) }
+        compose.onNodeWithTag("terminal-key-escape").performScrollTo()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-terminal-program-${if (dark) "dark" else "light"}.png")
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneVoice() = voice("phone")
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun tabletVoice() = voice("tablet")
