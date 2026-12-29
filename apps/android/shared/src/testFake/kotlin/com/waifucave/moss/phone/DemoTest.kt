@@ -60,6 +60,21 @@ class DemoTest {
         }
     }
 
+    @Test fun fileMatchesThePatchAndSessionEditsLastOneVisit(): Unit = runBlocking {
+        val content = DemoContent.read(context, "en")
+        val client = DemoEngineClient(content, this)
+        val id = "demo-search"
+        val file = client.sessionFiles(id, "", 0).entries!!.single().name
+        val patch = client.code.compare(id, null, null).files.single()
+        assertEquals(file, patch.path)
+        assertEquals(patch.lines.last().text, client.sessionFiles(id, file, 0).data!!.decodeToString())
+        client.organizeSession(id, SessionEdit.Title("Notes"))
+        assertEquals("Notes", client.sessions().first { it.id == id }.title)
+        client.setSessionOption(id, SessionOption.Awake(true))
+        assertTrue(client.sessionOptions(id).awake)
+        assertFalse(DemoEngineClient(content, this).sessionOptions(id).awake)
+    }
+
     @Test fun aCardIsAllowedOrDenied(): Unit = runBlocking {
         val client = DemoEngineClient(DemoContent.read(context, "en"), this, pace = 0)
         val bot = client.bots().first().mainSession

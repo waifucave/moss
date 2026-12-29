@@ -77,6 +77,12 @@ class DemoEngineClient(
     override suspend fun settingsList(computer: String?) = listOf(SettingsComputerList(content.environment, "demo", isSelf = true, online = true))
     override val code: CodeTools = object : CodeTools by Refusing.tools {
         override val controls = MutableStateFlow(PhoneControls())
+        override suspend fun compare(id: String, base: String?, target: String?) = sessionChanges(id)
+        override suspend fun search(query: String): HistoryHits {
+            val hits = rows.flatMap { row -> said[row.id].orEmpty().filter { query.isNotBlank() && it.text.contains(query, true) }
+                .map { HistoryHit(row.id, null, it.text, it.role == MessageRole.user) } }
+            return HistoryHits(hits, false, false, emptyList())
+        }
         override val terminalText = MutableStateFlow<Map<String, TerminalText>>(emptyMap())
     }
 
@@ -102,6 +108,32 @@ class DemoEngineClient(
     }
     override suspend fun backends(computer: String?) = listOf(AgentBackend("moss-code", "MOSS Code"))
     override suspend fun startOptions(backend: String, computer: String?) = BackendOptions(backend, models = listOf(ModelOption("demo", "Demo")), defaultModel = "demo")
+    // No file paths or switches are handed to the system.
+    private val awake = mutableMapOf<String, Boolean>()
+    private val fileName = "gallery.ts"
+    private val before = "image.loading = 'eager';"
+    private val after = "image.loading = near(image) ? 'eager' : 'lazy';"
+    override suspend fun sessionChanges(id: String) = SessionChanges(listOf(FileChange(fileName, "modified", 1, 1,
+        listOf(PatchLine("del", before, old = 1), PatchLine("add", after, new = 1)))))
+    override suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
+        if (path.isEmpty()) return SessionFilePage(entries = listOf(FolderItem(fileName, false)))
+        val bytes = after.toByteArray()
+        if (path != fileName || offset !in 0L..bytes.size.toLong()) throw NotInDemo()
+        return SessionFilePage(data = bytes.copyOfRange(offset.toInt(), bytes.size), size = bytes.size.toLong(), modified = 1)
+    }
+    override suspend fun sessionOptions(id: String) = SessionOptions(awake[id] == true, emptyList())
+    override suspend fun setSessionOption(id: String, change: SessionOption) {
+        if (change is SessionOption.Awake) awake[id] = change.on
+    }
+    override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): com.waifucave.moss.phone.client.LevelChange {
+        change(session) { it.copy(level = level) }
+        return com.waifucave.moss.phone.client.LevelChange()
+    }
+    override suspend fun setSessionIcon(session: String, icon: String?) = change(session) { it.copy(icon = icon) }
+    override suspend fun organizeSession(id: String, edit: SessionEdit) {
+        if (edit is SessionEdit.Archived && edit.value) awake.remove(id)
+        change(id) { it.edited(edit) }
+    }
     override suspend fun recentStart() = RecentStart(RecentStart.Choice("moss-code", "demo"), roots = content.sessions.map { it.root }.distinct())
     override suspend fun startSession(request: StartRequest): String {
         val id = "demo-session-${++count}"

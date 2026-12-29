@@ -96,6 +96,48 @@ actor DemoEngineClient: EngineClient {
     func startOptions(backend: String, on computer: String?) -> BackendOptions {
         BackendOptions(backend: backend, models: [ModelOption(id: "demo", name: "Demo", efforts: [])], defaultModel: "demo")
     }
+    // Session edits and file views last for this visit only.
+    private var awake: [String: Bool] = [:]
+    private static let file = "gallery.ts"
+    private static let before = "image.loading = 'eager';"
+    private static let after = "image.loading = near(image) ? 'eager' : 'lazy';"
+
+    func changes(session: String) -> SessionChanges {
+        let lines = [SessionChanges.Line(kind: "del", text: Self.before), SessionChanges.Line(kind: "add", text: Self.after)]
+        return SessionChanges(files: [.init(path: Self.file, status: "modified", from: nil, added: 1, removed: 1,
+                                             hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    func files(session: String, path: String, offset: Int) throws -> SessionFilePage {
+        if path.isEmpty {
+            return SessionFilePage(entries: [.init(name: Self.file, folder: false)], data: nil, size: nil, modified: nil, next: nil)
+        }
+        let bytes = Data(Self.after.utf8)
+        guard path == Self.file, (0...bytes.count).contains(offset) else { throw NotInDemo() }
+        return SessionFilePage(entries: nil, data: Data(bytes.dropFirst(offset)), size: bytes.count, modified: 1, next: nil)
+    }
+    func options(session: String) -> SessionOptions { .init(awake: awake[session] ?? false, connectors: []) }
+    func setOption(session: String, _ option: SessionOption) {
+        if case .awake(let on) = option { awake[session] = on }
+    }
+    func setSessionLevel(session: String, level: String, confirmed: Bool) -> LevelChange {
+        change(session) { $0.level = level }
+        return LevelChange()
+    }
+    func setSessionIcon(session: String, icon: String?) { change(session) { $0.icon = icon } }
+    func organize(session: String, edit: SessionEdit) {
+        change(session) { row in
+            switch edit {
+            case .pinned(let value): row.pinned = value
+            case .title(let value): row.title = value
+            case .label(let value): row.label = value
+            case .transcript(let value): row.transcript = value
+            case .unread: row.unread = true
+            case .archived(let value): row.archived = value; if value { awake[session] = nil }
+            case .under(let id): row.placed = true; row.under = id; if id != nil { row.pinned = false }
+            }
+        }
+    }
+
     func recentStart() -> RecentStart { RecentStart(last: .init(backend: "moss-code", model: "demo"), roots: Array(Set(content.sessions.map(\.root))).sorted()) }
     func startSession(_ request: StartRequest) -> String {
         count += 1

@@ -36,7 +36,7 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
     val op = rememberSheetOperation()
     Column {
         val actions = listOf(phoneText("Settings") to settings, phoneText("Library") to library, phoneText("New session") to create) +
-            listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).map { to -> phoneText(to.title) to { page(to) } }
+            if (LocalDemoExamples.current != null) emptyList() else listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).map { to -> phoneText(to.title) to { page(to) } }
         actions.filter { it.first.contains(query, true) }.forEach { (title, go) -> TextButton(go) { Text(title) } }
         CodeRead(query to revision, { delay(300); code.search(query.take(200)) }) { found ->
             val rows = found.hits.mapNotNull { hit ->
@@ -268,7 +268,7 @@ internal fun AccountActions(sessions: SessionsListModel, visible: Boolean, usage
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(phoneText("Settings")) }, { menu = false; settings() })
-            DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent.roundToInt()) } ?: phoneText("Usage")) }, { menu = false; usage() })
+            if (LocalDemoExamples.current == null) DropdownMenuItem({ Text(plan?.let { phoneText("Usage · {0}% used", it.percent.roundToInt()) } ?: phoneText("Usage")) }, { menu = false; usage() })
             DropdownMenuItem({ Text(phoneText("Help")) }, { visit("https://moss.waifucave.com/docs/") })
             DropdownMenuItem({ Text(phoneText("Feedback")) }, { visit("https://github.com/waifucave/moss/issues") })
         }

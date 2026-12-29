@@ -68,7 +68,7 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = {},
             navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(MossIcon.PeopleAdd.vector, phoneText("New project"), onClick = newProject) })
+            actions = { if (LocalDemoExamples.current == null) RoundButton(MossIcon.PeopleAdd.vector, phoneText("New project"), onClick = newProject) })
     }, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -168,7 +168,7 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
                 }
             }
             SheetSection(phoneText("Folders")) {
-                SheetRow(if (model.cloning != null) phoneText("Clone progress") else phoneText("Browse folders and repositories"),
+                if (LocalDemoExamples.current == null) SheetRow(if (model.cloning != null) phoneText("Clone progress") else phoneText("Browse folders and repositories"),
                     model.worktree?.let { phoneText("New worktree from ") + (it.base ?: phoneText("current commit")) }, false, "start-browse", MossIcon.FolderOpen.vector) { show(StartSheet.Browse) }
                 model.folders.forEach { path ->
                     SheetRow(path, null, !model.chat && model.folder == path, "start-folder", MossIcon.Folder.vector) {

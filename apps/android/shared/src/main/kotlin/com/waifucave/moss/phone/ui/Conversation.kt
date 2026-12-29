@@ -1172,16 +1172,16 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     onClick = { menu = false; create() })
                 if (sessions != null) {
                     if (!side) DropdownMenuItem({ Text(phoneText("Mark unread")) }, onClick = { menu = false; action = CodeAction.Unread })
-                    if (!side) DropdownMenuItem({ Text(phoneText("Session tools")) }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
+                    if (LocalDemoExamples.current == null && !side) DropdownMenuItem({ Text(phoneText("Session tools")) }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
                         onClick = { menu = false; model.page = CodePage.Tools })
                     DropdownMenuItem({ Text(if (session.pinned) phoneText("Unpin") else phoneText("Pin")) },
                         leadingIcon = { Icon((if (session.pinned) MossIcon.Unpin else MossIcon.Pin).vector, null) },
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text(phoneText("Rename")) }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
-                if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
+                if (LocalDemoExamples.current == null && sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text(phoneText("Move")) }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
                     onClick = { menu = false; moving = true })
-                if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
+                if (LocalDemoExamples.current == null && sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
                     onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
                 if (sessions != null) {
                     if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text(phoneText("Move to top level")) }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
@@ -1214,7 +1214,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     }
                     if (!session.chat) DropdownMenuItem({ Text(phoneText("Changes")) }, leadingIcon = { Icon(MossIcon.FileDiff.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text(phoneText("Files")) }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
-                    if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text(phoneText("Folders")) }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
+                    if (LocalDemoExamples.current == null && com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text(phoneText("Folders")) }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
                         onClick = { menu = false; foldering = true })
                     DropdownMenuItem({ Text(phoneText("Options")) }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
                     if (onSideChats != null) DropdownMenuItem({ Text(phoneText("Side chats")) }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })

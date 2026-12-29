@@ -265,7 +265,7 @@ struct CodeHome: View {
                     TextField("Folder path", text: $model.typedFolder)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .padding(14).background(Theme.botBubble, in: .rect(cornerRadius: 18))
-                    StartLocationLinks(model: model, client: client) { folderPicker = false }
+                    if !(client is DemoEngineClient) { StartLocationLinks(model: model, client: client) { folderPicker = false } }
                     ForEach(model.folders, id: \.self) { path in
                         Button {
                             model.begin(chat: false)

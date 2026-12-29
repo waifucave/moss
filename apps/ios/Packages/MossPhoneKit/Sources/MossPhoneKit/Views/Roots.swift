@@ -1188,9 +1188,11 @@ public struct MossCodeRoot: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 PrivateChatButton(client: client, computer: paired.name, cards: cards, connected: sessions.connection == .connected)
                             }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button(phoneText("New project"), moss: .peopleAdd) { showNewProject = true }
-                                    .accessibilityIdentifier("new-project")
+                            if !demo {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button(phoneText("New project"), moss: .peopleAdd) { showNewProject = true }
+                                        .accessibilityIdentifier("new-project")
+                                }
                             }
                         }
                 }
