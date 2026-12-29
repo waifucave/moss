@@ -9,8 +9,8 @@ export function readSource(source: Source, bytes: Uint8Array): DataPage {
   if (!["sqlite", "sqlite3", "db"].includes(ext)) throw new Error("Choose CSV, JSON or SQLite.");
   if (new TextDecoder().decode(bytes.subarray(0, 15)) !== "SQLite format 3") throw new Error("This isn't a SQLite file.");
   // A database that writes ahead to a file beside it (most programs' do) says so in two bytes of its header, and can't be opened from memory
-  // like that. What isn't in the file yet can't be read here; the file itself is whole.
-  const file = bytes.slice();
+  // like that. What isn't in the file yet can't be read here: the page says so (`behind`); the file itself is whole.
+  const file = bytes.slice(), behind = file[18] === 2 || file[19] === 2;
   if (file[18] === 2) file[18] = 1;
   if (file[19] === 2) file[19] = 1;
   let db: Database | undefined;
@@ -25,7 +25,7 @@ export function readSource(source: Source, bytes: Uint8Array): DataPage {
       if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v);
       return v as Cell;
     }));
-    return fromTable({ columns: q.columnNames, rows }, { ...source, table, tables });
+    return fromTable({ columns: q.columnNames, rows }, { ...source, table, tables, ...(behind ? { behind: true as const } : {}) });
   } catch (e) {
     if (e instanceof SQLiteError) throw new Error("This SQLite file can't be read. It may be damaged or cut short.");
     throw e;

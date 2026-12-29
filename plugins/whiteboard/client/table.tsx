@@ -4,7 +4,7 @@ import type { EditProps } from "../../../vendor/craft/edit";
 import type { ViewProps } from "../../../vendor/craft/view";
 import { readFromPage } from "../../creative/client/large";
 import { base, CHANNEL, decode, extension, type PageProps } from "../shared/files";
-import { charts, comparisons, dataPage, emptyPage, fromText, numeric, query, refreshed, sources, textOf, type DataPage, type Source } from "../shared/data";
+import { charts, comparisons, dataPage, emptyPage, fromText, numeric, query, refreshed, sources, textOf, whetherBehind, type DataPage, type Source } from "../shared/data";
 import { L } from "../locales/words";
 import { Open, Preview, usePage, type Props } from "./page";
 
@@ -42,6 +42,7 @@ function Editor(props: Props) {
         const response = await ch.request({ op: "table", name, table }, bytes);
         next = dataPage(decode(response.bytes!));
         next.source = { ...next.source, ...source };
+        next = await whetherBehind(next, p => page.files().stat(p));
       } finally { void ch.close(); }
     }
     if (next.source && !source.path) picks.current.set(next.source, path);
@@ -117,6 +118,7 @@ function Report({ d, commit, read, busy }: ReportProps) {
     <fieldset disabled={busy} className="dp-header">
       {d.source && <div className="dp-source">
         <span title={d.source.path ?? d.source.name}>{d.source.name}</span>
+        {d.source.behind && <span role="note">{L.behind}</span>}
         {d.source.tables && <select disabled={!commit} aria-label={L.table} value={d.source.table} onChange={e => read?.(e.target.value)}>
           {d.source.tables.map(t => <option key={t}>{t}</option>)}
         </select>}

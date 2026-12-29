@@ -105,6 +105,7 @@
     "whiteboard.noRows": "No matching rows",
     "whiteboard.noNumbers": "No numbers to plot",
     "whiteboard.sourceAgain": "Choose the source file again.",
+    "whiteboard.behind": "The newest rows may be missing. Close the program that uses this database, then refresh.",
     "whiteboard.sourceMissing": "This table has no linked file.",
     "whiteboard.openIn": "Open in {title}",
     "whiteboard.extension": "Choose a file ending in .{ext}",

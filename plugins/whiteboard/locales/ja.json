@@ -105,6 +105,7 @@
     "whiteboard.noRows": "該当する行がありません",
     "whiteboard.noNumbers": "グラフにできる数値がありません",
     "whiteboard.sourceAgain": "データ元のファイルをもう一度選んでください。",
+    "whiteboard.behind": "最新の行が含まれていない可能性があります。このデータベースを使っているアプリを閉じてから更新してください。",
     "whiteboard.sourceMissing": "この表にはリンクされたファイルがありません。",
     "whiteboard.openIn": "{title}で開く",
     "whiteboard.extension": "拡張子が.{ext}のファイルを選んでください。",

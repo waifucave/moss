@@ -75,8 +75,30 @@ test("a database that writes ahead to a file beside it is read as any other, and
   const bytes = new Uint8Array(readFileSync(file)), before = bytes.slice();
   rmSync(folder, { recursive: true });
   expect([bytes[18], bytes[19]]).toEqual([2, 2]);
-  expect(readSource({ name: "売上.sqlite" }, bytes).rows).toEqual([["1月", 10]]);
+  expect(readSource({ name: "売上.sqlite" }, bytes)).toMatchObject({ rows: [["1月", 10]], source: { behind: true } });
   expect(bytes).toEqual(before);
+});
+
+test("rows another program hasn't put in the database's own file yet are said to be missing, to the bot and on the page", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "whiteboard-")), file = join(folder, "sales.sqlite");
+  const db = new Database(file);
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE sales(month TEXT, amount REAL); INSERT INTO sales VALUES ('May', 10); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO sales VALUES ('June', 20)");
+  const d = disk({ "work/sales.sqlite": new Uint8Array(readFileSync(file)), "work/sales.sqlite-wal": new Uint8Array(readFileSync(file + "-wal")) });
+  db.close();
+  rmSync(folder, { recursive: true });
+  const ctx = { files: fakeFiles(d), current: async () => { throw new Error("no panel"); } };
+  const read = async () => ((await runTool(ctx, "DataPageRead", { path: "work/sales.sqlite" })).content[0] as { text: string }).text;
+  const said = await read();
+  expect(said).toContain("The newest rows may be missing");
+  expect(said).not.toContain("June");
+  await runTool(ctx, "DataPageEdit", { path, source: "work/sales.sqlite" });
+  const api = fakeApi({ pluginId: "whiteboard", files: fakeFiles(d) });
+  render(<TestLayer pluginId="whiteboard" runtime={runtimeWith({ api: () => api })}><DataEdit props={{ id: "data", extension: "datapage", path }} /></TestLayer>);
+  await act(() => settle());
+  expect(screen.getByRole("note").textContent).toContain("The newest rows may be missing");
+  // The program has closed: its file beside the database is gone, and nothing is missing.
+  d.store.delete("work/sales.sqlite-wal");
+  expect(await read()).not.toContain("may be missing");
 });
 
 test("a source of the wrong kind is said in plain words, for a bot and for the person", () => {
