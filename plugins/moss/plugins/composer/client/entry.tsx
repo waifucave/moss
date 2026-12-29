@@ -43,7 +43,7 @@ import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import { useOwn } from "./own";
 import { useTalkHere } from "./talk-now";
-import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, unsentOf, wroteBox, type CarriedUnsent, type HeldFile } from "./unsent";
+import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, tellTaken, unsentOf, whenTaken, wroteBox, type CarriedUnsent, type HeldFile } from "./unsent";
 import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
@@ -380,6 +380,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     set current(files: readonly HeldFile[]) { keepUnsent(id, { files }); drawFiles(); },
   }), [id]);
   const heldFiles = held.current;
+  // A box that has gone (another page is shown) can still hear that its message was taken; the one drawn since then shows what is held now.
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  useEffect(() => whenTaken((session) => { if (session === id) { setDraft((d) => d); drawFiles(); } }), [id, setDraft]);
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   const takesFiles = kind === "coding";
   // The files that stood there come a moment after the words; until they are here nothing is said of the box, or they would be forgotten.
@@ -1046,8 +1050,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           if (running) joining.current++;
           setDraft((d) => (d === message.text ? "" : d));
           drop((f) => going.includes(f));
-          // A different session's box is drawn now, so its saving effect cannot retire this one.
-          if (!leavesNothing && shown.current !== id) {
+          // A different session's box is drawn now, or none, so its saving effect cannot retire this one.
+          if (!leavesNothing && (shown.current !== id || gone.current)) {
             const left = unsentOf(id);
             const saved = stands.read().boxes[id];
             if (saved?.words === message.text && saved.files === going.filter((f) => f.at !== undefined).length) {
@@ -1056,6 +1060,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               wroteBox(id, left.draft, at.length);
             }
           }
+          if (gone.current) tellTaken(id);
         }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));
