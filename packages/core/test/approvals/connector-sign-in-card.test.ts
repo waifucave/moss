@@ -2,19 +2,24 @@
 // than the one thing a day they may bring up by themselves.
 import { expect, test } from "bun:test";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import { ConnectorSignInCards } from "../../src/approvals/connector-sign-in-card";
+import { ConnectorSignInCards, conversationOf, takesItsCards } from "../../src/approvals/connector-sign-in-card";
+import { FakeSessionDriver } from "../../src/contracts/fakes/session-host";
+import { DurableSessionHost } from "../../src/sessions/durable-host";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const DAY = 24 * 60 * 60_000;
 
-function world() {
+function world(placeOf: (session: string) => string = (session) => (session.startsWith("run_") ? "b_alpha" : session)) {
   const clock = new FakeClock(), broker = new MossApprovalBroker({ clock, levels: () => "ask-risky" });
   let now = 10 * DAY, said: number | undefined;
   const cards = new ConnectorSignInCards({
     broker: () => broker, sessionOf: () => ({ bot: "alpha" }), waiting: (id) => ({ name: id, site: "example.org" }), signIn: async () => {},
     unasked: (session) => session.startsWith("run_"), own: { get: () => said, set: (at) => { said = at; } }, now: () => now,
     // A routine's run is a thread of its bot's conversation.
-    placeOf: (session) => (session.startsWith("run_") ? "b_alpha" : session),
+    placeOf,
   });
   const shown = () => broker.cards().map((c) => c.session);
   const notNow = async (session: string) => {
@@ -73,4 +78,25 @@ test("a session that ends takes its card with it", async () => {
   await Bun.sleep(0);
   expect(w.shown()).toEqual([]);
   expect(w.cards.missed("s2", "notes", "api")).toBe(true);
+});
+
+test("over a real session host, as the engine wires it: the run's card is the conversation's and outlives the run and a stopped conversation; a removed bot takes it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-card-"));
+  const host = new DurableSessionHost({ home, clock: new FakeClock() });
+  try {
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    host.open({ id: "run_1", kind: "side-thread", bot: "alpha", parent: "b_alpha", computer: "Studio" }, new FakeSessionDriver());
+    const w = world((session) => conversationOf((id) => host.get(id), session));
+    host.watch((view) => { if (takesItsCards(view)) w.cards.sessionEnded(view.id); });
+    expect(w.cards.missed("run_1", "notes", "api")).toBe(true);
+    await host.stop("run_1", "the run ended");
+    await host.stop("b_alpha", "stopped by the user");
+    await Bun.sleep(0);
+    expect([host.get("run_1")?.status, host.get("b_alpha")?.status, w.shown()]).toEqual(["stopped", "stopped", ["b_alpha"]]);
+    w.cards.botGone("alpha");
+    await Bun.sleep(0);
+    expect(w.shown()).toEqual([]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

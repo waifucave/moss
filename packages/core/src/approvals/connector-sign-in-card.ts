@@ -55,7 +55,7 @@ export interface ConnectorSignInCardsDeps {
 
 export class ConnectorSignInCards {
   /** The open card by session and connector. */
-  readonly #open = new Map<string, { card: string; session: string; pluginId: string; server: string }>();
+  readonly #open = new Map<string, { card: string; session: string; bot?: string; pluginId: string; server: string }>();
   /** The sessions the person said "Not now" in, by connector. */
   readonly #later = new Set<string>();
   /** Where the running sign-ins were started, so what ends them badly is said there. */
@@ -87,7 +87,7 @@ export class ConnectorSignInCards {
       });
     });
     if (card === undefined) return false;
-    this.#open.set(key, { card, session, pluginId, server });
+    this.#open.set(key, { card, session, ...(who.bot === undefined ? {} : { bot: who.bot }), pluginId, server });
     return true;
   }
 
@@ -110,7 +110,12 @@ export class ConnectorSignInCards {
     for (const [pluginId, at] of [...this.#addedFrom]) if (at === session) this.#addedFrom.delete(pluginId);
   }
 
-  #withdraw(which: (o: { session: string; pluginId: string; server: string }) => boolean): void {
+  /** The bot is removed or deleted: its cards go. */
+  botGone(bot: string): void {
+    this.#withdraw((o) => o.bot === bot);
+  }
+
+  #withdraw(which: (o: { session: string; bot?: string; pluginId: string; server: string }) => boolean): void {
     for (const [key, o] of [...this.#open]) {
       if (!which(o)) continue;
       this.#open.delete(key);
@@ -169,6 +174,20 @@ export class ConnectorSignInCards {
     for (const key of [...this.#later]) if (key.endsWith(`,${JSON.stringify(pluginId)},${JSON.stringify(server)}]`)) this.#later.delete(key);
   }
 }
+
+type Thread = { id: string; kind?: string; parent?: string; status?: string };
+
+/** The conversation a session's card belongs in: a side thread (a routine's run, a fork) ends with its task, so its card is the
+ *  one it came from. */
+export function conversationOf(get: (id: string) => Thread | undefined, id: string): string {
+  let v = get(id);
+  for (let n = 0; n < 8 && v?.kind === "side-thread" && v.parent !== undefined; n++) v = get(v.parent);
+  return v?.id ?? id;
+}
+
+/** Whether a session's status takes its cards with it. A bot's conversation goes on after a failed turn and after Stop, so it
+ *  takes none this way: it goes with the conversation or the bot. */
+export const takesItsCards = (view: Thread): boolean => view.kind !== "bot" && (view.status === "stopped" || view.status === "failed");
 
 const DAY_MS = 24 * 60 * 60_000;
 const connectorOf = (pluginId: string, server: string): string => JSON.stringify([pluginId, server]);
