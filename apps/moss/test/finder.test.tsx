@@ -7,11 +7,13 @@ GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-const { act, cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { Finder, PACE } = await import("../src/window/list/Finder");
 afterEach(cleanup);
 PACE.againMs = 1;
 
+/** Until it is so, two seconds at most. The conversations are read on their own: what that draws is drawn inside `act`, whichever file ran before this one. */
+const until = async (is: () => boolean) => { for (let n = 0; n < 80 && !is(); n++) await act(async () => { await new Promise((go) => setTimeout(go, 25)); }); };
 const bot = (id: string, name: string): BotRow => ({ id, name, mood: "idle", unread: false });
 const says = (n: number, text: string, more: Partial<Message> = {}): Message => ({ id: `m${n}`, seq: n, from: "bot", at: n, text, ...more });
 
@@ -19,7 +21,7 @@ async function open(bots: BotRow[], talks: Record<string, () => ConversationPage
   const went: unknown[] = [];
   window.moss = { conversation: async (id: string) => talks[id]!() } as unknown as MossBridge;
   const r = render(<Finder bots={bots} empty="" opener={() => null} onOpen={(...to) => went.push(to)} onClose={() => {}} />);
-  const type = async (value: string) => { await act(async () => { fireEvent.change(r.container.querySelector("input")!, { target: { value } }); await new Promise((go) => setTimeout(go, 30)); }); };
+  const type = async (value: string) => { await act(async () => { fireEvent.change(r.container.querySelector("input")!, { target: { value } }); }); await act(async () => { await new Promise((go) => setTimeout(go, 30)); }); };
   const found = () => [...r.container.querySelectorAll("[data-find]")].map((e) => e.getAttribute("data-find"));
   return { r, went, type, found, key: (key: string) => act(async () => { fireEvent.keyDown(r.container.querySelector("input")!, { key }); }) };
 }
@@ -31,8 +33,10 @@ test("one conversation that can't be read hides nothing of the others; one that 
     ash: () => { throw new Error("not now"); }, kite: () => page(says(1, "The lantern is lit")), wren: () => (++asked < 2 ? { waiting: true } : page(says(2, "A lantern for you"))),
   });
   await f.type("lantern");
-  await waitFor(() => expect(f.found()).toEqual(["wren/m2", "kite/m1"]));
-  await waitFor(() => expect(f.r.container.querySelector("[data-missed]")?.textContent).toBe("What was said with Ash couldn't be read."));
+  await until(() => f.found().length === 2);
+  expect(f.found()).toEqual(["wren/m2", "kite/m1"]);
+  await until(() => f.r.container.querySelector("[data-missed]") !== null);
+  expect(f.r.container.querySelector("[data-missed]")?.textContent).toBe("What was said with Ash couldn't be read.");
 });
 
 test("a late conversation keeps its tries while a long one is read", async () => {
@@ -41,7 +45,8 @@ test("a late conversation keeps its tries while a long one is read", async () =>
     kite: () => ({ hasMore: --page > 0, before: page, messages: [says(page, `note ${page}`)] }) as unknown as ConversationPage, wren: () => (++asked < 4 ? { waiting: true } : { hasMore: false, messages: [says(99, "The lantern")] } as unknown as ConversationPage),
   });
   await f.type("lantern");
-  await waitFor(() => expect(f.found()).toEqual(["wren/m99"]));
+  await until(() => f.found().length === 1);
+  expect(f.found()).toEqual(["wren/m99"]);
   expect(f.r.container.querySelector("[data-missed]")).toBeNull();
 });
 
