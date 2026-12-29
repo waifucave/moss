@@ -64,6 +64,8 @@ export interface OddWorld {
   /** Every process it was started as, and each request it got. */
   pids(): number[];
   asked(method: string): { [key: string]: unknown }[];
+  /** What it wrote down itself (`note({ name: … })`). */
+  noted(name: string): unknown[];
   alive(pid: number): boolean;
   close(): Promise<void>;
 }
@@ -102,6 +104,7 @@ export async function oddWorld(body: string, o: WorldOptions & { odd?: Partial<A
     told: () => [...texts("agent_notice"), ...texts("agent_error")],
     pids: () => noted().flatMap((n) => (typeof n["pid"] === "number" ? [n["pid"]] : [])),
     asked: (method) => noted().filter((n) => n["method"] === method).map((n) => n["params"] as { [key: string]: unknown }),
+    noted: (name) => noted().flatMap((n) => (n[name] === undefined ? [] : [n[name]])),
     alive: (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } },
     close: () => world.close(),
   };
