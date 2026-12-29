@@ -23,6 +23,8 @@ export interface InputPicturesDeps {
   readTree(tree: string, offset: number, length: number): Promise<Uint8Array>;
   session: string;
   bot?: string | undefined;
+  /** For a session attached to another environment: what a full path names there, in the folder tree. */
+  elsewhere?: ((absolute: string) => string | undefined) | undefined;
 }
 
 type Read = { bytes: Uint8Array } | { refused: string };
@@ -36,7 +38,13 @@ const kindOf = (b: Uint8Array): "png" | "jpg" | "webp" | "gif" | undefined => {
 };
 const TOO_MUCH = `The pictures are more than ${INPUT_PICTURES_BYTES / (1024 * 1024)} MB together. Name fewer or smaller ones.`;
 
-async function readAt(d: InputPicturesDeps, path: string, left: number): Promise<Read> {
+async function readAt(d: InputPicturesDeps, named: string, left: number): Promise<Read> {
+  let path = named;
+  if (d.elsewhere !== undefined && isAbsolute(named)) {
+    const there = d.elsewhere(named);
+    if (there === undefined) return { refused: "That picture isn't there." };
+    path = there;
+  }
   let local: string | undefined = isAbsolute(path) ? path : undefined;
   if (/^(home|disk|bots)\//.test(path)) {
     const place = d.files.locateTree(path);

@@ -852,7 +852,8 @@ async function addRows(req: MossApprovalRequest, signal: AbortSignal | undefined
     }
   }
   req.fields = fields;
-  req.words = { ...req.words, labels, acts: [...new Set([...(req.words?.acts ?? []), ...rows.map((r) => r.field)])] };
+  // (A field standing open would fold what the tool is given: the words of the call stay in view.)
+  req.words = { ...req.words, labels, acts: [...new Set([...(req.words?.acts ?? []), ...rows.map((r) => r.field), ...(fields.detail === undefined ? [] : ["detail"])])] };
 }
 
 /** The requester's fields without a `rule`: that field is the core's alone (the reach of an "always"), whether or not this card offers one. */

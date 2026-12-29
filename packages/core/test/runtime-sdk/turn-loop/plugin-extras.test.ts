@@ -1,13 +1,16 @@
 // The marks a plugin's own `host` tool server may put on a tool (`runtime-sdk/turn-loop/plugin-extras.ts`): the outputs folder, what a call cost, the card's
 // rows, and the session's pictures handed to it.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Card, type Caller } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../../src/approvals/broker";
-import { handedFile, keepOutputFiles, type McpResult } from "../../../src/computers/mcp";
+import { handedFile, keepOutputFiles, saveFiles, type McpResult } from "../../../src/computers/mcp";
+import { MossFence } from "../../../src/fence/fence";
+import { fileById, fileIdsIn, withFileIds } from "../../../src/sessions/file-by-id";
+import { replyRefusal } from "../../../src/sessions/reply-files-deps";
 import { Listeners } from "../../../src/contracts/common";
 import { FakeClock } from "../../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
@@ -15,6 +18,7 @@ import type { Contribution, PluginRecord, RegistryChange } from "../../../src/co
 import { callKey, inputRefs, readSpend, sendsLine, withInputPaths, type ToolSpend } from "../../../src/runtime-sdk/turn-loop/plugin-extras";
 import { PluginMcp, type PluginMcpOptions } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { copyInputPictures, INPUT_PICTURES_BYTES, type InputPicturesDeps } from "../../../src/sessions/input-pictures";
+import { hostOs } from "../../../src/tree/names";
 
 const temps: string[] = [];
 const temp = (): string => { const d = mkdtempSync(join(tmpdir(), "moss-extras-")); temps.push(d); return d; };
@@ -155,7 +159,7 @@ describe("a plugin tool's marks", () => {
       const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
       const shown = new Promise<Card>((resolve) => broker.watch((e) => { if (e.type === "requested") resolve(e.card); }));
       const stop = new AbortController();
-      const asked = broker.request({ kind: "tool", session: "s1", origin: "user", computers: ["Studio"], effect: "other", says: { first: false, ask }, fields: { title: { type: "text", text: "Use a tool" }, what: { type: "code", code: "mcp__pictures__GenerateImage" } } } as never, { signal: stop.signal });
+      const asked = broker.request({ kind: "tool", session: "s1", origin: "user", computers: ["Studio"], effect: "other", says: { first: false, ask }, fields: { title: { type: "text", text: "Use a tool" }, what: { type: "code", code: "mcp__pictures__GenerateImage" }, detail: { type: "code", code: '{"prompt":"a red boat"}', language: "json" } } } as never, { signal: stop.signal });
       const c = await shown;
       stop.abort();
       await asked;
@@ -167,7 +171,7 @@ describe("a plugin tool's marks", () => {
     expect(rowed.fields.host).toEqual({ type: "code", code: "One of your pictures goes to Google." });
     expect(rowed.fields.source).toEqual({ type: "rows", rows: [{ label: "MOSS Pictures says", value: "Lite from Google" }] });
     expect(rowed.fields.what).toEqual({ type: "code", code: "mcp__pictures__GenerateImage" });
-    expect(rowed.say?.acts).toEqual(expect.arrayContaining(["host", "source"]));
+    expect(rowed.say?.acts).toEqual(expect.arrayContaining(["host", "source", "detail"]));
     expect((await card(async () => { throw new Error("slow"); })).fields.source).toBeUndefined();
   });
 
@@ -179,6 +183,28 @@ describe("a plugin tool's marks", () => {
     expect(withInputPaths({ images: ["a"], mask: "m", p: 1 }, ["images", "mask"], (r) => `/t/${r}`)).toEqual({ images: ["/t/a"], mask: "/t/m", p: 1 });
     expect(callKey("s", "p", "t", { a: 1, b: 2, saveTo: "x" })).toBe(callKey("s", "p", "t", { b: 2, a: 1 }));
     expect([sendsLine(1, "OpenAI"), sendsLine(12, "Google")]).toEqual(["One of your pictures goes to OpenAI.", "12 of your pictures go to Google."]);
+  });
+});
+
+describe("a bot sends what it drew by its id", () => {
+  test("the saved line takes an id, the picture isn't saved twice, and the bot may read the file", async () => {
+    const home = realpathSync(temp()), moss = join(home, ".moss"), outputs = join(moss, "outputs", "s1"), from = temp();
+    mkdirSync(outputs, { recursive: true });
+    writeFileSync(join(from, "x.png"), PNG);
+    const link = handedFile({ type: "resource_link", uri: pathToFileURL(join(from, "x.png")).href, name: "boat", mimeType: "image/png", _meta: { "moss/output": true } } as never, from);
+    const kept = await keepOutputFiles({ content: [link] } as McpResult, { real: outputs }, "c", async () => "c21hbGw=");
+    // What a computer's node does with a result: no holder is reached, for there is no file left to save.
+    const saved = await saveFiles(undefined as never, kept, () => { throw new Error("no folder is named"); }, "c", { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Caller);
+    expect(saved.content).toEqual(kept.content);
+    const line = withFileIds(String((saved.content[1] as { text: string }).text));
+    const id = fileIdsIn(line)[0]!;
+    const records = [{ type: "driver", event: { type: "tool_result", output: line } }];
+    const found = await fileById({ kept: { where: async () => ({ none: true }) } as never, session: "s1", records: () => records, real: () => undefined, out: undefined }, id);
+    expect(found).toEqual({ path: join(outputs, "c-0-boat.png"), as: id });
+    const fence = new MossFence({ os: hostOs(), home, mossHome: moss, temp: join(home, "tmp") });
+    const bot = { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Caller;
+    const why = await replyRefusal({ fence, mossHome: moss, userHome: home, personReads: () => undefined } as never, bot, "luna", join(outputs, "c-0-boat.png"));
+    expect(why).toBeUndefined();
   });
 });
 
@@ -196,6 +222,17 @@ describe("the pictures a call names", () => {
     const r = await copyInputPictures(deps(), [from, from], into);
     expect("by" in r && [...r.by]).toEqual([[from, join(into, "1.png")]]);
     expect(readFileSync(join(into, "1.png"))).toEqual(PNG);
+  });
+
+  test("a session attached elsewhere reads a full path there", async () => {
+    const read: string[] = [];
+    const d = deps({
+      elsewhere: (p) => `disk/Laptop${p}`,
+      files: { locateTree: () => ({ computer: "Laptop", local: false }), refusal: () => undefined, statTree: async () => ({ size: PNG.length }) },
+      readTree: async (tree) => { read.push(tree); return PNG; },
+    });
+    expect("by" in await copyInputPictures(d, ["/pics/a.png"], temp())).toBe(true);
+    expect(read).toEqual(["disk/Laptop/pics/a.png"]);
   });
 
   test("what the session may not read, what isn't a picture and what is too big are refused; a bot names ids", async () => {

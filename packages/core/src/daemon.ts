@@ -6726,8 +6726,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, out: daemonParts?.outOf, records: () => sessions.history(session), kept: () => kept },
             as, bot,
           );
+          // A session attached elsewhere names that environment's files.
+          const at = attachments.get(session);
+          const there = at === undefined ? undefined : node.registry.byDevice(at)?.name ?? node.registry.get(at)?.name ?? at;
+          const elsewhere = there === undefined || there === node.registry.self().name ? undefined : (path: string) => node.tree.toDiskPath(there, path) ?? undefined;
           return copyInputPictures({
-            files, kept, session, bot,
+            files, kept, session, bot, elsewhere,
             readTree: async (tree, offset, length) => {
               const d = await node.tree.readPart(tree, { as, encoding: "base64", offset, length });
               return d.encoding === "base64" ? Buffer.from(d.data, "base64") : Buffer.from(d.text, "utf8");
