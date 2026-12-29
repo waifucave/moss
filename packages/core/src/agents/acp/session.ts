@@ -1238,7 +1238,14 @@ export class AcpAgentSession implements AgentSession {
       case "tool_call": {
         const id = str(update?.["toolCallId"]);
         if (!id) return;
+        const before = this.#calls.get(id)?.status;
         const r = this.#merge(id, update, true);
+        const over = r.status === "completed" || r.status === "failed";
+        // Said whole once more after its end: it isn't begun again.
+        if (over && r.status === before) {
+          this.#sayStatus(id, r, before, update);
+          return;
+        }
         // (MOSS's own agent's say it apart, and are shown under the call that sent the agent off.)
         const own = this.#scripts?.agentOf(id);
         const subagent = metaParentCall(this.#quirks.subagents, update) ?? own;
@@ -1249,6 +1256,8 @@ export class AcpAgentSession implements AgentSession {
         }
         this.#emit({ type: "tool_call", id, kind: r.kind, title: r.title, status: r.status, ...(r.rawInput === undefined ? {} : { rawInput: r.rawInput }), ...(subagent === undefined ? {} : { subagent }), ...(own === undefined ? {} : { parentCallId: own }), ...(r.away === true ? { away: true } : {}) });
         this.#saySubagent(r);
+        // One said for the first time when it is over (its output and its diff in the one update) has its end here too.
+        if (over) this.#sayStatus(id, r, before, update);
         return;
       }
       case "tool_call_update": {
@@ -1259,28 +1268,7 @@ export class AcpAgentSession implements AgentSession {
         if (turn && r.away !== true) turn.toolIds.add(id);
         // Its input arrives here when the agent streamed the call (Claude Code's adapter): the subagent's name with it.
         this.#saySubagent(r);
-        // (An agent the person's stop cut off isn't done, whatever its call answers then.)
-        const told = readToolStatus(update?.["status"]);
-        const status = told === "completed" && r.subagent !== undefined && turn?.abort.signal.aborted === true ? "failed" : told;
-        if (status && status !== before) {
-          const ended = status === "completed" || status === "failed";
-          const refused = r.decision === "refused" && ended;
-          if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r, this.#root) : this.#editsOf(id, r);
-          // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
-          const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
-          const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
-          if (output && r.edits !== undefined) r.output = output;
-          this.#emit({ type: "tool_call_update", id, status, ...(r.away === true ? { away: true } : {}), ...(status === "completed" && this.#away.has(id) ? { background: true } : {}), ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
-          if (r.edits?.length) this.#sayLines(id, r, r.edits);
-        } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
-          // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
-          const edits = editsOfCall(r, this.#root) ?? [];
-          if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
-            r.edits = edits;
-            this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
-          }
-          if (edits.length > 0) this.#sayLines(id, r, edits);
-        }
+        this.#sayStatus(id, r, before, update);
         return;
       }
       default:
@@ -1308,6 +1296,32 @@ export class AcpAgentSession implements AgentSession {
           }
         }
         return;
+    }
+  }
+
+  /** Says a call's status where it changed, with what the call came to at its end. */
+  #sayStatus(id: string, r: ToolCallRecord, before: ToolStatus | undefined, update: Obj | undefined): void {
+    // (An agent the person's stop cut off isn't done, whatever its call answers then.)
+    const told = readToolStatus(update?.["status"]);
+    const status = told === "completed" && r.subagent !== undefined && this.#turn?.abort.signal.aborted === true ? "failed" : told;
+    if (status && status !== before) {
+      const ended = status === "completed" || status === "failed";
+      const refused = r.decision === "refused" && ended;
+      if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r, this.#root) : this.#editsOf(id, r);
+      // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
+      const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
+      const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
+      if (output && r.edits !== undefined) r.output = output;
+      this.#emit({ type: "tool_call_update", id, status, ...(r.away === true ? { away: true } : {}), ...(status === "completed" && this.#away.has(id) ? { background: true } : {}), ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
+      if (r.edits?.length) this.#sayLines(id, r, r.edits);
+    } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
+      // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
+      const edits = editsOfCall(r, this.#root) ?? [];
+      if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
+        r.edits = edits;
+        this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
+      }
+      if (edits.length > 0) this.#sayLines(id, r, edits);
     }
   }
 
