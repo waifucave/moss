@@ -29,13 +29,13 @@ class LanguageChangeTest {
         val before = PhoneWords.choice
         try {
             compose.waitForIdle()
-            assertTrue(says("Environments"))
+            assertTrue(says("Settings"))
             compose.runOnIdle { PhoneWords.choose("ja") }
             compose.waitForIdle()
-            assertTrue(says("環境") && !says("Environments"))
+            assertTrue(says("設定") && !says("Settings"))
             compose.runOnIdle { PhoneWords.choose("en") }
             compose.waitForIdle()
-            assertTrue(says("Environments"))
+            assertTrue(says("Settings"))
         } finally { PhoneWords.choose(before) }
     }
 }

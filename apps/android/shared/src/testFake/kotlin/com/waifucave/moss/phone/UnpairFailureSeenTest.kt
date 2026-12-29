@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.waifucave.moss.phone.client.EngineClient
@@ -31,6 +32,7 @@ class UnpairFailureSeenTest {
         val fake = start.client()
         val client = object : EngineClient by fake { override suspend fun unpair(): Unit = throw IllegalStateException("the store can't be read") }
         compose.setContent { MossApp(client, start.launch) }
+        compose.onNodeWithText("This phone").performClick()
         compose.onNodeWithTag("settings-leave").performScrollTo().performClick()
         compose.onNode(hasText("Unpair") and hasAnyAncestor(isDialog())).performClick()
         compose.onNode(hasText("Couldn't remove this environment. Try again.") and hasAnyAncestor(isDialog())).assertIsDisplayed()
