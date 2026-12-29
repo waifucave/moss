@@ -161,7 +161,7 @@ class LocalAwareDriver implements SessionDriver {
     if (input.from === "routine") {
       if (this.#d.routinesLocally()) return this.#answerLocally(local, input, ctl);
       // A run that lost its connection goes on once it is back, and what came to the bot's conversation waits there. (One due without a connection never begins.)
-      this.#d.offline.hold(session, endpoint);
+      if (this.#d.offline.hold(session, endpoint) === "local") return this.#answerLocally(local, input, ctl);
       return { reason: "interrupted", held: true };
     }
     if (this.#d.offline.decide({ session, endpoint, asks: input.from === "user" }) === "local") return this.#answerLocally(local, input, ctl);

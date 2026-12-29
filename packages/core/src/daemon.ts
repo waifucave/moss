@@ -4095,6 +4095,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const offline = new Offline({
     home: mossHome,
     setting: () => whenOfflineFrom(settings),
+    routines: () => routinesOfflineFrom(settings) === "local",
     canAnswer: () => localModel() !== undefined,
     ask: (session, answered) => offlineParts?.broker?.raiseHeld(noInternetCard(session, offlineParts.side()?.host.get(session)?.bot, localModel()?.name), (d) => answered(d.by === "card" ? d.allowed : undefined)),
     withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
