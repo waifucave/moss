@@ -226,6 +226,8 @@ interface Viewer {
   keyframes: KeyframeRequests;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
+  /** How long its last answer took; none known: it has answered nothing yet, or its window was let go of unanswered. */
+  answerMs?: number;
   ackTimer?: TimerHandle;
   /** When a late answer was last said in the log. */
   lateSaidAt?: number;
@@ -318,6 +320,8 @@ export function helperNotice(note: unknown): string | undefined {
 const MAX_SHAPES = 64;
 /** A picture answered this long after it was sent is said in the log, at most this often for one viewer. */
 const LATE_ANSWER_MS = 500;
+/** How long before and after a viewer's answer is due a keyframe is asked for, so that it is encoded when the answer comes. */
+const KEY_AHEAD_MS = 100;
 const LATE_ANSWER_EVERY_MS = 1000;
 /** A link that made the helper lower its bitrate is called slow for this long after. */
 const SLOW_SAID_MS = 5000;
@@ -1242,6 +1246,7 @@ export class ScreenHost {
         // The window's frames are out and unanswered: this one is not sent, and the deltas after it wait for a keyframe.
         if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
           this.clearUnacked(cap, v); // acks stopped: let the window go and start again from a keyframe
+          delete v.answerMs;
           v.needKey = true;
         } else {
           v.dropped++;
@@ -1264,8 +1269,15 @@ export class ScreenHost {
     // Nobody was sent it: the helper needn't wait for it.
     if (rec.receivers.size === 0) this.helperAck(head.timestamp);
     else cap.frames.set(head.timestamp, rec);
-    if ([...cap.viewers].some((v) => v.needKey && v.configSent && v.backlog <= this.low(v))) this.askKey(cap, false);
+    if ([...cap.viewers].some((v) => v.needKey && v.configSent && v.backlog <= this.low(v) && this.hasRoom(v, now))) this.askKey(cap, false);
     this.syncKbps(cap);
+  }
+
+  /** A keyframe that came now would be sent on. With the window full it would be dropped like any other picture: then only when the viewer's next answer is
+   *  due, so that the keyframe is there with it (its answer, or the timer that lets the window go, asks for one in any case). */
+  private hasRoom(v: Viewer, now: number): boolean {
+    if (v.unacked.length < v.window) return true;
+    return v.answerMs !== undefined && Math.abs(now - v.unacked[0]!.at - v.answerMs) <= KEY_AHEAD_MS;
   }
 
   private fellBehind(v: Viewer, now: number): void {
@@ -1320,6 +1332,7 @@ export class ScreenHost {
       const took = now - v.unacked[at]!.at;
       v.round.n++;
       v.round.ms += took;
+      v.answerMs = took;
       // The picture stood still about that long for this viewer: how long, and whether the link had taken the bytes by then.
       if (took >= LATE_ANSWER_MS && now - (v.lateSaidAt ?? -Infinity) >= LATE_ANSWER_EVERY_MS) {
         v.lateSaidAt = now;
@@ -1358,6 +1371,7 @@ export class ScreenHost {
       if (v.done || !cap || !first) return;
       if (this.now() - first.at < this.tuning.ackTimeoutMs) return this.watchAcks(v);
       this.clearUnacked(cap, v);
+      delete v.answerMs;
       v.needKey = true;
       if (v.configSent && v.backlog <= this.low(v)) this.askKey(cap, false);
     }, Math.max(1, Math.ceil(left)));
