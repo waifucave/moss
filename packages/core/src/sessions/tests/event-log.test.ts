@@ -1,8 +1,8 @@
 // The event log (../event-log.ts): appends land at the log's known end and only after a load; a failed write is cut
 // back off, and a failed flush makes the log read-only; a bad line in the middle is a lost record, not the end of the
 // log; a line over the cap is never held whole; a long field is cut to fit.
-import { afterEach, describe, expect, test } from "bun:test";
-import { closeSync, constants, ftruncateSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { closeSync, constants, ftruncateSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../../contracts/session-host";
@@ -243,5 +243,32 @@ describe("loading", () => {
     expect(loaded(path, warnings).result).toEqual({ records: 1, repaired: "torn-tail" });
     expect(readdirSync(join(path, "..")).some((f) => f.includes(".corrupt-"))).toBe(false);
     expect(readFileSync(path, "utf8")).toBe(line(0));
+  });
+
+  test("a log whose repair can't be written now is read all the same, and repaired before the next record", () => {
+    for (const damaged of [line(0) + "not a record\n" + line(2), line(0) + line(1) + "not a record\n"]) {
+      const path = logPath();
+      writeFileSync(path, damaged);
+      const now = spyOn(Date, "now").mockReturnValue(5_000);
+      try {
+        // No copy can be made under that name: a folder has it.
+        mkdirSync(`${path}.corrupt-5000`);
+        const warnings: string[] = [];
+        const { log } = loaded(path, warnings);
+        const held = log.length;
+        expect(log.read(0).map((r) => r.seq)).toEqual(Array.from({ length: held }, (_, n) => n));
+        expect(warnings.join("\n")).toContain("couldn't be repaired now");
+        expect(() => log.append(record(held), { durable: false })).toThrow();
+        expect(readFileSync(path, "utf8")).toBe(damaged);
+        rmSync(`${path}.corrupt-5000`, { recursive: true });
+        log.append(record(held), { durable: false });
+        expect(readFileSync(`${path}.corrupt-5000`, "utf8")).toBe(damaged);
+        const again: string[] = [];
+        expect(loaded(path, again).result).toEqual({ records: held + 1 });
+        expect(again).toEqual([]);
+      } finally {
+        now.mockRestore();
+      }
+    }
   });
 });
