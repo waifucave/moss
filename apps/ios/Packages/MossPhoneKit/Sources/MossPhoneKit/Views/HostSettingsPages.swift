@@ -652,7 +652,7 @@ struct ProviderKeyPage: View {
             await host.loadProviders()
             provider = provider ?? host.providers?.first { $0.id == id }
         }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 }
 
@@ -708,7 +708,7 @@ struct SecretPage: View {
             if host.secrets == nil { await host.loadSecrets() }
             if let name, purpose.isEmpty { purpose = host.secrets?.first { $0.name == name }?.purpose ?? "" }
         }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 }
 
