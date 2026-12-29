@@ -27,7 +27,7 @@ const Phones = z.object({ phones: z.record(CardId, z.array(DeviceId).max(64)).op
 /** What it says when they changed. */
 export const CardsChanged = Phones.extend({ type: z.literal("cards_changed") });
 const List = z.object({ cards: z.array(z.unknown()).max(10_000) });
-const Got = z.object({ outcome: CardOutcome.optional(), option: z.string().max(64).optional(), device: z.string().max(64).optional() });
+const Got = z.object({ outcome: CardOutcome.optional(), resolvedAt: z.number().int().nonnegative().optional(), option: z.string().max(64).optional(), device: z.string().max(64).optional() });
 const Answered = z.object({ accepted: z.boolean(), reason: z.string().max(500).optional() });
 
 export interface CardLinks {
@@ -189,7 +189,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     if (this.#gone.size > GONE_MAX) this.#gone.delete(this.#gone.keys().next().value!);
     if (ask) try {
       const got = Got.parse(await this.#links!.call(s.computer, "card.get", { id }));
-      if (got.outcome !== undefined) Object.assign(record, { outcome: got.outcome, ...(got.option === undefined ? {} : { optionId: got.option }), ...(got.device === undefined ? {} : { device: got.device }) });
+      if (got.outcome !== undefined) Object.assign(record, { outcome: got.outcome, ...(got.resolvedAt === undefined ? {} : { resolvedAt: got.resolvedAt }), ...(got.option === undefined ? {} : { optionId: got.option }), ...(got.device === undefined ? {} : { device: got.device }) });
     } catch { /* Away again, or it keeps the card no longer: it is closed all the same. */ }
     this.#emit({ type: "resolved", cardId: id, outcome: record.outcome!, ...(record.optionId === undefined ? {} : { optionId: record.optionId }), ...(record.device === undefined ? {} : { device: record.device }) });
   }

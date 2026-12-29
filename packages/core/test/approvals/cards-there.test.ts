@@ -164,6 +164,34 @@ for (const way of ["by the one door", "that one's MOSS older"] as const) describ
     });
   }
 
+  test("phone and desktop answering together see the same end and time, whichever presses first", async () => {
+    for (const phoneFirst of [true, false]) {
+      const w = await two();
+      w.link.up = false;
+      const { card, decided } = await w.raise(ask());
+      w.link.up = true;
+      w.there.up("Studio");
+      await soon();
+      const devices = phoneFirst ? [w.itsPhone, w.app] : [w.app, w.itsPhone];
+      for (const device of devices) expect(await w.list(device)).toEqual([card.id]);
+      w.clock.advance(500);
+      const phone = await w.signed(card, w.no(card), w.phone, w.phone.id);
+      const desktop = await w.signed(card, w.yes(card));
+      const replies = await Promise.all(devices.map((c) => w.call(c, "card.answer", c === w.app ? desktop : phone))) as { accepted: boolean }[];
+      expect(replies.filter((r) => r.accepted)).toHaveLength(1);
+      const result = await decided;
+      await soon();
+      const original = w.laptop.broker.get(card.id)!;
+      expect(result.allowed).toBe(original.outcome === "approved");
+      for (const device of devices) {
+        expect(await w.list(device)).toEqual([]);
+        expect(device.got.filter((e) => e.type === "card_resolved")).toHaveLength(1);
+        const got = await w.call(device, "card.get", { id: card.id }) as { outcome: string; device?: string; resolvedAt?: number };
+        expect([got.outcome, got.device, got.resolvedAt]).toEqual([original.outcome!, original.device, original.resolvedAt]);
+      }
+    }
+  });
+
   test("a card raised before the session is listed there, or before the link, is shown once both are there", async () => {
     const w = await two({ listed: false });
     w.link.up = false;
