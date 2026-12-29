@@ -96,13 +96,14 @@ const unreadable = (text: Buffer): boolean => {
 };
 
 /** Writes the noted text into the file, where the file is as a cut save leaves it: half of each text, or not JSON at all. One written
- *  since (by the person, by another program) stays as it is. */
-function finishFrom(note: string): void {
+ *  since (by the person, by another program) stays as it is.
+ *  False: the file isn't there to look at (its disk or synced folder not mounted yet), so the note is kept for later. */
+function finishFrom(note: string): boolean {
   let kept: Note;
   try {
     kept = JSON.parse(readFileSync(note, "utf8")) as Note;
   } catch (err) {
-    if (err instanceof SyntaxError) return; // the note itself was cut, so the file was never touched
+    if (err instanceof SyntaxError) return true; // the note itself was cut, so the file was never touched
     throw err;
   }
   const before = Buffer.from(kept.before, "base64"), after = Buffer.from(kept.after, "base64");
@@ -110,12 +111,13 @@ function finishFrom(note: string): void {
   try {
     now = readFileSync(kept.target);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw err;
   }
-  if (!partWritten(now, before, after) && !unreadable(now)) return;
+  if (!partWritten(now, before, after) && !unreadable(now)) return true;
   const fd = openSync(kept.target, "r+");
   try { overwrite(fd, after); } finally { closeSync(fd); }
+  return true;
 }
 
 /** Finishes the saves into a file itself that a stop or a power cut left part way, from the notes in `folder`. A note is judged by what
@@ -132,10 +134,7 @@ export function finishCutSaves(folder: string): void {
       // (A note still being written says nothing yet, and its file hasn't been touched: it goes once nobody is writing it.)
       if (made[2] !== undefined) {
         if (!stillSaving(Number(made[1]), note)) rmSync(note, { force: true });
-      } else {
-        finishFrom(note);
-        rmSync(note, { force: true });
-      }
+      } else if (finishFrom(note)) rmSync(note, { force: true });
     } catch (err) {
       console.error(`a save that was cut couldn't be finished yet (${(err as NodeJS.ErrnoException).code ?? "error"}): ${note} is kept`);
     }

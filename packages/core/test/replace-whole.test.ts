@@ -11,6 +11,7 @@ import { authorityRevision } from "../src/authority-revision";
 import { bootstrapMossDir } from "../src/moss-dir";
 import { saveJsonFile } from "../src/sessions/atomic-file";
 import { addLocalDir, loadSettings, saveSettings, setProviderModel } from "../src/settings";
+import { settingsSource } from "../src/sync/settings";
 
 const MODEL = "anthropic/claude-sonnet-5" as Parameters<typeof setProviderModel>[1];
 /** A process that isn't running: what a save cut short by a stopped engine carries in its name. */
@@ -292,4 +293,35 @@ test("a note is judged by what it says, whatever its age and whoever has its pro
   ofARunningProgram(at);
   bootstrapMossDir(at);
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("a note whose file isn't there yet is kept, and the save finished once it is", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  // The disk the project is on is not mounted yet.
+  renameSync(p.at, `${p.at}.away`);
+  bootstrapMossDir(at);
+  expect(notes(at)).toHaveLength(1);
+  renameSync(`${p.at}.away`, p.at);
+  bootstrapMossDir(at);
+  expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
+});
+
+test("a settings save made after a cut one finishes it before it reads, so nothing of it is lost", () => {
+  const at = home();
+  const path = join(at, "settings.json");
+  const now = loadSettings(path);
+  powerCut(() => saveJsonFile(path, { schemaVersion: 3, onlyInTheCutSave: "x".repeat(120) }, { platform: "linux" }));
+  saveSettings(path, setProviderModel(now, MODEL));
+  const after = JSON.parse(readFileSync(path, "utf8"));
+  expect([after.onlyInTheCutSave, after.provider.model, notes(at)]).toEqual(["x".repeat(120), MODEL, []]);
+});
+
+test("a synced setting applied after a cut save finishes it first, so nothing of it is lost", () => {
+  const at = home();
+  const path = join(at, "settings.json");
+  powerCut(() => saveJsonFile(path, { schemaVersion: 3, onlyInTheCutSave: "x".repeat(120) }, { platform: "linux" }));
+  settingsSource({ settingsPath: path }).apply("titles.enabled", false, "Laptop");
+  const after = JSON.parse(readFileSync(path, "utf8"));
+  expect([after.onlyInTheCutSave, after.titles.enabled, notes(at)]).toEqual(["x".repeat(120), false, []]);
 });
