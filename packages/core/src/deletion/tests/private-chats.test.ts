@@ -87,6 +87,20 @@ test("what it starts is private too; it has no copy and no side chat", async () 
   expect(() => t.host.duplicate("c_private", "c_side", "A side", { side: true })).toThrow("private chat");
 });
 
+test("closing it takes the sessions it started along, and what those started; another chat's stay", async () => {
+  const t = world();
+  await t.start();
+  await t.start("c_other");
+  const began = (id: string, by: string) => t.host.open({ id, kind: "coding", computer: "Studio", root: "home/Studio/x", startedBy: { kind: "session", session: by } }, new FakeSessionDriver());
+  began("c_child", "c_private");
+  began("c_grandchild", "c_child");
+  began("c_others", "c_other");
+  began("c_plain", "c_open");
+  await t.chats.close("c_private");
+  expect(["c_private", "c_child", "c_grandchild"].map((id) => t.host.get(id))).toEqual([undefined, undefined, undefined]);
+  expect(["c_other", "c_others", "c_open", "c_plain"].map((id) => t.host.get(id)?.id)).toEqual(["c_other", "c_others", "c_open", "c_plain"]);
+});
+
 test("closing it deletes it for good, and no other session can be closed so", async () => {
   const t = world(), folder = await t.start();
   expect(left(t.home).length).toBeGreaterThan(0);

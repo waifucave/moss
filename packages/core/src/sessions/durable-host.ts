@@ -2536,13 +2536,15 @@ export class DurableSessionHost implements SessionHost {
     return out;
   }
 
-  /** A session and all that is deleted with it, the ones it started first: its side chats, its agents and threads, a chat's versions. */
+  /** A session and all that is deleted with it, the ones it started first: its side chats, its agents and threads, a chat's versions.
+   *  Of a private chat also the sessions it started: they show nowhere, so nobody could close them once it is gone. */
   goesWith(id: string): SessionView[] { return this.#goesWith(id).map((s) => ({ ...s.view })); }
 
   #goesWith(id: string): Hosted[] {
     const order: Hosted[] = [];
+    const startedPrivately = ({ meta }: Hosted, by: string): boolean => meta.private === true && meta.startedBy?.kind === "session" && meta.startedBy.session === by;
     const walk = (sid: string): void => {
-      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
+      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid || startedPrivately(child, sid)) && !order.includes(child)) walk(child.meta.id);
       const s = this.#sessions.get(sid);
       if (s && !order.includes(s)) order.push(s);
     };
