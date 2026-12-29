@@ -41,7 +41,8 @@ class ComputerCardTest {
         compose.waitForIdle()
         return c
     }
-    private fun has(m: SemanticsMatcher) = compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+    // (The card reads as one element: its picture is found inside it.)
+    private fun has(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun card(words: String) = compose.waitUntil(15_000) { compose.waitForIdle(); has(hasTestTag("computer-card") and hasContentDescription(words, substring = true)) }
 
     @Test fun itIsLastInTheChatAsWideAsItAndGoneWhenTheBotIsDone() {
@@ -121,7 +122,7 @@ abstract class ComputerCardPictures(private val state: String, private val code:
             }
             compose.waitForIdle()
             if (!code) compose.runOnIdle { client.step("s_ember", "Looking for a train on Coast Railway") }
-            fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+            fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             thereIs(if (state == "waiting") "computer-card" else "computer-card-picture")
             if (state == "page") { compose.onNodeWithTag("computer-card").performClick(); thereIs("screen-take-over") }
             compose.mainClock.advanceTimeBy(1_000)
