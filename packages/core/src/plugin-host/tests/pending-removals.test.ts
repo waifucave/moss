@@ -48,6 +48,10 @@ const working = ({ list: async () => [{ ref: "r1" }], delete: async () => true }
 async function stopPartWay(w: ReturnType<typeof world>) {
   const err = await forgetRemovedPlugin({ home: w.home, secrets: failing, record: { id: ID, source: "local", ...OLD } as never, children: [], folder: w.folder, now: () => 1 }).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(RemovalIncomplete);
+  // It is said by the step and its code; what the store threw stays beside it, for the log.
+  expect((err as Error).message).toContain("failed (EIO). Removing it again finishes the job.");
+  expect((err as Error).message).not.toContain("the keychain refused");
+  expect((err as RemovalIncomplete).why).toBe("the keychain refused");
   expect(pendingRemovals(w.home)).toEqual([ID]);
 }
 

@@ -2,6 +2,7 @@
 import { OlderPlace } from "../../agents/older-place";
 import { expect, test } from "bun:test";
 import { ContractError } from "../../contracts/common";
+import { toMethodError } from "../../rpc/handler";
 import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
 const SESSIONS: Record<string, { kind: string; computer: string }> = {
@@ -52,6 +53,14 @@ test("the person's calls go by the one door, a file is asked for by its place; a
   const out = new KeptThere({ host, send: async () => ({ seq: 3 }), ask: async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); }, out: () => true });
   expect(await why(out.act("Laptop", act))).toBe("Laptop isn't one of your environments any more, and this session is there.");
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
+});
+
+test("what a handler there threw comes back as `failed`, which nobody repeats as the engine's words; its own refusal keeps its code", async () => {
+  const here = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
+  const thrown = (err: Error) => actHere({ host: here, method: () => async () => { throw toMethodError(err); }, self: () => ({ name: "Studio", level: "ask" }) },
+    { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => (e as ContractError).code);
+  expect(await thrown(new Error("EACCES: permission denied, open '/x/y'"))).toBe("failed");
+  expect(await thrown(new ContractError("refused", "The model isn't there."))).toBe("refused");
 });
 
 test("an answer lost in flight stays marked as one that may have been done", async () => {

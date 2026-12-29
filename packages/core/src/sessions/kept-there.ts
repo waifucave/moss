@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, DEVICES_METHODS, ERR, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { InOrder, standing, type Goes } from "../links/in-order";
@@ -253,7 +253,9 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
-    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, typeof about === "string" ? { about } : undefined);
+    // An internal one with no contract's code is what a handler threw, not a refusal of the engine's: `failed`, as a link says it.
+    const own = (CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : code === undefined && err.code === ERR.INTERNAL ? "failed" : "refused";
+    throw new ContractError(own, err.message, typeof about === "string" ? { about } : undefined);
   }
 }
 

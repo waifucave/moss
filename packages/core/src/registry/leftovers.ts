@@ -66,7 +66,8 @@ export class DataFolderBusy extends Error {
 /** Thrown when a step AFTER the data folder moved failed: what was already done, and that removing it again finishes the removal. */
 export class RemovalIncomplete extends Error {
   constructor(readonly removed: readonly string[], readonly step: string, readonly code: string | undefined, readonly why?: string) {
-    super(`removing it stopped part-way: ${removed.join(", ") || "nothing yet"} done; "${step}" failed${code !== undefined ? ` (${code})` : ""}${why !== undefined ? `: ${why}` : ""}. Removing it again finishes the job.`);
+    // (`why`, what the step threw, is for the log: its text isn't MOSS's, and this sentence reaches a bot.)
+    super(`removing it stopped part-way: ${removed.join(", ") || "nothing yet"} done; "${step}" failed${code !== undefined ? ` (${code})` : ""}. Removing it again finishes the job.`);
     this.name = "RemovalIncomplete";
   }
 }
