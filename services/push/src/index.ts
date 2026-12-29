@@ -42,9 +42,14 @@ async function serve(request: Request, env: Env): Promise<Response> {
     const path = url.pathname.split("/").slice(1);
     if (path[0] !== "v1") return errorResponse(404, "not_found");
     if (request.method === "GET" && path.length === 2 && path[1] === "vapid") {
-      return json({ publicKey: vapidPublicKey({ subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: "" }) }, 200, {
-        "cache-control": "public, max-age=3600",
-      });
+      let publicKey: string;
+      try {
+        publicKey = vapidPublicKey({ subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: "" });
+      } catch {
+        // No key set yet, or one that isn't a key: browsers have nothing to subscribe with.
+        return errorResponse(503, "not_configured");
+      }
+      return json({ publicKey }, 200, { "cache-control": "public, max-age=3600" });
     }
     return await authenticated(request, env, path.slice(1));
   } catch (err) {
