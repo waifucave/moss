@@ -72,6 +72,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    /// Writes a file read through `files` back, while it is still as `was`; without `was`, over whatever is there (the person chose it).
+    func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved
     func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches
     func createFile(name: String, format: String) async throws -> CreatedFile
     func organize(session: String, edit: SessionEdit) async throws
@@ -335,6 +337,7 @@ public extension EngineClient {
     func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved { throw SessionPanelUnavailable() }
     func findFiles(session: String, query: String, mode: String, cursor: String?) async throws -> FolderMatches { throw SessionPanelUnavailable() }
     func createFile(name: String, format: String) async throws -> CreatedFile { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }

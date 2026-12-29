@@ -122,6 +122,16 @@ public final class SessionsListModel {
         let earlier = recent(in: session).filter { $0 != path }
         recentFiles[session] = [path] + Array(earlier.prefix(9))
     }
+    /// The files being changed here, with what isn't saved: a page that closes under them loses nothing.
+    @ObservationIgnored private var edits: [String: FileEdit] = [:]
+    func edit(_ path: String, in session: String) -> FileEdit? { edits[session + "\n" + path] }
+    /// A file just read, to be changed: nil where it is no text, is too large, or its environment's MOSS is older.
+    func beginEdit(_ path: String, in session: String, data: Data, stamp: FileStamp) async -> FileEdit? {
+        guard data.count <= FileEdit.most, (try? await client.phoneControls())?.features.contains("saveFile") == true else { return nil }
+        return FileEdit(client, session: session, path: path, data: data, stamp: stamp)
+    }
+    func keep(_ edit: FileEdit) { edits[edit.id] = edit }
+    func endEdit(_ edit: FileEdit) { edits[edit.id] = nil }
     func canSearchFiles() async -> Bool { (try? await client.phoneControls())?.features.contains("fileSearch") == true }
     func findFiles(in session: String, words: String, mode: String, cursor: String?) async throws -> FolderMatches {
         try await client.findFiles(session: session, query: words, mode: mode, cursor: cursor)

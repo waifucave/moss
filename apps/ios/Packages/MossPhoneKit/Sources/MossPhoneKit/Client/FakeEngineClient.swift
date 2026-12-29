@@ -1462,7 +1462,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice"], privateChats: privateChats)
     }
     private var terminals: [String: FakeTerminal] = [:]
     /// What reached a terminal, a piece for each call.
@@ -1715,11 +1715,25 @@ public actor FakeEngineClient: EngineClient {
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await maybeFail()
         if path == "Sources/Retry.swift" {
-            let bytes = Data("let delay = 4".utf8)
-            return SessionFilePage(entries: nil, data: bytes, size: bytes.count, modified: 1, next: nil)
+            guard let bytes = sample.data, offset <= bytes.count else { throw SessionPanelUnavailable() }
+            return SessionFilePage(entries: nil, data: bytes.dropFirst(offset), size: bytes.count, modified: sample.modified, next: nil)
         }
         let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
         return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
+    }
+    /// The sample file as it stands, and what an agent does to it meanwhile (tests, and `-fileChanges` for the pictures).
+    private var sample: (data: Data?, modified: Int64) = (Data("let delay = 4".utf8), 1)
+    func changeSample(_ text: String?) { sample = (text.map { Data($0.utf8) }, sample.modified + 1) }
+    public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
+        try await maybeFail()
+        guard path == "Sources/Retry.swift" else { throw SessionPanelUnavailable() }
+        if was != nil, sample.modified == 1, ProcessInfo.processInfo.arguments.contains("-fileChanges") { changeSample("let delay = 9") }
+        if let was {
+            guard let now = sample.data else { return .gone }
+            guard was == FileStamp(size: now.count, modified: sample.modified) else { return .changed }
+        }
+        sample = (data, sample.modified + 1)
+        return .saved(FileStamp(size: data.count, modified: sample.modified))
     }
     public func options(session: String) async throws -> SessionOptions {
         try await maybeFail()

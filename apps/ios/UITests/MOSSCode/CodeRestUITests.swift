@@ -2,7 +2,7 @@ import CryptoKit
 import UIKit
 import XCTest
 
-/// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key. Pictures of each go into the log (`code-phone-rest-…`) or,
+/// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key, a file changed and saved. Pictures of each go into the log (`code-phone-rest-…`) or,
 /// on an iPad, into the runner's folder (`code-ipad-rest-…`).
 @MainActor
 final class CodeRestUITests: XCTestCase {
@@ -93,5 +93,44 @@ final class CodeRestUITests: XCTestCase {
         app.typeKey("c", modifierFlags: .control)
         shows("$ y^C", "Control with a letter")
         try shot("terminal-attached")
+    }
+
+    /// A file is opened, changed and saved; one that changed meanwhile is asked about, and unsaved words are before they go.
+    func testAFileIsChangedAndSaved() throws {
+        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
+            open("Files", ["-fileChanges"] + more)
+            app.buttons["Sources"].firstMatch.tap()
+            let file = app.buttons["Retry.swift"].firstMatch
+            XCTAssertTrue(file.waitForExistence(timeout: 10))
+            file.tap()
+            let edit = app.buttons["edit-file"].firstMatch
+            XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            edit.tap()
+            let words = app.textViews["file-editor"].firstMatch, save = app.buttons["edit-save"].firstMatch
+            XCTAssertTrue(words.waitForExistence(timeout: 10))
+            XCTAssertFalse(save.isEnabled, "nothing to save yet")
+            words.tap()
+            words.typeText(" // it's \"slow\" -- wait")
+            XCTAssertTrue((words.value as? String)?.contains("// it's \"slow\" -- wait") == true, "typed as it is, no curly quotes: \(words.value ?? "")")
+            XCTAssertTrue(save.isEnabled)
+            try shot("file-edit-\(look)")
+            // Another version is there by now.
+            save.tap()
+            let replace = app.buttons["Replace with mine"].firstMatch
+            XCTAssertTrue(replace.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            try shot("file-changed-\(look)")
+            replace.tap()
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: false, timeout: 10), "saved")
+            words.typeText("!")
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+            app.buttons["edit-close"].firstMatch.tap()
+            let drop = app.buttons["Don’t save"].firstMatch
+            XCTAssertTrue(drop.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            try shot("file-unsaved-\(look)")
+            drop.tap()
+            XCTAssertTrue(edit.waitForExistence(timeout: 10))
+            let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@", "-- wait", "wait!")).firstMatch
+            XCTAssertTrue(shown.waitForExistence(timeout: 10), "the page shows what was saved")
+        }
     }
 }

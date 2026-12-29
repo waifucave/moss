@@ -1662,6 +1662,18 @@ public actor CoreEngineClient: EngineClient {
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
     }
+    public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
+        struct Said: Decodable { let saved: Bool; let why: String?; let size: Int?; let modified: Int64? }
+        var p: [String: Any] = ["id": session, "path": path, "data": data.base64EncodedString()]
+        if let was { p["was"] = ["size": was.size, "modified": was.modified] }
+        let said = try JSONDecoder().decode(Said.self, from: try await boxCall("session.saveFile", p, link()))
+        if said.saved, let size = said.size, let modified = said.modified { return .saved(FileStamp(size: size, modified: modified)) }
+        switch said.why {
+        case "changed": return .changed
+        case "gone": return .gone
+        default: throw SessionPanelUnavailable()
+        }
+    }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await link().organize(session: session, edit: edit)
     }
