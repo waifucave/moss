@@ -7,7 +7,7 @@ import type { DocPose } from "../../shared/doc";
 import { EFFECTORS, restPose, settle, solve, type Effector, type SolveInput, type SolveResult, type V3 } from "../../shared/ik";
 import { docPoseOf, poseRigOf, readPose, writePose, type PoseRig } from "../../shared/pose-rig";
 import { rigMesh } from "../../shared/rig";
-import { P } from "./strings";
+import { P, SAID } from "./strings";
 
 export type PoseResult = { ok: true; note: string; pose?: DocPose } | { ok: false; error: string };
 export interface PoseRequest { targets?: Partial<Record<Effector, V3>>; pins?: Partial<Record<Effector, boolean>>; balance?: boolean; settle?: boolean }
@@ -37,7 +37,7 @@ function groundIn(rig: PoseRig): number {
   return rig.space.worldToLocal(new Vector3(0, 0, 0)).y;
 }
 
-const effectorName = (e: Effector): string => P.effectors[e].toLowerCase();
+const effectorName = (e: Effector): string => SAID[e];
 
 function noteOf(r: SolveResult, req: PoseRequest): string {
   const parts: string[] = [];

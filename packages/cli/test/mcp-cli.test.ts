@@ -659,3 +659,38 @@ describe("WS-27 wording: deny/ask rules on a rename, and rules that still apply 
     expect(removed).toMatchObject({ ok: true, removed: true, nameStillInUse: true, rulesNotFollowed: [`${sdk}: mcp__cf__drop`] });
   });
 });
+
+describe("what moss mcp must not take or print", () => {
+  test("a flag it doesn't have is never a server's name, and never leaves another scope to be used", () => {
+    expect(parseMcpAddArgs(["--scop", "user", "notes", "npx"])).toMatchObject({ kind: "usageError", message: expect.stringContaining("unknown option --scop") });
+    expect(parseMcpAddJsonArgs(["--scop", "user", "notes", "{}"]).kind).toBe("usageError");
+    expect(parseMcpAddJsonArgs(["notes", "{}", "--scop", "user"]).kind).toBe("usageError");
+    expect(parseMcpRemoveArgs(["notes", "--scop", "user"]).kind).toBe("usageError");
+    expect(parseMcpAddArgs(["notes", "npx", "-y", "some-server"])).toMatchObject({ kind: "ok", parsed: { name: "notes", trailingArgs: ["-y", "some-server"] } });
+  });
+  test("get says that a key is set, never what it is", () => {
+    const base = { ok: true, found: true, name: "notes", scope: "local", cwd: "/w", disabled: false } as const;
+    const stdio = renderMcpGetOutcome({ ...base, transport: "stdio", command: "npx", env: { API_KEY: "sample-key", FROM: "${MY_KEY}" } } as never);
+    expect(stdio).toContain("API_KEY=(set)");
+    expect(stdio).toContain("FROM=${MY_KEY}");
+    const http = renderMcpGetOutcome({ ...base, transport: "http", url: "https://example.com/mcp", headers: { "X-Key": "sample-key" } } as never);
+    expect(http).toContain("X-Key: (set)");
+    expect(stdio + http).not.toContain("sample-key");
+  });
+  test("get hides what an address and the arguments hold, and says so", () => {
+    const base = { ok: true, found: true, name: "notes", scope: "local", cwd: "/w", disabled: false } as const;
+    const url = (u: string) => renderMcpGetOutcome({ ...base, transport: "http", url: u } as never);
+    const line = (u: string) => url(u).split("\n").find((l) => l.startsWith("  URL: "))!.slice(7);
+    expect(line("https://ann:sample-key@example.com:8443/mcp?api_key=sample-key&team=${TEAM}&sample-key#t=sample-key")).toBe("https://example.com:8443/mcp?api_key=(set)&team=${TEAM}&(set)#t=(set)");
+    expect(line("http://ann:sample@key@not a host/mcp")).toBe("http://not a host/mcp");
+    expect(line("https://example.com/mcp")).toBe("https://example.com/mcp");
+    expect(url("https://ann:sample-key@example.com/mcp")).toContain("hidden");
+    expect(url("https://example.com/mcp")).not.toContain("hidden");
+    const args = ["-y", "server", "--api-key", "sample-key", "--accessToken=sample-key", "--token", "-sample-key", "--auth", "--port", "80", "--header", "Authorization: Bearer sample-key",
+      "-e", "GITHUB_TOKEN=sample-key", "--url=https://a:sample-key@example.com", "https://example.com/?k=sample-key", "--token", "${MY_KEY}", "--keyboard", "us"];
+    const stdio = renderMcpGetOutcome({ ...base, transport: "stdio", command: "npx", args } as never);
+    expect(stdio).toContain("  Args: -y server --api-key (set) --accessToken=(set) --token (set) --auth --port 80 --header Authorization: (set) -e GITHUB_TOKEN=(set) --url=https://example.com https://example.com/?k=(set) --token ${MY_KEY} --keyboard us\n");
+    expect(stdio).toContain("hidden");
+    expect(renderMcpGetOutcome({ ...base, transport: "stdio", command: "npx", args: ["-y", "server"] } as never)).not.toContain("hidden");
+  });
+});

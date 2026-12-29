@@ -236,6 +236,27 @@ describe("cache-timed compaction (§6.3, §6.1)", () => {
     timed.close();
   });
 
+  test("a manual compaction retires the timer for the long conversation it already shortened", async () => {
+    const { host, clock } = hostOn(), d = openBot(host);
+    const timed = new CacheTimedCompaction({ host, clock });
+    await host.deliver("b_alpha", fromBot);
+    await flush();
+    d.end(usage(130_000));
+    await flush();
+    const due = timed.dueAt("b_alpha")!;
+    expect(due).toBeGreaterThan(clock.now());
+    clock.advance(60_000);
+    const done = host.compact("b_alpha", "user");
+    await flush();
+    d.finishCompaction();
+    expect(await done).toBe("compacted");
+    clock.advance(due - clock.now());
+    await flush();
+    expect(d.compactions.map((c) => c.reason)).toEqual(["user"]);
+    expect(timed.dueAt("b_alpha")).toBeUndefined();
+    timed.close();
+  });
+
   test("under the threshold it never compacts; once the cache has expired, the next turn is told it is cold", async () => {
     const { host, clock } = hostOn();
     const d = openBot(host);

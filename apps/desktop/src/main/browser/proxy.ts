@@ -52,7 +52,8 @@ export function parseProxyUrl(url: string): ProxyServer {
   try {
     u = new URL(url);
   } catch {
-    throw new Error(`"${url.slice(0, 200)}" isn't a proxy address: write it as http://host:port, https://host:port or socks5://host:port`);
+    // (The text itself is never said back: a mistyped address may hold a password.)
+    throw new Error("that isn't a proxy address: write it as http://host:port, https://host:port or socks5://host:port");
   }
   const scheme = u.protocol.slice(0, -1).toLowerCase();
   const protocol: ProxyProtocol | undefined = scheme === "http" ? "http" : scheme === "https" ? "https"

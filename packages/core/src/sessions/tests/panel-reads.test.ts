@@ -79,6 +79,25 @@ describe("session.diff's folder read", () => {
     expect(by["new.md"]!.hunks![0]!.lines.map((l) => l.text)).toEqual(["# New", "hello"]);
   });
 
+  test("each file has its own lines beside one that became a link, one in a conflict and names with quotes and blanks; whatever the repository's config says of patches", async () => {
+    const dir = temp("kinds");
+    git(dir, "init", "-q", "-b", "main");
+    for (const [k, v] of [["diff.noprefix", "true"], ["diff.suppressBlankEmpty", "true"], ["diff.submodule", "log"]] as const) git(dir, "config", k, v);
+    const odd = process.platform === "win32" ? "日本 語 😀.txt" : '日本 "語"\t😀.txt';
+    for (const f of ["a", "both", "c", odd, "z b/z"]) { mkdirSync(join(dir, f, ".."), { recursive: true }); writeFileSync(join(dir, f), `${f}\n\nend\n`); }
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first");
+    git(dir, "switch", "-qc", "other"); writeFileSync(join(dir, "both"), "theirs\n"); git(dir, "commit", "-qam", "theirs");
+    git(dir, "switch", "-q", "main"); writeFileSync(join(dir, "both"), "ours\n"); git(dir, "commit", "-qam", "ours");
+    expect(() => git(dir, "merge", "other")).toThrow();
+    rmSync(join(dir, "a"));
+    symlinkSync("c", join(dir, "a"));
+    for (const f of ["c", odd, "z b/z"]) writeFileSync(join(dir, f), `${f} new\n\nend\n`);
+    const files = (await folderDiff(dir)).files, of = (path: string) => { const f = files.find((x) => x.path === path)!; return [f.status, f.hunks?.flatMap((h) => h.lines.map((l) => `${l.kind} ${l.old ?? "-"} ${l.new ?? "-"} ${l.text}`))]; };
+    expect(files.map((f) => f.path).sort()).toEqual(["a", "both", "c", odd, "z b/z"].sort());
+    for (const f of ["c", odd, "z b/z"]) expect(of(f)).toEqual(["modified", [`del 1 - ${f}`, `add - 1 ${f} new`, "context 2 2 ", "context 3 3 end"]]);
+    expect(of("a")).toEqual(["modified", ["del 1 - a", "del 2 - ", "del 3 - end", "add - 1 c"]]);
+    expect(of("both")[1]).toContain("add - 4 theirs");
+  });
   test("a new symlink is shown as its target's path, never followed; a file past the bound is listed without lines and said", async () => {
     const dir = repo();
     const secret = join(temp("outside"), "secret.txt");

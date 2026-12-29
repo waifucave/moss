@@ -65,7 +65,8 @@ describe("moss settings", () => {
 
   test("a no leaves it as it is, and nothing is sent", async () => {
     const f = fake({ yes: false });
-    expect(await f.run(["set", "computer.level", "Fully automatic", "--on", "Beta"])).toBe("Nothing changed.");
+    // Rejected: the command exits 1, so a script with no terminal to answer in doesn't take it for done.
+    await expect(f.run(["set", "computer.level", "Fully automatic", "--on", "Beta"])).rejects.toThrow("Nothing changed.");
     expect(f.sent.some((s) => s.method === "settings.set")).toBe(false);
   });
 

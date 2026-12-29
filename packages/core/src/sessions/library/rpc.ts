@@ -1,6 +1,7 @@
 // `library.*`: the list, a small preview, one file to show beside it, and opening it as the conversation's files are (`named-files.ts`).
 import { stat } from "node:fs/promises";
 import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX, LIBRARY_VIEW_MAX, type KeptFileState } from "@waifucave/moss-protocol";
+import { shownText } from "@waifucave/moss-protocol/shown-text";
 import { ContractError } from "../../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import type { KeptFiles } from "../kept-files";
@@ -8,7 +9,6 @@ import { isFilmName } from "../film-still";
 import { findFile, openNamed, pieceOf, previewOf, type NamedFilesDeps } from "../named-files";
 import { namedBy, ownId, type Library } from "./index";
 import { freeName, makeBlank, makeOwnFolder } from "./own";
-import { shownText } from "./text";
 import { extOf, isText, libraryKind, SHOWN_AS } from "./kinds";
 
 const TEXT_MAX = 1024 * 1024;

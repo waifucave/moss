@@ -1230,7 +1230,24 @@ class ConversationModel(
         try { picking.withLock { add() } } finally { adding-- }
     }
 
-    suspend fun stage(data: ByteArray, thumbnail: ByteArray) = addingFiles { addPicture(data, thumbnail) }
+    /** One still on its way to the environment: its file's name, or null for a picture without one. It stands in the box with a cross. */
+    class Coming(val name: String?) { internal var going: kotlinx.coroutines.Job? = null }
+    var coming by mutableStateOf(listOf<Coming>()); private set
+    /** The cross: it leaves the box and stops going, so nothing waits for it. */
+    fun stopComing(one: Coming) { coming = coming - one; one.going?.cancel() }
+    /** What [add] puts into the box, unless the cross was pressed while it went. (One goes at a time, so what is new here is its own.) */
+    private suspend fun onItsWay(name: String?, add: suspend () -> Unit) {
+        val one = Coming(name)
+        val had = (staged.map { it.path } + stagedFiles.map { it.path }).toSet()
+        coming = coming + one
+        try { kotlinx.coroutines.coroutineScope { one.going = launch { add() } } } finally {
+            val stopped = one !in coming
+            coming = coming - one
+            if (stopped) { staged = staged.filter { it.path in had }; stagedFiles = stagedFiles.filter { it.path in had }; dropCopies() }
+        }
+    }
+
+    suspend fun stage(data: ByteArray, thumbnail: ByteArray) = addingFiles { onItsWay(null) { addPicture(data, thumbnail) } }
     private suspend fun addPicture(data: ByteArray, thumbnail: ByteArray) {
         if (staged.size >= PICTURES_MOST) { errorText = "A message can carry $PICTURES_MOST pictures. Send these first."; return }
         try {
@@ -1243,11 +1260,13 @@ class ConversationModel(
     }
     /** A photo the person just took, in all its pixels. */
     suspend fun addPhoto(uri: android.net.Uri, from: HandedReader) = addingFiles {
-        val picture = from.picture(uri, FILE_MOST, whole = true)
-        if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
+        onItsWay(null) {
+            val picture = from.picture(uri, FILE_MOST, whole = true)
+            if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
+        }
     }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
-    suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { addFile(name, size) { data() } }
+    suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { onItsWay(name) { addFile(name, size) { data() } } }
     private suspend fun addFile(name: String, size: Long, data: suspend (Long) -> ByteArray?) {
         val count = minOf(offers?.fileCount ?: FILES_MOST, FILES_MOST)
         if (stagedFiles.size >= count) { errorText = "A message can carry $count files. Send these first."; return }
@@ -1257,6 +1276,7 @@ class ConversationModel(
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
         if (d == null) { errorText = "That file couldn't be read."; return }
+        if (d.isEmpty()) { errorText = "That file is empty."; return }
         if (d.size > limit) { errorText = "That file is too big. The limit is ${byteCount(limit)}."; return }
         try {
             val file = client.stageFile(sessionID, name, d)
@@ -1303,23 +1323,26 @@ class ConversationModel(
         for (uri in uris) {
             errorText = null
             val about = from.about(uri)
-            val asPicture = media && about.picture && takes.pictures
-            val picture = if (asPicture && staged.size < PICTURES_MOST && about.size <= limit) from.picture(uri, limit) else null
-            if (picture != null) {
-                val had = staged.size
-                addPicture(picture.full, picture.small)
-                put?.pictures?.addAll(staged.drop(had))
-            } else if (asPicture && put == null) {
-                errorText = when {
-                    staged.size >= PICTURES_MOST -> "A message can carry $PICTURES_MOST pictures. Send these first."
-                    about.size > limit -> "That file is too big. The limit is ${byteCount(limit)}."
-                    else -> "That picture couldn't be added."
+            onItsWay(about.name) {
+                val asPicture = media && about.picture && takes.pictures
+                val picture = if (asPicture && staged.size < PICTURES_MOST && about.size <= limit) from.picture(uri, limit) else null
+                if (picture != null) {
+                    val had = staged.size
+                    addPicture(picture.full, picture.small)
+                    put?.pictures?.addAll(staged.drop(had))
+                } else if (asPicture && put == null) {
+                    errorText = when {
+                        staged.size >= PICTURES_MOST -> "A message can carry $PICTURES_MOST pictures. Send these first."
+                        about.size > limit -> "That file is too big. The limit is ${byteCount(limit)}."
+                        else -> "That picture couldn't be added."
+                    }
+                } else if (!takes.files) errorText = "Files can't be added here."
+                else {
+                    val had = stagedFiles.size
+                    addFile(about.name, about.size) { from.bytes(uri, it, about.size) }
+                    put?.files?.addAll(stagedFiles.drop(had))
                 }
-            } else if (!takes.files) errorText = "Files can't be added here."
-            else {
-                val had = stagedFiles.size
-                addFile(about.name, about.size) { from.bytes(uri, it, about.size) }
-                put?.files?.addAll(stagedFiles.drop(had))
+                Unit
             }
             said = said ?: errorText
         }

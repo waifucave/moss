@@ -272,6 +272,8 @@ describe("sends counted as the user's (§5.5)", () => {
     expect(fitsOneCall(of(5, 1))).toBe(false);
     // Three ordinary photos: each fits a call, together they don't.
     expect(fitsOneCall(of(3, 3))).toBe(false);
+    // The words travel in the same request.
+    expect([fitsOneCall(of(1, 7), "x".repeat(1024)), fitsOneCall(of(1, 7), "あ".repeat(400_000))]).toEqual([true, false]);
   });
 });
 

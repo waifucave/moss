@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
-import { sep } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { finishCutSaves, removeCutSaves, saveJsonFile } from "../sessions/atomic-file";
+import { dirname, sep } from "node:path";
 
 interface TrustFile { version: 1; trustedDirs: string[] }
 
@@ -9,6 +10,8 @@ export class TrustStore {
   private epoch = 0;
   authorityRevision(): number { return this.epoch; }
   constructor(private readonly path: string) {
+    finishCutSaves(dirname(path));
+    removeCutSaves(path);
     this.trusted = TrustStore.read(path);
   }
 
@@ -34,7 +37,7 @@ export class TrustStore {
     if (!this.trusted.includes(c)) {
       this.trusted.push(c);
       this.epoch++;
-      writeFileSync(this.path, JSON.stringify({ version: 1, trustedDirs: this.trusted }, null, 2) + "\n");
+      saveJsonFile(this.path, { version: 1, trustedDirs: this.trusted });
     }
   }
 
@@ -48,7 +51,7 @@ export class TrustStore {
     if (idx === -1) return false;
     this.trusted.splice(idx, 1);
     this.epoch++;
-    writeFileSync(this.path, JSON.stringify({ version: 1, trustedDirs: this.trusted }, null, 2) + "\n");
+    saveJsonFile(this.path, { version: 1, trustedDirs: this.trusted });
     return true;
   }
 

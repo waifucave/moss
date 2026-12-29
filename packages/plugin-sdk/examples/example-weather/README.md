@@ -10,4 +10,4 @@ The twin of `../example-notes`: what a plugin gains, and gives up, once it reach
 | `readOnly` and `contained`, on purpose | `forecast`, `save_place` | they still ask before running: a plugin that can reach the network could send whatever a call hands it, so no tool of its skips the card. The OK card says so. |
 | Notifications | `/rain-alert <place>` in `server/index.ts` | `notify.send`, behind the `notify` capability; refused while a card waits, past 3 a minute, and while you've muted the plugin on the Plugins page |
 
-Check it with `moss plugin validate`, and install it from the Plugins page (Add, Choose a folder…).
+Check it with `moss plugin validate`, and install it from the Plugins page (Add, From a folder, Choose a folder…).

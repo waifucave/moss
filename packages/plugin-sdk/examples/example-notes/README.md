@@ -18,4 +18,4 @@ what changes once a plugin reaches the network.
 | Translations | `locales/en.json`, `locales/ja.json` | the page's strings |
 
 Check it with `moss plugin validate`, try it with `moss plugin dev .`, and install it from the Plugins page (Add,
-Choose a folder…).
+From a folder, Choose a folder…).

@@ -15,7 +15,9 @@
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { sdkAllowRulesFor } from "../runtime-sdk/mode-options";
-import { updateSdkSettings, writeJsonAtomic } from "../sdk-files";
+import { advanceAuthorityRevision } from "../authority-revision";
+import { updateSdkSettings } from "../sdk-files";
+import { cutSaveNotes, finishCutSaves, saveJsonFile } from "../sessions/atomic-file";
 import { ensureGlobalGitExclude, ensureGlobalGitExcludeLater } from "./git-exclude";
 
 /** A saved answer that was refused — the approval itself still resolves (the caller logs this). */
@@ -64,7 +66,7 @@ const canonical = (p: string): string => {
  *  - `<root>/.moss` or the file itself is a symbolic link (a planted link must never redirect the
  *    write — the same guard the retired `permissions.local.json` writer had);
  *  - the file exists but is not a JSON object (a hand-edited file is never clobbered).
- * Atomic (temp + rename), deduped, every other key preserved. Then the global git exclude (best-effort): waited for on the command line, and after the return
+ * Saved into the file itself (`saveJsonFile`), deduped, every other key preserved. Then the global git exclude (best-effort): waited for on the command line, and after the return
  * in the engine (`engine`), whose thread doesn't wait for git.
  */
 export function saveAnswerInProject(opts: { root: string; mossHome: string; trusted: boolean; engine?: true }, mossRule: string): { path: string; rules: string[] } {
@@ -81,6 +83,8 @@ export function saveAnswerInProject(opts: { root: string; mossHome: string; trus
   if (linkAt(dotMoss)) throw new SavedAnswerRefused(`refusing to save a folder rule — ${dotMoss} is a symbolic link, not a real directory`);
   mkdirSync(dotMoss, { recursive: true });
   if (linkAt(path)) throw new SavedAnswerRefused(`refusing to save a folder rule — ${path} is a symbolic link, not a real file`);
+  const notes = cutSaveNotes(opts.mossHome);
+  finishCutSaves(notes); // before it is read
   let current: Record<string, unknown> = {};
   let raw: string | undefined;
   try { raw = readFileSync(path, "utf8"); } catch (err) {
@@ -97,7 +101,8 @@ export function saveAnswerInProject(opts: { root: string; mossHome: string; trus
   const permissions = (current.permissions !== null && typeof current.permissions === "object" && !Array.isArray(current.permissions))
     ? current.permissions as Record<string, unknown>
     : {};
-  writeJsonAtomic(path, { ...current, permissions: { ...permissions, allow: withAllowed(permissions.allow, rules) } });
+  saveJsonFile(path, { ...current, permissions: { ...permissions, allow: withAllowed(permissions.allow, rules) } }, { mode: 0o600, inPlace: notes });
+  advanceAuthorityRevision(path);
   if (opts.engine === true) void ensureGlobalGitExcludeLater(root);
   else ensureGlobalGitExclude(root);
   return { path, rules };

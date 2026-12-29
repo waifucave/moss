@@ -36,6 +36,10 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.release.offline": "MOSS Code has to update to release {needs} before it can connect, and it can't reach the update server. It tries again by itself; connect to the internet to go on.",
   "moss.core.release.cannot": "MOSS Code has to update to release {needs} before it can connect, and no such update was found. It keeps looking.",
   "moss.core.release.cannot-reset": "MOSS Code has to be on release {needs} before it can connect, and it can't get there by updating. To start over with this app's own engine, quit MOSS Code, run this in a terminal, then open MOSS Code again: {command}",
+  "moss.core.release.cannot-download": "MOSS Code couldn't install release {needs}, which it needs to connect. Download it from moss.waifucave.com and install it over this one; your data stays. MOSS Code also tries again by itself.",
+  "moss.core.release.cannot-packages": "MOSS Code has to be on release {needs} before it can connect. Update it with apt or dnf, as you installed it, then open it again.",
+  "moss.core.release.cannot-place": "MOSS Code has to update to release {needs} before it can connect, and it can't from where it is. Move MOSS Code to the Applications folder and open it there.",
+  "moss.core.release.cannot-room": "MOSS Code has to update to release {needs} before it can connect, and the disk is full. Make some room; it tries again by itself.",
   "moss.core.release.waiting": "A newer MOSS Code (release {incoming}) is waiting to start. It switches in when nothing is mid-work.",
   "moss.core.release.waiting-for": "A newer MOSS Code (release {incoming}) is waiting for work to finish: {turns} running, {agents} agents. It switches in when they are done.",
   "moss.core.release.switching": "Switching to release {incoming}…",
@@ -280,7 +284,13 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 
   // The app's own update (updater.ts), once downloaded
   "moss.core.update.ready.title": "MOSS Code {version} is ready",
-  "moss.core.update.ready.body": "It installs when you quit MOSS Code.",
+  "moss.core.update.ready.body": "Press Relaunch to update in the sidebar, or it installs by itself while you're away.",
+  "moss.core.update.failed.title": "MOSS Code {version} couldn't be installed",
+  "moss.core.update.failed.body": "Download it from moss.waifucave.com and install it over this one. Your data stays.",
+  "moss.core.update.place.title": "MOSS Code {version} is out",
+  "moss.core.update.place.body": "MOSS Code can't update from where it is. Move it to the Applications folder and open it there.",
+  "moss.core.update.room.title": "No room for MOSS Code {version}",
+  "moss.core.update.room.body": "The disk is full, so the update couldn't be downloaded. Make some room; MOSS Code tries again by itself.",
 };
 
 /** The core's built-in tables, by language. */
