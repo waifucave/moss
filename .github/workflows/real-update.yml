@@ -1,0 +1,80 @@
+name: Installed update
+on:
+  workflow_dispatch:
+  push:
+    branches: ["release/**", "lane/cx-real-update"]
+    paths: [".github/workflows/real-update.yml"]
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
+jobs:
+  packages:
+    name: Unsigned ${{ matrix.os }} · ${{ matrix.copy }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [mac, win, linux]
+        copy: [A, B]
+    runs-on: ${{ matrix.os == 'mac' && 'macos-latest' || matrix.os == 'win' && 'windows-latest' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - if: matrix.os == 'mac'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - if: matrix.os == 'linux'
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stamp B on this runner only
+        if: matrix.copy == 'B'
+        run: |
+          bun run version:bump:feature
+          git add -u
+          git -c user.name=Winterrks -c user.email=160774215+Winterrks@users.noreply.github.com commit -m "Stamp the second copy for the installed update check"
+      - name: Build both products with the normal unsigned packaging scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            bun scripts/build-packages.ts --arch x64 --channel latest --check --allow-ci-artifacts
+          else
+            bun scripts/release/build.ts --channel latest --allow-ci-artifacts
+          fi
+          cp VERSION apps/desktop/out/dist/VERSION
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pair-${{ matrix.os }}-${{ matrix.copy }}
+          path: |
+            apps/desktop/out/dist/VERSION
+            apps/desktop/out/dist/*.yml
+            apps/desktop/out/dist/*.dmg
+            apps/desktop/out/dist/*.exe
+            apps/desktop/out/dist/*.deb
+            apps/desktop/out/dist/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
