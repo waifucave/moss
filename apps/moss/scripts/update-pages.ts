@@ -26,13 +26,12 @@ export async function updatePages(dir: string, language: "en" | "ja"): Promise<v
   const bar = (text: string, more = "") => html.replace('<div id="moss-release" hidden></div>', `<div id="moss-release">${text}${more}</div>`);
   for (const way of ["download", "packages", "place", "room", "notes"]) writeFileSync(join(dir, `code-${way}.html`), note(word(`moss.core.release.cannot-${way}`)));
   writeFileSync(join(dir, "code-back.html"), note(word("moss.core.release.cannot-back"), `<button type="button">${word("moss.core.release.install")}</button>`));
-  writeFileSync(join(dir, "code-unverified.html"), bar(word("moss.core.root.unverified")));
   writeFileSync(join(dir, "code-engine-note.html"), note(word("moss.core.release.engine-down"), button));
   writeFileSync(join(dir, "code-engine-bar.html"), bar(word("moss.core.release.engine-down"), button));
   writeFileSync(join(dir, "code-down-bar.html"), bar(word("moss.core.root.down")));
-  for (const [file, product] of [["start-code", "MOSS Code"], ["start-moss", "MOSS"]] as const) {
+  for (const [file, product, why] of [["start-code", "MOSS Code"], ["start-moss", "MOSS"], ["start-code-unverified", "MOSS Code", word("moss.core.root.unverified")]] as const) {
     const entry = join(dir, `${file}.ts`);
-    writeFileSync(entry, `import { startConnection } from ${JSON.stringify(join(kit, "start", "index.ts"))};\nimport { setWindowStrings } from ${JSON.stringify(join(kit, "strings.ts"))};\nsetWindowStrings({ lang: ${JSON.stringify(language)}, strings: {} });\nconst host = document.body.appendChild(document.createElement("div"));\nstartConnection(host, ${JSON.stringify(product)}, { environment: () => "Studio", retry() {}, settings() {} }).fail();\n`);
+    writeFileSync(entry, `import { startConnection } from ${JSON.stringify(join(kit, "start", "index.ts"))};\nimport { setWindowStrings } from ${JSON.stringify(join(kit, "strings.ts"))};\nsetWindowStrings({ lang: ${JSON.stringify(language)}, strings: {} });\nconst host = document.body.appendChild(document.createElement("div"));\nstartConnection(host, ${JSON.stringify(product)}, { environment: () => "Studio", retry() {}, settings() {} }).fail(${why === undefined ? "" : JSON.stringify(why)});\n`);
     const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "iife", outdir: dir, ...{ macros: false } });
     if (!built.success) throw new Error(built.logs.map(String).join("\n"));
     writeFileSync(join(dir, `${file}.html`), html.replace("</body>", `<script src="${file}.js"></script></body>`));
