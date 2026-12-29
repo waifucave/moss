@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useDropWhole } from "../drop-whole";
 import { errorWords, turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
@@ -19,9 +20,11 @@ function FinishedTasks({ tasks, delivery }: { tasks: FinishedTask[]; delivery?: 
   let rest = "";
   if (done) rest = name ? S.andTasks(S.tasksCompleted(done)) : S.tasksCompleted(done);
   if (stopped) rest += name || done ? S.andTasks(S.tasksStopped(stopped)) : S.tasksStopped(stopped);
+  const row = useRef<HTMLDivElement>(null);
+  useDropWhole(row, ".cl-conv-event-line__name", name);
   const title = name ? `${name} ${status}${rest}` : rest;
   return (
-    <div className="cl-conv-event-line" data-kind="finished-tasks">
+    <div ref={row} className="cl-conv-event-line" data-kind="finished-tasks">
       <Folded title={title} shownTitle={name ? <>
         <bdi className="cl-conv-event-line__name" dir="auto" title={name}>{name}</bdi>
         <span> <span className="cl-conv-event-line__failed">{status}</span>{rest}</span>

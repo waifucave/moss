@@ -557,20 +557,16 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: clip;
-  animation: cl-conv-fade-end linear both;
-  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
-/* Use the text's direction even in a left-to-right window. */
-.cl-conv__column .cl-conv-event-line__name:dir(rtl) {
-  animation-name: cl-conv-fade-left;
+/* The measured title has its own direction, independent of the status beside it. */
+.cl-conv__column .cl-conv-event-line__name[data-overflowing] {
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
 }
 
-@keyframes cl-conv-fade-left {
-  from, to {
-    mask-image: linear-gradient(to left, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
-  }
+.cl-conv__column .cl-conv-event-line__name[data-overflowing][data-rtl] {
+  mask-image: linear-gradient(to left, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
 }
 
 .cl-conv__column .cl-conv-event-line__failed {
