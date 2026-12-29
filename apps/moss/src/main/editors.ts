@@ -8,7 +8,7 @@ import { dial } from "../../../desktop/src/main/protocol/client";
 import { FileGrants, grantMediaType, grantResponse, routePick } from "../../../desktop/src/main/ui/file-grants";
 import { mediaType, modelResponse, pluginFile, rangeResponse } from "../../../desktop/src/main/ui/files";
 import type { UiPluginView } from "@waifucave/moss-protocol";
-import { editorOf, extensionOf, type EditorInfo } from "../shared/editors";
+import { editorOf, extensionOf, letGo, type EditorInfo } from "../shared/editors";
 import { fileNameOf, type FileName } from "./shown-files";
 import { daemonEndpoint, type DaemonClient } from "./client";
 
@@ -75,10 +75,7 @@ export class Editors {
   has(src: string) { return this.frames.has(this.address(src)); }
   get dirty() { return [...this.frames.values()].some(e => e.held); }
   /** The person discards what isn't saved: each editor that holds some lets its copy of it go first. Done once none holds any, or a second is up. */
-  async letGo(ms = 1_000) {
-    for (const doc of this.frames.values()) if (doc.held && doc.frame && !doc.frame.detached) doc.frame.send("moss:editor-closing");
-    for (const until = Date.now() + ms; this.dirty && Date.now() < until;) await new Promise(done => setTimeout(done, 20));
-  }
+  letGo() { return letGo([...this.frames.values()]); }
   drop(src: string) {
     this.frames.get(src)?.links.closeAll();
     this.frames.delete(src);
