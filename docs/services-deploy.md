@@ -117,9 +117,10 @@ After it you can: sign in once and see one account on two computers; pair a comp
 - **The `<domain>/auth/v1/*` and `<domain>/auth/.well-known/*` routes** need the apex name to have a proxied (orange-cloud) DNS record in the zone, or requests never reach the Worker. `MOSS_ACCOUNTS_HOST` gives accounts a host of its own as a custom domain instead (which Cloudflare creates the record for), but then the engine's built-in issuer differs.
 - The committed `env.production` profiles name `waifucave.com` as a default and leave `AUTH_URL`, `APNS_*` and `VAPID_PUBLIC_KEY` empty; the deploy script overrides all of them, and a test fails if a rendered configuration still names `waifucave`.
 
-## A removed device is off everywhere at once
+## A removed computer is off at every service at once
 
-`DELETE /v1/devices/:id` on the accounts Worker marks the device revoked, stops minting it tokens and tells the forwarder, push and the handshake,
-each where it runs, so nothing waits for the device's last token (5 minutes) to end. A call that fails is made again until the service confirms it.
+`DELETE /v1/devices/:id` on the accounts Worker marks a device of the account's list (the computers that signed in) revoked, stops minting it tokens and tells the forwarder, push, the handshake
+and MOSS Cloud, each where it runs, so nothing waits for the device's last token (5 minutes) to end. A call that fails is made again until the service
+confirms it, for 30 days at most (`accounts: <service> never confirmed a removed device` in the log says that one didn't).
 It takes nothing more to deploy: the calls go the way an account's deletion does (`DELETION_SERVICES`, and each service by its public address), so no Worker
-is bound to one that isn't there yet and the order above stays. The details are in `services/accounts/PROTOCOL.md`, "Revocation".
+is bound to one that isn't there yet and the order above stays. A phone isn't on that list: the computer it is removed on tells push itself. The details are in `services/accounts/PROTOCOL.md`, "Revocation".

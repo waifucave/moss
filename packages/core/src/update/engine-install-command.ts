@@ -112,6 +112,8 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
   const platform = env.platform ?? process.platform;
   const running = await (env.engineRunning ?? (() => endpointAnswers(resolveEndpoint(join(env.home, "run"), platform === "win32" ? "win32" : platform === "darwin" ? "darwin" : "linux").path)))();
   if (running) { env.err("engine reset: MOSS is running; quit MOSS Code (and MOSS) first, then run this again"); return 1; }
+  // No bin/ yet: no app ever put an engine here, and the install's lock has no folder to stand in.
+  if (!existsSync(join(env.home, "bin"))) { env.out(JSON.stringify({ reset: true, removed: [] })); return 0; }
   const lock = tryFileLock(join(env.home, ENGINE_INSTALL_LOCK));
   if (lock === undefined) { env.err("engine reset: an engine install is running; try again in a moment"); return 1; }
   const removed: string[] = [];

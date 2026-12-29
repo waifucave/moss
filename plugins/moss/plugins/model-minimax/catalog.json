@@ -153,7 +153,9 @@
         "observedAt": "2026-09-25T08:58:15Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2",
@@ -276,7 +278,9 @@
         "observedAt": "2026-09-25T08:58:15Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.1",
@@ -399,7 +403,9 @@
         "observedAt": "2026-09-25T08:58:15Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.1-highspeed",
@@ -522,7 +528,9 @@
         "observedAt": "2026-09-25T08:58:15Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.5",
@@ -645,7 +653,9 @@
         "observedAt": "2026-09-25T08:58:15Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.5-highspeed",
@@ -768,7 +778,9 @@
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
@@ -891,7 +903,9 @@
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.7-highspeed",
@@ -1023,7 +1037,9 @@
         "observedAt": "2026-11-24T00:00:00Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "promptCache": {
@@ -1164,7 +1180,9 @@
         "observedAt": "2026-10-29T12:00:00Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "promptCache": {
@@ -1446,7 +1464,9 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "promptCache": {

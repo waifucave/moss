@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { bridgeCalls, fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { TalkButton } from "../client";
-import { HOLD_MS, TALK_TEXT_MAX, setTalkLimit, setTalkSource, spokenText } from "../client/talk";
+import { HOLD_MS, TAKE_MS, TALK_TEXT_MAX, setTalkLimit, setTalkSource, spokenText } from "../client/talk";
 import type { EntryProps, PluginApi } from "@waifucave/moss-plugin-sdk";
 import type { BotRef } from "../client/local";
 
@@ -18,7 +18,7 @@ afterEach(() => {
 
 const alpha = { props: { bot: { id: "alpha", name: "Alpha" }, session: "b_alpha" } } as unknown as EntryProps<{ bot: BotRef; session: string }>;
 
-function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown>); heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
+function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown>); heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** Something else has the microphone: its turn is granted when this is called. */ busy?: (grant: () => void) => void; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
   const calls: { name: string; args: unknown }[] = [];
   const turns: string[] = [];
   const done: string[] = [];
@@ -33,7 +33,7 @@ function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown
   const api = Object.assign(a, {
     settings: { ...a.settings, watch: (_k: string | null, fn: () => void) => { watchers.add(fn); return () => watchers.delete(fn); } },
     points: { ...a.points, onActive: () => () => undefined, watch: () => () => undefined },
-    turns: { ...a.turns, take: async (name: string) => { turns.push(name); return { id: "t1", done: async () => { done.push(name); }, lost: new Promise(() => undefined) }; } },
+    turns: { ...a.turns, take: async (name: string) => { turns.push(name); if (o.busy !== undefined) await new Promise<void>((r) => { o.busy!(r); }); return { id: "t1", done: async () => { done.push(name); }, lost: new Promise(() => undefined) }; } },
     streams: {
       open: async (name: string, opts: { meta: Record<string, unknown> }) => {
         const rec = { name, meta: opts.meta, closed: false };
@@ -546,4 +546,46 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(state()).toEqual(["idle", undefined]);
     expect(w.sent).toEqual([]);
   });
+
+  test("nobody can write it down any more while he dictates or holds: the microphone closes, and what was said still comes", async () => {
+    let can: boolean | { why: string } = true;
+    const mic = speaker();
+    const w = world({ code: "session", listens: async () => can });
+    await act(() => settle(6));
+    await click();
+    await act(async () => { mic.word(); await settle(4); });
+    expect(mic.stops()).toBe(0);
+    can = { why: "Add your key." };
+    await act(async () => { w.settingsChanged(); await settle(12); });
+    expect(mic.stops()).toBe(1);
+    expect(w.done).toEqual(["device/microphone"]);
+    expect(w.box.filter((x) => x !== "")).toEqual(["hello from the clip"]);
+    expect(screen.getByRole("button", { name: "Dictate (off)" })).toBeDefined();
+    can = true;
+    await act(async () => { w.settingsChanged(); await settle(6); });
+    const button = screen.getByRole("button", { name: "Click to dictate, hold to talk" });
+    await act(async () => { fireEvent.pointerDown(button, { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 40)); });
+    expect(w.turns.length).toBe(2);
+    can = false;
+    await act(async () => { w.settingsChanged(); await settle(8); });
+    expect([mic.stops(), w.done.length, w.sent]).toEqual([2, 2, []]);
+  });
+
+  test("something else has the microphone (a talk): it says so soon, in place of listening to nobody, and takes no turn that comes later", async () => {
+    let grant!: () => void;
+    const mic = speaker();
+    const w = world({ code: "session", busy: (g) => { grant = g; } });
+    await act(() => settle(6));
+    for (const how of ["click", "hold"]) {
+      if (how === "click") await click();
+      else await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); });
+      expect(state()[0]).toBe("listening");
+      await act(async () => { await new Promise((r) => setTimeout(r, TAKE_MS + 100)); });
+      expect([how, state()[0], screen.getByRole("note").textContent]).toEqual([how, "idle", how === "click" ? "The microphone didn't open." : "That didn't go. Hold to talk to try again."]);
+      const done = w.done.length;
+      await act(async () => { grant(); await settle(6); });
+      expect(w.done.length).toBe(done + 1);
+      expect([state()[0], mic.stops(), w.sent]).toEqual(["idle", 0, []]);
+    }
+  }, 15_000);
 });

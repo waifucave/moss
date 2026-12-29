@@ -21,7 +21,7 @@
 // * Runs are kept per routine in `<home>/transcripts/routines/runs/<id>.ndjson`, newest last; the engine's own state
 //   (last fires, last runs) in `<home>/transcripts/routines/state.json`.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync, watch, writeSync, type FSWatcher } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isAnyPluginId, levelAbove, pluginIdFromSegment, type HandedRoutine, type Level, type RoutineRunView, type RoutineStart, type RoutineThread, type RoutineTriggerForm, type RoutineView } from "@waifucave/moss-protocol";
@@ -41,6 +41,8 @@ import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
 import { triggerForm } from "./trigger-form";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
+import { renameOverSync } from "../platform/rename-retry";
+import { writeAll } from "../sessions/durable-io";
 
 export { untrusted, WEBHOOK_LATE_MS };
 
@@ -81,13 +83,16 @@ function replaceFile(path: string, text: string): void {
   const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
-    writeSync(fd, text);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    renameSync(tmp, path);
+    try {
+      // (All of it or an error: one `writeSync` may write a part of it on a full disk, which the rename would keep.)
+      const data = Buffer.from(text);
+      writeAll(data.length, (at) => writeSync(fd, data, at, data.length - at));
+    } finally {
+      closeSync(fd);
+    }
+    renameOverSync(tmp, path);
   } catch (err) {
+    // (What a full disk leaves of it goes too: every later run of the routine would leave another.)
     try { unlinkSync(tmp); } catch { /* best effort */ }
     throw err;
   }
@@ -1121,7 +1126,7 @@ export class RoutineEngine {
     if (parsed.routine.timezone === undefined && h.zone !== (this.#o.userTimeZone?.() ?? "UTC")) text = withZone(text, h.zone);
     if (h.runs.length > 0 && !existsSync(this.#runsFile(h.id))) {
       mkdirSync(join(this.#kept(), "runs"), { recursive: true });
-      writeFileSync(this.#runsFile(h.id), `${h.runs.map((r) => JSON.stringify({ ...r, routine: h.id })).join("\n")}\n`);
+      replaceFile(this.#runsFile(h.id), `${h.runs.map((r) => JSON.stringify({ ...r, routine: h.id })).join("\n")}\n`);
     }
     for (const [key, at] of Object.entries(h.fires)) if (key.startsWith(`${h.id}#`)) this.#state.fires[key] = at;
     const last = h.runs.at(-1)?.startedAt;
@@ -1519,7 +1524,7 @@ export class RoutineEngine {
       mkdirSync(join(this.#kept(), "runs"), { recursive: true });
       appendFileSync(this.#runsFile(id), `${JSON.stringify(run)}\n`);
       const all = this.#readRuns(id);
-      if (all.length > RUNS_KEPT * 2) writeFileSync(this.#runsFile(id), `${all.slice(-RUNS_KEPT).map((r) => JSON.stringify(r)).join("\n")}\n`);
+      if (all.length > RUNS_KEPT * 2) replaceFile(this.#runsFile(id), `${all.slice(-RUNS_KEPT).map((r) => JSON.stringify(r)).join("\n")}\n`);
     } catch (err) {
       this.#warn(`${id}'s run wasn't recorded: ${err instanceof Error ? err.message : String(err)}`);
     }

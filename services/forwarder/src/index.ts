@@ -233,7 +233,7 @@ async function toldOfRevoke(token: string, env: Env, id: string): Promise<Respon
   const identity = await verifyRevokeTokenFrom(token, env, env.HOOKS_AUDIENCE, id);
   if (!identity) return null;
   const stub: DurableObjectStub<ForwarderDO> = env.FORWARDER.getByName(await accountObject(env.ACCOUNT_ID_KEY, identity.account));
-  const result = await stub.revokeDevice({ owner: await ownerHash(identity.account), device: identity.device }, id);
+  const result = await stub.revokeDevice({ owner: await ownerHash(identity.account) }, id);
   return result.ok ? new Response(null, { status: 204 }) : refusal(result);
 }
 

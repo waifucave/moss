@@ -5,7 +5,7 @@ description: MOSS Code's start page is a canvas of all your sessions, each a blo
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
 
-MOSS Code opens on a canvas of your sessions. Each session is a block, and lines join a session to the ones it started and the ones it talks to.
+MOSS Code's start page is a canvas of your sessions. Each session is a block, and lines join a session to the ones it started and the ones it talks to.
 
 {{picture moss-code-canvas "MOSS Code's start page: every session a block with its title, its model and what it is doing. The running ones are lit, and the bot MOSS is joined by a line to the session it started. On a wide screen one more waits on a background job and one needs an answer." "Sessions on MOSS's own coding agent, and the bot that started one of them."}}
 
@@ -13,7 +13,7 @@ A [project](/docs/projects/) links its main agent to the member sessions it star
 
 ## A block
 
-Each block shows the agent's mark, the session's title, its model and effort, and one line saying where it is, with the environment when you have several:
+Each block shows the agent's mark, the session's title, its model and effort, and one line saying where it stands, followed by its environment:
 
 | Line | Means |
 | :- | :- |
@@ -23,7 +23,8 @@ Each block shows the agent's mark, the session's title, its model and effort, an
 | **Needs you** | a card or a question is waiting for you |
 | **Idle** | done, waiting for your next message |
 | **Idle · the last turn failed** | its last turn ended in an error |
-| **Ended**, **Failed** | the session is over |
+| **Stopped**, **Failed** | the session was stopped, or an error ended it |
+| **Needs sign-in**, **Crashed**, **Stalled** | why its agent stopped working |
 
 A helper an agent started (a subagent) hangs from its block by a line. A block also counts the sessions it started.
 

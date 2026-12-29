@@ -8,6 +8,7 @@
 // Every verb takes --json (one JSON object on stdout). Exit codes: 0 done (start: started), 1 failed, refused or
 // cancelled, 2 timed out (wait) or not finished yet (result).
 import { TASK_LEVELS, TERMINAL_STATES, TaskError, parseTaskId, cancelTask, editTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
+import { choices } from "../code-cli";
 
 export const TASK_USAGE = `usage:
   moss task start --bot <name|id> [--file <path in the folder tree>]... "<text>"
@@ -43,6 +44,12 @@ export interface TaskCliDeps {
 interface Parsed { verb: string; flags: Map<string, string[]>; positional: string[]; json: boolean }
 
 const VALUE_FLAGS = new Set(["--bot", "--agent", "--folder", "--computer", "--model", "--effort", "--level", "--file", "--timeout"]);
+
+/** The options each verb reads: another one is refused, since passed over it would leave the person thinking it was done. */
+const TAKES: Record<string, readonly string[]> = {
+  "start --bot": ["--bot", "--file"], "start --agent": ["--agent", "--folder", "--computer", "--model", "--effort", "--level"],
+  edit: ["--level"], wait: ["--timeout"], status: [], result: [], cancel: [],
+};
 
 function parse(argv: readonly string[]): Parsed | string {
   const flags = new Map<string, string[]>();
@@ -96,6 +103,7 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
   if (typeof p === "string") return fail(`${p}\n${TASK_USAGE}`);
   const td = { call: deps.call, ...(deps.sleep ? { sleep: deps.sleep } : {}), ...(deps.now ? { now: deps.now } : {}), ...(deps.pollMs ? { pollMs: deps.pollMs } : {}) };
   const one = (name: string) => p.flags.get(name)?.[0];
+  const stray = (what: string) => [...p.flags].find(([flag, values]) => !TAKES[what]!.includes(flag) || (values.length > 1 && flag !== "--file"))?.[0];
   const show = (info: TaskInfo & { timedOut?: true; cancelled?: boolean }): void => {
     if (p.json) { deps.log(JSON.stringify({ ok: true, ...info })); return; }
     deps.log(describe(info));
@@ -110,6 +118,10 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
         const bot = one("--bot");
         const agent = one("--agent");
         if ((bot === undefined) === (agent === undefined)) return fail(`name one of --bot or --agent\n${TASK_USAGE}`);
+        const wrong = stray(bot !== undefined ? "start --bot" : "start --agent");
+        if (wrong !== undefined && !(bot !== undefined && (wrong === "--level" || wrong === "--computer"))) return fail(`${wrong} ${p.flags.get(wrong)!.length > 1 && TAKES[bot !== undefined ? "start --bot" : "start --agent"]!.includes(wrong) ? "is given twice" : `isn't for ${bot !== undefined ? "a bot" : "an agent"}'s task`}\n${TASK_USAGE}`);
+        const outside = p.flags.get("--file")?.find((f) => !/^(home|bots|disk)\//.test(f));
+        if (outside !== undefined) return fail(`--file takes a path in the folder tree, like home/<Name>/notes.md, not ${outside}`);
         if (text.trim() === "") return fail(`say what the task is\n${TASK_USAGE}`);
         const level = one("--level");
         if (level !== undefined && !isTaskLevel(level)) return fail(unknownLevel(level).message, "unknown_level");
@@ -153,6 +165,8 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
       case "status": case "result": case "cancel": case "wait": {
         const id = p.positional[0];
         if (id === undefined || p.positional.length > 1) return fail(`name one task id\n${TASK_USAGE}`);
+        const wrong = stray(verb);
+        if (wrong !== undefined) return fail(`${verb} doesn't take ${wrong}${wrong === "--timeout" && verb === "wait" ? " twice" : ""}\n${TASK_USAGE}`);
         if (verb === "status") { const i = await taskStatus(td, id); show(i); return i.state === "failed" || i.state === "cancelled" ? 1 : 0; }
         if (verb === "result") { const i = await taskResult(td, id); show(i); return exitOf(i); }
         if (verb === "cancel") { const i = await cancelTask(td, id); show(i); if (!p.json) deps.log(i.cancelled ? "Asked it to stop." : "It had already ended."); return 0; }
@@ -172,13 +186,8 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (verb === "start" && one("--agent") && /no agent backend named|not an agent a person opens/.test(message)) {
-      try {
-        const { backends } = await deps.call("agent.backends", {}) as { backends: { id: string; userStartable: boolean }[] };
-        const names = backends.filter(b => b.userStartable).map(b => b.id);
-        if (names.length) return fail(message + ". Choose one of " + names.join(", "), "unknown_agent");
-      } catch { /* Keep the original refusal if discovery is unavailable. */ }
-    }
+    const named = verb === "start" && one("--agent") ? await choices(message, deps.call) : "";
+    if (named !== "") return fail(message + named, "unknown_agent");
     return fail(message, err instanceof TaskError ? err.code : typeof (err as { code?: unknown }).code === "string" ? (err as { code: string }).code : "error");
   }
 }

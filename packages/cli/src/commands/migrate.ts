@@ -182,8 +182,13 @@ async function runMigrateSdkHome(deps: MigrateCommandDeps, yes: boolean): Promis
   }
 }
 
+const MIGRATE_FLAGS = new Set(["--from", "--home", "--status", "--resume", "--rollback", "--yes", "--sdk-home", "--cowork-schema"]);
+
 /** Returns a process exit code (0 success, 1 refusal) — `main.ts`'s wrapper calls `process.exit`. */
 export async function runMigrateCommand(deps: MigrateCommandDeps): Promise<number> {
+  // A misspelled flag is refused before anything runs: passed over, it would leave another of these commands to run in its place.
+  const stray = deps.argv.find((a, i) => !MIGRATE_FLAGS.has(a) && !["--from", "--home"].includes(deps.argv[i - 1] ?? ""));
+  if (stray !== undefined) { deps.error(`moss migrate: unknown option ${stray}`); return 1; }
   const yes = deps.argv.includes("--yes");
   if (deps.argv.includes("--cowork-schema")) {
     if (!deps.argv.includes("--rollback") || deps.argv.includes("--sdk-home") || deps.argv.includes("--resume") || deps.argv.includes("--status")) {

@@ -59,7 +59,7 @@ struct PluginCatalogueScreen: View {
                 ForEach(["Installed", "Catalogue", "Connectors", "Updates", "Sources"], id: \.self) { Text(phoneText($0)) }
             }
             if working || loading { ProgressView() }
-            if let message { Text(verbatim: message).font(.subheadline) }
+            if let message { Text(verbatim: phoneText(message)).font(.subheadline) }
             if failed { Text("Couldn’t load this list. Check the linked environment.") }
             switch page {
             case "Installed": installed
@@ -134,7 +134,8 @@ struct PluginCatalogueScreen: View {
         }
         Section("Install from npm") {
             TextField("Package name", text: $package).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Install package") { install(.package(package)) }.disabled(package.isEmpty || package.utf16.count > 214)
+            let name = package.trimmingCharacters(in: .whitespacesAndNewlines)
+            Button("Install package") { install(.package(name)) }.disabled(name.isEmpty || name.utf16.count > 214)
         }
     }
 
@@ -271,6 +272,7 @@ struct PluginCatalogueScreen: View {
         Task {
             defer { working = false }
             do { message = try await action(); revision += 1 }
+            catch let e as SettingsRefused { message = engineWords(Sealed.visible(e.words)) }
             catch { message = phoneText("The change wasn’t confirmed. Check the environment before trying again.") }
         }
     }
