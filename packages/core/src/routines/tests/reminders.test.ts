@@ -118,3 +118,40 @@ test("one-time reminders beyond the first notice stay due across restart, each t
   expect(again.done(BOT)).toHaveLength(ids.length);
   again.stop();
 });
+
+test("a westward move does not repeat the same eight o’clock, even after restart", async () => {
+  const { engine, boot, state, write, pass, ran } = setup();
+  write("0 8 * * *");
+  await engine.start();
+  await pass(HOUR);
+  expect(ran).toHaveLength(1);
+  state.zone = "America/New_York";
+  await engine.rescan();
+  expect(engine.get(ID)?.nextRunAt).toBe(START + 30 * HOUR);
+  engine.stop();
+  const next = boot();
+  await next.start();
+  await pass(5 * HOUR);
+  expect(ran).toHaveLength(1);
+  await pass(24 * HOUR);
+  expect(ran).toHaveLength(2);
+  next.stop();
+});
+
+test("an eastward move over Monday’s hour tells the bot once, and leaves the next Monday armed", async () => {
+  const { engine, state, write, pass, ran, told } = setup();
+  write("0 8 * * 1");
+  await engine.start();
+  state.zone = "Europe/Athens";
+  await engine.rescan();
+  await pass(TELL_MS);
+  expect(told).toHaveLength(1);
+  expect(told[0]).toContain("time zone");
+  expect(engine.get(ID)?.nextRunAt).toBe(START + 167 * HOUR);
+  state.zone = "UTC";
+  await engine.rescan();
+  await pass(HOUR);
+  expect(ran).toHaveLength(0);
+  expect(told).toHaveLength(1);
+  engine.stop();
+});

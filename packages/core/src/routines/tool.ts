@@ -18,6 +18,7 @@ import { ROUTINE_AGAIN, ROUTINE_ID, ROUTINE_LEARNS, ROUTINE_LIST, ROUTINE_LOOKS,
 import { firesBetween } from "./zone";
 
 export interface RoutineToolDeps {
+  timeZone?(): string;
   routines: Pick<RoutineEngine, "create" | "webhook" | "webhooksAvailable" | "list" | "read" | "didntRun" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "triggersOffered" | "checkTrigger">;
   /** The level of this environment, which the bot's routines have. */
   level(): Level;
@@ -52,11 +53,11 @@ const quoted = (text: string, max: number) => JSON.stringify(text.length > max ?
 function lineOf(r: RoutineView, { routines }: RoutineToolDeps): string {
   const last = routines.runs(r.id, { limit: 1 }).runs[0], did = routines.lately(r.id), file = routines.file(r.id), didnt = routines.didntRun(r.id);
   return `- ${[
-    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.state : `didn't run at ${timeWords(didnt.at)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
+    r.id, quoted(r.name, 200), ...r.triggers.map((t) => (t.type === "schedule" && r.zone !== undefined ? `${t.summary} (${r.zone} time)` : t.summary)), didnt === undefined ? r.state : `didn't run at ${timeWords(didnt.at, r.zone)}: ${didnt.why}`, `thread ${r.thread ?? "new"}`,
     ...(file?.level !== undefined && file.level === r.level ? [`works at ${r.level}, below you, until it is changed`] : []),
     ...(file?.byItself === true ? ["you made it by yourself"] : []), ...(routines.running(r.id) ? ["running now"] : []),
     ...(did.runs === 0 || r.once === true ? [] : [`${did.brought} of its last ${did.runs} runs brought something`]),
-    ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt)}, ${outcomeWord(last.outcome)}`]),
+    ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt, r.zone)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt, r.zone)}, ${outcomeWord(last.outcome)}`]),
   ].join(" · ")}`;
 }
 
@@ -182,10 +183,10 @@ export function routineToolDefs(deps: RoutineToolDeps, caller: RoutineCaller): C
       if (id === "") {
         const there = await deps.elsewhere?.(caller.bot).catch(() => []) ?? [];
         const mine = routines.list(caller.bot), done = routines.done(caller.bot).slice(0, 5);
-        return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), done.length === 0 ? undefined : `Ran once, and gone: ${done.map((d) => `${d.id} ${quoted(d.name, 100)} at ${timeWords(d.at)}`).join(", ")}`,
+        return yes(...(mine.length === 0 ? ["You have no routine."] : mine.map((r) => lineOf(r, deps))), done.length === 0 ? undefined : `Ran once, and gone: ${done.map((d) => `${d.id} ${quoted(d.name, 100)} at ${timeWords(d.at, deps.timeZone?.())}`).join(", ")}`,
           there.length === 0 ? undefined : `On other environments, where they run and where only the person changes them:\n${there.map((r) => `- ${r.id} · ${quoted(r.name, 100)} · on ${r.computer} · ${r.webhook ? "it stays there: the service that calls it has that environment's address and key" : "the main environment hasn't taken it yet: MOSS on one of the two is older, or it can't run what starts it"}`).join("\n")}`);
       }
-      const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
+      const runLines = (runs: ReturnType<typeof routines.runs>["runs"]) => runs.map((r) => `- ${timeWords(r.startedAt, deps.timeZone?.())} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n");
       const gone = routines.done(caller.bot).find((d) => d.id === id);
       if (gone !== undefined) return yes(`${id} ${quoted(gone.name, 200)} ran once and is gone from your list.`, runLines(routines.runs(id, { limit: 10 }).runs));
       const { routine, instructions } = routines.read(id, caller.bot), { runs, next } = routines.runs(id, { limit: 10 });
