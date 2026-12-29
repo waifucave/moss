@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { sep } from "node:path";
+import { writeJsonAtomic } from "../sessions/atomic-file";
 
 interface TrustFile { version: 1; trustedDirs: string[] }
 
@@ -34,7 +35,7 @@ export class TrustStore {
     if (!this.trusted.includes(c)) {
       this.trusted.push(c);
       this.epoch++;
-      writeFileSync(this.path, JSON.stringify({ version: 1, trustedDirs: this.trusted }, null, 2) + "\n");
+      writeJsonAtomic(this.path, { version: 1, trustedDirs: this.trusted });
     }
   }
 
@@ -48,7 +49,7 @@ export class TrustStore {
     if (idx === -1) return false;
     this.trusted.splice(idx, 1);
     this.epoch++;
-    writeFileSync(this.path, JSON.stringify({ version: 1, trustedDirs: this.trusted }, null, 2) + "\n");
+    writeJsonAtomic(this.path, { version: 1, trustedDirs: this.trusted });
     return true;
   }
 

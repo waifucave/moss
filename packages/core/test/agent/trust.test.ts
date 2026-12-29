@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, existsSync } from "node:fs";
+import { linkSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TrustStore } from "../../src/agent/trust";
@@ -18,6 +18,19 @@ describe("TrustStore", () => {
     expect(existsSync(f)).toBe(true);
     // reload from disk → still trusted
     expect(new TrustStore(f).isTrusted(dir)).toBe(true);
+  });
+
+  test("the file is written whole or not at all: the one from before is never cut", () => {
+    const f = storeFile(), before = `${f}.before`;
+    const ts = new TrustStore(f);
+    const [a, b] = [realDir(), realDir()];
+    ts.trust(a);
+    const was = readFileSync(f, "utf8");
+    linkSync(f, before);
+    ts.trust(b);
+    ts.remove(a);
+    expect(readFileSync(before, "utf8")).toBe(was);
+    expect(new TrustStore(f).list()).toEqual([b]);
   });
 
   test("trust inherits to subdirectories, not to parents/siblings", () => {
