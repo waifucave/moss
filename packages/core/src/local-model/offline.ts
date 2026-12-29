@@ -38,6 +38,8 @@ export interface OfflineDeps {
   resume(): void;
   /** Whether a held session still has something to run. */
   stillWaits(session: string): boolean;
+  /** Whether a message of his is in line there, behind what the session is held by. */
+  heWaits?(session: string): boolean;
   /** Whether a routine's turns go on the local model now. */
   routines?(): boolean;
   link?: LinkDeps;
@@ -58,8 +60,6 @@ export class Offline {
   #outage: Outage | undefined;
   /** The sessions whose message waits, and where each one's model is reached now (the person may pick another meanwhile). */
   readonly #held = new Map<string, { endpoint: () => string | undefined; /** A routine's turn: what he decided for his chats says nothing of it. */ routine?: true }>();
-  /** The chats held by a routine's turn that he wrote in since: what he decided goes for all that waits there. */
-  readonly #wrote = new Set<string>();
   readonly #whenBack = new Set<() => void>();
   #looking = false;
   #closed = false;
@@ -81,9 +81,10 @@ export class Offline {
     return "wait";
   }
 
-  /** A turn that asks nobody (a routine's, or his bot's on its report): it waits for the connection, unless he wrote in that chat meanwhile. */
-  hold(session: string, endpoint: () => string | undefined): "local" | "wait" {
-    if (this.#wrote.has(session)) return this.decide({ session, endpoint, asks: true });
+  /** A turn that asks nobody (a routine's, or his bot's on its report): it waits for the connection. With a message of his behind it, what he decided goes
+   *  for both, or he is asked: `his` then says that they wait. */
+  hold(session: string, endpoint: () => string | undefined): "local" | "wait" | "his" {
+    if (this.#d.heWaits?.(session) === true) return this.decide({ session, endpoint, asks: true }) === "local" ? "local" : "his";
     this.#begin(endpoint());
     this.#held.set(session, { endpoint, routine: true });
     return "wait";
@@ -93,16 +94,15 @@ export class Offline {
   mayStart(session: string): boolean { return !this.#held.has(session); }
 
   /** The person writes in a chat that waits: what his message is told, that it waits too. Where only a routine's turn waits there and the local model may
-   *  answer him, or he can be asked, that turn is let go first, to be answered as his own are. */
+   *  answer him, or he can be asked, that turn is let go first, and is answered or says that it waits as his own do. */
   waits(session: string): { warning: string; text: string } | undefined {
     const held = this.#held.get(session), at = this.#outage;
     if (held === undefined) return undefined;
-    const allowed = at !== undefined && this.#allowed(at);
-    if (held.routine === true && at !== undefined && (allowed || (this.#d.canAnswer() && this.#d.setting() === "ask" && at.answer === undefined))) {
-      this.#wrote.add(session);
+    if (held.routine === true && at !== undefined && (this.#allowed(at) || (this.#d.canAnswer() && this.#d.setting() === "ask" && at.answer === undefined))) {
       this.#held.delete(session);
+      return undefined;
     }
-    return allowed ? undefined : { warning: WAITING_NOTE, text: WAITING_TEXT };
+    return { warning: WAITING_NOTE, text: WAITING_TEXT };
   }
 
   /** Calls `fn` once, when the connection is back. */
@@ -148,12 +148,13 @@ export class Offline {
 
   /** Lets go what waits: his own messages, or `all`, a routine's turns too. */
   #release(all = false): void {
-    for (const [s, h] of [...this.#held]) if (all || h.routine !== true) this.#held.delete(s);
+    for (const [s, h] of [...this.#held]) if (all || this.#his(s, h)) this.#held.delete(s);
     this.#d.resume();
   }
 
-  /** Whether a message of his waits, not only a routine's turn. */
-  #heWaits(): boolean { return [...this.#held.values()].some((h) => h.routine !== true); }
+  /** Whether a message of his waits there, not only a routine's turn. */
+  #his(session: string, h: { routine?: true }): boolean { return h.routine !== true || this.#d.heWaits?.(session) === true; }
+  #heWaits(): boolean { return [...this.#held].some(([s, h]) => this.#his(s, h)); }
 
   /** One look: is the connection back, does anything still wait, has the setting changed? */
   async look(): Promise<void> {
@@ -170,7 +171,6 @@ export class Offline {
         if (at.card !== undefined) this.#d.withdraw(at.card.id);
         const back = [...this.#whenBack];
         this.#whenBack.clear();
-        this.#wrote.clear();
         this.#release(true);
         for (const fn of back) fn();
         return;

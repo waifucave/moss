@@ -21,14 +21,14 @@ const until = async (what: () => boolean, why: string): Promise<void> => { for (
 /** A computer with a network that can be taken away, some bots on a provider out on the internet, and the person. */
 function computer(o: { home?: string; setting?: WhenOffline; online?: boolean; model?: string } = {}) {
   const home = o.home ?? temp();
-  const s = { online: o.online ?? false, setting: o.setting ?? ("ask" as WhenOffline), local: true, routines: false, model: o.model ?? "anthropic/claude" };
+  const s = { online: o.online ?? false, setting: o.setting ?? ("ask" as WhenOffline), local: true, routines: false, /** On a network, whatever it reaches; how long it takes to say that nothing answers. */ wifi: false, slowMs: 0, model: o.model ?? "anthropic/claude" };
   const cards: { id: string; session: string; answer(allow: boolean): void; open: boolean }[] = [];
   const asked = { own: [] as string[], small: [] as string[] };
   const offline: Offline = new Offline({
-    home, setting: () => s.setting, routines: () => s.routines, canAnswer: () => s.local, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, lookMs: 10,
+    home, setting: () => s.setting, routines: () => s.routines, canAnswer: () => s.local, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, heWaits: (id) => host.userWaits(id), lookMs: 10,
     ask: (session, answered) => { const card = { id: `card_${cards.length + 1}`, session, open: true, answer: (allow: boolean) => { card.open = false; answered(allow); } }; cards.push(card); return card.id; },
     withdraw: (id) => { cards.find((c) => c.id === id)!.open = false; },
-    link: { interfaces: () => (s.online ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => s.online, env: {} },
+    link: { interfaces: () => (s.online || s.wifi ? { en0: [{ address: "192.168.1.5", family: "IPv4", internal: false }] } : {}) as never, reach: async () => { if (s.slowMs > 0) await Bun.sleep(s.slowMs); return s.online; }, env: {} },
   });
   const host = new DurableSessionHost({ home, clock: new FakeClock(), mayStart: (v) => offline.mayStart(v.id), waits: (v) => offline.waits(v.id) });
   const scripted = (list: string[], from: string): SessionDriver => ({
@@ -242,6 +242,47 @@ describe("no internet: routines", () => {
     expect([n.asked.small, n.cards, n.ends("luna").length, n.notes("luna").map((x) => x.warning)]).toEqual([[], [], 1, [WAITING_NOTE]]);
     n.s.online = true;
     await until(() => n.asked.own.length === 2, "both sent");
+  });
+
+  test("he wrote there under Never, then chooses Always: his message is answered at the next look", async () => {
+    const c = computer({ setting: "never" });
+    await c.host.deliver("b_luna", report);
+    await until(() => c.ends("luna").length === 1, "the report to wait");
+    await c.say("luna", "two");
+    c.s.setting = "always";
+    await until(() => c.asked.small.length === 2, "both answered here");
+    expect(c.asked.small).toEqual(["Done.", "two"]);
+  });
+
+  test("a restart while he is asked in a chat where a report waits too: he is asked again, and Allow answers him", async () => {
+    const c = computer();
+    await c.host.deliver("b_luna", report);
+    await until(() => c.ends("luna").length === 1, "the report to wait");
+    await c.say("luna", "two");
+    await until(() => c.open().length === 1, "a card");
+    c.offline.close();
+    await c.host.close?.();
+    const again = computer({ home: c.home });
+    await until(() => again.open().length === 1, "a card again");
+    await Bun.sleep(0);
+    again.open()[0]!.answer(true);
+    await until(() => again.asked.small.length === 2, "both answered here");
+  });
+
+  test("he writes while a report's turn is still finding out that there is no internet: he is answered; a later report waits as routines are set", async () => {
+    const c = computer({ setting: "always" });
+    c.s.wifi = true;
+    c.offline.whenBack("https://api.example.com/v1", () => {});
+    c.s.slowMs = 60;
+    await c.host.deliver("b_luna", report);
+    await Bun.sleep(20);
+    await c.say("luna", "two");
+    await until(() => c.asked.small.includes("two"), "answered here");
+    const answered = c.asked.small.length;
+    await c.host.deliver("b_luna", { ...report, text: "Done again." });
+    await until(() => c.ends("luna").at(-1)?.held === true && c.host.waiting("b_luna") === 1, "the later one to wait");
+    await Bun.sleep(100);
+    expect([c.asked.small.length, c.asked.small.includes("Done again.")]).toEqual([answered, false]);
   });
 
   test("routines set to the local model while one waits: it goes on there", async () => {

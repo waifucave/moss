@@ -524,7 +524,11 @@ export class MossCodeBackend implements AgentBackend {
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
-          if (why !== undefined) return { ...end, text: why, said: why };
+          if (why !== undefined) {
+            // This sentence belongs to none of the codes.
+            const { failureCode: _code, failureDetail: _detail, ...rest } = end;
+            return { ...rest, text: why, said: why };
+          }
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
         if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: isDataSharingRefusal(end.text) ? DATA_SHARING_TEXT : DATA_RETENTION_TEXT, said: failureWords("data_retention", end.text) };

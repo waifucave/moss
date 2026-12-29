@@ -1,7 +1,7 @@
 // The model MOSS runs itself: when it is there, who is answered by it, and what it is given. The rows that start the
 // engine run a stand-in for it (`fake-llama-server.mjs`), never a model.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
@@ -403,6 +403,18 @@ describe("the local model on this computer", () => {
     await until(() => f.service.state().state === "ready" && localModel() !== undefined);
     expect((await ask()).status).toBe(200);
   }, 60_000);
+
+  test("an app that is moved or being replaced when a turn comes: its engine is found again by itself, and the next turn is answered", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    const ask = () => fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) });
+    renameSync(f.program, `${f.program}.away`);
+    expect((await ask()).status).toBe(422);
+    await until(() => localModel() === undefined);
+    renameSync(`${f.program}.away`, f.program);
+    await until(() => localModel() !== undefined);
+    expect([f.service.state().state, (await ask()).status]).toEqual(["ready", 200]);
+  }, 30_000);
 
   test("a computer with too little memory: never offered, and the reason in plain words", async () => {
     const f = fakeLocalModel({ totalGb: 4 });

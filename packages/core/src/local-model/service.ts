@@ -73,6 +73,8 @@ const SERVER = process.platform === "win32" ? `${LOCAL_ENGINE.executable}.exe` :
 const SWAP_MS = 10_000;
 /** Until the turn that found the files gone has its answer: the door it came through closes with the look for them. */
 const ANSWERED_MS = 200;
+/** How soon an engine whose program is gone is looked for again, then less often: an app being replaced is back in seconds, a moved one when it is opened. */
+const FIND_AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
 /** How often an engine that ended while it answered is started again for what asks on: a start reads the whole model. */
 const STARTS_MOST = 3;
 /** Said in place of a further start (the agent SDK's door says the same of the one before). */
@@ -93,6 +95,10 @@ export class LocalModelService {
   #closed = false;
   #looking: Promise<void> | undefined;
   #swap: ReturnType<typeof setTimeout> | undefined;
+  /** The program was here and is gone: looked for by itself, as nothing else would open the door again. */
+  #seek: ReturnType<typeof setTimeout> | undefined;
+  #sought = 0;
+  #had = false;
   /** A first look has ended: until then, that nothing was found says nothing about the build. */
   #looked = false;
 
@@ -131,6 +137,7 @@ export class LocalModelService {
       if (await stat(server).then((s) => s.isFile(), () => false)) { this.#server = server; break; }
     }
     if (this.#server === undefined) return;
+    this.#had = true;
     const m = await this.#files.whole();
     if (m === undefined) return;
     const stateDir = join(o.home, "run");
@@ -278,6 +285,7 @@ export class LocalModelService {
     await this.#look();
     this.#files.follow();
     this.#tell();
+    this.#findAgain();
     const now = this.state();
     if (this.#closed || now.state !== "ready") {
       setLocalModel(undefined);
@@ -291,6 +299,13 @@ export class LocalModelService {
     this.#door ??= await openLocalEngineDoor(this.#startable(this.#engine!), { picture: attachedPicture });
     this.#catalog ??= this.#describe(this.#engine!);
     setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf, ...this.#catalog });
+  }
+
+  #findAgain(): void {
+    clearTimeout(this.#seek);
+    if (this.#server !== undefined || !this.#had || this.#closed) { this.#sought = 0; return; }
+    this.#seek = setTimeout(() => void this.apply().then(() => { if (this.#server !== undefined) this.#o.changed?.(); }), FIND_AGAIN_MS[Math.min(this.#sought++, FIND_AGAIN_MS.length - 1)]!);
+    this.#seek.unref?.();
   }
 
   /** What the model is, written where its sessions read it (`Options.modelProviders`): the engine's own run folder. */
@@ -307,6 +322,7 @@ export class LocalModelService {
   close(): Promise<void> {
     this.#closed = true;
     clearTimeout(this.#swap);
+    clearTimeout(this.#seek);
     return this.#files.close().then(() => this.apply());
   }
 }

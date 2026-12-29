@@ -39,8 +39,9 @@ export const ROOM_BYTES = 3 * 1024 ** 3;
 export const noRoomText = (free: number): string => `It needs 3 GB of free space, and there is ${bytesText(free)}.`;
 export const WRONG_FILE_TEXT = "What arrived isn't the right file, so it was thrown away.";
 export const UNREACHABLE_TEXT = "GitHub can't be reached now. MOSS tries again by itself.";
-/** What the disk itself refuses: the person can put that right, and GitHub has no part in it. */
-export const cantSaveText = (dir: string): string => `It can't be saved in ${dir}. See whether that disk works and MOSS may write there.`;
+/** What the disk itself refuses: the person can put that right, and GitHub has no part in it. (Of a very long path its end: the line is one of the settings
+ *  list's, 200 characters at most.) */
+export const cantSaveText = (dir: string): string => `It can't be saved in ${dir.length <= 110 ? dir : dir.slice(-110).replace(/^[^/\\\\]*/, "").toWellFormed()}. See whether that disk works and MOSS may write there.`;
 
 const FIRST_MS = 3 * 60_000;
 const AGAIN_MS = 5 * 60_000;
@@ -312,7 +313,14 @@ export class ModelFiles {
         const m = await inside(folder, this.#model);
         if (m === undefined) continue;
         // A copy the disk shares with the app's where it can (macOS): no room, no time.
-        await onDisk(copyFile(join(m.dir, f.name), part, constants.COPYFILE_FICLONE));
+        try {
+          await copyFile(join(m.dir, f.name), part, constants.COPYFILE_FICLONE);
+        } catch (err) {
+          if ((err as { code?: unknown }).code === "ENOSPC") throw new OnDisk(err);
+          // It can't be read there: it is fetched like any other.
+          this.#o.log?.(`${f.name} can't be taken over from an app of this computer: ${err instanceof Error ? err.message : String(err)}`);
+          break;
+        }
         this.#o.log?.(`${f.name} is taken over from an app of this computer`);
         break;
       }

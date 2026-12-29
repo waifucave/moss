@@ -199,16 +199,20 @@ const RUNTIME_FAILURE = /^provider request failed(?: \([a-z_]+\))?: /;
  * (`provider`: whom it asked). Another maker's agent (Codex, Claude Code, OpenCode …) names none: a sentence stays as it is, and a body in
  * it never reaches the person: its message does, when it is a sentence.
  */
-export function agentFailureWords(text: string, provider?: string): string {
+export function agentFailureWords(text: string, provider?: string): string { return agentFailure(text, provider).words; }
+
+/** The same with the failure's code, by which the apps say MOSS's own sentence in the person's language. None for what another maker's agent said itself. */
+export function agentFailure(text: string, provider?: string): { words: string; code?: AgentErrorCode } {
   if (RUNTIME_FAILURE.test(text)) {
     const status = /^[^\n]*?: HTTP (\d{3})\b/.exec(text)?.[1];
-    return failureWords(classifyResult({ type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status === undefined ? null : Number(status), result: text } as ResultFrame).code, text, provider);
+    const { code } = classifyResult({ type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status === undefined ? null : Number(status), result: text } as ResultFrame);
+    return { words: failureWords(code, text, provider), code: shownCode(code, provider) };
   }
-  if (chatTooLong(text)) return failureWords("context_overflow", text, provider);
+  if (chatTooLong(text)) return { words: failureWords("context_overflow", text, provider), code: shownCode("context_overflow", provider) };
   const at = text.search(/[{[]\s*"|\[\s*\{|<!doctype|<html/i);
-  if (at < 0) return text;
+  if (at < 0) return { words: text };
   const said = text[at] === "<" ? undefined : asSentence(messageIn(text.slice(at)));
-  return said === undefined ? "The agent couldn't go on. Try again." : `The agent couldn't go on. It was told: ${said}`;
+  return { words: said === undefined ? "The agent couldn't go on. Try again." : `The agent couldn't go on. It was told: ${said}` };
 }
 
 /** The runtime's failure at the end of what the agent said before it. */

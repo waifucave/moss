@@ -83,6 +83,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     const id = await start(w, `${"word ".repeat(2_500)}end`);
     await waitFor(() => ends(w, id).length === 1, "the first turn");
     expect(ends(w, id)[0]).toMatchObject({ reason: "failed", said: "That was too much for the local model at once. Send less, or choose another model." });
+    // By its code the apps say it in the person's language.
+    expect(w.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_error" ? [[r.event["code"], r.event["message"]]] : []))).toEqual([["bad_request", "That was too much for the local model at once. Send less, or choose another model."]]);
     await say(w, id, "short");
     await waitFor(() => ends(w, id).length === 2, "the second turn");
     expect(ends(w, id)[1]).toMatchObject({ reason: "end_turn", text: "Local: short" });

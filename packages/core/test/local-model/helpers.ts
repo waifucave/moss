@@ -46,6 +46,8 @@ export function stagedFolder(withModel = true): string {
 
 export interface FakeLocal {
   service: LocalModelService;
+  /** The engine's program, as the app has it. */
+  program: string;
   /** The requests the engine got, parsed. */
   asked(): { messages: { role: string; content: unknown }[]; tools?: { function: { name: string; description: string } }[] }[];
   starts(): number;
@@ -59,8 +61,9 @@ export interface FakeLocal {
 export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number; /** The most of a request, in characters, that fits its window. */ window?: number; /** It ends at once at its start, with this said. */ dies?: string; /** It ends without a word when it is asked. */ crashes?: true; /** What is started in its place. */ program?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
   const log = join(temp(), "log");
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const dir = stagedFolder(o.files === undefined);
   const service = new LocalModelService({
-    dir: stagedFolder(o.files === undefined), model: madeUpModel(), ...(o.files === undefined ? {} : { files: o.files }), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
+    dir, model: madeUpModel(), ...(o.files === undefined ? {} : { files: o.files }), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
     engine: {
       ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
       memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: (o.freeGb ?? 8) * GIB }),
@@ -70,7 +73,7 @@ export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; tota
   });
   cleanups.push(() => service.close());
   return {
-    service,
+    service, program: join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"),
     asked: () => lines().filter((l) => l.startsWith("ask ")).map((l) => JSON.parse(l.slice(4))),
     starts: () => lines().filter((l) => l.startsWith("start ")).length,
     ended: () => lines().filter((l) => l.startsWith("start ")).filter((l) => { try { process.kill(Number(l.split(" ")[1]), 0); return false; } catch { return true; } }).length,

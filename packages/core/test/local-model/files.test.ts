@@ -1,6 +1,6 @@
 // The model's files (`src/local-model/files.ts`): fetched once into the home, from a server on this computer that stands in for the release.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeLocalEngineManifest } from "@waifucave/clover-provider-runtime";
 import { cantSaveText, ModelFiles, noRoomText, UNREACHABLE_TEXT, WRONG_FILE_TEXT, type ModelFilesOptions } from "../../src/local-model/files";
@@ -199,6 +199,20 @@ describe("the model's files", () => {
     expect(s.asked).toEqual(["small.gguf from 200000", "eyes.gguf"]);
   });
 
+  test.skipIf(process.platform === "win32")("a copy in an app here that can't be read is fetched like any other", async () => {
+    const s = await server();
+    const app = temp();
+    mkdirSync(join(app, "model"));
+    writeFileSync(join(app, "model", "small.gguf"), WEIGHTS);
+    writeFileSync(join(app, "model", "eyes.gguf"), EYES);
+    writeLocalEngineManifest(app, model);
+    chmodSync(join(app, "model", "small.gguf"), 0);
+    const m = make(s, { others: () => [app] });
+    m.files.follow();
+    await here(m);
+    expect(s.asked).toEqual(["small.gguf"]);
+  });
+
   test("a folder that can't be written to is said as that, not as GitHub's; it goes on once it can be", async () => {
     const s = await server();
     const m = make(s);
@@ -207,6 +221,8 @@ describe("the model's files", () => {
     await until(() => (m.files.state() as { why?: string }).why !== undefined);
     expect(m.files.state()).toMatchObject({ at: "stopped", why: cantSaveText(m.dir) });
     expect(s.asked).toEqual([]);
+    // One line of the settings list, whatever the folder's name.
+    expect(cantSaveText(`/home/${"long/".repeat(60)}run`).length).toBeLessThanOrEqual(200);
     rmSync(join(m.home, "run"));
     await here(m);
   });
