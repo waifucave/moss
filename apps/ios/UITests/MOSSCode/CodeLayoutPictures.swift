@@ -404,7 +404,7 @@ final class CodeLayoutPictures: XCTestCase {
         folder.tap()
         folder.typeText(path)
         XCTAssertEqual(folder.value as? String, path)
-        app.textFields["code-routine-agent"].firstMatch.tap()
+        app.textFields["code-routine-name"].firstMatch.tap()
         XCTAssertEqual(folder.value as? String, path)
         try capture("routine-folder", when: folder)
     }

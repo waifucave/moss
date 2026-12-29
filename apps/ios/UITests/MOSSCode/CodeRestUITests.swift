@@ -2,7 +2,7 @@ import CryptoKit
 import UIKit
 import XCTest
 
-/// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key, a file changed and saved, a place on a page pointed at, the page as a phone's. Pictures of each go into the log (`code-phone-rest-…`) or,
+/// What MOSS Code's panels do on the phone as on the desktop: the terminal key by key, a file changed and saved, a place on a page pointed at, the page as a phone's, a routine set up. Pictures of each go into the log (`code-phone-rest-…`) or,
 /// on an iPad, into the runner's folder (`code-ipad-rest-…`).
 @MainActor
 final class CodeRestUITests: XCTestCase {
@@ -195,6 +195,43 @@ final class CodeRestUITests: XCTestCase {
             app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
             press("Tablet"); says("820 × 1180")
             press("Fit"); says("Fit")
+        }
+    }
+
+    /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
+    func testARoutineIsSetUp() throws {
+        for (look, more) in [("light", []), ("dark", ["-dark"]), ("largest", largest)] {
+            app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen", "-moss.phone.language", "en"] + more
+            app.launch()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
+            search.typeText(">Routines")
+            let place = app.buttons["Routines"].firstMatch
+            XCTAssertTrue(place.wait(for: \.isHittable, toEqual: true, timeout: 10)); place.tap()
+            let new = app.buttons["New routine"].firstMatch
+            XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
+            let name = app.textFields["code-routine-name"].firstMatch
+            XCTAssertTrue(name.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            name.tap(); name.typeText("Morning look")
+            let told = app.descendants(matching: .any)["code-routine-instructions"].firstMatch
+            told.tap(); told.typeText("Look over the open changes")
+            func reach(_ part: XCUIElement) { for _ in 0..<12 where !(part.exists && part.isHittable) { app.swipeUp(velocity: .slow) } }
+            let every = app.descendants(matching: .any)["code-routine-every"].firstMatch
+            reach(every)
+            every.tap()
+            let week = app.buttons["Every week"].firstMatch
+            XCTAssertTrue(week.wait(for: \.isHittable, toEqual: true, timeout: 10)); week.tap()
+            let day = app.descendants(matching: .any)["code-routine-day"].firstMatch
+            XCTAssertTrue(day.waitForExistence(timeout: 10), "a week has its day")
+            try shot("routine-when-\(look)")
+            let agent = app.descendants(matching: .any)["code-routine-agent"].firstMatch
+            reach(agent)
+            try shot("routine-agent-\(look)")
+            let save = app.buttons["code-routine-save"].firstMatch
+            XCTAssertTrue(save.isEnabled, "the folder and the agent are chosen already")
+            save.tap()
+            XCTAssertTrue(app.staticTexts["Morning look"].firstMatch.waitForExistence(timeout: 10), "it is in the list")
         }
     }
 }

@@ -128,76 +128,144 @@ struct ScheduleDetail: View {
     }
 }
 
+/// The form of a coding routine: as the desktop's, on the phone's own controls.
 private struct ScheduleEditor: View {
     let client: EngineClient
-    let sessions: SessionsListModel
-    let original: CodeSchedulePage?
-    @State private var draft: CodeScheduleDraft
-    @State private var busy = false
-    @State private var failed = false
+    @State private var form: CodeRoutineForm
+    @State private var place: NewSessionModel?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     init(client: EngineClient, sessions: SessionsListModel, original: CodeSchedulePage?) {
-        self.client = client; self.sessions = sessions; self.original = original
-        _draft = State(initialValue: original.map(CodeScheduleDraft.init) ?? CodeScheduleDraft())
-    }
-    private var sources: [SessionRow] {
-        sessions.rows.filter { !$0.chat && $0.root != nil && $0.backend != nil && $0.kind == "coding" &&
-            (original == nil || original?.routine.computer == $0.computer) }
+        self.client = client
+        _form = State(initialValue: CodeRoutineForm(client, original: original, used: sessions.rows.filter { !$0.chat && $0.kind == "coding" }.compactMap(\.root)))
     }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $draft.name).fadesWhenLong(draft.name).accessibilityIdentifier("code-routine-name")
-                    TextField("What should the agent do?", text: $draft.instructions, axis: .vertical).lineLimit(4...16).accessibilityIdentifier("code-routine-instructions")
+                    TextField("Name", text: $form.draft.name).fadesWhenLong(form.draft.name).accessibilityIdentifier("code-routine-name")
+                    TextField("What should the agent do?", text: $form.draft.instructions, axis: .vertical).lineLimit(4...16).accessibilityIdentifier("code-routine-instructions")
+                } footer: {
+                    Text("Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you, and the runs due meanwhile are skipped.")
                 }
-                Section("When") {
-                    Menu("Set schedule") {
-                        Button("Every hour") { draft.schedule = "every 1h" }
-                        Button("Every day at 9 AM") { draft.schedule = "0 9 * * *" }
-                        Button("Weekdays at 9 AM") { draft.schedule = "0 9 * * 1-5" }
-                        Button("Mondays at 9 AM") { draft.schedule = "0 9 * * 1" }
-                    }
-                    TextField("Schedule", text: $draft.schedule).fadesWhenLong(draft.schedule).font(.body.monospaced())
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text(Sealed.visible(RoutineSchedule(draft.schedule).words())).font(.footnote).foregroundStyle(Theme.subtle)
-                }
-                Section {
-                    if !sources.isEmpty {
-                        Menu("Use a session’s setup") {
-                            ForEach(sources) { row in
-                                Button(Sealed.visible((row.title ?? row.untitled) + " · " + row.computer)) {
-                                    draft.computer = row.computer; draft.root = row.root ?? ""
-                                    draft.backend = row.backend ?? ""; draft.model = row.model ?? ""; draft.effort = ""
-                                }
-                            }
-                        }
-                    }
-                    TextField("Environment", text: $draft.computer).fadesWhenLong(draft.computer).disabled(original != nil)
-                    TextField("Working folder", text: $draft.root).fadesWhenLong(draft.root, keepsEnd: true).accessibilityIdentifier("code-routine-folder")
-                    TextField("Agent", text: $draft.backend).fadesWhenLong(draft.backend).accessibilityIdentifier("code-routine-agent")
-                    TextField("Model (optional)", text: $draft.model).fadesWhenLong(draft.model)
-                    TextField("Effort (optional)", text: $draft.effort).fadesWhenLong(draft.effort)
-                } header: { Text("Run on") } footer: {
-                    Text("Each run starts a session in this folder, with the environment’s time and approval level.")
-                }.autocorrectionDisabled().textInputAutocapitalization(.never)
-                if failed { Text("Couldn’t save. Check the environment, folder, agent and schedule.") }
+                when
+                folder
+                agent
+                if let problem = form.problem { Text(problem).accessibilityIdentifier("code-routine-problem") }
             }
-            .disabled(busy)
-            .navigationTitle(original == nil ? phoneText("New routine") : phoneText("Edit routine")).navigationBarTitleDisplayMode(.inline)
+            .disabled(form.saving)
+            .navigationTitle(form.original == nil ? phoneText("New routine") : phoneText("Edit routine")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        busy = true
-                        Task {
-                            defer { busy = false }
-                            do { _ = try await client.saveSchedule(draft, editing: original); dismiss() }
-                            catch { failed = true }
+                    Button(form.original == nil ? phoneText("Create") : phoneText("Save")) { Task { if await form.save() { dismiss() } } }
+                        .disabled(!form.canSave).accessibilityLabel(form.original == nil ? phoneText("Create routine") : phoneText("Save"))
+                        .accessibilityIdentifier("code-routine-save")
+                }
+            }
+            .task { await form.load() }
+            .sheet(isPresented: Binding(get: { place != nil }, set: { if !$0 { place = nil } })) {
+                if let place {
+                    NavigationStack {
+                        ScrollView {
+                            StartLocationLinks(model: place, client: client) {
+                                if !place.folder.isEmpty { form.draft.root = place.folder }
+                                self.place = nil
+                            }.padding().frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }.disabled(!draft.valid || busy || original.map(CodeScheduleDraft.init) == draft)
+                        .navigationTitle("Folder")
+                        .toolbar { Button("Cancel") { self.place = nil } }
+                    }.tint(.primary)
                 }
             }
         }.tint(.primary)
+    }
+
+    private var when: some View {
+        Section("When") {
+            Picker("Runs", selection: Binding(get: { form.every }, set: { form.choose($0) })) {
+                ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
+            }.accessibilityIdentifier("code-routine-every")
+            if form.every == .week {
+                Picker("Day", selection: Binding(get: { form.day }, set: { form.on($0) })) {
+                    // From Monday on; the engine counts from Sunday.
+                    ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(verbatim: Self.days[$0]).tag($0) }
+                }.accessibilityIdentifier("code-routine-day")
+            }
+            switch form.every {
+            case .hour: EmptyView()
+            case .own:
+                TextField("Schedule", text: Binding(get: { form.own }, set: { form.write($0) }), prompt: Text(verbatim: "0 9 * * 1-5")).fadesWhenLong(form.own)
+                    .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("code-routine-own")
+                Text(phoneText("“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart.")).font(.footnote).foregroundStyle(Theme.subtle)
+                if case .written = RoutineSchedule(form.own) {} else { Text(Sealed.visible(RoutineSchedule(form.own).words())).font(.footnote).foregroundStyle(Theme.subtle) }
+            default:
+                DatePicker("Time", selection: Binding(get: {
+                    Calendar.current.date(bySettingHour: form.hour, minute: form.minute, second: 0, of: Date(timeIntervalSince1970: 1_781_270_000)) ?? .now
+                }, set: { form.at(Calendar.current.component(.hour, from: $0), Calendar.current.component(.minute, from: $0)) }), displayedComponents: .hourAndMinute)
+                    .accessibilityIdentifier("code-routine-time")
+            }
+        }
+    }
+    private static var days: [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: PhoneWords.current.language)
+        return calendar.standaloneWeekdaySymbols
+    }
+
+    private var folder: some View {
+        Section {
+            if form.original == nil, form.environments.count > 1 {
+                Picker("Environment", selection: Binding(get: { form.draft.computer }, set: { name in Task { await form.move(to: name) } })) {
+                    ForEach(form.environments, id: \.self) { Text(verbatim: $0).tag($0) }
+                }.accessibilityIdentifier("code-routine-environment")
+            } else { LabeledContent("Environment", value: Sealed.visible(form.draft.computer)) }
+            if !form.folders.isEmpty {
+                Menu("Used before") {
+                    ForEach(form.folders, id: \.self) { root in
+                        Button(Sealed.visible(String(root.dropFirst("home/\(form.draft.computer)/".count)))) { form.draft.root = root }
+                    }
+                }.accessibilityIdentifier("code-routine-used")
+            }
+            Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
+                .disabled(form.draft.computer.isEmpty)
+            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .accessibilityIdentifier("code-routine-folder")
+        } header: { Text("Folder") } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
+    }
+
+    private var agent: some View {
+        Section("Agent") {
+            if form.failed {
+                Text("Couldn’t load from this environment").foregroundStyle(Theme.subtle)
+                Button("Try again") { Task { await form.load() } }
+            } else if let agents = form.agents {
+                Picker("Agent", selection: Binding(get: { form.draft.backend }, set: { id in Task { await form.choose(agent: id) } })) {
+                    ForEach(agents) { Text($0.name).tag($0.id) }
+                    // One that isn't offered there now still says its name.
+                    if !agents.contains(where: { $0.id == form.draft.backend }) { Text(Sealed.visible(form.draft.backend)).tag(form.draft.backend) }
+                }.accessibilityIdentifier("code-routine-agent")
+                models
+            } else { ProgressView() }
+        }
+    }
+    @ViewBuilder private var models: some View {
+        let groups = form.groups, group = ModelGroup.group(of: form.draft.model, in: groups)
+        if !groups.isEmpty || !form.draft.model.isEmpty {
+            Picker("Model", selection: Binding(get: { group?.base.id ?? form.draft.model }, set: { form.choose(model: $0) })) {
+                ForEach(groups) { Text($0.row).tag($0.base.id) }
+                if group == nil { Text(Sealed.visible(form.draft.model)).tag(form.draft.model) }
+            }.accessibilityIdentifier("code-routine-model")
+        }
+        if let group, group.hasModes {
+            Picker("Speed", selection: Binding(get: { form.draft.model }, set: { form.choose(model: $0) })) {
+                ForEach(group.speeds) { Text($0.label).tag($0.choice.id) }
+            }.modifier(SessionChoiceStyle(large: letters.isAccessibilitySize))
+        }
+        if !form.efforts.isEmpty {
+            Picker("Effort", selection: $form.draft.effort) { ForEach(form.efforts, id: \.self) { Text($0.capitalized).tag($0) } }
+                .modifier(SessionChoiceStyle(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-effort")
+        }
+        if form.options?.known == false { Text("This agent shows its models once the session starts.").font(.footnote).foregroundStyle(Theme.subtle) }
     }
 }

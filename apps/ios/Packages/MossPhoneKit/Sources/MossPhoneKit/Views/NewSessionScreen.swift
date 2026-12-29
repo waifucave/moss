@@ -167,7 +167,7 @@ public struct NewSessionScreen: View {
     }
 }
 
-private struct SessionChoiceStyle: ViewModifier {
+struct SessionChoiceStyle: ViewModifier {
     let large: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if large { content.pickerStyle(.navigationLink) }

@@ -1884,7 +1884,9 @@ public actor CoreEngineClient: EngineClient {
         struct Saved: Decodable { let routine: CodeSchedule }
         let c = try await link()
         guard let p = try JSONSerialization.jsonObject(with: draft.request(editing: editing)) as? [String: Any] else { throw SessionPanelUnavailable() }
-        let data = try await boxCall(editing == nil ? "coderoutines.create" : "coderoutines.edit", p, c)
+        let data: Data
+        do { data = try await boxCall(editing == nil ? "coderoutines.create" : "coderoutines.edit", p, c) }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && !words.isEmpty { throw EnvironmentRefused(words: words) }
         return try JSONDecoder().decode(Saved.self, from: data).routine
     }
     public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
