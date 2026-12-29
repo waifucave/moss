@@ -81,7 +81,7 @@ class BotScreenTest {
         c.setBotScreen(bot.id, BotScreenNow(whole = true))
         val m = BotScreenModel(bot, c)
         m.look()
-        assertEquals("Using this computer", m.title)
+        assertEquals("Using this environment", m.title)
         c.setBotScreen(bot.id, BotScreenNow(app = "Notes"))
         m.look()
         assertEquals("Using Notes", m.title)

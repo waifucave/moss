@@ -200,7 +200,7 @@ const NOT_HERE = "That can't be done on this environment now.";
 const unchanged = (why: string) => ({ text: `No change made. ${why}`, isError: true });
 const NOT_ALLOWED = unchanged("The person didn't allow it."), NOT_GRANTED = unchanged("This session may not change settings now.");
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
-export const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
+export const ONLY_MOSS = "Among bots, only MOSS changes settings and uses saved secrets. No other bot can be given that access. Coding sessions can change some settings.";
 /** The list's rows that stand for a step of the person's own. */
 const HAND_ROWS: Readonly<Record<string, ByHand>> = { "sandbox.bash": BY_HAND.sandboxSetup, "screen.permissions": BY_HAND.screenPermission, "push.setup": BY_HAND.phoneAlerts };
 const url = z.string().url().max(2048).startsWith("https://");
@@ -486,7 +486,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         { Environment: c.computer, Setting: e.title, ...(ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
-      return ok(e.kind === "secret" ? "Key removed. Supply it again through Secrets to restore." :
+      return ok(e.kind === "secret" ? "Key removed. The person can enter it again in Settings." :
         entry.title + " is now " + JSON.stringify(entry.value) + ". Undo by setting " + e.id + " to " + JSON.stringify(e.value) + ".");
     }),
     tool("SettingsAction", "Use a named action and its params object. Never send a secret. The person answers cards. Only you have these tools: no other bot can be given them, and say so when asked.\n" +

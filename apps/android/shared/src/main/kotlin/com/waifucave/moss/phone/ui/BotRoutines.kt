@@ -269,7 +269,7 @@ private fun Address(url: String?) {
                     copied = true
                 }
             }
-            Text(phoneText("A call needs its key too. Copy it with the key in MOSS on your computer."), style = MossType.footnote, color = c.secondary)
+            Text(phoneText("The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key."), style = MossType.footnote, color = c.secondary)
         }
     }
 }

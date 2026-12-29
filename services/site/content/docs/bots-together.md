@@ -25,6 +25,6 @@ When the agent finishes, its report comes back to the bot, which tells you. Whil
 - with MOSS Code installed, it opens there as a session, joined on the canvas to the bot that started it, where you can watch it, write to it, interrupt it and stop it;
 - the bot can check on it, message it, or stop it.
 
-A bot can have up to 6 agents at work at once. To change that, open MOSS's **Settings**, **Approval level**, **Agents at once**.
+By default a bot can have 6 agents working at once. Choose a limit from 1 to 20 in **Settings** → **Approval level** → **Agents at once**. The same limit applies to a coding session with **Many agents** on.
 
 What the agent did is kept with the bot, in `~/.moss/bots/` under the bot's own folder, in `agents/`. [MOSS Code and coding agents](/docs/moss-code/) says which agents MOSS works with and how to add one.

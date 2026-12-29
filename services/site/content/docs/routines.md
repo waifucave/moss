@@ -110,7 +110,7 @@ MOSS checks the page while the bot makes the routine and tells it how often it w
 
 ## When a message comes
 
-Ask *"Tell me when Anna writes"* and your bot can wait for a mail or a Slack message. It needs the *Google* or *Slack* connector, turned on and signed in. MOSS looks by itself without using an AI model, and the bot wakes only when something new is there, with the messages themselves. What it waits for can be changed later in the routine's form, on your computer or your phone.
+Ask *"Tell me when Anna writes"* and your bot can wait for a mail or a Slack message. It needs the *Google* or *Slack* connector, turned on and signed in. MOSS looks by itself without using an AI model, and the bot wakes only when something new is there, with the messages themselves. What it waits for can be changed later in the routine's form, on your environment or phone.
 
 ```markdown
 ---
@@ -150,7 +150,7 @@ A routine can't wait for mail in Apple Mail: each look would open the app. For G
 
 ## Webhooks
 
-A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine, and the routine's form shows it. On your computer, *Copy with key* there copies the address with its key in it, which is what the service needs. Whoever has that can start the routine; copying it again makes a new key, and the earlier one stops working. The routine's key is kept in your system's secret store, never in the file.
+A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine, and the routine's form shows it. On your environment, choose **Copy with key** to copy the address and key the service needs. Whoever has that can start the routine; copying it again makes a new key, and the earlier one stops working. The routine's key is kept in your system's secret store, never in the file.
 
 Calls that come while a run is still going aren't lost: one more run starts when it ends, with all of them in order.
 

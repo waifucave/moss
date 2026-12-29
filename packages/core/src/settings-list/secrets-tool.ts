@@ -78,7 +78,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
   const read = async (n: string) => saved.parse(JSON.parse((await store.get(ref(n)))!.value.reveal()));
   return {
     name: "Secrets", inputSchema: schema,
-    description: "You cannot read a secret back. Never ask for a value in chat or put one in tool input. request with name and purpose opens a private entry card to add or replace. list shows names, purposes and last use here. remove asks the person. Use a saved name with provider (provider plugin ID and index), setting (secret setting id, including wrapped MCP fields), command (command and variable for one sandboxed run), or web (https url, optional method, JSON body, header and prefix, default Authorization with Bearer). Use only the service and purpose the person intended. Never print, save or transform a credential.",
+    description: "You cannot read a secret back. Never ask for a value in chat or put one in tool input. request with name and purpose opens a private entry card to add or replace. list shows names, purposes and last use here. remove asks the person. Use a saved name with provider (provider plugin ID and index), setting (secret setting id, including wrapped MCP fields), command (command and variable for one run at the current approval level), or web (https url, optional method, JSON body, header and prefix, default Authorization with Bearer). Use only the service and purpose the person intended. Never print, save or transform a credential.",
     async run(input, extra) {
       try {
         const given = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;

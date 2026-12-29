@@ -54,6 +54,9 @@ Use `moss device list` to see names. Pair with `moss device pair` on one environ
 | `moss device add-back <name>` | Adds back a device that only this environment had removed. |
 | `moss device main` | Shows which environment is the main one. |
 | `moss device main set <name>` | Asks, then makes that environment the main one. |
+| `moss device folders` | On Windows, lists folders waiting for review after a command from another environment. |
+| `moss device folders clear <folder>` | After you check the folder, asks whether to let commands from other environments write there again. This removes the folder from the list and keeps its files. |
+| `moss device key reset <program>` | If an app lost its approval key, starts registration of a replacement. Use `moss`, `code` or `host` for MOSS, MOSS Code or the background helper. Follow the prompt in your own terminal. |
 | `moss device relay get` | Shows this environment's relay choice. |
 | `moss device relay set n0` | Uses the public relays. |
 | `moss device relay set off` | Requires a direct connection. |

@@ -337,6 +337,6 @@ describe("who started the turn", () => {
   });
 
   test("asked whether another bot may change settings, MOSS finds the plain answer", async () => {
-    expect((JSON.parse((await chat().call("SettingsSearch", { query: "another bot settings" })).text) as { note?: string }).note).toBe("Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.");
+    expect((JSON.parse((await chat().call("SettingsSearch", { query: "another bot settings" })).text) as { note?: string }).note).toBe("Among bots, only MOSS changes settings and uses saved secrets. No other bot can be given that access. Coding sessions can change some settings.");
   });
 });

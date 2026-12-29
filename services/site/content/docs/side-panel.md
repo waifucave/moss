@@ -5,7 +5,7 @@ description: Watch a bot’s browser and take it over, see your bots’ coding a
 
 > **Not released yet.** This page describes the apps in development.
 
-In MOSS on macOS, Windows or Linux, open a conversation and press the button at the top right. A strip opens with **Screen**, **Library**, **Agents**, **Routines**, **Computer** and **Plugins**, and the bot’s settings at its foot. Press one to open it, and press it again to go back to the strip.
+In MOSS on macOS, Windows or Linux, open a conversation and press the button at the top right. A strip opens with **Screen**, **Library**, **Agents**, **Routines**, **Environment** and **Plugins**, and the bot’s settings at its foot. Press one to open it, and press it again to go back to the strip.
 
 ## The bot’s screen
 
@@ -13,7 +13,7 @@ Open **Screen** to watch the bot’s browser. When it says you can take over, cl
 
 ## Another environment’s screen
 
-Open **Computer** to see one of your other environments and work on it. Press the environment and its screen opens; one with several displays lists them first. **Take over** gives you its pointer and keyboard; **Only watch** goes back to watching. The screen stays open when you change to another bot, and closing it ends it. **Watch** beside an environment in Settings opens the same screen.
+Open **Environment** to see one of your other environments and work on it. Press the environment and its screen opens; one with several displays lists them first. **Take over** gives you its pointer and keyboard; **Only watch** goes back to watching. The screen stays open when you change to another bot, and closing it ends it. **Watch** beside an environment in Settings opens the same screen.
 
 What an environment needs before you can watch it is in [Phones](/docs/phones/).
 

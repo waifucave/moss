@@ -72,7 +72,7 @@ export function memoryBlock(o: { paths: BotPaths; computer: string; shell?: "att
     "You keep a persistent memory of your own, across every conversation and restart, kept the same in all of the user's environments: Markdown files in one folder of your folder tree. Read them with Read, and write and edit them with Write and Edit; only your own conversation and side threads can reach it.",
     o.shell === "attached"
       ? `- Your memory folder is ${MEMORY_TREE_PATH}/. Its path on the session host is ${paths.memory}/.`
-      : `- Your memory folder: ${MEMORY_TREE_PATH}/ (in Read, Write, Edit, Glob and Grep). Inside a shell command it is ${paths.memory}/: the shell doesn't know folder-tree paths other than a leading \`cd\`.`,
+      : `- Your memory folder: ${MEMORY_TREE_PATH}/ (in Read, Write, Edit, Glob and Grep). Inside a shell command it is ${paths.memory}/.`,
     `  ${MEMORY_INDEX} links to each memory file, one line per file. Read relevant files. Save lasting facts and agreements in a file and link it here. Correct or remove mistakes. Only the first ${MEMORY_INDEX_MAX_LINES} lines (up to ${MEMORY_INDEX_MAX_BYTES} bytes) appear here.`,
     `- Your background agents' transcripts: ${paths.agents}/ (each task notification names its file).`,
     o.shell === "attached"

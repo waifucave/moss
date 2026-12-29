@@ -71,7 +71,6 @@
 "30 days" = "30日間";
 "7 days" = "7日間";
 "A bot" = "ボット";
-"A call needs its key too. Copy it with the key in MOSS on your computer." = "呼び出しにはキーも必要です。キー付きのアドレスは、コンピューターのMOSSでコピーしてください。";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
 "A coding session" = "コーディングセッション";
 "A conversation already running may keep it loaded until it ends." = "進行中の会話では、終了まで読み込まれたままになることがあります。";
@@ -419,7 +418,7 @@
 "Can cost more." = "費用が増える場合があります。";
 "Can't be reached" = "接続できません";
 "Can't reach your environment." = "環境に接続できません。";
-"Can't reach your environment. Is it on and nearby?" = "環境に接続できません。電源が入っていて、近くにありますか？";
+"Can't reach your environment. Check that it’s awake, online and running MOSS." = "環境に接続できません。スリープを解除し、ネットワーク接続とMOSSの起動を確認してください。";
 "Can't reach {0}" = "{0}に接続できません";
 "Can't reach %@" = "%1$@に接続できません";
 "Can't reach %lld" = "%1$lldに接続できません";
@@ -581,7 +580,6 @@
 "Comparison" = "比較";
 "Completed" = "完了";
 "Compose" = "作成";
-"Computer" = "コンピュータ";
 "Computer use" = "コンピュータ操作";
 "Confirm" = "確認";
 "Confirm deletion on your phone first." = "先にスマートフォンで削除を確認してください。";
@@ -2444,6 +2442,7 @@
 "Set up " = "設定：";
 "Set up access" = "アクセスを設定";
 "Set up plugins" = "プラグインを設定";
+"Set up this provider in MOSS on your environment." = "環境側のMOSSでこのプロバイダーを設定してください。";
 "Settings" = "設定";
 "Settings and tools" = "設定とツール";
 "Settings as JSON" = "設定をJSONで表示";
@@ -2844,6 +2843,7 @@
 "The rule" = "ルール";
 "The run isn’t available in the session list yet." = "まだ実行履歴をセッション一覧で確認できません。";
 "The secret wasn't saved. Try again." = "シークレットを保存できませんでした。もう一度お試しください。";
+"The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key." = "サービスにはキーも必要です。環境側のMOSSでこのルーチンを開き、キー付きでコピーしてください。";
 "The session list hasn’t refreshed yet." = "セッション一覧はまだ更新されていません。";
 "The session moved. Check your session list." = "セッションが移動しました。セッション一覧を確認してください。";
 "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent." = "セッションを作成しましたが、許可モードを設定できませんでした。メッセージは送信していません。";
@@ -3009,7 +3009,6 @@
 "Try again in a moment." = "少し待ってからもう一度お試しください。";
 "Try again later." = "しばらくしてからもう一度お試しください。";
 "Trying again" = "再試行中";
-"Turn it on on a computer." = "環境側でオンにしてください。";
 "Turn on" = "オンにする";
 "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Model Garden で Claude を有効にします。ページを開いてプロジェクトを選び、使いたい Claude のモデルごとに「有効にする」を押してください。プロジェクトには課金の設定が必要です。";
 "Turn on voice conversations in Settings on this environment." = "この環境の設定で音声通話をオンにしてください。";
@@ -3119,7 +3118,7 @@
 "Use up to 120 characters." = "120文字以内で入力してください。";
 "Uses less reasoning for quick, straightforward tasks." = "簡単な作業向けに、考える時間を短くします。";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "難しい作業のために最も深く考えます。時間と費用が増えることがあります。";
-"Using this computer" = "このコンピュータを使っています";
+"Using this environment" = "この環境を使用中";
 "Using {0}" = "{0}を使っています";
 "Using %@" = "%1$@を使っています";
 "Using %lld" = "%1$lldを使っています";
@@ -3446,7 +3445,6 @@
 "y · %lld to %@" = "y・%1$lld～%2$@";
 "y · %lld to %lld" = "y・%1$lld～%2$lld";
 "yellow" = "黄";
-"your computer" = "自分の環境";
 "your environment" = "自分の環境";
 "{0} (Offline)" = "{0}（オフライン）";
 "%@ (Offline)" = "%1$@（オフライン）";

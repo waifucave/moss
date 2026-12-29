@@ -335,6 +335,9 @@ describe("moss-core erase: only the person, in their terminal, with MOSS quit", 
     expect(r.loginItem()).toBe(1);
     expect(existsSync(w.home)).toBe(false);
     expect(r.lines.join("\n")).toContain("doesn't remove");
+    const warning = r.lines.slice(0, r.lines.findIndex(line => line.startsWith("Type ERASE"))).join("\n");
+    expect(warning).toContain("chat folders");
+    expect(warning).toContain("files sent to coding sessions");
   });
 });
 
