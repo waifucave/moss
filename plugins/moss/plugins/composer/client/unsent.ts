@@ -78,6 +78,11 @@ export function bringBack(session: string, box: { words: string; files: number }
   } else if (box !== undefined && box.words !== "" && !all.has(session)) keepUnsent(session, { draft: box.words });
 }
 
+/** The boxes drawn now: each is told when a message of a session's is taken after the box that sent it had gone. */
+const drawn = new Set<(session: string) => void>();
+export const whenTaken = (fn: (session: string) => void): (() => void) => { drawn.add(fn); return () => void drawn.delete(fn); };
+export const tellTaken = (session: string): void => { for (const fn of drawn) fn(session); };
+
 /** The files that stood there, read again where they lie: before any that were attached meanwhile, each once. */
 export function bringFiles(session: string, came: readonly { id: string; file: { name: string; data: Uint8Array } }[], typeOf: (name: string, data: Uint8Array) => PictureMediaType | undefined): void {
   const has = unsentOf(session).files, news = came.filter((c) => !has.some((f) => f.at === c.id));

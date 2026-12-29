@@ -61,7 +61,9 @@ async function box(o: { refuse?: () => string | undefined; sending?: Promise<voi
   );
   const { rerender } = render(drawn("code-a"));
   await tick(); await tick();
-  return { did, sends, insert: () => insert, answer: () => tick(answer), goTo: (id: string) => tick(() => { now = id; rerender(drawn(id)); }) };
+  /** The window goes to a page with no message box. */
+  const away = () => tick(() => { rerender(<TestLayer runtime={runtime} spot="composer">{null}</TestLayer>); });
+  return { did, sends, away, insert: () => insert, answer: () => tick(answer), goTo: (id: string) => tick(() => { now = id; rerender(drawn(id)); }) };
 }
 const text = () => document.querySelector(".cl-composer")!.parentElement!.textContent ?? "";
 const field = () => document.querySelector<HTMLTextAreaElement>(".cl-composer textarea")!;
@@ -232,3 +234,29 @@ test("a send that lands in the background clears its saved box too, without clea
   expect(boxes["code-b"]?.words).toBe("Keep this");
   expect(boxes["code-a"]).toEqual({ words: "", files: 0 });
 });
+
+for (const back of ["after it is taken", "before it is taken"] as const) {
+  test(`a message sent as the window goes to another page doesn't come back into the box, come back ${back}`, async () => {
+    const boxes: Record<string, { words: string; files: number }> = {};
+    const kept = {
+      here: () => ({ boxes }),
+      keep: (what: { window: unknown } | { box: string; words: string; files: readonly string[] }) => {
+        if ("box" in what) boxes[what.box] = { words: what.words, files: what.files.length };
+      },
+      file: () => "place",
+    };
+    const sending = Promise.withResolvers<void>();
+    const b = await box({ kept, sending: sending.promise });
+    await type("Already sent");
+    await paste("sent.txt");
+    await tick(() => { fireEvent.click(button("Send")!); });
+    await b.away();
+    if (back === "before it is taken") await b.goTo("code-a");
+    await tick(sending.resolve);
+    if (back === "after it is taken") await b.goTo("code-a");
+    await tick();
+    expect([field().value, files(), b.sends.length]).toEqual(["", [], 1]);
+    await b.goTo("code-b");
+    expect(boxes["code-a"]).toEqual({ words: "", files: 0 });
+  });
+}
