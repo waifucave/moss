@@ -1,7 +1,7 @@
 // The model MOSS runs itself: when it is there, who is answered by it, and what it is given. The rows that start the
 // engine run a stand-in for it (`fake-llama-server.mjs`), never a model.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
@@ -17,7 +17,8 @@ import { Offline } from "../../src/local-model/offline";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
 import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
 import { readingDir, readingPaths } from "../../src/local-model/reading";
-import { LocalModelService } from "../../src/local-model/service";
+import { FILES_GONE_TEXT, LocalModelService } from "../../src/local-model/service";
+import { modelFolder } from "../../src/local-model/where";
 import { smallSession } from "../../src/local-model/small-session";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { botDriverFactory, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
@@ -28,7 +29,7 @@ import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
 import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, cleanUpWith, fakeLocalModel, madeUpModel, stagedFolder, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, fileServer, madeUp, madeUpModel, stagedFolder, temp, until } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -382,6 +383,26 @@ describe("the local model on this computer", () => {
     await service.apply();
     expect(service.state().state).toBe("ready");
   });
+
+  test("files moved or deleted by hand while the engine runs: the next turn says so, Settings no longer says they are here, and they come again with no restart", async () => {
+    const home = temp(), model = madeUpModel(), dir = modelFolder(home, model);
+    const s = await fileServer({ "small.gguf": madeUp("small.gguf"), "eyes.gguf": madeUp("eyes.gguf") });
+    const f = fakeLocalModel({ home, files: { fetch: s.fetch, conditions: async () => undefined, free: async () => 100 * 1024 ** 3, waits: { firstMs: 1, lookMs: 1 } } });
+    await f.service.apply();
+    const ask = () => fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) });
+    await until(() => existsSync(join(dir, "model.json")) && localModel() !== undefined);
+    rmSync(dir, { recursive: true });
+    s.status = 503;
+    const no = await ask();
+    expect([no.status, ((await no.json()) as { error: { message: string } }).error.message]).toEqual([422, FILES_GONE_TEXT]);
+    expect(f.starts()).toBe(0);
+    await until(() => f.service.state().state === "coming");
+    expect(f.service.files()?.at).not.toBe("here");
+    s.status = undefined;
+    await f.service.filesAre("on");
+    await until(() => f.service.state().state === "ready" && localModel() !== undefined);
+    expect((await ask()).status).toBe(200);
+  }, 60_000);
 
   test("a computer with too little memory: never offered, and the reason in plain words", async () => {
     const f = fakeLocalModel({ totalGb: 4 });

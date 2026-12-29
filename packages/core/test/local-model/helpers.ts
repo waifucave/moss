@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeLocalEngineManifest } from "@waifucave/clover-provider-runtime";
-import { LocalModelService } from "../../src/local-model/service";
+import { LocalModelService, type LocalModelServiceOptions } from "../../src/local-model/service";
 import { MOSS_LOCAL_MODEL, type LocalModelFacts } from "../../src/local-model/model";
 
 const GIB = 1024 ** 3;
@@ -33,13 +33,13 @@ export function madeUpModel(o: { id?: string; at?: string; weights?: Buffer; vis
 }
 
 /** A folder as an app that carries the model has it (every release up to 1094), with stand-ins for the engine and the weights. */
-export function stagedFolder(): string {
+export function stagedFolder(withModel = true): string {
   const dir = temp();
   mkdirSync(join(dir, "engine"));
-  mkdirSync(join(dir, "model"));
+  if (withModel) mkdirSync(join(dir, "model"));
   writeFileSync(join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"), "");
   const model = madeUpModel();
-  for (const f of [model.weights, model.vision]) writeFileSync(join(dir, "model", f.name), madeUp(f.name));
+  if (withModel) for (const f of [model.weights, model.vision]) writeFileSync(join(dir, "model", f.name), madeUp(f.name));
   writeLocalEngineManifest(dir, model);
   return dir;
 }
@@ -56,11 +56,11 @@ export interface FakeLocal {
   orders(): string[];
 }
 
-export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number } = {}): FakeLocal {
+export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
   const log = join(temp(), "log");
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const service = new LocalModelService({
-    dir: stagedFolder(), model: madeUpModel(), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
+    dir: stagedFolder(o.files === undefined), model: madeUpModel(), ...(o.files === undefined ? {} : { files: o.files }), home: o.home ?? temp(), enabled: o.enabled ?? (() => true),
     engine: {
       ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
       memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: 8 * GIB }),
