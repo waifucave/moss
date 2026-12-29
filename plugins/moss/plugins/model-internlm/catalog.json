@@ -126,7 +126,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 65536,
         "source": "official-doc",
@@ -144,6 +144,13 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "successor": {
+        "value": "intern-s2",
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/docEn/docs/Models/ (read 2026-12-29): from 2026-11-09 requests to other model ids are routed to Intern-S2",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "canonicalModelId": "intern-s1",
       "modelFamily": "other",
@@ -193,7 +200,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 65536,
         "source": "official-doc",
@@ -211,6 +218,13 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "successor": {
+        "value": "intern-s2",
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/docEn/docs/Models/ (read 2026-12-29): from 2026-11-09 requests to other model ids are routed to Intern-S2",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
       },
       "canonicalModelId": "intern-s1-mini",
       "modelFamily": "other",
@@ -260,7 +274,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262144,
         "source": "official-doc",
@@ -279,9 +293,82 @@
         "efforts": [],
         "continuation": "none"
       },
+      "successor": {
+        "value": "intern-s2",
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/docEn/docs/Models/ (read 2026-12-29): from 2026-11-09 requests to other model ids are routed to Intern-S2",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "intern-s1-pro",
       "modelFamily": "other",
       "strength": "medium"
+    },
+    {
+      "key": "internlm/intern-s2",
+      "providerId": "internlm",
+      "upstreamId": "intern-s2",
+      "displayName": "Intern-S2",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 262144,
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/docEn/docs/Models/ (read 2026-12-29): 256K",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/docEn/docs/Models/ (read 2026-12-29): multimodal",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the page states no output modality",
+        "confidence": "unknown",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/doc/docs/Chat/ (read 2026-12-29): tools and tool_choice",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://internlm.intern-ai.org.cn/doc/docs/Chat/ (read 2026-12-29): tools and tool_choice",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://internlm.intern-ai.org.cn/doc/docs/Chat/ (read 2026-12-29): thinking_mode applies to intern-s2",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T18:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "intern-s2",
+      "modelFamily": "other",
+      "strength": "weak"
     },
     {
       "key": "internlm/internvl3.5-latest",

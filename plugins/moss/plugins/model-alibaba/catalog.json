@@ -80,7 +80,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "contextWindow": {
         "value": 1000000,
@@ -162,7 +165,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "contextWindow": {
         "value": 1000000,
@@ -1304,7 +1310,9 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:40:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3-coder-next",
       "modelFamily": "qwen",
@@ -1407,7 +1415,9 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:40:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3-coder-plus",
       "modelFamily": "qwen",
@@ -1533,7 +1543,9 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -1649,7 +1661,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.5-122b-a10b",
       "modelFamily": "qwen",
@@ -1754,7 +1769,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.5-397b-a17b",
       "modelFamily": "qwen",
@@ -1845,7 +1863,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.5-plus",
       "modelFamily": "qwen",
@@ -1950,7 +1971,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-27b",
       "modelFamily": "qwen",
@@ -2055,7 +2079,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-35b-a3b",
       "modelFamily": "qwen",
@@ -2176,7 +2203,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:40:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "promptCache": {
         "value": {
@@ -2301,7 +2331,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-plus",
       "modelFamily": "qwen",
@@ -2433,7 +2466,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "promptCache": {
         "value": {
@@ -2556,7 +2592,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
@@ -2702,7 +2741,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "promptCache": {
         "value": {
@@ -2815,7 +2857,10 @@
         "confidence": "declared",
         "observedAt": "2026-10-29T12:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "promptCache": {
         "value": {
@@ -2946,7 +2991,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T09:40:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
@@ -3084,7 +3132,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
@@ -3166,7 +3217,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -3310,7 +3364,10 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 128000,
@@ -3468,7 +3525,10 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
