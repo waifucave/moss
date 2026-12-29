@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -57,6 +58,7 @@ class KeptThroughRestartTest {
         val client = start.client()
         val title = runBlocking { client.sessions() }.filter { it.isListed && !it.isPrivate && it.archived != true }.maxBy { it.updatedAt }.title!!
         restart.setContent { MossCodeApp(client, start.launch) }
+        compose.onNodeWithContentDescription("Open the side panel").performClick()
         compose.onAllNodesWithText(title).onFirst().performClick()
         compose.onNodeWithTag("session-top").assertExists()
         restart.emulateSavedInstanceStateRestore()

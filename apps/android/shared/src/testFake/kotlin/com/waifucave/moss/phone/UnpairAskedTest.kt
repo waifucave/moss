@@ -1,11 +1,11 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.model.PhoneApp
@@ -33,13 +33,14 @@ class UnpairAskedTest {
         val named = model.computer!!.id
         model.confirmingUnpair = true
         compose.setContent { MossTheme { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } }
-        compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        // It goes from the other side and the other is in use; the press lands before the question is drawn anew.
-        runBlocking { fake.removeHost(named); model.load() }
-        val left = runBlocking { fake.hosts() }.map { it.id }
-        compose.onNode(hasText("Unpair") and hasAnyAncestor(isDialog())).performClick()
-        compose.mainClock.autoAdvance = true
+        // The button as it is drawn, under the question about the one named.
+        val press = compose.onNode(hasText("Unpair") and hasAnyAncestor(isDialog())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        var left = emptyList<String>()
+        // It goes from the other side and the other is in use; the press lands before anything is drawn anew.
+        compose.runOnUiThread {
+            runBlocking { fake.removeHost(named); model.load(); left = fake.hosts().map { it.id } }
+            press()
+        }
         compose.waitForIdle()
         assertEquals(left, runBlocking { fake.hosts() }.map { it.id })
     }

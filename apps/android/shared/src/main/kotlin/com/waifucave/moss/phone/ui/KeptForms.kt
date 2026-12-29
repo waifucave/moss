@@ -32,6 +32,8 @@ internal fun KeptField(field: String, value: String, restore: (String) -> Unit, 
         kept[field]?.let(restore)
         read = true
     }
-    SideEffect { if (read) kept[field] = value.ifEmpty { null } }
+    // (Read here, not inside the effect: a field whose words never change is written too, once what was kept is read.)
+    val ready = read
+    SideEffect { if (ready) kept[field] = value.ifEmpty { null } }
     if (closes) DisposableEffect(field) { onDispose { kept[field] = null } }
 }
