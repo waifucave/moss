@@ -11,7 +11,8 @@ moss=com.waifucave.moss.android; code=com.waifucave.moss.code.android
 check() { # <label>: 1 when the app crashed or hung since the last check
   local log
   log=$( { adb logcat -b crash -d; adb logcat -d -s ActivityManager:E | grep -A12 "ANR in com.waifucave"; } 2>/dev/null )
-  if grep -q "com\.waifucave\.moss" <<<"$log"; then
+  # (The crash buffer also holds what the emulator's own programs die of, its screen capture for one.)
+  if grep -qE "(Process: |ANR in |>>> )com\.waifucave\.moss" <<<"$log"; then
     { echo "FOUND [$1]"; head -70 <<<"$log"; } | tee -a "$findings"
     adb logcat -b crash -c; adb logcat -c
     return 1
@@ -42,7 +43,10 @@ walk() { # <package> <screen> <scenario> <seed>
   adb shell am start -W -n "$p/.MainActivity" --es screen "$2" --es scenario "$3" >/dev/null 2>&1; sleep 1
   timeout 240 adb shell monkey -p "$p" -s "$4" --throttle 25 --pct-syskeys 0 --pct-appswitch 3 --pct-anyevent 0 --pct-trackball 0 --pct-nav 4 \
     --pct-majornav 12 --pct-touch 55 --pct-motion 20 --pct-flip 1 -v "$events" > "$out/monkey.log" 2>&1
-  check "$name: random touches, seed $4" || { grep -B3 -A25 "// CRASH\|NOT RESPONDING" "$out/monkey.log" | head -60 | tee -a "$findings"; return; }
+  local met=""
+  grep -qE "// (CRASH|NOT RESPONDING): com\.waifucave" "$out/monkey.log" && met=1
+  check "$name: random touches, seed $4" || met=1
+  if [ -n "$met" ]; then { echo "FOUND [$name: random touches, seed $4]"; grep -A25 "// CRASH\|NOT RESPONDING" "$out/monkey.log" | head -60; } | tee -a "$findings"; return; fi
   # Turned and dark again in whatever place the touches led to, then left, ended and resumed there.
   look yes; turn 1; text 2.0; check "$name: dark, turned, large where the touches led" || { look no; turn 0; text 1.0; return; }; shot "$name-after"
   look no; turn 0; text 1.0
@@ -68,8 +72,8 @@ fi
 if [ -z "$only" ] || [ "$only" = code ]; then
   for s in home:idle home:unpaired home:empty home:loading home:unreachable home:multiHost home:longNames home:tabBar home:tabBarMany home:projects \
     home:nested home:chats home:chatVersions home:branches home:heldCard home:newReplies home:noLevel \
-    conversation:idle conversation:work conversation:sideChats conversation:messageBox conversation:codePlan conversation:thinking conversation:quietLines \
-    conversation:composerControls conversation:codeWords conversation:codeQuestionsOver conversation:visualReply conversation:delivery conversation:sendFails \
+    session:idle session:work session:sideChats session:messageBox session:codePlan session:thinking session:quietLines \
+    session:composerControls session:codeWords session:codeQuestionsOver session:visualReply session:delivery session:sendFails \
     cards:idle cards:proposal cards:wantedBy settings:idle settings:multiHost newSession:idle newSession:unreachable search:idle notices:notices \
     barEdit:tabBarMany barIcons:tabBar screenWatch:screenShare browser:browserTab pairScan:idle pairWords:idle; do
     seed=$((seed+1)); walk $code "${s%%:*}" "${s##*:}" $seed

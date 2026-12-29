@@ -59,12 +59,14 @@ jobs:
         working-directory: apps/android
         env:
           MOSS_WALK: ${{ matrix.walk }}
-        run: gradle --no-daemon --continue :shared:testFakeDebugUnitTest --tests 'com.waifucave.moss.phone.${{ matrix.test }}' > walk.log 2>&1
+        run: gradle --no-daemon --continue :shared:testFakeDebugUnitTest --tests 'com.waifucave.moss.phone.${{ matrix.test }}' --tests 'com.waifucave.moss.phone.RenameAwayTest' > walk.log 2>&1
       - name: What it found
         if: always()
         working-directory: apps/android
         run: |
           grep -E "^e: |error: |BUILD |Tests? (completed|FAILED)|tests completed" walk.log | head -60
           grep -n -A75 "WALK-FOUND" walk.log | cut -c1-300 | head -1500
+          grep -A12 "RenameAwayTest.*FAILED" walk.log | cut -c1-300 | head -30
+          grep -h "RenameAwayTest" walk.log | head -5
           grep -h "WALK-ENGLISH" walk.log | sed 's/^ *WALK-ENGLISH [^ ]*: //' | sort | uniq -c | head -80
           echo "walked: $(grep -cE 'PASSED|FAILED' walk.log) starts, found: $(grep -c 'WALK-FOUND' walk.log)"

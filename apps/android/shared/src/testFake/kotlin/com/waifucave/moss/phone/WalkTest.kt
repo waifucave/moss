@@ -21,6 +21,7 @@ import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.MossCodeApp
+import com.waifucave.moss.phone.ui.PhoneWords
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +55,7 @@ private fun <T : Any> overLink(type: Class<T>, target: T, down: () -> Boolean): 
     return Proxy.newProxyInstance(type.classLoader, arrayOf(type), handler) as T
 }
 
-private fun cut(target: EngineClient, down: () -> Boolean): EngineClient {
+internal fun cut(target: EngineClient, down: () -> Boolean): EngineClient {
     val tools = overLink(CodeTools::class.java, target.code, down)
     val client = overLink(EngineClient::class.java, target, down)
     return object : EngineClient by client { override val code: CodeTools get() = tools }
@@ -84,7 +85,8 @@ internal abstract class Walk(private val start: Start) {
 
     /** On a Japanese phone, a line that stands there word for word as an English key of the app's own words was drawn without them. */
     private fun words() {
-        if (japanese.isEmpty()) return
+        // (The walk may pick English in Settings itself.)
+        if (japanese.isEmpty() || PhoneWords.language != "ja") return
         nodes().forEach { n -> n.config.getOrNull(SemanticsProperties.Text)?.forEach { line ->
             if (line.text in japanese && untranslated.add(line.text)) println("WALK-ENGLISH $start: ${line.text}")
         } }
@@ -221,10 +223,10 @@ private val MOSS_STARTS: List<Start> = listOf(
 private val CODE_STARTS: List<Start> = listOf(
     Screen.home to Scenario.idle, Screen.home to Scenario.empty, Screen.home to Scenario.unreachable, Screen.home to Scenario.multiHost,
     Screen.home to Scenario.tabBar, Screen.home to Scenario.tabBarMany, Screen.home to Scenario.projects, Screen.home to Scenario.nested,
-    Screen.home to Scenario.chatVersions, Screen.home to Scenario.branches, Screen.home to Scenario.heldCard, Screen.conversation to Scenario.idle,
-    Screen.conversation to Scenario.work, Screen.conversation to Scenario.sideChats, Screen.conversation to Scenario.messageBox,
-    Screen.conversation to Scenario.codePlan, Screen.conversation to Scenario.thinking, Screen.conversation to Scenario.composerControls,
-    Screen.conversation to Scenario.codeWords, Screen.conversation to Scenario.visualReply, Screen.cards to Scenario.proposal,
+    Screen.home to Scenario.chatVersions, Screen.home to Scenario.branches, Screen.home to Scenario.heldCard, Screen.session to Scenario.idle,
+    Screen.session to Scenario.work, Screen.session to Scenario.sideChats, Screen.session to Scenario.messageBox,
+    Screen.session to Scenario.codePlan, Screen.session to Scenario.thinking, Screen.session to Scenario.composerControls,
+    Screen.session to Scenario.codeWords, Screen.session to Scenario.visualReply, Screen.cards to Scenario.proposal,
     Screen.cards to Scenario.wantedBy, Screen.settings to Scenario.idle, Screen.newSession to Scenario.idle, Screen.search to Scenario.idle,
     Screen.barEdit to Scenario.tabBarMany, Screen.barIcons to Scenario.tabBar, Screen.screenWatch to Scenario.screenShare,
     Screen.browser to Scenario.browserTab, Screen.pairScan to Scenario.idle,
@@ -235,7 +237,7 @@ private fun starts(): List<Array<Any>> {
     val all = MOSS_STARTS + CODE_STARTS
     val some = when (System.getenv("MOSS_WALK")) {
         "lost" -> all.map { it.copy(lost = true) }
-        null ->  listOf(all.first { it.app == PhoneApp.moss && it.screen == Screen.settings }, all.first { it.app == PhoneApp.code && it.screen == Screen.conversation })
+        null ->  listOf(all.first { it.app == PhoneApp.moss && it.screen == Screen.settings }, all.first { it.app == PhoneApp.code && it.screen == Screen.session })
         else -> all
     }
     return some.map { arrayOf<Any>(it) }

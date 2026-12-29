@@ -71,6 +71,7 @@ jobs:
         if: ${{ always() }}
         run: |
           set -uo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq imagemagick >/dev/null || exit 0
           cd "$RUNNER_TEMP/walk" || exit 0
           n=0
           for png in *-large.png *-after.png; do

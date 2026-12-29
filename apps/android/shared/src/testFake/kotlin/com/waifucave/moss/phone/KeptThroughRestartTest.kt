@@ -29,7 +29,7 @@ class KeptThroughRestartTest {
     private fun comesBackWithItsWords(code: Boolean) {
         val restart = StateRestorationTester(compose)
         // (With nothing waiting: a card or a question would stand where the message box is.)
-        val start = FakeLaunch.of(Screen.conversation, Scenario.quiet).still()
+        val start = FakeLaunch.of(if (code) Screen.session else Screen.conversation, Scenario.quiet).still()
         val client = start.client()
         restart.setContent { if (code) MossCodeApp(client, start.launch) else MossApp(client, start.launch) }
         compose.onNodeWithTag("composer-input").performTextInput("Half a thought, まだ途中")
