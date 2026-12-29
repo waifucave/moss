@@ -282,7 +282,7 @@ internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, on
 /** The attached pictures and films, as they stand in the box. */
 private fun attachedWhole(model: ConversationModel): List<ZoomedFile> =
     model.staged.filter { model.copy(it.path) != null }.map { image -> ZoomedFile(image.path, if (isGif(image.path) || isGif(model.copy(image.path)?.name.orEmpty())) "picture.gif" else "picture", ZoomKind.Picture, { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }) { model.copy(image.path) } } +
-        model.stagedFiles.mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }) { model.copy(file.path) } } }
+        model.stagedFiles.mapNotNull { file -> zoomKind(file.name)?.takeIf { model.copy(file.path) != null }?.let { kind -> ZoomedFile(file.path, file.name, kind, { null }, staged = true) { model.copy(file.path) } } }
 
 @Composable
 private fun StagedPicture(model: ConversationModel, path: String, bitmap: android.graphics.Bitmap, modifier: Modifier) {
