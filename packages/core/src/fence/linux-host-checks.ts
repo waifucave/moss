@@ -96,6 +96,9 @@ export class BwrapCheck {
   }
 }
 
+/** This computer's own bubblewrap, in the usual places: one check for all who ask (the bots' commands, the in-process agents), so it runs once. */
+export const hostBwrap = new BwrapCheck();
+
 async function runCheck(path: string, limitMs: number): Promise<BwrapRun> {
   const child = Bun.spawn([path, ...BWRAP_CHECK_ARGS], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
   const answer = answerOf({ exited: child.exited, stdout: new Blob().stream(), stderr: child.stderr }, "the bubblewrap check").then((r): BwrapRun => ({ status: child.signalCode === null ? r.code : null, stderr: r.stderr }));
