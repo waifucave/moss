@@ -809,7 +809,14 @@ export class RoutineEngine {
       }
       if (before) this.#disarm(before);
       const l: Loaded = { ...f, state: this.#stateOf(f), level: this.#levelOf(f), timers: [] };
-      if (l.state !== "active" || (before && !sameSchedules(before.routine, l.routine))) this.#forgetTry(f.routine.id);
+      const changedSchedule = before !== undefined && !sameSchedules(before.routine, l.routine);
+      if (l.state !== "active" || changedSchedule) this.#forgetTry(f.routine.id);
+      // Nothing was due on this schedule before it was set or resumed, even on the next restart.
+      if (l.state === "active" && before !== undefined && (before.state !== "active" || changedSchedule)) {
+        for (const [i, t] of l.routine.triggers.entries()) {
+          if ("parsed" in t && t.parsed.kind !== "once") this.#setFire(triggerKey(l.routine.id, i), this.#o.clock.now());
+        }
+      }
       // The user resumed a routine MOSS paused (took `paused` out of its file): the why goes, and the hour's count.
       if (!f.routine.paused && this.#state.pausedWhy?.[f.routine.id] !== undefined) {
         delete this.#state.pausedWhy[f.routine.id];

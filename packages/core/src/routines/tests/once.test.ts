@@ -47,6 +47,28 @@ test("a moment as it is given, kept as the moment itself", () => {
 });
 
 describe("a routine that runs once", () => {
+  test("a restart after resuming or changing a schedule counts only time on the new schedule", async () => {
+    for (const change of ["resume", "edit"]) {
+      const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
+      write(home, change === "resume" ? "every 1h" : "every 6h");
+      await w.engine.start();
+      if (change === "resume") await w.engine.edit(ID, "alpha", { paused: true });
+      clock.advance(2 * HOUR);
+      await settle();
+      const next = await w.engine.edit(ID, "alpha", change === "resume" ? { paused: false } : { schedule: "every 1h" });
+      expect(next.nextRunAt).toBe(clock.now() + HOUR);
+      w.engine.stop();
+      const again = engineOn(home, clock);
+      await again.engine.start();
+      await settle();
+      expect([change, again.engine.runs(ID).runs]).toEqual([change, []]);
+      clock.advance(HOUR);
+      await settle();
+      expect(again.runs).toHaveLength(1);
+      again.engine.stop();
+    }
+  });
+
   test("changing a moved routine to a local time reads it in the person's current zone", async () => {
     const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
     write(home, "0 9 * * *", "timezone: America/New_York\n");
