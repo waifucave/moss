@@ -6,7 +6,8 @@
 // * **Instructions** follow `instructionsEditRule`: a bot's own and those of a bot it made with no card, another bot's behind the card
 //   that shows them whole.
 // * **Everything else** is a setting, and MOSS's alone (`managesSettings`), in its own conversation, as through the settings tools: at
-//   once when the person's own message asked for it, behind the card that says who wanted it otherwise (`wisher`).
+//   once when the person's own message asked for it, behind the card that says who wanted it otherwise (`wisher`). What lets the bot reach
+//   more, its local network, waits for the card always (`needsTheirYes`).
 // A call that needs either card gets ONE, with all of the call on it, and nothing is changed before the yes. The answer says what
 // changed and what it was, with the call that puts it back.
 import type { CardWords } from "../approvals/card-words";
@@ -19,6 +20,7 @@ import { isContractError } from "../contracts/common";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { managesSettings, ONLY_MOSS, wisher, type SettingsTools } from "../settings-list/bot-tools";
 import { said } from "../settings-list/change-words";
+import { needsTheirYes } from "../settings-list/change-policy";
 import { checkValue } from "../settings-list/entries";
 import type { SettingsList } from "../settings-list/service";
 import type { BotService } from "./service";
@@ -207,7 +209,9 @@ export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: ()
       // The one card, where either half of the call needs one.
       const byRule = patch.instructions !== undefined && instructionsEditRule({ kind: "bot", id: editor }, target) === "card";
       const who = others ? wantedIn(deps, sessionId) : undefined;
-      if (byRule || who !== undefined) {
+      // A row that lets it reach more (its local network) is the person's own yes, also when they started the turn.
+      const theirs = rows.some((r) => needsTheirYes(r.entry, r.to));
+      if (byRule || theirs || who !== undefined) {
         const all = [...lines, ...rows.map((r): Change => ({ label: r.title, was: inWords(r, r.entry.value ?? null), now: inWords(r, r.to) }))];
         if (shownCode(patch.instructions ?? "").length > CARD_TEXT_MAX) return fail(`Those instructions are too long to show the person on a card (at most about ${CARD_TEXT_MAX} characters).`);
         const long = all.find((c) => c.now.length > CARD_ROW_MAX);
@@ -216,7 +220,7 @@ export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: ()
         const request: ApprovalRequest = { ...card, session: sessionId, bot: editor, origin: deps.host.turnOrigin(sessionId) ?? "bot", computers: [], effect: "other" };
         if (deps.approvals === undefined) return fail("Nothing was changed: MOSS can't ask the person here.");
         const decision = await deps.approvals.request(who === undefined ? request : wantedBy(request, who));
-        if (!decision.allowed || (byRule && decision.by !== "card")) return fail(unanswered(decision, others ? `changing ${id}` : `changing ${id}'s instructions`));
+        if (!decision.allowed || ((byRule || theirs) && decision.by !== "card")) return fail(unanswered(decision, others ? `changing ${id}` : `changing ${id}'s instructions`));
         if (!store.has(id)) return fail(`${id} was removed while the card waited.`);
         if (others && !changesSettings(deps, sessionId, editor)) return fail("Nothing was changed.");
       }
@@ -235,7 +239,7 @@ export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: ()
       let stopped: string | undefined;
       for (const r of rows) {
         try {
-          await deps.settings!.set(app, { computer: found.computer, id: r.entry.id, value: r.to, byBot: true });
+          await deps.settings!.set(app, { computer: found.computer, id: r.entry.id, value: r.to, byBot: true, ...(theirs ? { confirmed: true } : {}) });
         } catch (err) {
           stopped = `${r.title} wasn't changed${isContractError(err) ? `: ${err.message}` : ""}.`;
           break;

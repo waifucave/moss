@@ -3170,13 +3170,21 @@ export class AgentManager {
     const answers: Record<string, string> = {};
     for (const questions of cardQuestions(form)) {
       const said = await bridge("AskUserQuestion", { questions }, { signal, toolUseID: `ask-${randomBytes(8).toString("hex")}` } as Parameters<typeof bridge>[2]);
-      const given = said?.behavior === "allow" ? (said.updatedInput as { answers?: Record<string, unknown> } | undefined)?.answers : undefined;
+      const input = said?.behavior === "allow" ? said.updatedInput as { answers?: Record<string, unknown>; annotations?: Record<string, { notes?: unknown }> } | undefined : undefined;
+      const given = input?.answers;
       if (signal.aborted) return { action: "decline" };
       if (given === undefined) {
         this.#tellAgent(e, "[MOSS, on your question: the person didn't answer it. Go on without an answer.]");
         return { action: "decline" };
       }
       for (const [q, a] of Object.entries(given)) if (typeof a === "string") answers[q] = a;
+      // ACP form values have no field for the person's notes. Keep the selected
+      // value intact and pass their words along the same way as other free text.
+      const notes = questions.flatMap(({ question }) => {
+        const note = input?.annotations?.[question]?.notes;
+        return typeof note === "string" && note.trim() ? [`${JSON.stringify(question)}: ${JSON.stringify(note)}`] : [];
+      });
+      if (notes.length > 0) this.#tellAgent(e, `[The person's notes on your questions:\n${notes.join("\n")}]`);
     }
     const { answer, unsaid } = formContent(form, answers);
     if (unsaid.length > 0) this.#tellAgent(e, `[The person's own answer, which your form has no place for:\n${unsaid.join("\n")}]`);

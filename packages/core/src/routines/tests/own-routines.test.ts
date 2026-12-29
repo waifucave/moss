@@ -59,11 +59,11 @@ describe("a routine a bot makes by itself", () => {
     await w.b.shutdown();
   });
 
-  test("five at most, a quarter of an hour apart at the closest; one the person asked for is no matter of that", async () => {
+  test("twenty at most, a quarter of an hour apart at the closest; one the person asked for is no matter of that", async () => {
     const w = await world();
     for (const schedule of ["every 5m", "*/5 * * * *"]) expect((await w.call("CreateRoutine", { ...WATCH, schedule })).text).toContain("every 15 minutes at most");
-    for (let n = 1; n <= 5; n++) expect((await w.call("CreateRoutine", { ...WATCH, name: `Parcel ${n}` })).isError).toBe(false);
-    expect((await w.call("CreateRoutine", { ...WATCH, name: "Parcel 6" })).text).toContain("Delete one nobody needs");
+    for (let n = 1; n <= 20; n++) expect((await w.call("CreateRoutine", { ...WATCH, name: `Parcel ${n}` })).isError).toBe(false);
+    expect((await w.call("CreateRoutine", { ...WATCH, name: "Parcel 21" })).text).toContain("Delete one nobody needs");
     await w.ends("Hi.");
     // One the person asked for is no matter of that.
     await w.tells("Look every five minutes.");

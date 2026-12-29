@@ -1141,6 +1141,10 @@ public actor FakeEngineClient: EngineClient {
     /// The check of a routine's changed trigger doesn't end while this is on.
     private var checksHeld = ProcessInfo.processInfo.arguments.contains("-slowCheck")
     public func holdChecks(_ on: Bool) { checksHeld = on }
+    /// Tests: the environment takes its time over every call of its own pages (a slow link).
+    private var hostHeld = false
+    private var instructionsLost = ProcessInfo.processInfo.arguments.contains("-instructionsLost")
+    public func holdHost(_ on: Bool) { hostHeld = on }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -2004,7 +2008,14 @@ public actor FakeEngineClient: EngineClient {
     }
     public static let fileLimit = StagingLimits.maxFileBytes
     public private(set) var stagedFiles: [String] = []
+    private var holdsUpload = false
+    private var heldUpload: CheckedContinuation<Void, Never>?
+    private var uploadAwaited: CheckedContinuation<Void, Never>?
+    public func holdUpload() { holdsUpload = true }
+    public func uploadIsOnItsWay() async { if heldUpload == nil { await withCheckedContinuation { uploadAwaited = $0 } } }
+    public func letUploadGo() { holdsUpload = false; heldUpload?.resume(); heldUpload = nil }
     public func stageFile(session: String, name: String, data: Data) async throws -> StagedFile {
+        if holdsUpload { await withCheckedContinuation { heldUpload = $0; uploadAwaited?.resume(); uploadAwaited = nil } }
         try await maybeFail()
         if Int64(data.count) > Self.fileLimit { throw FileTooLarge(limit: Self.fileLimit) }
         if filesThisMessage[session, default: 0] >= StagingLimits.maxFilesPerMessage { throw TooManyFiles(limit: StagingLimits.maxFilesPerMessage) }
@@ -2115,6 +2126,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var botsMadeToday = 0
     public static let botsPerDay = 5
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
+        // A slow link (`-slowCreate`): the bot is still being made.
+        while ProcessInfo.processInfo.arguments.contains("-slowCreate") { try await Task.sleep(for: .milliseconds(200)) }
         try await maybeFail()
         if botsMadeToday >= Self.botsPerDay {
             throw BotCreateRefused(message: "This phone has made \(Self.botsPerDay) bots today, the most a phone may make in a day. Try again tomorrow, or make it on \(SampleData.computerName).")
@@ -2613,6 +2626,7 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()
         if request.method == "command.list" {
             let list = #"{"commands":[{"name":"tests.run"},{"name":"review.diff","args":{"type":"object","properties":{"range":{"type":"string"}},"required":["range"]}}]}"#
@@ -2626,6 +2640,8 @@ public actor FakeEngineClient: EngineClient {
             return try request.answer(name == "review.diff" ? #"{"result":{"text":"Reviewed"}}"# : #"{"result":null}"#, visible: { $0 })
         }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
+        // `-instructionsLost`: the first read of a bot's instructions doesn't get through.
+        if request.method == "bot.instructions.get", instructionsLost { instructionsLost = false; throw Failure("lost") }
         hostCalls.append((request.method, request.params))
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
         // Three calls may name another environment, which answers them itself.

@@ -246,6 +246,9 @@ export interface TurnControl {
   /** For a driver that keeps its notes (`SessionDriver.keepsNotes`): those that waited for this turn, asked for as its input goes to the
    *  agent. Those of a turn that never asked wait for the next one. */
   takeNotes?(): TurnInput[];
+  /** What a restart, or a new runtime, stopped of the agent's background commands and it hasn't heard of: a line to put ahead of the
+   *  prompt made from the input, never into the input. Asked for as the prompt goes to the agent; counted as heard when the turn ends by itself. */
+  takeStopped?(): string | undefined;
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
   /** The model answers, in a way that is no event of this turn's: a bot's own words, which stay with it, and its messages (`bots/messages/`). */

@@ -97,6 +97,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
+    setBotLan: (bot, on) => engine.setBotLan(bot, on),
     setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
@@ -1228,6 +1229,20 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("a bot's local network: a switch on its own page, off until the list says so; a press sets the list's entry and says what it means", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await botTab(r, "local-network");
+    const sw = () => r.container.querySelector("[data-bot-page=juniper] [data-bot-lan]") as HTMLInputElement | null;
+    await until(() => sw() !== null);
+    expect([sw()!.checked, sw()!.getAttribute("aria-label")]).toEqual([false, "Juniper on your local network"]);
+    await act(async () => { fireEvent.click(sw()!); });
+    await until(() => sw()?.checked === true);
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.lan", value: true }]);
+    expect(r.container.querySelector("[data-bot-page=juniper] [role=status]")!.textContent).toBe("Juniper's pages may open your local network.");
+    r.unmount();
+  });
+
   test("a bot's visual answers: its own card with the short line, on unless the record says false; each press is a bot.edit with the field", async () => {
     const { e, engine, bridge } = await setup();
     const bots = engine.view().bots;
@@ -1306,9 +1321,9 @@ describe("Settings", () => {
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "kite")!, onClose: () => {} }));
     // Each plugin has its own tab, under the line, named by the plugin; a tab draws only its own plugin's rows.
-    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 7);
+    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 8);
     const tabs = [...r.container.querySelectorAll("[data-bot-panel] [role=tab]")];
-    expect(tabs.slice(5).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
+    expect(tabs.slice(6).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
     await botTab(r, "plugin:zeta/lamp");
     expect([...r.container.querySelectorAll("[data-plugin-settings]")].map((g) => g.getAttribute("data-plugin-settings"))).toEqual(["zeta/lamp"]);
     expect(r.container.querySelector("[data-bot-panel] .cl-settings__page-title")?.textContent).toBe("Zeta Lamp");
@@ -1930,10 +1945,10 @@ describe("a bot's own settings panel", () => {
 
   test("the tabs as Settings draws them: MOSS's own tabs, then a thin line and one tab per plugin with the plugin's mark", async () => {
     const { r } = await panelWith();
-    await until(() => tabsOf(r).length === 6);
+    await until(() => tabsOf(r).length === 7);
     const tabs = tabsOf(r);
-    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive", "plugin:moss/voice"]);
-    expect(tabs.slice(0, 5).map((t) => t.textContent)).toEqual(["Model", "Visual answers", "Instructions", "Memory", "Archive and delete"]);
+    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "local-network", "instructions", "memory", "archive", "plugin:moss/voice"]);
+    expect(tabs.slice(0, 6).map((t) => t.textContent)).toEqual(["Model", "Visual answers", "Local network", "Instructions", "Memory", "Archive and delete"]);
     // Settings' own list: the same classes, a list of tabs for assistive tech, the line under MOSS's last tab only.
     const list = r.container.querySelector("[data-bot-panel] [role=tablist]")!;
     expect(list.classList.contains("cl-settings__sections")).toBe(true);
@@ -1954,7 +1969,7 @@ describe("a bot's own settings panel", () => {
   test("with no plugin that has a setting for the bot, there is no line and no second group", async () => {
     const { r } = await panelWith([]);
     await settle(100);
-    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive"]);
+    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "local-network", "instructions", "memory", "archive"]);
     expect(r.container.querySelectorAll("[data-bot-panel] li[data-group-end]").length).toBe(0);
     expect(r.container.textContent).not.toContain("No plugin has a setting");
     r.unmount();
@@ -1980,13 +1995,13 @@ describe("a bot's own settings panel", () => {
 
   test("the keyboard: only the open tab is in the Tab order; the arrow keys, Home and End move to a tab and open it", async () => {
     const { r } = await panelWith();
-    await until(() => tabsOf(r).length === 6);
-    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+    await until(() => tabsOf(r).length === 7);
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]);
     tabsOf(r)[0]!.focus();
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=visual-answers]") !== null);
     expect(document.activeElement?.getAttribute("data-section")).toBe("visual-answers");
-    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1, -1]);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "End" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });

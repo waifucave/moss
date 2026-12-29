@@ -106,7 +106,9 @@ export async function attachFilesForBot(deps: AttachFilesDeps, o: { bot: string;
         }
         // Not in the tree: a copy in the bot's scratch folder, one folder per message so two files of one name don't meet. A
         // retry of the same message (the same id: its send failed after the copy) starts from an empty folder, never EEXIST.
-        const dest = join(dir, `${n}-${cleanFileName(basename(f.path))}`);
+        // (The number stands before the name, so a leading dot stays: `.gitignore` is not `gitignore`.)
+        const base = basename(f.path);
+        const dest = join(dir, `${n}-${/^\.*/.exec(base)![0]}${cleanFileName(base)}`);
         const tree = homeTreePath({ userHome, computer: deps.computer, dir: dest });
         if (tree === undefined) throw refuse(`${shown(f.path)} is outside your home folder, and the bot can't reach it from there.`);
         if (!cleared) {

@@ -61,6 +61,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "tools:*": both("tools"),
   "computer.smallWindow": both("opensky"),
   "computer.attachedPointer": both("opensky"),
+  "browser.proxy": both("opensky"),
+  "browser.proxyAddress": both("opensky"),
   "opensky:*": both("opensky"),
   "talks.enabled": code("voice", "The wave stands in the box of a session, in MOSS Code."),
   "computer.level": both("levels"),
@@ -90,6 +92,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "bot:*.material": moss("bot"),
   "bot:*.toolType": moss("bot"),
   "bot:*.visualAnswers": moss("bot"),
+  "bot:*.lan": moss("bot"),
   "bot:*.plugin:*": moss("bot"),
 };
 

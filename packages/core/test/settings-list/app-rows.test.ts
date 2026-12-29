@@ -1,11 +1,14 @@
 // The apps OpenSky asked about, in the one settings list: rows only once the person answered a card, each with its three answers,
 // changed at once here and from another environment, their icons through their own call, and a bot's change that always asks.
 import { describe, expect, test } from "bun:test";
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer } from "@waifucave/moss-protocol";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { addressAllowed, policyFor } from "../../src/browser/network";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer, type BotRecordView } from "@waifucave/moss-protocol";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { isOpenskyRow } from "../../src/approvals/opensky-rows";
 import { settingsTools } from "../../src/settings-list/bot-tools";
-import { APP_ROWS_MAX, type SettingsSources } from "../../src/settings-list/entries";
+import { APP_ROWS_MAX, PROXY_ADDRESS, PROXY_SIGN_IN, type BrowserProxyRow, type SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
 import { Settings, attachedPointerFrom, DEVICE_LOCAL_SETTINGS_KEYS, SYNCED_SETTINGS_KEYS } from "../../src/settings";
 
@@ -202,6 +205,130 @@ test("MOSS asked in a chat to turn seeing apps behind the lock on again asks the
   expect((await set.run({ id: "opensky:locked", value: false })).isError).toBe(false);
   expect((await set.run({ id: "opensky:locked", value: true })).isError).toBe(true);
   expect([on, asked.map((r) => (r.fields.title as { text: string }).text)]).toEqual([false, ["Let apps be seen while this Mac is locked?"]]);
+});
+
+describe("the built-in browser's proxy", () => {
+  const start = (mode: BrowserProxyRow["mode"], address = "") => {
+    let row: BrowserProxyRow = { mode, address };
+    const w = world([], { more: { browserProxy: () => row, setBrowserProxy: async (next) => { row = next; } } });
+    const set = (id: string, value: string) => w.list.set(w.app, { computer: "Studio", id, value }).then(() => undefined, (e: Error) => e.message);
+    return { ...w, set, row: () => row };
+  };
+  test("off, the system's, or an address of one's own, which is a choice once there is one; saving an address turns it on, emptying it turns it off", async () => {
+    const w = start("off");
+    expect((await w.shown()).map((e) => [e.id, e.kind, e.value, e.change, e.choices?.map((c) => c.value)])).toEqual([["browser.proxy", "choice", "off", "yes", ["off", "system"]], ["browser.proxyAddress", "text", "", "yes", undefined]]);
+    await w.set("browser.proxyAddress", " socks5://proxy.test:1080 ");
+    expect(w.row()).toEqual({ mode: "explicit", address: "socks5://proxy.test:1080" });
+    await w.set("browser.proxy", "system");
+    expect(w.row()).toEqual({ mode: "system", address: "socks5://proxy.test:1080" });
+    expect((await w.shown())[0]!.choices!.map((c) => c.title)).toEqual(["No proxy", "This system's proxy", "Your own address"]);
+    await w.set("browser.proxy", "explicit");
+    await w.set("browser.proxyAddress", "");
+    expect(w.row()).toEqual({ mode: "off", address: "" });
+  });
+  test("a name and password in the address are refused in a plain sentence that never repeats them, and so is what is no address", async () => {
+    const w = start("system");
+    for (const [typed, said] of [["http://me:hunter2@proxy.test:1", PROXY_SIGN_IN], ["me:hunter2@proxy.test", PROXY_SIGN_IN], ["proxy.test:3128", PROXY_ADDRESS], ["ftp://proxy.test", PROXY_ADDRESS]] as const) expect(await w.set("browser.proxyAddress", typed)).toBe(said);
+    expect(w.row()).toEqual({ mode: "system", address: "" });
+    // The Settings page says these in the window's language: it knows them by their whole text.
+    const page = Object.values((JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins/settings/locales/en.json"), "utf8")) as { strings: Record<string, string> }).strings);
+    for (const e of await w.shown()) for (const words of [e.title, e.help, ...(e.choices ?? []).map((c) => c.title)]) expect(page).toContain(words!);
+    for (const words of [PROXY_SIGN_IN, PROXY_ADDRESS, "Your own address"]) expect(page).toContain(words);
+  });
+  // The bot's tool, and a coding session's (which has no bot).
+  for (const bot of ["alpha", undefined]) test(`${bot === undefined ? "a coding session" : "a bot"} changes it only with the person's yes on a card, except to none, and only in a turn of the person's own`, async () => {
+    const w = start("system", "http://old.test:1");
+    const asked: ApprovalRequest[] = [];
+    let yes = false, origin: "user" | "routine" = "user";
+    const tool = settingsTools({
+      list: w.list, ...(bot === undefined ? {} : { bot }), session: "s_one", home: "/nowhere", origin: () => origin, granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+      request: async (r) => { asked.push(r); return yes; },
+    }).find((t) => t.name === "SettingsSet")!;
+    const set = async (id: string, value: string) => (await tool.run({ id, value })).isError;
+    const card = () => { const r = asked.at(-1)!; return [(r.fields.title as { text: string }).text, Object.fromEntries((r.fields.detail as { rows: { label: string; value: string }[] }).rows.map((x) => [x.label, x.value]))]; };
+    const TITLE = "Change the proxy of the built-in browser?";
+    // No card answered with yes: nothing changes.
+    expect([await set("browser.proxyAddress", "http://new.test:2"), w.row()]).toEqual([true, { mode: "system", address: "http://old.test:1" }]);
+    expect(card()).toEqual([TITLE, { Environment: "Studio", Setting: "Your proxy's address", Now: "http://old.test:1", To: "http://new.test:2" }]);
+    // The address that is kept already turns it on, and asks too.
+    expect([await set("browser.proxyAddress", "http://old.test:1"), await set("browser.proxy", "explicit"), w.row().mode, asked.length]).toEqual([true, true, "system", 3]);
+    expect(card()).toEqual([TITLE, { Environment: "Studio", Setting: "Proxy for MOSS's browser", Now: "This system's proxy", To: "Your own address", Address: "http://old.test:1" }]);
+    yes = true;
+    expect([await set("browser.proxyAddress", "http://new.test:2"), w.row()]).toEqual([false, { mode: "explicit", address: "http://new.test:2" }]);
+    // Back to none needs no card.
+    expect([await set("browser.proxy", "off"), w.row().mode, asked.length]).toEqual([false, "off", 4]);
+    expect([await set("browser.proxyAddress", ""), w.row(), asked.length]).toEqual([false, { mode: "off", address: "" }, 4]);
+    origin = "routine";
+    expect([await set("browser.proxy", "system"), w.row().mode, asked.length]).toEqual([true, "off", 4]);
+  });
+  for (const bot of ["alpha", undefined]) test(`asked for in the chat of ${bot === undefined ? "a coding session" : "a bot"}, an address MOSS can't use is refused in the same sentence as in Settings, with no card and nothing of it said back`, async () => {
+    const w = start("off");
+    const asked: ApprovalRequest[] = [];
+    const tool = settingsTools({
+      list: w.list, ...(bot === undefined ? {} : { bot }), session: "s_one", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+      request: async (r) => { asked.push(r); return true; },
+    }).find((t) => t.name === "SettingsSet")!;
+    for (const [value, said] of [["http://me:hunter2@proxy.test:1", PROXY_SIGN_IN], ["proxy.test:3128", PROXY_ADDRESS]] as const) {
+      expect(await tool.run({ id: "browser.proxyAddress", value })).toEqual({ isError: true, text: `No change made. ${said}` });
+    }
+    expect([w.row(), asked]).toEqual([{ mode: "off", address: "" }, []]);
+  });
+  test("the environment it is changed on takes no agent's change that says no yes", async () => {
+    const w = start("off");
+    const from = (more: { byBot?: boolean; confirmed?: boolean }) => w.list.setHere(w.app, { id: "browser.proxy", value: "system", ...more }).then(() => w.row().mode, (e: Error) => e.message);
+    expect(await from({ byBot: true })).toBe("Proxy for MOSS's browser changes only with the person's yes on a card.");
+    expect(w.row().mode).toBe("off");
+    expect(await from({ byBot: true, confirmed: true })).toBe("system");
+    await w.set("browser.proxy", "off");
+    expect(await from({})).toBe("system");
+  });
+});
+
+test("what a bot's local network switch says is what it does: the network, this environment at its own address there too, and never localhost; in both languages, on the desktop and the phones", async () => {
+  // This environment's own address on the network is one of its private addresses, as a router's is.
+  expect(["192.168.1.20", "127.0.0.1"].map((ip) => addressAllowed(ip, policyFor({ kind: "bot", bot: "pip" }, ["pip"])))).toEqual([true, false]);
+  const w = world([], { more: { botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView], botLan: () => false } });
+  const help = (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "bot:pip.lan")!.help!;
+  expect(help).toBe("Its pages may open what is on your network, like a router or a printer, and this environment at its network address.");
+  const words = (path: string) => JSON.parse(readFileSync(join(import.meta.dir, "../../../..", path), "utf8")) as Record<string, string> & { strings: Record<string, string> };
+  const [en, ja] = ["en", "ja"].map((l) => words(`apps/moss/src/window/locales/${l}.json`).strings["moss.bots.localNetworkHelp"]);
+  expect([en, words("apps/android/shared/src/main/assets/locales/ja.json")[help]]).toEqual([help, ja]);
+  expect(ja).toContain("この環境も");
+});
+
+test("a bot's local network is a switch of its own; an agent that turns it on asks the person on a card, and turning it off doesn't", async () => {
+  let on = false;
+  const w = world([], { more: {
+    botsHere: async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 } as BotRecordView], botLan: () => on,
+    call: async (method, params) => { if (method === "bot.setUserLayer") on = (params as { patch: { lan: boolean | null } }).patch.lan === true; return {}; },
+  } });
+  const row = async () => (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "bot:pip.lan");
+  expect(await row()).toMatchObject({ title: "Pip: local network", kind: "toggle", value: false, change: "yes", apps: ["moss"], belongs: { bot: "pip" } });
+  const asked: ApprovalRequest[] = [];
+  let yes = false;
+  const set = settingsTools({
+    list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+    request: async (r) => { asked.push(r); return yes; },
+  }).find((t) => t.name === "SettingsSet")!;
+  expect((await set.run({ id: "bot:pip.lan", value: true })).isError).toBe(true);
+  expect(on).toBe(false);
+  yes = true;
+  expect((await set.run({ id: "bot:pip.lan", value: true })).isError).toBe(false);
+  expect([on, (await row())!.value]).toEqual([true, true]);
+  expect((await set.run({ id: "bot:pip.lan", value: false })).isError).toBe(false);
+  expect([on, asked.map((r) => (r.fields.title as { text: string }).text)]).toEqual([false, ["Let this bot reach your local network?", "Let this bot reach your local network?"]]);
+  // In plain words, as every other card of a change: no id, no "true".
+  for (const r of asked) expect((r.fields.detail as { rows: { label: string; value: string }[] }).rows.map((x) => [x.label, x.value])).toEqual([["Environment", "Studio"], ["Setting", "Pip: local network"], ["Now", "Off"], ["To", "On"]]);
+  // The environment takes no agent's change that says no yes, whichever tool sent it and from whichever environment; switching it off, and the person's own press, need none.
+  const at = (p: { value: boolean; byBot?: true; confirmed?: true }, peer = false) => (peer ? w.list.peerSet({ id: "bot:pip.lan", ...p }, "b".repeat(32)) : w.list.setHere(w.app, { id: "bot:pip.lan", ...p })).then(() => on, (e: Error) => e.message);
+  const REFUSED = "Pip: local network changes only with the person's yes on a card.";
+  for (const peer of [false, true]) {
+    expect([await at({ value: true, byBot: true }, peer), on]).toEqual([REFUSED, false]);
+    expect(await at({ value: true, byBot: true, confirmed: true }, peer)).toBe(true);
+    expect(await at({ value: false, byBot: true }, peer)).toBe(false);
+    expect(await at({ value: true }, peer)).toBe(true);
+    await at({ value: false });
+  }
 });
 
 test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {

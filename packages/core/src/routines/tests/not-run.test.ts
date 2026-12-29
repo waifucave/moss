@@ -14,7 +14,7 @@ afterEach(removeTemps);
 const MIN = 60_000, HOUR = 60 * MIN, START = Date.UTC(2026, 11, 28, 7, 30);
 type Told = Extract<TurnInput, { from: "routine" }>;
 
-async function world(o: { home?: string; clock?: FakeClock; online?: boolean; usedUp?: boolean } = {}) {
+async function world(o: { home?: string; clock?: FakeClock; online?: boolean; usedUp?: boolean; restoring?: string } = {}) {
   const clock = o.clock ?? new FakeClock({ start: START }), home = o.home ?? tempDir(), now = { online: o.online !== false, usedUp: o.usedUp === true };
   let woke: (() => void) | undefined;
   const b = await boot({
@@ -25,7 +25,7 @@ async function world(o: { home?: string; clock?: FakeClock; online?: boolean; us
     ownWork: { usedUp: () => now.usedUp, plans: async () => [] },
   } as never);
   const settle = async (): Promise<void> => { for (let i = 0; i < 6; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
-  const id = b.bots.records!.list()[0]?.id ?? (await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" })).id;
+  const id = o.restoring ?? b.bots.records!.list()[0]?.id ?? (await b.bots.createBot({ name: "Nova", instructions: "You are Nova.", model: "fireworks/kimi-k3" }, { kind: "user" })).id;
   await settle();
   const main = `b_${id}`, d = () => b.drivers.for(main);
   const ends = async (text = "") => { d().took(1 + d().turns.at(-1)!.folded.length); d().end({ text }); await settle(); };
@@ -46,6 +46,31 @@ async function world(o: { home?: string; clock?: FakeClock; online?: boolean; us
 }
 
 describe("runs that didn't happen", () => {
+  test("restoring an archived bot after three days skips its time away, including across restart", async () => {
+    for (const restart of [false, true]) {
+      const w = await world();
+      await w.three();
+      const prices = w.engine.list(w.id).find((r) => r.name === "Prices")!;
+      const dentist = w.engine.list(w.id).find((r) => r.name === "Dentist")!;
+      await w.b.bots.archiveBot(w.id);
+      await w.engine.rescan();
+      expect(w.engine.list(w.id)).toEqual([]);
+      if (restart) await w.b.shutdown();
+      w.clock.stall(72 * HOUR + 15 * MIN);
+      const back = restart ? await world({ home: w.home, clock: w.clock, restoring: w.id }) : w;
+      await back.b.bots.restoreBot(w.id);
+      await back.engine.rescan();
+      await back.passes(0);
+      await back.passes(TELL_MS);
+      expect([back.told(), back.other(), back.engine.runs(prices.id).runs]).toEqual([[], 0, []]);
+      expect(back.engine.get(prices.id)?.nextRunAt).toBe(START + 73 * HOUR);
+      expect(back.engine.get(dentist.id)?.pausedWhy).toContain("while it was paused");
+      await back.passes(45 * MIN - TELL_MS);
+      expect(back.engine.running(prices.id)).toBe(true);
+      await back.b.shutdown();
+    }
+  });
+
   test("three routines missed while the computer slept come as one notification, each once, and none is made up for", async () => {
     const w = await world();
     await w.three();

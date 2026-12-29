@@ -418,6 +418,7 @@
     ],
     "daemonSends": [
       "app.atDesk",
+      "app.browser.configure",
       "app.notify",
       "app.notify.close",
       "app.ping",

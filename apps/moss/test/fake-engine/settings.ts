@@ -70,6 +70,8 @@ export class FakeSettings {
       { id: "telemetry.preview", section: "telemetry", title: "Show what would be sent", apps: BOTH, kind: "state", choicesFrom: "telemetry.preview", value: "Reporting is unavailable. Nothing is sent.", change: "no", belongs: "computer" },
       toggle("computer.smallWindow", "opensky", "Small window while an agent uses your screen", true, { help: "The window with its conversation goes small in a corner, above the others, so you can follow the work and stop it. It is back at its size when the agent is done." }),
       toggle("computer.attachedPointer", "opensky", "Show a pointer in attached apps", true),
+      { id: "browser.proxy", section: "opensky", title: "Proxy for MOSS's browser", help: "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.", apps: BOTH, kind: "choice", choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }, { value: "explicit", title: "Your own address" }], value: "explicit", belongs: "computer", change: "yes" },
+      { id: "browser.proxyAddress", section: "opensky", title: "Your proxy's address", help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.", apps: BOTH, kind: "text", value: "http://192.168.1.5:3128", belongs: "computer", change: "yes" },
       app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"),
       app("com.example.notebook", "Notebook", "always"), app("com.example.reminders", "Reminders", "ask"), app("com.example.shell", "Shell", "refuse"),
       { id: "coding.toolType", section: "devices", title: "Tool type", apps: CODE, kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: "person", change: "yes" },
@@ -85,9 +87,10 @@ export class FakeSettings {
   list(device: string, now: number): unknown {
     const mode: FakeEntry = { id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: BOTH, kind: "choice", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: this.o.mode(), belongs: "person", change: "yes" };
     const perBot = this.o.bots().map((b) => this.here.find((e) => e.id === `push.bot.${b.id}`) ?? toggle(`push.bot.${b.id}`, "notifications", `Phone alerts for ${b.name}`, true, { apps: MOSS, belongs: { bot: b.id } }));
+    const lan = this.o.bots().map((b) => this.here.find((e) => e.id === `bot:${b.id}.lan`) ?? toggle(`bot:${b.id}.lan`, `bot:${b.id}`, `${b.name}: local network`, false, { apps: MOSS, belongs: { bot: b.id } }));
     const tools = this.o.tools().map((p): FakeEntry => ({ id: `tools:${p.pluginId}`, section: "tools", title: p.name, apps: CODE, kind: "choice", choices: [{ value: "allow", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "deny", title: "Always block" }], value: p.tools.every((t) => t.permission === p.tools[0]!.permission) ? p.tools[0]!.permission : null, belongs: "person", change: "yes" }));
     return { computers: [
-      { computer: "Studio", device, self: true, online: true, asOf: now, entries: [...this.here.filter((e) => !e.id.startsWith("push.bot.")), mode, ...perBot, ...tools] },
+      { computer: "Studio", device, self: true, online: true, asOf: now, entries: [...this.here.filter((e) => !e.id.startsWith("push.bot.") && !/^bot:.*\.lan$/.test(e.id)), mode, ...perBot, ...lan, ...tools] },
       { computer: "Laptop", device: "devlaptop0000000001", self: false, online: true, asOf: now, entries: this.laptop },
     ] };
   }
@@ -103,6 +106,8 @@ export class FakeSettings {
     let e = rows.find((x) => x.id === id);
     const bot = /^push\.bot\.(.+)$/.exec(id)?.[1];
     if (e === undefined && bot !== undefined && this.o.bots().some((b) => b.id === bot)) rows.push((e = toggle(id, "notifications", `Phone alerts for ${this.o.bots().find((b) => b.id === bot)!.name}`, true, { apps: MOSS, belongs: { bot } })));
+    const lan = /^bot:(.+)\.lan$/.exec(id)?.[1], of = this.o.bots().find((b) => b.id === lan);
+    if (e === undefined && of !== undefined) rows.push((e = toggle(id, `bot:${of.id}`, `${of.name}: local network`, false, { apps: MOSS, belongs: { bot: of.id } })));
     if (e === undefined) return undefined;
     e.value = value;
     return e;

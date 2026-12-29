@@ -269,7 +269,7 @@ struct ComposerView: View {
             Task { await addPhoto(item) }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { Task { await model.stageFile(at: url) } }
+            if case .success(let url) = result { Task { await model.pickFile(at: url) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
@@ -810,7 +810,7 @@ struct ComposerView: View {
         }
     }
     #endif
-    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty }
+    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty || !model.uploading.isEmpty }
 
     @ViewBuilder private func stagedPicture(_ image: StagedImage, poster: UIImage) -> some View {
         if let source = model.copy(of: image.path), GIFInput.matches(image.path) || GIFInput.matches(source.lastPathComponent) {
@@ -824,7 +824,7 @@ struct ComposerView: View {
     private var attachments: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(model.coming) { file in comingSquare(file) }
+                ForEach(model.coming + model.uploading) { file in comingSquare(file) }
                 ForEach(model.staged) { image in
                     attached("picture", image.path, remove: { model.unstage(image) }) {
                         if let ui = UIImage(data: image.thumbnail) { stagedPicture(image, poster: ui) }
@@ -879,7 +879,7 @@ struct ComposerView: View {
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(model.coming) { file in comingChip(file) }
+                ForEach(model.coming + model.uploading) { file in comingChip(file) }
                 ForEach(model.stagedFiles) { file in fileChip(file) }
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
@@ -905,7 +905,7 @@ struct ComposerView: View {
         .scrollIndicators(.hidden)
     }
 
-    /// A file from another app on its way into a bot's box: the square it will stand in, with the cross that stops it.
+    /// A file on its way into a bot's box, from another app or picked here: the square it will stand in, with the cross that stops it.
     private func comingSquare(_ file: IncomingFile) -> some View {
         ProgressView().frame(width: 56, height: 56).background(Theme.fileGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
             .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("{0}, on its way", file.name))

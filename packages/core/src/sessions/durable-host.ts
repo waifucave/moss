@@ -107,6 +107,7 @@ import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type 
 import { thereIn } from "../agents/transcript";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { copiedFields } from "./copied-fields";
+import { COMMANDS_MAX, cutCommandsNote, isKeptCommand, type KeptCommand } from "./cut-commands";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
 import { projectsPath, ProjectStore } from "../projects/store";
@@ -285,6 +286,8 @@ export interface SessionMeta {
   workBranches?: string[];
   /** The pull requests its agent made with its own commands, by their address, the latest last (work/feed.ts). */
   linkedPrs?: string[];
+  /** A coding session's background commands that run now, and those cut off that its agent hasn't been told of (`cut-commands.ts`). */
+  commands?: KeptCommand[];
   /** The pull requests its agent asked to hear of (`work/watches.ts`). */
   watchedPrs?: WatchedPr[];
   /** The sessions its agent asked to hear of, once each (`session-watches.ts`). */
@@ -582,6 +585,8 @@ interface Running {
   acks: boolean;
   /** How many of the turn's inputs (the start, then what `folds` handed) the model took, as the driver said. */
   taken: number;
+  /** The cut-off commands its agent hears of with this turn. */
+  toldCut?: string[];
   /** Its agent has it: before that the drive didn't hold its start yet. */
   begun?: true;
   /** The seq of the turn's `turn_started` record: what names its report. */
@@ -1203,6 +1208,7 @@ function readMeta(path: string): SessionMeta | "newer" | undefined {
   if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
   if (meta.linkedPrs !== undefined && !(Array.isArray(meta.linkedPrs) && meta.linkedPrs.length <= 50 && meta.linkedPrs.every((u) => typeof u === "string" && u.length > 0 && u.length <= 500))) delete meta.linkedPrs;
+  if (meta.commands !== undefined && !(Array.isArray(meta.commands) && meta.commands.length <= COMMANDS_MAX && meta.commands.every(isKeptCommand))) delete meta.commands;
   if (meta.watchedPrs !== undefined && !(Array.isArray(meta.watchedPrs) && meta.watchedPrs.length <= WATCHED_MAX && meta.watchedPrs.every(isWatched))) delete meta.watchedPrs;
   if (meta.watchedSessions !== undefined && !(Array.isArray(meta.watchedSessions) && meta.watchedSessions.length <= 50 && meta.watchedSessions.every((x) => typeof x === "string" && x.length > 0 && x.length <= 200))) delete meta.watchedSessions;
   if (meta.idleNotices !== undefined && !(Array.isArray(meta.idleNotices) && meta.idleNotices.length <= HEARD_MAX && meta.idleNotices.every(isIdleNotice))) delete meta.idleNotices;
@@ -1877,8 +1883,49 @@ export class DurableSessionHost implements SessionHost {
     this.tasks.started(id, task, info);
     const s = this.#sessions.get(id);
     if (s !== undefined && info?.kind === "agent") this.#keepSentOff(s, task, info.of ?? info.call?.slice(0, 128));
+    if (s?.meta.kind === "coding" && info?.kind === "command" && info.connector !== true) this.#keepCommand(s, task, info);
     if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
+  }
+
+  #keepCommand(s: Hosted, task: string, info: TaskInfo): void {
+    const id = task.slice(0, 256), title = info.title.split(/[\r\n]/, 1)[0]?.trim().slice(0, 300);
+    if (!title) return;
+    const others = (s.meta.commands ?? []).filter((c) => c.id !== id);
+    this.#keepCommands(s, [...others, { id, title, ...(info.engine === true ? { engine: true as const } : {}) }].slice(-COMMANDS_MAX));
+  }
+
+  #keepCommands(s: Hosted, commands: KeptCommand[]): void {
+    const { commands: _were, ...meta } = s.meta;
+    try {
+      this.#keepMeta(s, commands.length === 0 ? meta : { ...meta, commands });
+    } catch (err) {
+      this.#warn(`session ${s.meta.id}: its background commands weren't kept: ${errorText(err)}`);
+    }
+  }
+
+  /** Says stopped what ran in the background and no longer does: everything at the engine's start, else what went with the agent's runtime. */
+  #cutCommands(s: Hosted, engineStarted: boolean): void {
+    const commands = s.meta.commands;
+    const cut = commands?.filter((c) => c.cut !== true && (engineStarted || c.engine !== true)) ?? [];
+    if (commands === undefined || cut.length === 0) return;
+    for (const c of cut) this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true);
+    this.#keepCommands(s, commands.map((c) => (cut.includes(c) ? { ...c, cut: true as const } : c)));
+  }
+
+  /** `TurnControl.takeStopped` for the running turn of `id`: for an agent that starts its runtime again inside the turn. */
+  takeCut(id: string): string | undefined {
+    const s = this.#sessions.get(id);
+    return s?.running === undefined ? undefined : this.#takeCut(s, s.running);
+  }
+
+  /** What was cut off and this turn hasn't been given yet, as the line its agent reads. */
+  #takeCut(s: Hosted, running: Running): string | undefined {
+    const told = running.toldCut ?? [];
+    const cut = s.running === running ? (s.meta.commands?.filter((c) => c.cut === true && !told.includes(c.id)) ?? []) : [];
+    if (cut.length === 0) return undefined;
+    running.toldCut = [...told, ...cut.map((c) => c.id)];
+    return cutCommandsNote(cut);
   }
 
   /** A boundary inside a turn is the runtime's own. For a host request the outcome below owns the single ending. */
@@ -1918,6 +1965,7 @@ export class DurableSessionHost implements SessionHost {
     }
     this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
+    if (s?.meta.commands?.some((c) => c.id === task.slice(0, 256) && c.cut !== true) === true) this.#keepCommands(s, s.meta.commands.filter((c) => c.id !== task.slice(0, 256)));
     if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
   }
@@ -1948,6 +1996,10 @@ export class DurableSessionHost implements SessionHost {
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
+    const s = this.#sessions.get(id);
+    // (An ordinary engine stop closes the agents before the host, so theirs are said right then; what only the host's own closing lets go
+    // is left to the next start, which says it.)
+    if (s !== undefined && !this.#closed) this.#cutCommands(s, false);
     for (const t of this.tasks.list(id)) if (t.endedAt === undefined) this.#agentEnded(id, t.id, true);
     const on = this.tasks.gone(id);
     if (!this.graph.has(id)) return;
@@ -3504,7 +3556,7 @@ export class DurableSessionHost implements SessionHost {
     if (s.meta.private === true) throw new ContractError("refused", "A private chat has no side chats, copies or other versions.");
     this.#checkFormat(as);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, under: _r, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, under: _r, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, commands: _c, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
@@ -3938,6 +3990,7 @@ export class DurableSessionHost implements SessionHost {
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
       ...(keeps ? { takeNotes: () => (running.notes?.splice(0) ?? []).map((n) => structuredClone(n.input)) } : {}),
+      takeStopped: () => this.#takeCut(s, running),
       record: (event) => this.#recordDriver(s, running, event),
       written: (tokens) => {
         if (s.running !== running || !Number.isInteger(tokens) || tokens <= 0 || tokens === running.written) return;
@@ -4150,6 +4203,12 @@ export class DurableSessionHost implements SessionHost {
     if (s.running !== running) return;
     // A release can arrive before the queued completion. Keep the actual answer.
     end = running.completed ?? end;
+    // Its agent has heard of what was cut off once a turn that told it finished; one cut off, held or failed may never have reached it.
+    if (running.toldCut !== undefined && (end.reason === "end_turn" || end.reason === "refusal")) {
+      const told = running.toldCut;
+      delete running.toldCut;
+      this.#keepCommands(s, (s.meta.commands ?? []).filter((c) => c.cut !== true || !told.includes(c.id)));
+    }
     // A reply held for its file checks lands first, with everything queued behind it: the turn's end after them.
     if (s.replyPending !== undefined) {
       const held = s.replyPending;
@@ -4818,6 +4877,7 @@ export class DurableSessionHost implements SessionHost {
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
     }
     if (s.meta.kind === "bot" && !replay.running && !this.#runHere(s)) return;
+    this.#cutCommands(s, true);
     // Nothing waits on a question after a restart: a blocking one is withdrawn (its cause is the engine's going away), so "Needs you"
     // counts only what can still be answered. A bot's questions are open cards and stay; one an engine stop withdrew before they
     // were (and nothing followed) is asked again, once.
@@ -5189,12 +5249,17 @@ export class DurableSessionHost implements SessionHost {
       const timer = this.#clock.setTimeout(stop, bubbleWait(chars));
       running.abort.signal.addEventListener("abort", stop, { once: true });
     });
+    // Nothing was shown yet. A partially streamed call may already have buffered a
+    // prefix of this same text. Feed the complete call once, in small pieces so the
+    // sentence splitter also gets a chance to part a single long line.
+    reply.reset();
     let shown = 0;
-    for (const line of text.trimStart().split(/(?<=\n)/)) {
-      const first = reply.shown === "", piece = reply.push(line);
+    for (const [chunk] of text.trimStart().matchAll(/[^\n]{1,128}\n?|\n/gu)) {
+      const first = reply.shown === "", piece = reply.push(chunk!, true);
       if (piece === undefined) continue;
       if (!first) await wait(piece.length);
       if (gone()) return;
+      reply.release();
       running.times?.bubble(s.followers);
       this.#emitLive(s, { type: "reply_bubble", text: piece, first, ...(first && s.answering !== undefined ? { replyTo: s.answering } : {}) });
       shown += piece.length;
@@ -5389,6 +5454,28 @@ export class DurableSessionHost implements SessionHost {
     return true;
   }
 
+  /** Cards shown here but owned by another environment. Keep these out of the
+   *  local broker and its decisions. A list-only session already has its keeper's count. */
+  #remoteCards = new Map<string, number>();
+
+  /** A view can wait for a disk write before its listeners hear it. Keep the
+   *  notifier's count with that snapshot, without adding a field to the wire. */
+  readonly #localCounts = new WeakMap<SessionView, number>();
+  localCardCount(view: SessionView): number {
+    return this.#localCounts.get(view) ?? view.needsYou?.cards ?? 0;
+  }
+
+  setRemoteCards(sessions: readonly string[]): void {
+    const before = this.#remoteCards, counts = new Map<string, number>();
+    for (const id of sessions) counts.set(id, (counts.get(id) ?? 0) + 1);
+    this.#remoteCards = counts;
+    for (const id of new Set([...before.keys(), ...counts.keys()])) {
+      if (before.get(id) === counts.get(id)) continue;
+      const s = this.#sessions.get(id);
+      if (s !== undefined && s.meta.kept?.listed === undefined) this.#emitView(s);
+    }
+  }
+
   #recountCards(): void {
     const pending = this.#approvals?.pending?.();
     if (pending === undefined) return;
@@ -5434,7 +5521,10 @@ export class DurableSessionHost implements SessionHost {
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
     const shows = this.#shows.get(s.meta.id);
     const terminals = this.#terminals.get(s.meta.id);
-    return { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
+    const remote = this.#remoteCards.get(s.meta.id) ?? 0;
+    const result: SessionView = { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards + remote, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
+    if (remote > 0 && listed === undefined) this.#localCounts.set(result, s.cards);
+    return result;
   }
 
   #emitView(s: Hosted): void {

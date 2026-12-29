@@ -373,7 +373,8 @@ public final class SettingsModel {
         } catch let refused as SettingsRefused {
             choicesErrors[key] = refused.words
         } catch {
-            choicesErrors[key] = error.localizedDescription
+            // (A lost link's error has no words of its own.)
+            choicesErrors[key] = phoneText("Couldn’t load this list. Check the linked environment.")
         }
     }
 
@@ -445,7 +446,7 @@ public final class SettingsModel {
         let key = rowKey(computer: env, id: entry.id)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let number = Double(trimmed), number.isFinite else {
-            rowErrors[key] = "\(entry.title) takes a number"
+            rowErrors[key] = phoneText("{0} takes a number", phoneText(entry.title))
             return
         }
         await sendSet(entry, computer: env, value: .number(number), confirmed: false)
@@ -472,7 +473,7 @@ public final class SettingsModel {
             replace(try await client.saveSettingKey(computer: env, id: entry.id, value: typed), in: env)
             return true
         } catch is KeyNeedsUpdate {
-            rowErrors[key] = "Update MOSS on \(env) first: it is too old to take a key from this phone."
+            rowErrors[key] = phoneText("Update MOSS on {0} first: it is too old to take a key from this phone.", env)
         } catch {
             rowErrors[key] = typed == nil ? "It wasn't removed. Try again." : "It wasn't saved. Try again."
         }
@@ -494,9 +495,9 @@ public final class SettingsModel {
         let name = named
         switch waiting {
         case nil: return nil
-        case .loading: return "Loading \(name.map { $0 + "'s" } ?? "your environment's") settings"
-        case .away: return "\(name ?? "Your environment") is off or can't be reached. Its settings show here once it's back."
-        case .failed: return "\(name ?? "Your environment")'s settings didn't load."
+        case .loading: return name.map { phoneText("Loading {0}'s settings", $0) } ?? phoneText("Loading your environment's settings")
+        case .away: return phoneText("{0} is off or can't be reached. Its settings show here once it's back.", name ?? phoneText("Your environment"))
+        case .failed: return name.map { phoneText("{0}'s settings didn't load.", $0) } ?? phoneText("Your environment's settings didn't load.")
         }
     }
 
@@ -518,8 +519,10 @@ public final class SettingsModel {
             drafts[key] = nil
         } catch let refused as SettingsRefused {
             rowErrors[key] = refused.words
+        } catch is SettingsNotOffered {
+            rowErrors[key] = phoneText("Update MOSS on this environment to change this here.")
         } catch {
-            rowErrors[key] = error.localizedDescription
+            rowErrors[key] = phoneText("That may not have been saved. Look before you try again.")
         }
     }
 
@@ -536,15 +539,15 @@ public final class SettingsModel {
     public func offlineAsOfText(now: Int64) -> String? {
         guard let list = selectedList, !list.online else { return nil }
         if let asOf = list.asOf {
-            return "Offline · as of \(TimeText.divider(at: asOf, now: now))"
+            return phoneText("Offline · as of {0}", TimeText.divider(at: asOf, now: now))
         }
-        return "Offline"
+        return phoneText("Offline")
     }
 
     /// Older-MOSS line for a remote environment in the picker, or `nil` when current.
     public func olderEnvironmentText() -> String? {
         guard let list = selectedList, list.older else { return nil }
-        return "Update MOSS on \(list.computer) to change its settings here."
+        return phoneText("Update MOSS on {0} to change its settings here.", list.computer)
     }
 
     public static func sectionTitle(for sectionId: String, entries: [SettingsEntry] = []) -> String {

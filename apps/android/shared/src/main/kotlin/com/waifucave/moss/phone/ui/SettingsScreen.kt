@@ -553,7 +553,7 @@ fun SettingsScreen(
     helpEntry?.let { entry ->
         AlertDialog(
             onDismissRequest = { helpEntry = null },
-            title = { Text(phoneText(entry.title)) },
+            title = { Text(phoneText(entry.tabName())) },
             text = { Text(phoneText(entry.help ?: "")) },
             confirmButton = {
                 TextButton(onClick = { helpEntry = null }) { Text("OK", color = c.text) }
@@ -889,7 +889,9 @@ internal fun SettingEntryRow(
                                 lines = if (entry.id == "coding.instructions") 6 else 1,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setText(entry, model.draft(entry)) } },
-                                modifier = Modifier.widthIn(min = 96.dp, max = 180.dp).semantics { contentDescription = phoneText(entry.title) },
+                                // Under its name, at large letters, it has the row's whole width.
+                                modifier = (if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(min = 96.dp, max = 200.dp))
+                                    .semantics { contentDescription = phoneText(entry.title) },
                             )
                             if (dirty) {
                                 TextButton(

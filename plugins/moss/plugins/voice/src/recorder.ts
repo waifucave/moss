@@ -68,18 +68,21 @@ export type PcmSource = (sink: PcmSink) => Promise<PcmHandle>;
 export function micSource(rate: number = LISTEN_RATE): PcmSource {
   return async (sink) => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
-    // Asked for another rate, the browser makes it: a headset's own may be lower.
-    const ctx = new AudioContext(rate === LISTEN_RATE ? {} : { sampleRate: rate });
+    let ctx: AudioContext | undefined;
     try {
-      const down = new Downsampler(ctx.sampleRate, rate);
-      const node = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(4096, 1, 1);
-      const mute = ctx.createGain();
+      // Asked for a rate, the browser makes it: a headset's own may be lower.
+      ctx = new AudioContext(rate === LISTEN_RATE ? {} : { sampleRate: rate });
+      if (ctx.sampleRate < rate) { void ctx.close().catch(() => undefined); ctx = new AudioContext({ sampleRate: rate }); }
+      const open = ctx;
+      const down = new Downsampler(open.sampleRate, rate);
+      const node = open.createMediaStreamSource(stream);
+      const proc = open.createScriptProcessor(4096, 1, 1);
+      const mute = open.createGain();
       mute.gain.value = 0;
       proc.onaudioprocess = (e) => sink.chunk(floatToPcm16(down.push(e.inputBuffer.getChannelData(0))));
       node.connect(proc);
       proc.connect(mute);
-      mute.connect(ctx.destination);
+      mute.connect(open.destination);
       for (const t of stream.getAudioTracks()) t.addEventListener("ended", () => sink.end(), { once: true });
       return {
         stop: () => {
@@ -87,12 +90,12 @@ export function micSource(rate: number = LISTEN_RATE): PcmSource {
           node.disconnect();
           proc.disconnect();
           for (const t of stream.getTracks()) t.stop();
-          void ctx.close().catch(() => undefined);
+          void open.close().catch(() => undefined);
         },
       };
     } catch (err) {
       for (const t of stream.getTracks()) t.stop();
-      void ctx.close().catch(() => undefined);
+      void ctx?.close().catch(() => undefined);
       throw err;
     }
   };
