@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Caller, Card } from "@waifucave/moss-protocol";
+import { Card, type Caller } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../../src/approvals/broker";
 import { handedFile, keepOutputFiles, type McpResult } from "../../../src/computers/mcp";
 import { Listeners } from "../../../src/contracts/common";
@@ -131,8 +131,8 @@ describe("a plugin tool's marks", () => {
     const rows = mcp.cardRows("mcp__acme-p__Draw", input, SESSION)!;
     expect(rows.first).toBe(true);
     expect(await rows.ask()).toEqual([
-      { field: "sends", label: "Leaves your environment", text: "Two of your pictures go to Google." },
-      { field: "says", label: "Acme Pictures says", text: "Lite from Google · 1 picture · about $0.03" },
+      { field: "host", label: "Leaves your environment", text: "Two of your pictures go to Google." },
+      { field: "source", label: "Acme Pictures says", text: "Lite from Google · 1 picture · about $0.03" },
     ]);
     await run(mcp, input);
     const made = s.calls.at(-1)!;
@@ -151,7 +151,7 @@ describe("a plugin tool's marks", () => {
   });
 
   test("a card shows the rows beside its own words, and without an answer comes without them", async () => {
-    const card = async (ask: () => Promise<{ field: string; label: string; text: string }[]>): Promise<Card> => {
+    const card = async (ask: () => Promise<{ field: "host" | "source"; label: string; text: string }[]>): Promise<Card> => {
       const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
       const shown = new Promise<Card>((resolve) => broker.watch((e) => { if (e.type === "requested") resolve(e.card); }));
       const stop = new AbortController();
@@ -161,11 +161,14 @@ describe("a plugin tool's marks", () => {
       await asked;
       return c;
     };
-    const with_ = await card(async () => [{ field: "says", label: "MOSS Pictures says", text: "Lite from Google" }]);
-    expect(with_.fields["says"]).toEqual({ type: "text", text: "Lite from Google" });
-    expect(with_.fields["what"]).toEqual({ type: "code", code: "mcp__pictures__GenerateImage" });
-    expect(with_.say?.acts).toContain("says");
-    expect((await card(async () => { throw new Error("slow"); })).fields["says"]).toBeUndefined();
+    const rowed = await card(async () => [{ field: "host", label: "Leaves your environment", text: "One of your pictures goes to Google." }, { field: "source", label: "MOSS Pictures says", text: "Lite from Google" }]);
+    // A card every screen reads: the rows stand in fields it already has.
+    expect(Card.safeParse(rowed).success).toBe(true);
+    expect(rowed.fields.host).toEqual({ type: "code", code: "One of your pictures goes to Google." });
+    expect(rowed.fields.source).toEqual({ type: "rows", rows: [{ label: "MOSS Pictures says", value: "Lite from Google" }] });
+    expect(rowed.fields.what).toEqual({ type: "code", code: "mcp__pictures__GenerateImage" });
+    expect(rowed.say?.acts).toEqual(expect.arrayContaining(["host", "source"]));
+    expect((await card(async () => { throw new Error("slow"); })).fields.source).toBeUndefined();
   });
 
   test("the small rules: a sum that isn't sane is left out, and a call's key ignores where it was placed", () => {

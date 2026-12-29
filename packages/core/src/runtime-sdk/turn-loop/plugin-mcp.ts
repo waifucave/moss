@@ -2293,7 +2293,7 @@ export class PluginMcp {
   }
 
   /** The rows a call's card has from its tool's marks: the plugin's sentence, and, where the call names the session's pictures, who they go to. */
-  cardRows(wire: string, input: Record<string, unknown>, as: Caller): { first: boolean; ask(signal?: AbortSignal): Promise<{ field: string; label: string; text: string }[]> } | undefined {
+  cardRows(wire: string, input: Record<string, unknown>, as: Caller): { first: boolean; ask(signal?: AbortSignal): Promise<{ field: "host" | "source"; label: string; text: string }[]> } | undefined {
     const marks = this.cardMarks(wire);
     if (marks === undefined) return undefined;
     const pictures = marks.inputFiles === undefined ? 0 : new Set(inputRefs(input, marks.inputFiles)).size;
@@ -2304,8 +2304,8 @@ export class PluginMcp {
       ask: async (signal) => {
         const said = await this.cardLine(wire, input, as, signal);
         return [
-          ...(pictures === 0 ? [] : [{ field: "sends", label: "Leaves your environment", text: sendsLine(pictures, said?.sendsTo ?? by) }]),
-          ...(said?.text === undefined ? [] : [{ field: "says", label: `${by} says`, text: said.text }]),
+          ...(pictures === 0 ? [] : [{ field: "host" as const, label: "Leaves your environment", text: sendsLine(pictures, said?.sendsTo ?? by) }]),
+          ...(said?.text === undefined ? [] : [{ field: "source" as const, label: `${by} says`, text: said.text }]),
         ];
       },
     };

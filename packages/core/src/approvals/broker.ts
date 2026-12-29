@@ -62,7 +62,8 @@ export interface RuleStore {
 
 /** A request as MOSS's own requesters build it: B's request, plus whether its paths are unresolved (made on a
  *  computer other than the session's, so not real paths). */
-export interface CardRows { first: boolean; ask(signal?: AbortSignal): Promise<readonly { field: string; label: string; text: string }[]> }
+/** `host`: the engine's own fact of where something goes, which the reviewer reads too. `source`: a plugin's words, beside who asks, which it does not. */
+export interface CardRows { first: boolean; ask(signal?: AbortSignal): Promise<readonly { field: "host" | "source"; label: string; text: string }[]> }
 
 export interface MossApprovalRequest extends ApprovalRequest {
   /** More rows for this request's card, asked for only when a card is about to be raised (a plugin's sentence about its own tool's call). `first`: asked
@@ -833,19 +834,25 @@ function ruleFieldOf(req: ApprovalRequest): { type: "rows"; rows: { label: strin
   ] };
 }
 
-/** Puts a request's further rows on it, once, each as its own field standing open on the card. */
+/** Puts a request's further rows on it, once, in fields every screen already draws (a card's field names are a closed list), standing open. */
 async function addRows(req: MossApprovalRequest, signal: AbortSignal | undefined): Promise<void> {
   const says = req.says;
   if (says === undefined) return;
   delete req.says;
   const rows = await says.ask(signal).catch(() => []);
   if (rows.length === 0) return;
-  req.fields = { ...req.fields, ...Object.fromEntries(rows.map((r) => [r.field, { type: "text" as const, text: r.text }])) };
-  req.words = {
-    ...req.words,
-    labels: { ...req.words?.labels, ...Object.fromEntries(rows.map((r) => [r.field, r.label])) },
-    acts: [...(req.words?.acts ?? []), ...rows.map((r) => r.field)],
-  };
+  const fields = { ...req.fields }, labels: Record<string, string> = { ...req.words?.labels };
+  for (const r of rows) {
+    const text = plainOf(r.text);
+    if (r.field === "host") {
+      fields.host = { type: "code", code: text };
+      labels["host"] = r.label;
+    } else {
+      fields.source = { type: "rows", rows: [...(fields.source?.type === "rows" ? fields.source.rows : []), { label: r.label, value: text }] };
+    }
+  }
+  req.fields = fields;
+  req.words = { ...req.words, labels, acts: [...new Set([...(req.words?.acts ?? []), ...rows.map((r) => r.field)])] };
 }
 
 /** The requester's fields without a `rule`: that field is the core's alone (the reach of an "always"), whether or not this card offers one. */
