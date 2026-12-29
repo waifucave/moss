@@ -16,6 +16,8 @@ type Fake = { /** What `listen` waits for. */ listenFor?: Promise<void>;
   providers?: { pluginId: string; entryId: string; value: Record<string, unknown> }[];
   /** What each of those answers to `ready`. */
   others?: Record<string, { ready: boolean; why?: string; needs?: string; languages?: string[] }>;
+  /** What a provider answers to `voices`; a string: it fails with it. */
+  voices?: unknown;
   /** Why nothing is spoken. */
   mute?: { why?: string };
   /** What the listener answers to a piece it takes live. */
@@ -62,6 +64,7 @@ function fake(o: Fake = {}) {
         if (field === "listen") limits.push(opts?.timeoutMs);
         if (field === "listen" && o.listenFor !== undefined) await o.listenFor;
         if (field === "ready") { languages.push((args as { language?: string }).language); readies.push(e.pluginId); }
+        if (field === "voices") { asked.push({ point: `${point}#voices`, args, plugin: e.pluginId }); if (typeof o.voices === "string") throw new Error(o.voices); return o.voices; }
         if (field === "live") { asked.push({ point: `${point}#live`, args, plugin: e.pluginId }); return o.live!(args as never); }
         if (field === "ready" && e.pluginId !== "acceptance-voice") return o.others?.[e.pluginId] ?? o.ready ?? { ready: true };
         asked.push({ point: `${point}#${field}`, args, ...(field === "listen" && e.pluginId !== "acceptance-voice" ? { plugin: e.pluginId } : {}) });
@@ -911,5 +914,35 @@ describe("an answer that can't be said aloud", () => {
     await host.replies(at("turn.end", { outcome: "completed" }));
     await settle();
     expect(unsaid(g)).toEqual([]);
+  });
+});
+
+describe("the voices of a bot's provider", () => {
+  const eleven = { pluginId: "moss/elevenlabs", entryId: "elevenlabs", value: { name: "ElevenLabs", speak: "speak", ownVoice: true, voices: "voices" } };
+  const OWN = { value: "", title: "The provider's own" };
+  const list = { voices: [{ id: "v1", name: "Clara", description: "warm,\n calm" }, { id: "v2", name: "" }, { name: "no id" }], more: false };
+  const settings = { "provider@alpha": "elevenlabs", "model@alpha": "flash" };
+
+  test("are what its person chooses from; the one it has stays though it isn't listed; another can be typed only where there are more", async () => {
+    const f = fake({ providers: [eleven], settings, voices: list });
+    const listed = [{ value: "v1", title: "Clara", detail: "warm, calm" }, { value: "v2", title: "v2" }];
+    expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, ...listed]);
+    expect(f.asked).toEqual([{ point: `${host.PROVIDERS}#voices`, args: { model: "flash" }, plugin: "moss/elevenlabs" }]);
+    fake({ providers: [eleven], settings: { ...settings, "voice@alpha": "mine" }, voices: { ...list, more: true } });
+    expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, { value: "mine", title: "mine" }, ...listed, { more: true }]);
+    fake({ providers: [eleven], settings: { ...settings, "voice@alpha": "v1" }, voices: list });
+    expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, ...listed]);
+  });
+
+  test("where the provider can't say, lists none, or only for one language, it can be typed as before", async () => {
+    for (const o of [{ voices: "no key" }, { voices: { note: "Add your key." } }, { providers: [{ ...eleven, value: { ...eleven.value, voices: undefined } }] }]) {
+      fake({ providers: [eleven], settings: { ...settings, "voice@alpha": "mine" }, ...o });
+      expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, { value: "mine", title: "mine" }, { more: true }]);
+    }
+    const f = fake({ providers: [eleven], settings: { ...settings, language: "ja" }, voices: list });
+    expect((await host.ui.voiceChoices({ bot: "alpha" })).at(-1)).toEqual({ more: true });
+    expect(f.asked[0]!.args).toEqual({ model: "flash", language: "ja" });
+    fake();
+    expect(await host.ui.voiceChoices({ bot: "alpha" })).toEqual([OWN, { more: true }]);
   });
 });

@@ -5,4 +5,4 @@ import { speechSpeakerHandlers } from "@waifucave/clover-provider-runtime";
 /** The `auth` entry whose key the core adds to this plugin's requests. */
 export const ELEVEN_SECRET = "elevenlabs-api-key";
 
-export const { speak, ready } = speechSpeakerHandlers({ models: ["elevenlabs/eleven_flash_v2_5", "elevenlabs/eleven_v4"], auth: ELEVEN_SECRET, name: "ElevenLabs" });
+export const { speak, voices, ready } = speechSpeakerHandlers({ models: ["elevenlabs/eleven_flash_v2_5", "elevenlabs/eleven_v4"], auth: ELEVEN_SECRET, name: "ElevenLabs" });

@@ -353,6 +353,8 @@ export async function transcribe(o: { bot?: string; audio: Uint8Array }, writer:
   return { ok: false, note: note !== "" ? note : "The voice heard nothing." };
 }
 
+/** How long a provider may take to list its voices, while the person looks at the choice. */
+const VOICES_MS = 15_000;
 /** The longest a voice may take to write a recording down: a Mac fetches a language from Apple at the first words in it, and Fish Audio may be busy. */
 const LISTEN_MS = 180_000;
 /** How long `heard` waits before it answers that it is still being written down: the window's own calls end after half a minute. */
@@ -934,6 +936,32 @@ export const ui = {
     const all = (await need().points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.speak !== undefined);
     // Two plugins' entries of one id can't be told apart by it.
     return all.filter((e) => all.filter((x) => x.entryId === e.entryId).length === 1).map((e) => ({ value: e.entryId, title: e.value.name ?? e.entryId }));
+  },
+  /** The choices of a bot's `voice` setting: what the provider it speaks with lists, and the one it has though it isn't listed. Another can be typed where the
+   *  provider has more than it lists, or can't say now. */
+  async voiceChoices(args: unknown): Promise<(Choice | { more: true })[]> {
+    const bot = named((args as { bot?: unknown } | null)?.bot);
+    if (bot === undefined) return [{ more: true }];
+    const a = need();
+    const has = named(await a.settings.get<string>("voice", { bot }).catch(() => undefined));
+    const [provider, plugin] = await Promise.all([a.settings.get<string>("provider", { bot }), a.settings.get<string>("providerPlugin", { bot })]).then((r) => r.map(named), () => []);
+    const v: BotVoice | undefined = provider !== undefined ? { provider, ...(plugin !== undefined ? { plugin } : {}), voice: "", from: "user" } : await voiceChoice(bot);
+    const entry = (v === undefined ? undefined : (await providerOf(v)).entry) as PointEntry<{ voices?: unknown; ownVoice?: unknown }> | undefined;
+    const [language, model] = await Promise.all([spokenLanguage(), a.settings.get<string>("model", { bot }).then(named, () => undefined)]);
+    const said = typeof entry?.value.voices !== "string" ? undefined : ((await a.points.call(PROVIDERS, entry, "voices", { ...(model !== undefined ? { model } : {}), ...(language !== undefined ? { language } : {}) }, { timeoutMs: VOICES_MS }).catch((err: unknown) => {
+      log(`${entry.pluginId} didn't list its voices: ${reason(err)}`);
+    })) as { voices?: unknown; more?: unknown } | undefined);
+    const words = (x: unknown, most: number): string => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, most).toWellFormed() : "");
+    const listed = (Array.isArray(said?.voices) ? (said.voices as { id?: unknown; name?: unknown; description?: unknown }[]) : []).flatMap((x) => {
+      const id = named(x?.id), detail = words(x?.description, 200);
+      return id === undefined || id.length > 256 ? [] : [{ value: id, title: words(x.name, 200) || id.slice(0, 200), ...(detail !== "" ? { detail } : {}) }];
+    }).slice(0, 200);
+    return [
+      ...(entry === undefined || entry.value.ownVoice === true ? [{ value: "", title: "The provider's own" }] : []),
+      ...(has !== undefined && !listed.some((c) => c.value === has) ? [{ value: has, title: has.slice(0, 200) }] : []), ...listed,
+      // Asked for one language it leaves others out, whatever it says.
+      ...(said?.more === false && language === undefined ? [] : [{ more: true as const }]),
+    ];
   },
   /** The choices of a bot's `model` setting: the voice models of the provider that bot speaks with. One it has that isn't among them stays its choice. */
   async modelChoices(args: unknown): Promise<Choice[]> {
