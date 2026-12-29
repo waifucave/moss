@@ -134,6 +134,7 @@ public final class ScreenWatchModel {
     @ObservationIgnored private var keysHeld: [UInt16: [ScreenModifier]] = [:]
     /// The sound is wanted again as soon as it can be: the app was away, or another display of the same computer is shown.
     @ObservationIgnored public var wantsSound = false
+    @ObservationIgnored private var resting = false
     @ObservationIgnored private var speaker: (any ScreenSounding)?
     /// Which turning on of the sound a word about it belongs to.
     @ObservationIgnored private var soundTurn = 0
@@ -200,13 +201,16 @@ public final class ScreenWatchModel {
 
     /// The app came back to the front: the decoder's session may be gone, so it is dropped and a keyframe is asked for.
     public func resume() {
+        resting = false
         decoder.reset()
         watch?.requestKeyframe()
         hearIfWanted()
     }
 
-    /// The app left the front: the sound goes with it, and comes back with it.
+    /// The app left the front. A key or button can come up in another app, where we won't hear it.
     public func rest() {
+        resting = true
+        send(letGoOfEverything())
         guard hears else { return }
         setSound(false)
         wantsSound = true
@@ -251,7 +255,7 @@ public final class ScreenWatchModel {
     }
 
     private func hearIfWanted() {
-        if wantsSound, canHear { setSound(true) }
+        if !resting, wantsSound, canHear { setSound(true) }
     }
 
     /// The phone's sound is given back.

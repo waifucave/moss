@@ -119,7 +119,15 @@ public final class ConversationModel {
     @ObservationIgnored private var setBack: Int64?
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
-    public private(set) var failedSend: (text: String, id: String, waits: Bool)?
+    public var failedSend: (text: String, id: String, waits: Bool)? { failed.map { ($0.message.text, $0.id, $0.waits) } }
+    // Two picture-only messages have the same words. A replacement attachment or another reply is a new message.
+    private struct Submission: Equatable {
+        let session, text: String
+        let images, files: [String]
+        let replyTo: String?
+        let on: HeldBubble?
+    }
+    private var failed: (message: Submission, id: String, waits: Bool)?
     var reply: MessageQuote?
     /// The message the next one answers (its `id`), in a bot's conversation.
     public var answering: String? { didSet { answeringOn = nil } }
@@ -287,7 +295,10 @@ public final class ConversationModel {
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.
-    public var canSend: Bool { coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    public var canSend: Bool { !submitting && picking == 0 && coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    private var picking = 0
+    // The box stays editable while the environment answers. The echo counted by 'sending' can come before or after that answer.
+    private var submitting = false
     private var hasWords: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var placeholder: String {
         switch source {
@@ -303,11 +314,12 @@ public final class ConversationModel {
         do {
             defer { if first { heardWhileRereading = []; rereading = false; if rereadAgain { reread() } } }
             let back = whole
-            join(try await newest(back: back), back: back, coming: false)
-            errorText = nil
+            join(try await readPage(back: back), back: back, coming: false)
         } catch {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if held.isEmpty { errorText = Self.unreachable } else { behind = true; readAgain = true }
+            behind = true
+            readAgain = true
+            if held.isEmpty, failed == nil { errorText = Self.unreachable }
             loaded = true
             return
         }
@@ -348,13 +360,10 @@ public final class ConversationModel {
                 let from = low
                 // (With nothing shown the place alone says where to go on.)
                 let time = held.first?.at ?? .max
-                let page: MessagePage
-                switch source {
-                case .bot(let b): page = try await client.conversation(bot: b.id, before: time, limit: 60, from: from, back: nil)
-                case .session(let s): page = try await client.history(session: s.id, before: time, limit: 60, from: from, back: nil)
-                }
+                let page = try await readPage(before: time, from: from, back: nil)
                 // Read again meanwhile, it begins elsewhere now.
                 if low != from { continue }
+                if errorText == Self.unreachable { errorText = nil }
                 arriving()
                 // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
                 let known = Set(held.map(\.id)), earlier = shown(page.messages.filter { !known.contains($0.id) })
@@ -499,25 +508,27 @@ public final class ConversationModel {
             toolMarks.removeAll()
             reread()
             refreshBox(asking: true)
-        case .connection(.connected) where readAgain || errorText == Self.unreachable:
+            if kind == .bot { Task { [rereadTask] in await rereadTask?.value; await self.refreshQuestion() } }
+        case .connection(.connected) where !gone:
             // Back after a failed read: read now what was missed.
-            readAgain = false
-            refreshBox(asking: true)
-            if held.isEmpty { Task { await self.load() } } else { reread() }
+            if readAgain || errorText == Self.unreachable {
+                readAgain = false
+                refreshBox(asking: true)
+                if held.isEmpty { Task { await self.load() } } else { reread() }
+            }
+            // Neither attachment offers nor the currently open question come from the conversation page.
+            if kind == .bot { Task { await self.loadComposer() } }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             boxHeard(id, now: mark)
-            if mark == .takenBack {
-                takenBack(id, &held)
-                takenBack(id, &heardWhileRereading)
-                return
-            }
-            if let i = held.firstIndex(where: { $0.id == id }) { held[i].delivery = mark }
-            if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
-                heardWhileRereading[i].delivery = mark
+            change { rows in
+                guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
+                if mark != .takenBack { rows[i].delivery = mark }
+                // A retracted message keeps its place in a bot's chat. Its separate files go.
+                else if rows[i].message == nil || rows[i].withMessage { rows.remove(at: i) }
+                else { rows[i].takeBack() }
             }
         case .corrected(let subject, let id, let text) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.id == id }) { held[i].correct(text) }
-            if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].correct(text) }
+            change { rows in if let i = rows.firstIndex(where: { $0.id == id }) { rows[i].correct(text) } }
         case .reacted(let subject, let id, let mine, let piece, let emoji) where subject == sessionID: reacted(id, mine: mine, piece, emoji)
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
@@ -564,7 +575,9 @@ public final class ConversationModel {
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state; held[i].question?.given = given }
+            change { rows in
+                if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; rows[i].question?.given = given }
+            }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
             level = row.level; computerName = row.computer
@@ -579,14 +592,16 @@ public final class ConversationModel {
         }
     }
 
-    /// A message its sender took back: its place stays in a bot's conversation, and the files sent with it go.
-    private func takenBack(_ id: String, _ all: inout [ChatMessage]) {
-        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
-        if all[i].message == nil || all[i].withMessage { all.remove(at: i) } else { all[i].takeBack() }
+    // A page may already contain the message, but predate its edit. Keep changes just for the reads in flight.
+    private typealias Change = (inout [ChatMessage]) -> Void
+    @ObservationIgnored private var pageChanges: [UUID: [Change]] = [:]
+    private func change(_ edit: @escaping Change) {
+        edit(&held)
+        if rereading { edit(&heardWhileRereading) }
+        for read in pageChanges.keys { pageChanges[read]?.append(edit) }
     }
     private func reacted(_ id: String, mine: Bool, _ piece: String, _ emoji: String?) {
-        if let i = held.firstIndex(where: { $0.id == id }) { held[i].react(emoji, by: mine, on: piece) }
-        if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].react(emoji, by: mine, on: piece) }
+        change { rows in if let i = rows.firstIndex(where: { $0.id == id }) { rows[i].react(emoji, by: mine, on: piece) } }
     }
 
     /// The person reacts to one piece of a message (`ChatMessage.reactions`), or takes that back (`nil`). `words`: what the piece says, for the bot. It stands
@@ -699,12 +714,18 @@ public final class ConversationModel {
         return fresh
     }
 
-    /// The newest page, back to a place that is shown already; with none, back to a message.
-    private func newest(back: Int64?) async throws -> MessagePage {
+    /// An older page and a refresh can be on the way at once. Each takes only the changes since its own request.
+    private func readPage(before: Int64? = nil, from: Int64? = nil, back: Int64?) async throws -> MessagePage {
+        let read = UUID()
+        pageChanges[read] = []
+        defer { pageChanges[read] = nil }
+        var page: MessagePage
         switch source {
-        case .bot(let b): return try await client.conversation(bot: b.id, before: nil, limit: 60, from: nil, back: back)
-        case .session(let s): return try await client.history(session: s.id, before: nil, limit: 60, from: nil, back: back)
+        case .bot(let b): page = try await client.conversation(bot: b.id, before: before, limit: 60, from: from, back: back)
+        case .session(let s): page = try await client.history(session: s.id, before: before, limit: 60, from: from, back: back)
         }
+        if page.session == sessionID { for edit in pageChanges[read] ?? [] { edit(&page.messages) } }
+        return page
     }
     /// The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here
     /// as well. What lies before it stays, but only where the page reaches it (`back`): never two pieces with something missing between them (where
@@ -726,6 +747,8 @@ public final class ConversationModel {
         }
         sessionID = page.session
         held = shown(before + fresh)
+        readAgain = false
+        if errorText == Self.unreachable { errorText = nil }
         if before.isEmpty { hasEarlier = page.hasMore; low = page.low }
         whole = page.high
         behind = rereadAgain
@@ -738,7 +761,7 @@ public final class ConversationModel {
             do {
                 let place = setBack, back = place.map { min(whole ?? $0, $0 - 1) } ?? whole
                 setBack = nil
-                do { join(try await newest(back: back), back: back, coming: true) } catch {
+                do { join(try await readPage(back: back), back: back, coming: true) } catch {
                     if let place { setBack = min(setBack ?? place, place) }
                     throw error
                 }
@@ -778,24 +801,29 @@ public final class ConversationModel {
             default: return await run(command, rest)
             }
         }
+        submitting = true
+        defer { submitting = false }
         showAll()
-        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
-        if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
-            let taken = draft
-            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
-            if draft == taken { draft = "" } else if draft.hasPrefix(taken) { draft.removeFirst(taken.count) }
-            return true
-        }
         let sent = draft
         let inThread = openThread != nil ? thread.messages : []
         let quoted = reply, on = answeringOn, to = answering ?? inThread.last { $0.message != nil && !$0.takenBack }?.id
         let text = quoted?.attaching(to: body) ?? body
-        let id = failedSend?.text == text ? failedSend!.id : makeID()
+        let images = staged.map(\.path), files = stagedFiles.map(\.path)
+        let answered = to.flatMap { target in (held + inThread).first(where: { $0.id == target })?.message }
+        let message = Submission(session: sessionID, text: text, images: images, files: files, replyTo: answered, on: on)
+        let resend = failed.flatMap { $0.message == message ? $0.id : nil }
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        // A message sent before that question appeared is still a message when retried.
+        if resend == nil, kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            if draft == sent { draft = "" } else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
+            return true
+        }
+        let id = resend ?? makeID()
         sending += 1
         do {
-            let images = staged.map(\.path), files = stagedFiles.map(\.path)
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
-            else if let to, let answered = (held + inThread).first(where: { $0.id == to })?.message {
+            else if let answered {
                 try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: answered, on: on)
             } else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             if reply == quoted { reply = nil }
@@ -807,16 +835,19 @@ public final class ConversationModel {
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
-            (staged.map(\.path) + stagedFiles.map(\.path)).forEach(dropCopy)
-            staged = []; stagedFiles = []
+            // A picker or another app may already have put the next message's files here.
+            (images + files).forEach(dropCopy)
+            staged.removeAll { images.contains($0.path) }
+            stagedFiles.removeAll { files.contains($0.path) }
+            handedOver.removeAll { images.contains($0.path) || files.contains($0.path) }
             errorText = nil
-            failedSend = nil
+            failed = nil
             nextHint()
             return true
         } catch {
             // The words stay in the composer so nothing is lost.
             sending = max(0, sending - 1)
-            failedSend = (text, id, waits)
+            failed = (message, id, waits)
             errorText = "Your message wasn't sent. It is still here."
             return false
         }
@@ -1150,8 +1181,8 @@ public final class ConversationModel {
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
 
     public func loadComposer() async {
-        offers = try? await client.composerOffers(session: sessionID, kind: kind)
-        do { asks(try await client.pendingQuestion(session: sessionID)) } catch { question = nil }
+        if let latest = try? await client.composerOffers(session: sessionID, kind: kind) { offers = latest }
+        await refreshQuestion()
         refreshBox(asking: true)
     }
     public func setEffort(_ effort: String) async {
@@ -1178,6 +1209,14 @@ public final class ConversationModel {
     public func run(_ command: PluginCommand) async {
         do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
     }
+    /// The picker can close while Photos is still fetching the chosen picture from iCloud.
+    func pickPicture(_ load: () async -> Data?) async {
+        picking += 1
+        defer { picking -= 1 }
+        guard let data = await load() else { errorText = "That picture couldn't be added."; return }
+        await stagePicture(data)
+    }
+
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
     public func stagePicture(_ data: Data) async {
         do {
@@ -1221,6 +1260,8 @@ public final class ConversationModel {
     }
     /// A file on this phone. Its size is asked first: over the limit it is refused before a byte is read.
     func stageFile(at url: URL) async {
+        picking += 1
+        defer { picking -= 1 }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let limit = offers?.fileLimit ?? StagingLimits.maxFileBytes
@@ -1237,11 +1278,20 @@ public final class ConversationModel {
     static func read(_ url: URL, upTo limit: Int64) -> Data? {
         guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
+        return read(upTo: limit) { try h.read(upToCount: $0) }
+    }
+
+    /// An error partway through a file from a provider isn't the end of the file.
+    static func read(upTo limit: Int64, chunk: (Int) throws -> Data?) -> Data? {
         var out = Data()
-        while Int64(out.count) <= limit {
-            guard let chunk = try? h.read(upToCount: 512 * 1024), !chunk.isEmpty else { break }
-            out.append(chunk)
-        }
+        do {
+            while Int64(out.count) <= limit {
+                let remaining = limit - Int64(out.count)
+                let count = min(StagingLimits.chunkSize - 1, Int(clamping: remaining)) + 1
+                guard let part = try chunk(count), !part.isEmpty else { break }
+                out.append(part)
+            }
+        } catch { return nil }
         return out
     }
 
@@ -1334,10 +1384,18 @@ public final class ConversationModel {
     }
     /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
     public func refreshQuestion() async {
-        do { asks(try await client.pendingQuestion(session: sessionID)) } catch {}
+        guard !gone else { return }
+        questionRead += 1
+        let read = questionRead
+        do {
+            let latest = try await client.pendingQuestion(session: sessionID)
+            if read == questionRead { asks(latest) }
+        } catch {}
     }
+    @ObservationIgnored private var questionRead = 0
     /// The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes.
     private func asks(_ q: AskQuestion?) {
+        questionRead += 1
         question = q
         if works.work(host: hostID, session: draftSessionID).map({ $0.callId != q?.callId }) == true { works.setWork(nil, host: hostID, session: draftSessionID) }
     }

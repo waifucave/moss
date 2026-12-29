@@ -63,7 +63,12 @@ final class QuestionRun {
         guard !sending, draft.isAnswered(p) else { return }
         ended.insert(p)
         guard ended.count == all, let answers = draft.answers else { return }
-        send { [question, onSubmit] in await onSubmit(question, answers) }
+        send { [self] in
+            let accepted = await onSubmit(question, answers)
+            // Keep every pick. Return and the last question's controls must work again if the answers didn't go.
+            if !accepted { ended.remove(p) }
+            return accepted
+        }
     }
     /// The answers when the person wrote something in the message box instead: their words for every question they had not answered yet.
     static func answers(to q: AskQuestion, words: String) -> [String: String] {

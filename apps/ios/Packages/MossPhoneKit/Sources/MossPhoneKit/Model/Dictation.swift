@@ -121,6 +121,11 @@ public final class Dictation {
                 guard run == mark else { await ear.end(); return }
                 state = .listening
                 for await h in heard { take(h, mark) }
+                // The recogniser can finish or throw without a tap or an interruption. Its stream owns no microphone.
+                if run == mark, state == .listening {
+                    state = .ending
+                    await ear.end()
+                }
                 finish(mark)
             } catch {
                 guard run == mark else { return }

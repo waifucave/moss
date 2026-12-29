@@ -50,6 +50,32 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertFalse(another.pictured(picture))
     }
 
+    func testAnEntireLibraryPageIsCheckedInBatches() async {
+        let client = FakeEngineClient(scenario: .keptFiles)
+        let kept = KeptFiles(client: client, fetches: Fetches())
+        let page = (0..<60).map { "picture-\($0)" }
+        await client.setKept(KeptFile(id: "picture-59", state: .away, on: "Laptop"))
+        await kept.ask(page)
+        let asked = await client.keptAsked
+        XCTAssertEqual(asked.map(\.count), [40, 20])
+        XCTAssertEqual(asked.flatMap { $0 }, page)
+        XCTAssertEqual(kept.states["picture-59"]?.state, .away)
+    }
+
+    func testADeletedPictureDoesNotReturnFromThePreviousChatsThumbnail() async throws {
+        let client = FakeEngineClient(scenario: .keptFiles)
+        let picture = SampleData.keptConversation[0].files[0], id = try XCTUnwrap(picture.file)
+        await KeptFiles(client: client, fetches: Fetches()).look(picture)
+        XCTAssertNotNil(FetchedFiles.small(id))
+        await client.setKept(KeptFile(id: id, state: .deleted))
+        let next = KeptFiles(client: client, fetches: Fetches())
+        await next.ask([id])
+        await next.look(picture)
+        XCTAssertNil(FetchedFiles.small(id))
+        XCTAssertNil(next.small[id])
+        XCTAssertFalse(next.pictured(picture))
+    }
+
     func testASentPictureWithoutASmallOneKeepsTheSignOfAFile() async throws {
         for fails in [false, true] {
             let client = FakeEngineClient(scenario: .keptFiles), picture = SampleData.keptConversation[0].files[0], id = try XCTUnwrap(picture.file)

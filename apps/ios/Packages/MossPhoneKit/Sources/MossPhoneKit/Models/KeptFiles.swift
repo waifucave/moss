@@ -54,10 +54,14 @@ public final class KeptFiles {
     func ask(_ ids: [String]) async {
         // (The system may have emptied the caches.)
         for id in ids { let has = FetchedFiles.at(id) != nil; if has != here.contains(id) { if has { fetches.here.insert(id) } else { fetches.here.remove(id) } } }
-        guard !ids.isEmpty, let said = try? await client.keptFiles(Array(ids.prefix(Self.asked))) else { return }
-        for f in said where states[f.id] != f { states[f.id] = f }
-        // Deleted for every device of the person's.
-        for f in said where f.state == .deleted && (here.contains(f.id) || small[f.id] != nil) { FetchedFiles.drop(f.id); fetches.here.remove(f.id); small[f.id] = nil }
+        // A library page or a joined row of pictures can be longer than one call.
+        for start in stride(from: 0, to: ids.count, by: Self.asked) {
+            let batch = Array(ids[start...].prefix(Self.asked))
+            guard !Task.isCancelled, let said = try? await client.keptFiles(batch) else { return }
+            for f in said where states[f.id] != f { states[f.id] = f }
+            // A thumbnail can be on disk from a previous visit even before this conversation has looked at it.
+            for f in said where f.state == .deleted { FetchedFiles.drop(f.id); fetches.here.remove(f.id); small[f.id] = nil }
+        }
     }
 
     /// Whether a picture the person sent stands here as one: its small picture, or the place it takes until that comes.
@@ -69,7 +73,7 @@ public final class KeptFiles {
     /// of now keeps the sign of a file.
     func look(_ file: ChatReplyFile) async {
         // (A film that came without its still: made late, or lying on another environment. An older engine has none, and it stays a card.)
-        guard let id = file.file, small[id] == nil, ZoomedFile.kind(file) == .film ? file.preview == nil : file.picture && (file.shown != nil || file.preview == nil) else { return }
+        guard let id = file.file, states[id]?.state != .deleted, small[id] == nil, ZoomedFile.kind(file) == .film ? file.preview == nil : file.picture && (file.shown != nil || file.preview == nil) else { return }
         if let had = FetchedFiles.small(id).flatMap(UIImage.init(data:)) { small[id] = had; return }
         while !Task.isCancelled {
             do {

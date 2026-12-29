@@ -949,10 +949,12 @@ struct ComposerView: View {
     }
 
     private func addPhoto(_ item: PhotosPickerItem) async {
-        defer { photoItem = nil }
-        if let data = await withTaskExecutorPreference(OwnQueue.link, operation: { try? await item.loadTransferable(type: Data.self) }) { await add(data) }
+        defer { if photoItem == item { photoItem = nil } }
+        await model.pickPicture {
+            await withTaskExecutorPreference(OwnQueue.link, operation: { try? await item.loadTransferable(type: Data.self) })
+        }
     }
-    private func add(_ data: Data) async { await model.stagePicture(data) }
+    private func add(_ data: Data) async { await model.pickPicture { data } }
 }
 
 /// The camera where the phone has one, the photo library otherwise (a simulator, a phone whose camera is restricted):
