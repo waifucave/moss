@@ -4239,7 +4239,7 @@ if (import.meta.main) {
       };
       if (sub === "validate") {
         const { runPluginValidate } = await import("./plugin-validate-cli");
-        const run = await runPluginValidate(rest);
+        const run = await runPluginValidate(rest, process.cwd(), home);
         (run.code === 2 ? console.error : console.log)(run.output);
         process.exit(run.code);
       }
