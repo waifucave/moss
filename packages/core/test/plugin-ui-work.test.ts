@@ -25,7 +25,11 @@ test("the first picture reads each registry list once, preserving each plugin's 
       return all;
     },
   } as unknown as PluginRegistry;
-  const expected = records.map(r => uiViewOf(registry, r));
+  const expected = records.map(r => {
+    const view = uiViewOf(registry, r);
+    if (!view) throw new Error(`Missing view for ${r.id}`);
+    return view;
+  });
   points = entries = copied = 0;
   const views = uiPluginViews(registry);
   expect(views).toEqual(expected);
