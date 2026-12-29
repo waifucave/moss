@@ -44,6 +44,8 @@ final class WorkBoard {
     var ownTabs: [SessionTab] = []
     var selectedTab: SessionTab?
     var list: SessionWork?
+    /// The tasks were asked for once, whatever came of it.
+    private(set) var asked = false
     // Older environments can supply tasks alone. A slow or unavailable task
     // index must not hide independent features advertised by phoneFeatures.
     var offersPanels: Bool { list != nil || !features.isEmpty }
@@ -102,12 +104,15 @@ final class WorkBoard {
         }
     }
 
-    func refresh() async {
+    func refresh() async { await refresh { try await self.client.work(self.id) } }
+    /// A reading that fails keeps what was read before: a moment without the link says nothing about the tasks.
+    func refresh(_ read: () async throws -> SessionWork) async {
         reading += 1
         let now = reading
-        let reply = try? await client.work(id)
+        let reply = try? await read()
         guard !Task.isCancelled, reading == now else { return }
-        if reply != list { list = reply }
+        asked = true
+        if let reply, reply != list { list = reply }
     }
     func readPins() async {
         let got = try? await client.pins(id)
@@ -606,7 +611,8 @@ struct WorkList: View {
                         Button("Clear finished") { board.change { try await board.client.clearTasks(board.id) } }.disabled(board.busy)
                     }
                 }
-            } else { Text("Couldn’t load tasks") }
+            } else if board.asked { Text("Couldn’t load tasks") }
+            else { ProgressView() }
         }
         .modifier(WatchesWork(board: board))
         .navigationTitle("Background tasks").navigationBarTitleDisplayMode(.inline)
@@ -682,7 +688,7 @@ private struct WorkDetail: View {
                     ForEach(steps.steps) { step in
                         VStack(alignment: .leading) {
                             Text(verbatim: Sealed.visible(step.title))
-                            Text(Sealed.visible(step.state.capitalized)).font(.caption).foregroundStyle(Theme.subtle)
+                            Text(phoneText(Sealed.visible(step.state.capitalized))).font(.caption).foregroundStyle(Theme.subtle)
                         }
                     }
                 }

@@ -114,7 +114,7 @@ struct ProjectHome: View {
                 Button { open(row.id) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(Sealed.visible(row.title ?? phoneText("Untitled"))).font(.body.weight(.medium))
-                        Text(Sealed.visible([row.id == id ? phoneText("Main session") : nil, row.computer, row.status.capitalized].compactMap { $0 }.joined(separator: " · ")))
+                        Text(Sealed.visible([row.id == id ? phoneText("Main session") : nil, row.computer, phoneText(row.status.capitalized)].compactMap { $0 }.joined(separator: " · ")))
                             .font(.footnote).foregroundStyle(Theme.subtle)
                     }.frame(minHeight: 44)
                 }.disabled(busy)
@@ -238,6 +238,8 @@ private struct ProjectEditor: View {
                 if failed { Text("Couldn’t update the project. Check the folder paths and try again.") }
             }
             .disabled(busy)
+            // A swipe over changes not saved keeps the page; Cancel lets them go.
+            .interactiveDismissDisabled(busy || draft != original)
             .navigationTitle("Edit project").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

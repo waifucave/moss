@@ -44,7 +44,7 @@ struct RepositorySection: View {
                                 if let url = URL(string: pull.url), url.scheme?.lowercased() == "https" {
                                     Link("#\(pull.number)  \(Sealed.visible(pull.title))", destination: url)
                                 } else { Text(Sealed.visible(pull.title)) }
-                                Text([pull.state.capitalized, pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
+                                Text([phoneText(pull.state.capitalized), pull.checks.map { phoneText("Checks ") + $0 }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(Theme.subtle)
                                 if let counts = pull.counts {
                                     Text(phoneText("{0} of {1} checks finished · {2} failed", counts.done, counts.total, counts.failed)).font(.footnote)
@@ -171,7 +171,8 @@ private struct CreatePull: View {
             }
             .disabled(busy).navigationTitle("New pull request").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
-            .interactiveDismissDisabled(busy)
+            // A swipe over words already written keeps the page; Cancel lets them go.
+            .interactiveDismissDisabled(busy || !title.isEmpty || !words.isEmpty || !base.isEmpty)
             .alert("Couldn’t confirm creation", isPresented: $failed) { Button("OK") {} } message: { Text("Check GitHub before trying again.") }
         }.tint(.primary)
     }
