@@ -104,4 +104,18 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertTrue(words.waitForExistence(timeout: 15))
         XCTAssertTrue(words.wait(for: \.stringValue, toEqual: "Run the tests first.", timeout: 10))
     }
+
+    func testASheetWithWordsInItStaysUnderASwipeAndCancelClosesIt() {
+        launch(["-screen", "sessions", "-scenario", "work"])
+        more("Library")
+        press("library-new-file")
+        let name = app.textFields["library-new-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap(); name.typeText("Plan 予定")
+        app.navigationBars["New file"].swipeDown(velocity: .fast)
+        XCTAssertFalse(name.waitForNonExistence(timeout: 3), "the typed name is not thrown away by a swipe")
+        XCTAssertEqual(name.value as? String, "Plan 予定")
+        press("Cancel")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+    }
 }

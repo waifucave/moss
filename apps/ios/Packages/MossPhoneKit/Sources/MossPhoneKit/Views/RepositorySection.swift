@@ -171,7 +171,8 @@ private struct CreatePull: View {
             }
             .disabled(busy).navigationTitle("New pull request").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
-            .interactiveDismissDisabled(busy)
+            // A swipe over words already written keeps the page; Cancel lets them go.
+            .interactiveDismissDisabled(busy || !title.isEmpty || !words.isEmpty || !base.isEmpty)
             .alert("Couldn’t confirm creation", isPresented: $failed) { Button("OK") {} } message: { Text("Check GitHub before trying again.") }
         }.tint(.primary)
     }

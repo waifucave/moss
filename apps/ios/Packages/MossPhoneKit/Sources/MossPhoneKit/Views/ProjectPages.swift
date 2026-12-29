@@ -238,6 +238,8 @@ private struct ProjectEditor: View {
                 if failed { Text("Couldn’t update the project. Check the folder paths and try again.") }
             }
             .disabled(busy)
+            // A swipe over changes not saved keeps the page; Cancel lets them go.
+            .interactiveDismissDisabled(busy || draft != original)
             .navigationTitle("Edit project").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
