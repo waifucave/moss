@@ -41,7 +41,7 @@ async function computers() {
 function tree(a: TestComputer) {
   const n = a.node;
   return {
-    directory: n.peers.directory(), resolve: (p: string, as: Parameters<typeof n.tree.resolve>[1]) => n.tree.resolve(p, as), names: () => n.registry.list().map((c) => c.name),
+    directory: n.peers.directory(), resolve: (p: string, as: Parameters<typeof n.tree.resolve>[1]) => n.tree.resolve(p, as), toTreePath: (computer: string, path: string) => n.tree.toTreePath(computer, path), names: () => n.registry.list().map((c) => c.name),
     tools: { run: (tool: string, input: unknown, rc: Parameters<typeof n.tools.run>[2]) => n.tools.run(tool, input, rc), transferFiles: (i: Parameters<typeof n.tools.transferFiles>[0], c: Parameters<typeof n.tools.transferFiles>[1]) => n.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof n.tools.checkFolder>[1]) => n.tools.checkFolder(f, c) },
     deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
   };
@@ -260,4 +260,35 @@ test("a script in an attached coding session: its runtime hears when the attache
     await s.stop();
   }
   expect(await Bun.file(join(beta.home, "asked.txt")).text()).toBe("yes");
+});
+
+test("NotebookEdit in an attached coding session changes the notebook of the attached environment, as Edit does its file: there alone, with that environment's card, and refused by a path elsewhere", async () => {
+  if (process.platform === "win32") return;
+  const phone = await makePhone();
+  cluster = new Cluster();
+  const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  await cluster.join();
+  const cells = [{ id: "a", cell_type: "markdown", metadata: {}, source: ["# One\n", "two"] }, { id: "b", cell_type: "code", metadata: { x: 1 }, source: "1", execution_count: 3, outputs: [{ y: 2 }] }];
+  const notebook = { cells, metadata: { kernelspec: { language: "python" } }, nbformat: 4, nbformat_minor: 5 };
+  for (const c of [alpha, beta]) writeFileSync(join(c.home, "n.ipynb"), JSON.stringify(notebook));
+  const of = async (c: TestComputer) => JSON.parse(await Bun.file(join(c.home, "n.ipynb")).text()) as typeof notebook;
+  const { s, options } = await started(alpha, { shellMode: "attached", attachedComputer: beta.node.registry.self().device }, { root: alpha.home });
+  try {
+    const edit = async (id: string, input: Record<string, unknown>) => preTool(options, "NotebookEdit", { new_source: "", ...input }, id);
+    expect(toolResult(await edit("n1", { notebook_path: "n.ipynb", cell_id: "b", new_source: "print(2)" }))).toMatchObject({ isError: false, content: "Edited home/Beta/n.ipynb (cell b replaced)" });
+    expect(phone.shown.map((n) => [n.computer, n.method])).toEqual([["Beta", "tree.write"]]);
+    expect(await of(beta)).toEqual({ ...notebook, cells: [cells[0]!, { ...cells[1]!, source: "print(2)" }] } as never);
+    // The path as that environment spells it, a new cell after the first, one deleted.
+    expect(toolResult(await edit("n2", { notebook_path: join(beta.home, "n.ipynb"), edit_mode: "insert", cell_type: "code", cell_id: "a", new_source: "new" }))?.isError).toBe(false);
+    expect(toolResult(await edit("n3", { notebook_path: "home/Beta/n.ipynb", edit_mode: "delete", cell_id: "b" }))?.isError).toBe(false);
+    expect((await of(beta)).cells.map((c) => c.source)).toEqual([cells[0]!.source, "new"]);
+    // What it can't do is an error in words, a no on the card a refusal, and neither changes anything.
+    expect(toolResult(await edit("n4", { notebook_path: "n.ipynb", cell_id: "gone" }))).toMatchObject({ isError: true, content: expect.stringContaining("no cell with the id gone") });
+    expect((await edit("n5", { notebook_path: "home/Alpha/n.ipynb", cell_id: "a" })).hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("attach_environment with Alpha") });
+    phone.deny = true;
+    expect((await edit("n6", { notebook_path: "n.ipynb", cell_id: "a", new_source: "no" })).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+    expect((await of(beta)).cells.map((c) => c.source)).toEqual([cells[0]!.source, "new"]);
+    expect(await of(alpha)).toEqual(notebook);
+  } finally { await s.stop(); }
 });

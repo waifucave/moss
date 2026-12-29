@@ -5,6 +5,7 @@
 // its call has ended (a `ctx.api` kept past its call, #179's review S1). The plugin never names its caller.
 import type { Caller } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { thisCall } from "../approvals/card-waits";
 import { copyBackgroundStart } from "./background";
 
 export interface OpenInvocation {
@@ -18,6 +19,8 @@ export interface OpenInvocation {
 
 export class InvocationTable {
   readonly #open = new Map<string, OpenInvocation>();
+  /** The model's call each was opened in, for the cards raised while it is open. */
+  readonly #under = new Map<string, ReturnType<typeof thisCall>>();
   readonly #ended = new Set<(id: string, invocation: OpenInvocation) => void>();
 
   /** `fn` hears each call that ends (a live picture tied to its call ends with it). */
@@ -32,8 +35,10 @@ export class InvocationTable {
     const entry = { ...invocation, caller: structuredClone(invocation.caller) };
     if (entry.tool !== undefined) copyBackgroundStart(invocation.caller, entry);
     this.#open.set(id, entry);
+    this.#under.set(id, thisCall());
     return () => {
       const was = this.#open.get(id);
+      this.#under.delete(id);
       if (!this.#open.delete(id) || was === undefined) return;
       for (const fn of [...this.#ended]) {
         try {
@@ -64,6 +69,12 @@ export class InvocationTable {
     const info = { id: invocation, server: open.server, ...(open.tool !== undefined ? { tool: open.tool } : {}) };
     copyBackgroundStart(open, info);
     return info;
+  }
+
+  /** Runs an API call made inside `invocation` as part of the model's call it was opened in: a card it raises is that call's. */
+  within<T>(invocation: string | undefined, run: () => T): T {
+    const under = invocation === undefined ? undefined : this.#under.get(invocation);
+    return under === undefined ? run() : under(run);
   }
 
   /** The open call's session, if it has one. */

@@ -1,6 +1,6 @@
 // While a card for one call waits for the person, the script that made the call isn't running out of time: the runtime's script tool stops its
 // clock for a card it shows itself (a permission request), and is told here of every other one: a card raised before the call runs (a
-// hook's), by the tool as it runs, or by the environment the call went to, which this one shows for it (`tree/judge.ts`). In memory.
+// hook's), by the tool as it runs, by the process it runs in (`thisCall`), or by the environment the call went to, which this one shows for it (`tree/judge.ts`). In memory.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Options } from "@waifucave/clover-agent-sdk";
 
@@ -12,6 +12,13 @@ export async function whileCardWaits<T>(wait: () => Promise<T>): Promise<T> {
   const say = (open: boolean): void => { try { tell?.(open); } catch { /* a notice never fails the call */ } };
   say(true);
   try { return await wait(); } finally { say(false); }
+}
+
+/** The call this runs under now, kept for what happens for it later in another place's name: a message from another process (a plugin's, a
+ *  server's) starts with no call of its own. */
+export function thisCall(): <T>(run: () => T) => T {
+  const tell = calls.getStore();
+  return tell === undefined ? (run) => run() : (run) => calls.run(tell, run);
 }
 
 type Called = (name: string, args: Record<string, unknown>, extra?: { _meta?: Record<string, unknown> }) => unknown;

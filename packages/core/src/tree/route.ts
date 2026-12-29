@@ -40,8 +40,8 @@ import { transferParse, treePathFor, type Transfer } from "./tools";
 import type { TreeDirectory } from "./tree";
 
 /** The file tools whose path the router reads, and the field each names it in. */
-const PATH_FIELD: Readonly<Record<string, "file_path" | "path">> = {
-  Read: "file_path", Write: "file_path", Edit: "file_path", Glob: "path", Grep: "path",
+const PATH_FIELD: Readonly<Record<string, "file_path" | "notebook_path" | "path">> = {
+  Read: "file_path", Write: "file_path", Edit: "file_path", NotebookEdit: "notebook_path", Glob: "path", Grep: "path",
 };
 
 /** The computers the tree knows, for a refusal that names them (`ComputerRegistry.list`). */

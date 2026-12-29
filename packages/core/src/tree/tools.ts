@@ -25,6 +25,7 @@ import { ContractError, isContractError, type Unsubscribe } from "../contracts/c
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
 import { notText, strictText, type LocalHolder } from "./holder";
+import { editNotebook } from "./notebook";
 import { askedParam, type AskedOf, offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
@@ -35,7 +36,7 @@ import type { CoreTree, TreeDirectory } from "./tree";
 import { blocking } from "../loop-watch";
 
 /** The tools this layer runs on tree paths. */
-export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
+export const TREE_TOOLS = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Bash"] as const;
 export type TreeToolName = (typeof TREE_TOOLS)[number];
 
 /** Whom a call is for and how it reaches the holder. */
@@ -384,7 +385,7 @@ export class TreeTools {
   owns(tool: string, input: unknown, cwd?: string): boolean {
     if (!(TREE_TOOLS as readonly string[]).includes(tool)) return false;
     const i = (input ?? {}) as Record<string, unknown>;
-    const path = i.file_path ?? i.path ?? (tool === "Bash" ? undefined : cwd);
+    const path = i.file_path ?? i.notebook_path ?? i.path ?? (tool === "Bash" ? undefined : cwd);
     if (tool === "Bash") {
       try {
         return isTreePath(bashTarget(String(i.command ?? ""), cwd).cwd);
@@ -427,6 +428,24 @@ export class TreeTools {
       },
       remove: (path) => tree.remove(path, opts),
     };
+  }
+
+  /** A file read, changed and written back whole (an Edit's, a NotebookEdit's): `change` gives its new text, or throws. */
+  async #rewrite(path: string, opts: NonNullable<Parameters<CoreTree["write"]>[2]>, change: (before: string) => { after: string; said: string }): Promise<string> {
+    const tree = this.#o.tree;
+    // The bytes, checked strictly here: an edit never rewrites bytes it couldn't decode (a NUL, or not UTF-8), and a
+    // leading BOM is kept as U+FEFF, so the write puts it back.
+    const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
+    const { after, said } = change(editableText(raw, path));
+    // A read, then a separate write (lane XC's review): the file is read once more right before the write, and a
+    // change made meanwhile refuses the edit rather than being lost. A change in the instant between that read
+    // and the write is still possible (the holder has no conditional write yet): said here, not hidden.
+    if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
+      throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
+    }
+    this.#fitsOneMessage(path, after);
+    await tree.write(path, { encoding: "utf8", text: after }, opts);
+    return said;
   }
 
   async run(tool: string, input: unknown, ctx: TreeToolContext): Promise<TreeToolResult> {
@@ -497,23 +516,19 @@ export class TreeTools {
           const oldS = str(i.old_string, "old_string", true);
           const newS = str(i.new_string, "new_string", true);
           if (oldS === newS) throw new ContractError("invalid", "old_string and new_string are the same");
-          // The bytes, checked strictly here: an Edit never rewrites bytes it couldn't decode (a NUL, or not UTF-8), and a
-          // leading BOM is kept as U+FEFF, so the write puts it back.
-          const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
-          const before = editableText(raw, path);
-          const count = oldS === "" ? 0 : before.split(oldS).length - 1;
-          if (count === 0) throw new ContractError("invalid", `old_string isn't in ${path}`);
-          if (count > 1 && i.replace_all !== true) throw new ContractError("invalid", `old_string is in ${path} ${count} times; give more of it, or replace_all`);
-          const after = i.replace_all === true ? before.split(oldS).join(newS) : before.replace(oldS, () => newS);
-          // A read, then a separate write (lane XC's review): the file is read once more right before the write, and a
-          // change made meanwhile refuses the edit rather than being lost. A change in the instant between that read
-          // and the write is still possible (the holder has no conditional write yet): said here, not hidden.
-          if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
-            throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
-          }
-          this.#fitsOneMessage(path, after);
-          await tree.write(path, { encoding: "utf8", text: after }, opts);
-          return { output: `Edited ${path} (${i.replace_all === true ? count : 1} replacement${count > 1 && i.replace_all === true ? "s" : ""})`, isError: false, computer: where(path) };
+          const said = await this.#rewrite(path, opts, (before) => {
+            const count = oldS === "" ? 0 : before.split(oldS).length - 1;
+            if (count === 0) throw new ContractError("invalid", `old_string isn't in ${path}`);
+            if (count > 1 && i.replace_all !== true) throw new ContractError("invalid", `old_string is in ${path} ${count} times; give more of it, or replace_all`);
+            const after = i.replace_all === true ? before.split(oldS).join(newS) : before.replace(oldS, () => newS);
+            return { after, said: `${i.replace_all === true ? count : 1} replacement${count > 1 && i.replace_all === true ? "s" : ""}` };
+          });
+          return { output: `Edited ${path} (${said})`, isError: false, computer: where(path) };
+        }
+        case "NotebookEdit": {
+          const path = treePathFor(str(i.notebook_path, "notebook_path").trim(), ctx.cwd);
+          const said = await this.#rewrite(path, opts, (before) => editNotebook(before, i, path));
+          return { output: `Edited ${path} (${said})`, isError: false, computer: where(path) };
         }
         case "Glob": {
           const cwd = treePathFor(typeof i.path === "string" ? i.path : (ctx.cwd ?? ""), ctx.cwd);
@@ -543,7 +558,7 @@ export class TreeTools {
         // named a disk path, says "update"; every other `invalid` (an Edit that found no old_string, a folder read as a file, a write
         // over the cap…) keeps its own message and detail.
         if (e.code === "invalid" && e.detail === undefined && OLD_HOLDER_PATH_REFUSAL.test(e.message) && computer !== this.#o.directory.self()
-          && ([i.file_path, i.path, i.pattern, i.glob, i.workdir, ctx.cwd].some((p) => typeof p === "string" && p.startsWith("disk/")) || bashRunsInDisk(tool, i, ctx.cwd))) {
+          && ([i.file_path, i.notebook_path, i.path, i.pattern, i.glob, i.workdir, ctx.cwd].some((p) => typeof p === "string" && p.startsWith("disk/")) || bashRunsInDisk(tool, i, ctx.cwd))) {
           return { output: { error: e.code, message: OLDER_HOLDER_DISK(computer), detail: { computer, reason: "older_holder" } }, isError: true, computer };
         }
         return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer };
@@ -1049,7 +1064,7 @@ function safeWhere(where: (p: string) => string, i: Record<string, unknown>, ctx
   if (tool === "Bash" && typeof i.command === "string") {
     try { own.push(bashTarget(i.command, ctx.cwd).cwd); } catch { /* no folder to name */ }
   }
-  for (const p of [...own, i.file_path, i.path, ctx.cwd]) {
+  for (const p of [...own, i.file_path, i.notebook_path, i.path, ctx.cwd]) {
     if (typeof p !== "string") continue;
     try {
       return where(treePathFor(p, ctx.cwd));

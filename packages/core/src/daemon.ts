@@ -7341,8 +7341,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // Write of each path, by the same check with the same options, its one card from this broker.
             ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
             remoteFloor: (tool: string, input: unknown, cwd?: string) => {
-              const given = (input as { file_path?: unknown } | null)?.file_path;
-              if ((tool !== "Write" && tool !== "Edit") || typeof given !== "string") return undefined;
+              const i = input as { file_path?: unknown; notebook_path?: unknown } | null;
+              const given = tool === "NotebookEdit" ? i?.notebook_path : tool === "Write" || tool === "Edit" ? i?.file_path : undefined;
+              if (typeof given !== "string") return undefined;
               // The path as the tree path it routes to (a relative one from the session's tree folder).
               let path: string;
               try { path = treePathFor(given, cwd); } catch { return undefined; }
