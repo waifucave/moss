@@ -1062,7 +1062,7 @@ export function SettingsModal(input: SettingsModalProps) {
           <input ref={search} className="cl-settings__search-input" type="search" placeholder={S.search} aria-label={S.search} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       }
-      tabs={props.listed === false ? [] : tabs}
+      tabs={props.listed === false ? [] : props.waitingForMenu && !q ? tabs.slice(0, tabs.findIndex(t => t.id === "notifications") + 1) : tabs}
       current={section}
       onPick={(id) => { setEditing(false); onSection(id); }}
       empty={props.listed === false ? null : <p className="cl-settings__note">{S.noMatch}</p>}

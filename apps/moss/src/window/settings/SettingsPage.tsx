@@ -240,7 +240,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
-  const [menuRead, setMenuRead] = useState(false);
+  const [menuRead, setMenuRead] = useState(() => bridge().menuPreferences === undefined);
   useEffect(() => {
     let live = true;
     void Promise.resolve(bridge().menuPreferences?.()).then(
@@ -270,7 +270,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       app="moss"
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
-      listed={menuRead}
+      waitingForMenu={!menuRead}
       waiting={listed.waiting && (section === "models" || section === "telemetry")}
       hideRows={["main", "themePlugin", "textSize"]}
       {...(door !== undefined ? { door } : {})}

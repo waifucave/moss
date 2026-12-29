@@ -39,7 +39,8 @@ test("the menu bar tab cannot appear above a press on Voice", async () => {
   menu.resolve({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
   await settle();
   expect(tabs()).toContain("Voice");
-  expect([[], tabs()]).toContainEqual(first);
+  expect(first).toContain("Notifications");
+  expect(tabs().slice(0, first.length)).toEqual(first);
   r.unmount();
 });
 
