@@ -5,13 +5,14 @@
 // in this home): MOSS never reads another install's home (other-installs.ts). Read-only here, and the user's alone.
 //
 // * `archive.list`: the top-level sessions, newest activity first (a dispatch session's children are its own), matched
-//   by `query` against the title, the first message and the project folder, paged by a `cursor` naming the last one
+//   by the words of `query` in the title, the first message and the project folder, paged by a `cursor` naming the last one
 //   shown (its `updatedAt` and id: the list's own order, so a tie is never skipped or shown twice). It reads the
 //   store's index (the message count included) and one stat per session, never a log.
 // * `archive.history`: a session's events as the store keeps them, oldest first, a page at a time (`cursor`: the seq
 //   the next page starts after). The store finds the page by bisecting the log (`readRange`), so a page never parses
 //   the lines before it, and a page stops at a byte budget well under one request line (NDJSON_MAX_LINE_BYTES).
 import { NDJSON_MAX_LINE_BYTES, SESSIONS_METHODS, type ArchivedSessionView } from "@waifucave/moss-protocol";
+import { plainWords, searchWords } from "@waifucave/moss-plugin-sdk/plain";
 import { ContractError } from "../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import type { SessionRow, SessionStore } from "./store";
@@ -40,10 +41,14 @@ export function archiveMethods(deps: ArchiveDeps): Record<string, MethodHandler>
     [M.archiveList.name]: handler(M.archiveList, async ({ query, cursor, limit }, ctx) => {
       requireUser(ctx, "read the archive");
       const after = cursor === undefined ? undefined : listCursor(cursor);
-      const needle = query?.trim().toLowerCase();
+      const words = searchWords(query ?? "");
       const rows = deps.store.list()
         .filter(archived)
-        .filter((r) => needle === undefined || needle === "" || [r.title, deps.store.firstMessage(r.sessionId), r.cwd].some((t) => t?.toLowerCase().includes(needle)))
+        .filter((r) => {
+          if (words.length === 0) return true;
+          const said = [r.title, deps.store.firstMessage(r.sessionId), r.cwd].map((t) => plainWords(t ?? ""));
+          return words.every((w) => said.some((t) => t.includes(w)));
+        })
         .map((r) => ({ r, updatedAt: updatedAtOf(deps.store, r) }))
         // The list's order: newest first, then by id. A cursor's page starts after the session it names.
         .sort((a, b) => b.updatedAt - a.updatedAt || (a.r.sessionId < b.r.sessionId ? -1 : a.r.sessionId > b.r.sessionId ? 1 : 0))
