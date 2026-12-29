@@ -59,9 +59,10 @@ for i in $(seq 30); do
   sleep 2
 done
 [ -n "$pushed" ] || fail "the picture could not be put on the emulator"
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/kept.png >/dev/null
 id=""
-for i in $(seq 20); do
+for i in $(seq 60); do
+  # (Asked again each time: the scanner of a just-booted or a busy emulator may miss one.)
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/kept.png >/dev/null 2>&1 || true
   id=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | grep 'kept.png' | sed -E 's/.*_id=([0-9]+).*/\1/' | head -1 | tr -d '\r') || true
   [ -n "$id" ] && break
   sleep 1
