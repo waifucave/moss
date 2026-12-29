@@ -116,7 +116,7 @@ export function Bar(props: BarProps): ReactElement {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (draft.trim().length > 0) props.onSend?.();
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       props.onEscape?.();
     }
