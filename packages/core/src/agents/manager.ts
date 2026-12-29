@@ -2937,8 +2937,11 @@ export class AgentManager {
     }
     // An outside agent's finished plan (MOSS's own agent's comes through `planAsked`).
     // (One it wrote with no plan asked for is put the same way, but where the session only reads: that is refused as any change is.)
-    if (raw.toolKind === "switch_mode" && childSignal === undefined && (this.#o.host.get(e.id)?.planning !== undefined
-      || (e.bot === undefined && this.#levelOf(e) !== "read-only" && typeof (raw.rawInput as { plan?: unknown } | undefined)?.plan === "string"))) {
+    const plan = raw.toolKind === "switch_mode" && (this.#o.host.get(e.id)?.planning !== undefined
+      || (e.bot === undefined && this.#levelOf(e) !== "read-only" && typeof (raw.rawInput as { plan?: unknown } | undefined)?.plan === "string"));
+    // (Sent with no turn running, it has none to go on in: no level answers it.)
+    if (plan && childSignal !== undefined && (e.backend as { inProcess?: boolean }).inProcess !== true) return { outcome: "cancelled" };
+    if (plan && childSignal === undefined) {
       const said = await this.#plan(e, raw.toolCallId, raw.rawInput, AbortSignal.any([signal, e.gone.signal].filter((x): x is AbortSignal => x !== undefined)));
       if (said !== undefined) {
         // Its refusal carries no words, so the person's reach it as their next message.

@@ -78,3 +78,20 @@ on["session/prompt"] = () => { if (first("stopped")) { say("working"); return ne
   await o.ended(2);
   expect(await waitFor(() => o.noted("answer")[1], "the second answer")).toEqual({ outcome: { outcome: "selected", optionId: "yes" } });
 });
+
+test("a finished plan sent after its turn ended is answered cancelled, at every level", async () => {
+  for (const level of ["automatic", "ask"] as const) {
+    const o = (odd = await oddWorld(`
+on["session/prompt"] = () => {
+  setTimeout(async () => { note({ answer: await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: "plan", title: "Ready to code?", kind: "switch_mode", rawInput: { plan: "1. Make the file." } }, options: [{ optionId: "yes", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }] }) }); }, 200);
+  say("done");
+  return { stopReason: "end_turn" };
+};`, { level }));
+    await o.send("one");
+    await o.ended(1);
+    expect(await waitFor(() => o.noted("answer")[0], "the agent's answer")).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(o.world.approvals.cards()).toHaveLength(0);
+    await o.close();
+    odd = undefined;
+  }
+});
