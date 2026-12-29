@@ -562,7 +562,22 @@
   align-items: flex-start;
 }
 
+.cl-conv-reply__download {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--moss-color-text);
+  background: var(--moss-color-control);
+  pointer-events: none;
+}
+
 .cl-conv-reply__picture {
+  position: relative;
   display: block;
   padding: 0;
   border: 0;
