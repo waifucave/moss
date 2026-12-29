@@ -2,7 +2,7 @@
 // they are in the middle of.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { MossBridge } from "../src/shared/view";
+import type { MossBridge, SettingsView } from "../src/shared/view";
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
@@ -11,6 +11,7 @@ const { act, cleanup, fireEvent, render } = await import("@testing-library/react
 const { createElement: h } = await import("react");
 const { PluginsPage } = await import("../src/window/plugins/PluginsPage");
 const { PairDevice } = await import("../src/window/settings/PairDevice");
+const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 afterEach(cleanup);
 
 const settle = async (ms = 30): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -73,4 +74,22 @@ test("Show a code and Join pressed again while they are asked ask once", async (
   expect([join.calls.length, show().disabled, r.container.querySelector<HTMLInputElement>("[data-pair-code]")!.disabled]).toEqual([1, true, true]);
   await join.answer();
   expect(show().disabled).toBe(false);
+});
+
+test("Bring back pressed twice brings the bot back once and says so", async () => {
+  const asked: string[] = [], answer: (() => void)[] = [];
+  let back = false;
+  const settings: SettingsView = { account: { signedIn: false }, signIns: [], computers: [], devices: [] };
+  // The engine answers in the order it was asked, and a bot that is back can't be brought back again.
+  bridge({ settings: async () => settings, archivedBots: async () => (back ? [] : [{ id: "nova", name: "Nova" }]),
+    restoreBot: ((id: string) => new Promise<boolean>((res) => { asked.push(id); answer.push(() => { const first = !back; back = true; res(first); }); })) as never });
+  const r = render(h(SettingsPage, { bots: [], section: "archived" }));
+  await settle();
+  const button = () => r.container.querySelector("[data-archived-bot=nova] button");
+  await press(button());
+  await press(button());
+  await act(async () => { for (const f of answer.splice(0)) f(); });
+  await settle();
+  expect(r.container.textContent).toContain("Nova is back");
+  expect(asked).toEqual(["nova"]);
 });
