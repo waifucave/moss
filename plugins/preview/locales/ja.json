@@ -30,6 +30,7 @@
     "preview.endedSignal": "シグナル{signal}でツールが終了したため、画面の表示が停止しました。",
     "preview.cantType": "ツールは半角英数字とASCII記号のみに対応しているため、{chars}を入力できません。",
     "preview.endedReason": "画面の表示が停止しました：{reason}",
-    "preview.stillStarting": "シミュレータを起動中です。更新してもう一度確認してください。"
+    "preview.stillStarting": "シミュレータを起動中です。更新してもう一度確認してください。",
+    "preview.entry.preview.title": "デバイスプレビュー"
   }
 }

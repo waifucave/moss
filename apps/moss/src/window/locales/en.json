@@ -993,6 +993,7 @@
     "moss.bots.failure.shortenFailed": "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",
     "moss.bots.failure.sendAgainFailed": "MOSS couldn't send that again. Check the chat before continuing.",
     "moss.bots.failure.lost": "MOSS lost the connection. Check the chat before continuing.",
-    "moss.bots.failure.unknown": "Something went wrong."
+    "moss.bots.failure.unknown": "Something went wrong.",
+    "moss.bots.model.notSignedIn": "(not signed in)"
   }
 }

@@ -573,7 +573,7 @@ export interface ModelRow {
 
 /** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
 export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
-  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
+  return `${m.title} · ${m.provider}${m.ready ? "" : ` ${windowText("moss.bots.model.notSignedIn")}`}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */

@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // A remote screen session in this plugin's component, without React (so a test drives it with fakes): the engine calls are the app's door for
 // parts (`useCore().call` of `screen.remote.watch` and `.stop`; the app's `tree-calls.ts` must class them, each by the capability
@@ -20,7 +21,7 @@ export interface SessionDeps {
 
 const said = (e: unknown, lead: string): string => {
   const m = e instanceof Error ? e.message.trim() : typeof e === "string" ? e.trim() : "";
-  return m === "" ? lead : `${lead} ${m}`;
+  return m === "" ? lead : `${lead} ${saidWords(m)}`;
 };
 
 export interface SessionView {

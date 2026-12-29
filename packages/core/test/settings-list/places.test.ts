@@ -5,6 +5,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import type { BotRecordView } from "@waifucave/moss-protocol";
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { listedWords, sentence } from "../../../../plugins/moss/plugins/settings/client/listed-words";
+import japanese from "../../../../plugins/moss/plugins/settings/locales/ja.json" with { type: "json" };
+import { FIRST_RUN_SAY } from "../../src/fence/win-first-run";
 import { ACTION_PLACES, PLACES, placeKey, placeOf, type Place } from "../../../../plugins/moss/plugins/settings/client/places";
 import { SETTINGS_ACTIONS, settingsTools } from "../../src/settings-list/bot-tools";
 import { buildOwnSettings, readSettingsState, type SettingsSources } from "../../src/settings-list/entries";
@@ -129,4 +133,49 @@ describe("a place in Settings for everything MOSS can change", () => {
     // The notifier's four and the list's bot fields of a plugin come from their own plugins' manifests.
     expect(Object.keys(PLACES).filter((k) => !used.has(k))).toEqual([]);
   });
+});
+
+describe("the settings list in a Japanese window", () => {
+  const isJapanese = (t: string): boolean => /[ぁ-んァ-ヶ一-龠]/.test(t);
+  const inJapanese = async (work: () => void | Promise<void>): Promise<void> => {
+    setWindowStrings({ lang: "ja", strings: japanese.strings });
+    try { await work(); } finally { setWindowStrings({ lang: "en", strings: {} }); }
+  };
+
+  test("every title, explanation, choice and state the engine and the bundled plugins give is said in Japanese; names stay", () => inJapanese(async () => {
+    const left: string[] = [];
+    for (const e of await entries()) {
+      const said = listedWords(e as never, "Studio") as unknown as typeof e;
+      const named = /^(?:key|tools):/.test(e.id) || (e.id.startsWith("opensky:") && e.id === "opensky:com.apple.TextEdit");
+      const look = (what: string, text: unknown): void => { if (typeof text === "string" && /[A-Za-z]{3}/.test(text) && !isJapanese(text)) left.push(`${e.id} ${what}: ${text}`); };
+      if (!named) look("title", said.title); else expect(said.title).toBe(e.title);
+      look("help", said.help); look("here", said.hereLine);
+      if (e.kind === "state" && e.id !== "devices.main") look("state", said.value);
+      // A language and a region are named by themselves.
+      if (e.id !== "ui.language" && e.id !== "plugin:moss/model-bedrock.awsRegion") for (const c of said.choices ?? []) look("choice", c.title);
+      expect(said.choices?.map((c) => c.value)).toEqual(e.choices?.map((c) => c.value));
+    }
+    expect(left).toEqual([]);
+  }));
+
+  test("a sentence with a name or a size in it keeps them; another plugin's words and a session's name are left alone", () => inJapanese(() => {
+    expect(sentence("Downloading, 40% of 1.2 GB")).toBe("ダウンロード中（1.2 GBの40%）");
+    expect(sentence("Do this on Kitchen Mac")).toBe("Kitchen Macで操作してください");
+    expect(sentence("Phone alerts for Delete")).toBe("Deleteのスマートフォン通知");
+    expect(listedWords({ id: "bot:pip.name", title: "Pip: Settings: name" } as never).title).toBe("Pip: Settings：名前");
+    expect(listedWords({ id: "plugin:other.voice", title: "Voice" } as never).title).toBe("Voice");
+    expect(listedWords({ id: "opensky:com.example.voice", title: "Voice", choices: [{ value: "ask", title: "Ask" }] } as never)).toMatchObject({ title: "Voice", choices: [{ value: "ask", title: expect.stringMatching(/確認/) }] });
+  }));
+
+  test("the steps of a bundled plugin's set-up, the note on its key and what the Bash row says are Japanese too", () => inJapanese(() => {
+    const said: string[] = [...Object.values(FIRST_RUN_SAY)];
+    for (const dir of [PLUGINS, join(ROOT, "plugins")]) for (const d of readdirSync(dir)) {
+      let m: { auth?: { help?: unknown }[]; guide?: { text?: unknown }[] | { steps?: { text?: unknown }[] }; contributes?: { models?: { auth?: { help?: unknown }[] }[] } };
+      try { m = JSON.parse(readFileSync(join(dir, d, "moss.json"), "utf8")); } catch { continue; }
+      for (const g of Array.isArray(m.guide) ? m.guide : m.guide?.steps ?? []) if (typeof g.text === "string") said.push(g.text);
+      for (const a of [...(Array.isArray(m.auth) ? m.auth : []), ...(m.contributes?.models ?? []).flatMap((x) => x.auth ?? [])]) if (typeof a.help === "string") said.push(a.help);
+    }
+    expect(said.length).toBeGreaterThan(200);
+    expect(said.filter((t) => !isJapanese(sentence(t)))).toEqual([]);
+  }));
 });

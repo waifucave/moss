@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // What the new session page asks of MOSS: where a session can run (this computer, the paired ones), the folders there, the repositories of
 // the person's GitHub account, and the start itself. Everything goes through the part's own door; a folder is a one-use token and a name,
@@ -71,7 +72,7 @@ export const notPressed = (err: unknown): boolean => /goes only right after the 
 export function plainReason(err: unknown): string {
   if (notPressed(err)) return S.pressAgain;
   const text = (err instanceof Error ? err.message : String(err)).replace(/^the engine said:\s*/, "").trim();
-  return text === "" ? S.notStarted : text;
+  return text === "" ? S.notStarted : saidWords(text);
 }
 
 /** What goes along with the first message, as the app takes it: the bytes themselves. */

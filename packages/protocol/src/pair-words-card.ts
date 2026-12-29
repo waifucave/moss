@@ -41,17 +41,19 @@ export function pairCardOf(fields: Readonly<Record<string, unknown>>): { words: 
 }
 
 /** The words' block: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
-export function pairWordsHtml(input: { words: readonly string[]; device: PairDevice; escape: (text: string, name?: boolean) => string; esc: (text: string) => string }): string {
-  const { escape, esc } = input;
+export function pairWordsHtml(input: { words: readonly string[]; device: PairDevice; escape: (text: string, name?: boolean) => string; esc: (text: string) => string; /** The words around them in the window's language. */ word?: (text: string) => string }): string {
+  const { escape, esc, word = (t: string) => t } = input;
   const text = (t: string): string => esc(escape(t));
   const name = (t: string): string => `<bdi>${esc(escape(t, true))}</bdi>`;
   const words = input.words.map((w, i) => `<li class="pair-word"><span class="pair-n" aria-hidden="true">${i + 1}</span><span class="pair-w">${text(w)}</span></li>`).join("");
-  const joins = input.device.joins === undefined ? "" : `<p class="pair-joins">${esc(PAIR_JOINS_TEXT)} ${name(input.device.joins)}</p>`;
+  const joins = input.device.joins === undefined ? "" : `<p class="pair-joins">${esc(word(PAIR_JOINS_TEXT))} ${name(input.device.joins)}</p>`;
+  // One sentence for whoever translates it, with the name wherever that language puts it.
+  const [lead = "", tail = ""] = word(`${PAIR_ASK_LEAD}{name}${PAIR_ASK_TAIL}`).split("{name}");
   return `<section class="pair" data-pair="words">
-<p class="pair-ask">${esc(PAIR_ASK_LEAD)}<span class="pair-name">${name(input.device.name)}</span>${esc(PAIR_ASK_TAIL)}</p>
+<p class="pair-ask">${esc(lead)}<span class="pair-name">${name(input.device.name)}</span>${esc(tail)}</p>
 <p class="pair-device"><span class="pair-kind">${text(input.device.kind)}</span></p>
-<ol class="pair-words" aria-label="The four words">${words}</ol>
-<p class="pair-note">${esc(PAIR_NOTE_TEXT)}</p>
+<ol class="pair-words" aria-label="${esc(word("The four words"))}">${words}</ol>
+<p class="pair-note">${esc(word(PAIR_NOTE_TEXT))}</p>
 ${joins}
 </section>`;
 }

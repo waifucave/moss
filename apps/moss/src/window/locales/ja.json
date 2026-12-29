@@ -488,7 +488,7 @@
     "moss.bots.release.retry": "再試行",
     "moss.bots.release.later": "今はしない",
     "moss.bots.erase.fresh": "この環境でMOSSを初期状態から開始します。",
-    "moss.bots.erase.freshDetail": "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使う鍵は残ります。",
+    "moss.bots.erase.freshDetail": "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使うキーは残ります。",
     "moss.bots.erase.partial": "すべてのデータを消去できませんでした。",
     "moss.bots.erase.left": "この環境にはまだ{items}が残っています。「設定」で「すべて消去」をもう一度実行できます。",
     "moss.bots.erase.unknown": "この環境にはまだ一部のデータが残っています。「設定」で「すべて消去」をもう一度実行できます。",
@@ -988,6 +988,7 @@
     "moss.bots.failure.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。",
     "moss.bots.failure.sendAgainFailed": "再送信できませんでした。続ける前にチャットを確認してください。",
     "moss.bots.failure.lost": "接続が切れました。続ける前にチャットを確認してください。",
-    "moss.bots.failure.unknown": "エラーが発生しました。"
+    "moss.bots.failure.unknown": "エラーが発生しました。",
+    "moss.bots.model.notSignedIn": "（未ログイン）"
   }
 }

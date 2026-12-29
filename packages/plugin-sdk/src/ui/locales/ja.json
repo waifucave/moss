@@ -434,6 +434,25 @@
     "moss.kit.codeMenu.work.unreached": "{computer}に接続できません。{name}はここで作業を続けられません。",
     "moss.kit.editor.loading": "読み込み中…",
     "moss.kit.editor.nameLabel": "エディタ",
-    "moss.kit.codeMenu.iconNeeds": "確認待ち"
+    "moss.kit.codeMenu.iconNeeds": "確認待ち",
+    "moss.kit.moreAbout": "詳しい説明",
+    "moss.kit.session.leadOwn": "作業を割り振って結果を確認します。プラグインは引き続き利用できます。",
+    "moss.kit.session.leadOther": "独自のツールを使い、指示に応じて作業を割り振ります。",
+    "moss.kit.session.private": "保存されません。閉じると消えます。",
+    "moss.kit.session.privateHelp": "通常のチャットと同じく、入力した内容はモデルのプロバイダーに送信されます。MOSSが保存するのは「使用量」のための利用量だけです。一覧や検索には表示されず、スマートフォンやほかの環境にも共有されません。",
+    "moss.kit.session.end.finished": "完了",
+    "moss.kit.session.end.stopped": "停止",
+    "moss.kit.session.end.declined": "拒否（モデルが回答を拒否）",
+    "moss.kit.session.end.stalled": "応答なし",
+    "moss.kit.session.end.signIn": "ログインが必要",
+    "moss.kit.session.end.crashed": "異常終了",
+    "moss.kit.session.end.failed": "失敗",
+    "moss.kit.session.end.ended": "終了",
+    "moss.kit.session.modelEnds": "{day}に終了",
+    "moss.kit.part.unreachable": "この部分がMOSSに接続できません。",
+    "moss.kit.part.notStarted": "この部分を起動できませんでした。MOSS Codeを終了して、もう一度開いてください。",
+    "moss.kit.part.needsUpdate": "この部分を起動できませんでした。プラグインの更新が必要な場合があります。",
+    "moss.kit.part.preparing": "この部分を準備しています…",
+    "moss.kit.part.unverified": "MOSS Codeが安全に接続できません。終了して、もう一度開いてください。"
   }
 }

@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { joinWords } from "./needs-you";
 import { sessionStates, windowText } from "../shared/window-words";
 import { readMadePage } from "../../../desktop/src/main/ui/app-page";
@@ -25,6 +26,7 @@ import { oneLine } from "@waifucave/moss-protocol/status-line";
 import { isForkedTask, sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
@@ -195,7 +197,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
@@ -428,9 +430,9 @@ function stripTokens(text: string): string {
   return text.replace(/\s*\[(?:File|Image) #\d+\]\s*/g, " ").trim();
 }
 
-/** A name the engine sent as text or as a table of languages: its English. */
-export function textOf(t: string | { en: string }): string {
-  return typeof t === "string" ? t : t.en;
+/** A name the engine sent as text or as a table of languages: the window's language, else its English. */
+export function textOf(t: string | ({ en: string } & Readonly<Record<string, string>>), lang = windowLanguage()): string {
+  return typeof t === "string" ? t : t[lang] ?? t[lang.split("-")[0]!] ?? t.en;
 }
 
 /** A routine's triggers in a few words. */
@@ -696,17 +698,17 @@ export class MossEngine {
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
       cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(c.session !== undefined ? { session: c.session } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), title: sealedEscape(cardQuestion(this.sealed.get(c.id) ?? { fields: {} })), place: p.kind });
     }
-    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
+    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: { ...this.saidOfTalk, why: saidWords(this.saidOfTalk.why) } } : {}) } : { ready: false as const, why: saidWords(this.talk.why) };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection.reason === undefined ? this.connection : { ...this.connection, reason: saidWords(this.connection.reason) }, ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: { ...this.pairingNow.row, ...(this.pairingNow.row.ended !== undefined ? { ended: saidWords(this.pairingNow.row.ended) } : {}) } } : {}), ...(this.chatPairResult ? { chatPairResult: { ...this.chatPairResult, ...(this.chatPairResult.ended !== undefined ? { ended: saidWords(this.chatPairResult.ended) } : {}) } } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: saidWords(HOST_DOWN_NOTICE) } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
   private noticeView(): { unseen: number; items: NoticeRow[] } {
     const items = [...this.notices.values()].sort((a, b) => b.at - a.at);
-    return { unseen: items.filter((n) => !n.seen).length, items };
+    return { unseen: items.filter((n) => !n.seen).length, items: items.map((n) => ({ ...n, text: saidWords(n.text), ...(n.said === undefined ? {} : { said: saidWords(n.said) }) })) };
   }
 
   /** How many pending cards MOSS knows that the router hasn't placed yet (anywhere): the smoke run waits for none. */
@@ -1582,7 +1584,7 @@ export class MossEngine {
       // The engine's plain sentence about a file (too many, too big, a folder, MOSS's own) is shown as it is.
       if (err instanceof RpcCallError) {
         switch ((err.data as { code?: unknown } | undefined)?.code) {
-          case "file_reference_invalid": return { ok: false, why: err.message };
+          case "file_reference_invalid": return { ok: false, why: saidWords(err.message) };
           case "image_input_unsupported": return { ok: false, why: windowText("moss.bots.engine.noImages") };
           case "image_too_large": return { ok: false, why: windowText("moss.bots.engine.imageTooLarge") };
           case "image_data_invalid": case "image_type_mismatch": case "image_type_unsupported":
@@ -1738,7 +1740,7 @@ export class MossEngine {
     } catch (err) {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       const message = err instanceof Error ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").slice(0, 300) : "";
-      return { ok: false, why: message === "" ? windowText("moss.bots.actions.failed", { what }) : windowText("moss.bots.actions.said", { message }) };
+      return { ok: false, why: message === "" ? windowText("moss.bots.actions.failed", { what }) : windowText("moss.bots.actions.said", { message: saidWords(message) }) };
     }
   }
 
@@ -1897,9 +1899,9 @@ export class MossEngine {
       return { ok: true, value: await client.request(method, params, method === "library.open" ? 30 * 60_000 : 30_000) };
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
-      if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
+      if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
       // Why a proxy's address isn't taken: the engine's own sentence, which never repeats what was typed.
-      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: err.message.slice(0, 300) };
+      if (method === "settings.set" && params.id === "browser.proxyAddress" && err instanceof Error) return { ok: false, why: saidWords(err.message.slice(0, 300)) };
       return { ok: false };
     }
   }
@@ -2085,7 +2087,7 @@ export class MossEngine {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.engine.noSignIn") };
       // A refusal in the engine's own words ("MOSS Cloud isn't open to this account yet."); never one that comes with a key typed.
       const said = key === undefined && err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300) : "";
-      return { ok: false, why: said !== "" ? said : windowText(key === undefined ? "moss.bots.engine.signInFailed" : "moss.bots.engine.keyNotKept") };
+      return { ok: false, why: said !== "" ? saidWords(said) : windowText(key === undefined ? "moss.bots.engine.signInFailed" : "moss.bots.engine.keyNotKept") };
     }
   }
 
@@ -2209,7 +2211,7 @@ export class MossEngine {
       if (notServed(err)) return { ok: false, why: windowText("moss.bots.actions.unsupported", { what }) };
       if (!(err instanceof RpcCallError) || err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED) return { ok: false, why: windowText("moss.bots.engine.noAnswer") };
       const said = err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300);
-      return { ok: false, why: said === "" ? windowText("moss.bots.actions.failed", { what }) : said };
+      return { ok: false, why: said === "" ? windowText("moss.bots.actions.failed", { what }) : saidWords(said) };
     }
   }
 
@@ -2556,7 +2558,7 @@ export class MossEngine {
       this.changed();
       return { ok: true, setup: r.setup };
     } catch (err) {
-      return { ok: false, why: notServed(err) ? windowText("moss.bots.engine.noDefault") : err instanceof Error ? err.message.slice(0, 300) : windowText("moss.bots.engine.modelFailed") };
+      return { ok: false, why: notServed(err) ? windowText("moss.bots.engine.noDefault") : err instanceof Error ? saidWords(err.message.slice(0, 300)) : windowText("moss.bots.engine.modelFailed") };
     }
   }
 

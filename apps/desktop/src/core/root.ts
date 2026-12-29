@@ -2,13 +2,14 @@
 // `app.root` (a surface window: its one `app.surface` entry) as a frame from that plugin's own layer, and owns what
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
+import { kitText } from "../../../../packages/plugin-sdk/src/ui/kit-text";
 import { startConnection } from "@waifucave/moss-plugin-sdk/start";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
 import { giveKeyboard } from "./keyboard";
-import { EMPTY_STRINGS, setWindowStrings, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { EMPTY_STRINGS, errorWords, setWindowStrings, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 interface RootBridge {
@@ -257,7 +258,7 @@ async function render(): Promise<void> {
   try {
     view = await bridge.resolve(info.mount, info.spot);
   } catch (err) {
-    note([t("root.failed", { error: err instanceof Error ? err.message : String(err) })]);
+    note([t("root.failed", { error: errorWords(err) })]);
     return;
   }
   const item = view.items.find((i) => i.kind === "frame");
@@ -285,7 +286,7 @@ async function render(): Promise<void> {
         connecting();
         const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
         localName = engine?.environment;
-        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t connect safely. Quit it and open it again." : undefined);
+        if (engine?.down) dawn?.fail(engine.unverified ? kitText("moss.kit.part.unverified") : undefined);
         syncDrag();
         return;
       }

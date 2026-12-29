@@ -4,7 +4,7 @@ import { windowText } from "./window-text";
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
 import { modelEnds, projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
-import { AgentMark, ModelChoice, SessionShard, useCore, useDrawing, useKept, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, AgentMark, ModelChoice, SessionShard, useCore, useDrawing, useKept, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { plain } from "./local";
 import { S } from "./strings";
@@ -130,7 +130,7 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
       const got = (await core?.call("ui.pick", { kind: "folder", use: "agent.start" })) as { token?: string; name?: string; cancelled?: boolean } | undefined;
       if (got?.token !== undefined) setFolder({ token: got.token, name: got.name ?? "" });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorWords(err));
     }
   };
 
@@ -142,7 +142,7 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
       const got = (await core?.call("agent.start", { backend: agent, root: folder.token, ...(project ? { projectName: name.trim() } : {}), ...(choice.model !== undefined ? { model: choice.model } : {}), ...(choice.effort !== undefined ? { effort: choice.effort } : {}) })) as { session?: string } | undefined;
       if (got?.session !== undefined) onStarted(got.session);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorWords(err));
       // A picked folder's token works once, refused or not: the folder is chosen again, and a recent one spent isn't offered.
       setFolder(undefined);
       setRecent((was) => was.filter((r) => r.token !== folder.token));

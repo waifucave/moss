@@ -76,7 +76,7 @@ export async function engineAsks(d: Dispatch, a: Action, p: Params): Promise<boo
   return ACTION_ASKS[a] === "engine";
 }
 
-const LABELS: Readonly<Record<string, string>> = {
+export const LABELS: Readonly<Record<string, string>> = {
   id: "ID", pluginId: "Plugin", entryId: "What fills it", point: "Place", url: "Address", mode: "Relay", device: "Environment", server: "Tools of", tool: "Tool", bot: "Bot", rule: "Rule", path: "Folder",
   token: "What you gave", visualAnswers: "Visual answers", ownWork: "Starts things by itself", field: "Setting", value: "New value", availability: "When", index: "Sign-in", effort: "Effort",
 };
