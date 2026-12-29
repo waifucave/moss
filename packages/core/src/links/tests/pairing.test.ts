@@ -440,6 +440,58 @@ describe("pairing", () => {
     expect(b.registry.list()).toHaveLength(1);
   });
 
+  describe("a device that has sent its part (a phone) while the person here hasn't answered the card", () => {
+    /** The card is up here and unanswered; `answer` is the person's press on it. */
+    const asked = async (opts: { slowSet?: (ref: SecretRef) => Promise<void> | undefined } = {}) => {
+      const net = new MemoryNetwork();
+      const host = await device(net, "Studio", opts);
+      const phone = await device(net, "Phone", { kind: "phone" });
+      const w = await toWords(host, phone);
+      let answer: (yes: boolean) => void = () => {};
+      const pressed = host.pairing.confirm(w.id, w.hostWords, { card: "card_x", allowed: new Promise<boolean>((r) => { answer = r; }) }).then(() => "paired", (e: Error) => e.message);
+      await phone.pairing.confirm(w.id, w.joinerWords, { terminal: true });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(host.pairing.get(w.id)?.status).toBe("confirmed");
+      return { net, host, phone, id: w.id, answer, pressed };
+    };
+
+    test("its cancel ends the pairing here, and a yes after it adds nothing on either side", async () => {
+      const p = await asked();
+      const before = await p.host.store.list();
+      await p.phone.pairing.cancel(p.id);
+      await waitFor(() => p.host.pairing.get(p.id)?.status === "failed");
+      expect(p.host.pairing.get(p.id)?.error).toBe("the other device cancelled");
+      p.answer(true);
+      expect(await p.pressed).toBe("the other device cancelled");
+      expect([p.host.registry.get(p.phone.key.id), p.phone.registry.get(p.host.key.id)]).toEqual([undefined, undefined]);
+      expect(await p.host.store.list()).toEqual(before);
+    });
+
+    test("a lost link ends it too, and a yes after it adds nothing", async () => {
+      const p = await asked();
+      p.net.partition(p.phone.key.publicKey);
+      await waitFor(() => p.host.pairing.get(p.id)?.status === "failed");
+      expect(p.host.pairing.get(p.id)?.error).toBe("the other device went away");
+      p.answer(true);
+      expect(await p.pressed).toBe("the other device went away");
+      expect([p.host.registry.get(p.phone.key.id), p.phone.registry.get(p.host.key.id)]).toEqual([undefined, undefined]);
+    });
+
+    test("once both have confirmed it is decided: a cancel on either side while it is being written down leaves it paired on both", async () => {
+      let let_go: () => void = () => {};
+      const slow = new Promise<void>((r) => { let_go = r; });
+      const p = await asked({ slowSet: (ref) => (ref.name.includes("pair") ? slow : undefined) });
+      p.answer(true);
+      await waitFor(() => p.host.registry.get(p.phone.key.id) !== undefined && p.phone.registry.get(p.host.key.id) !== undefined);
+      const cancels = [p.host.pairing.cancel(p.id), p.phone.pairing.cancel(p.id)];
+      let_go();
+      expect(await p.pressed).toBe("paired");
+      await Promise.all(cancels);
+      expect([p.host.registry.pairs().length, p.phone.registry.pairs().length]).toEqual([1, 1]);
+      expect([p.host.registry.get(p.phone.key.id)?.revokedAt, p.phone.registry.get(p.host.key.id)?.revokedAt]).toEqual([undefined, undefined]);
+    });
+  });
+
   test("a phone's answer key (P-256, the Secure Enclave's) travels in its record with its own signature; its link key never answers a card", async () => {
     const net = new MemoryNetwork();
     const host = await device(net, "Studio");
