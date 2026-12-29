@@ -31,8 +31,9 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     private struct Entry { let label: String, frame: CGRect, room: CGRect?, overKeys: Bool }
-    /// The entries of the menu that holds `one`: the system's is a list narrower than the screen, ours has a name.
-    private func entries(with one: String) throws -> [Entry] {
+    /// The entries of the menu that holds most of `some`: the system's is a list narrower than the screen, ours has a name. (An entry that was scrolled out of
+    /// the system's menu is no longer in it, so one alone wouldn't do.)
+    private func entries(with some: [String]) throws -> [Entry] {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .menuItem]
         func held(_ box: XCUIElementSnapshot) -> [Entry] {
             // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own.
@@ -43,7 +44,9 @@ final class SmallestPhoneUITests: XCTestCase {
         let menus = AuditRunner.descendants(try app.snapshot()).filter {
             ["session-menu", "attachment-card"].contains($0.identifier) || ($0.elementType == .collectionView && $0.frame.width < screen.width - 1)
         }
-        return menus.map(held).first { $0.contains { $0.label == one } } ?? []
+        let known = Set(some)
+        let best = menus.map(held).map { (rows: $0, held: $0.filter { known.contains($0.label) }.count) }.max { $0.held < $1.held }
+        return best.flatMap { $0.held > 0 ? $0.rows : nil } ?? []
     }
     private func takesAPress(_ entry: Entry) -> Bool {
         guard entry.frame.minY >= screen.minY, entry.frame.maxY <= screen.maxY, entry.frame.minX >= screen.minX, entry.frame.maxX <= screen.maxX else { return false }
@@ -55,17 +58,17 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     /// Pulls the menu a part of its way on (`up`: what is further down comes), from the entry in the middle of those in sight: beside the menu it would close.
-    /// Says which: that one is there still.
-    private func pull(_ now: [Entry], up: Bool) -> String? {
+    /// `other`: from the one beside it, where the last pull moved nothing.
+    private func pull(_ now: [Entry], up: Bool, other: Int = 0) -> Bool {
         let near = now.filter(takesAPress)
-        guard !near.isEmpty, case let from = near[near.count / 2], let top = now.map(\.frame.minY).min(), let foot = now.map(\.frame.maxY).max() else { return nil }
+        guard !near.isEmpty, case let from = near[(near.count / 2 + other) % near.count], let top = now.map(\.frame.minY).min(), let foot = now.map(\.frame.maxY).max() else { return false }
         let room = up ? from.frame.midY - max(top, screen.minY) - 24 : min(foot, screen.maxY) - from.frame.midY - 24
         // A shorter way would be a press.
         let way = max(60, min(160, room))
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: from.frame.midX, dy: from.frame.midY))
         start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? -way : way)), withVelocity: .default, thenHoldForDuration: 0.1)
         Thread.sleep(forTimeInterval: 0.4)
-        return from.label
+        return true
     }
 
     /// Goes through the open menu to both its ends (one that opens over its button begins at its lower end). `holds`: an entry in sight as it opens. `ends`:
@@ -74,35 +77,36 @@ final class SmallestPhoneUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", holds)).firstMatch.waitForExistence(timeout: 20), "\(name): it didn't open", line: line)
         Thread.sleep(forTimeInterval: 0.8)
         AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-\(name)", header: nil)
-        var seen: [String] = [], reached = Set<String>(), known = holds
-        func whole() -> Bool { reached.isSuperset(of: seen) && reached.isSuperset(of: ends) }
+        var seen: [String] = [], reached = Set<String>()
+        // An entry that opens a choice says the choice after its name.
+        func missing() -> [String] { ends.filter { end in !reached.contains { $0 == end || $0.hasPrefix(end + ",") } } }
+        func whole() -> Bool { reached.isSuperset(of: seen) && missing().isEmpty }
         for up in [true, false] where !whole() {
             var before: [CGRect] = [], still = 0
             for _ in 0..<25 {
-                let now = try entries(with: known)
-                XCTAssertFalse(now.isEmpty, "\(name): the menu that holds \(known) is gone", line: line)
+                let now = try entries(with: seen + [holds])
+                XCTAssertFalse(now.isEmpty, "\(name): the menu is gone after \(seen)", line: line)
                 for entry in now {
                     if !seen.contains(entry.label) { seen.append(entry.label) }
-                    if !reached.contains(entry.label), takesAPress(entry) { reached.insert(entry.label); known = entry.label }
+                    if !reached.contains(entry.label), takesAPress(entry) { reached.insert(entry.label) }
                 }
                 if whole() { break }
-                // Twice no further: that is its end.
+                // Three times no further: that is its end.
                 still = now.map(\.frame) == before ? still + 1 : 0
                 before = now.map(\.frame)
-                guard still < 2, let there = pull(now, up: up) else { break }
-                known = there
+                guard still < 3, pull(now, up: up, other: still) else { break }
             }
         }
         print("IW MENU \(code ? "code" : "moss") \(name) on \(Int(screen.width))x\(Int(screen.height)): \(seen.joined(separator: " | "))")
         XCTAssertEqual(seen.filter { !reached.contains($0) }, [], "\(name): these can't be reached", line: line)
-        XCTAssertEqual(ends.filter { !reached.contains($0) }, [], "\(name): its end never came: \(seen)", line: line)
+        XCTAssertEqual(missing(), [], "\(name): its end never came: \(seen)", line: line)
         AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-\(name)-end", header: nil)
-        if let then { try bring(then, known: known, line: line) }
+        if let then { try bring(then, known: seen, line: line) }
     }
 
     /// Presses an entry, scrolled into sight if need be.
-    private func bring(_ name: String, known: String, line: UInt = #line) throws {
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", known)).firstMatch.waitForExistence(timeout: 20), known, line: line)
+    private func bring(_ name: String, known: [String], line: UInt = #line) throws {
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", known)).firstMatch.waitForExistence(timeout: 20), "\(known)", line: line)
         var known = known
         for up in [false, true] {
             var before: [CGRect] = []
@@ -113,9 +117,9 @@ final class SmallestPhoneUITests: XCTestCase {
                     Thread.sleep(forTimeInterval: 0.8)
                     return
                 }
-                guard now.map(\.frame) != before, let there = pull(now, up: up) else { break }
+                guard now.map(\.frame) != before, pull(now, up: up) else { break }
                 before = now.map(\.frame)
-                known = there
+                known += now.map(\.label)
             }
         }
         XCTFail("\(name) can't be reached", line: line)
@@ -137,7 +141,7 @@ final class SmallestPhoneUITests: XCTestCase {
     func testTheListsView() throws {
         guard code else { return }
         list()
-        try bring("View", known: "New session")
+        try bring("View", known: ["New session"])
         try reach("list-view", holds: "Priority", ends: ["Priority", "Session tabs"])
     }
 
@@ -152,7 +156,7 @@ final class SmallestPhoneUITests: XCTestCase {
         press(app.buttons["session-more"].firstMatch)
         try reach("session", holds: "New session", ends: ["New session", "More"], then: "More")
         try reach("session-more", holds: "Side chats", ends: ["Side chats", "Session controls"], then: "More")
-        try bring("Organize", known: "New session")
+        try bring("Organize", known: ["New session"])
         try reach("session-organize", holds: "Move", ends: ["Move", "Export session"])
     }
 
