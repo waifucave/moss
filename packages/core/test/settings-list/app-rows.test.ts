@@ -317,6 +317,8 @@ test("a bot's local network is a switch of its own; an agent that turns it on as
   expect([on, (await row())!.value]).toEqual([true, true]);
   expect((await set.run({ id: "bot:pip.lan", value: false })).isError).toBe(false);
   expect([on, asked.map((r) => (r.fields.title as { text: string }).text)]).toEqual([false, ["Let this bot reach your local network?", "Let this bot reach your local network?"]]);
+  // In plain words, as every other card of a change: no id, no "true".
+  for (const r of asked) expect((r.fields.detail as { rows: { label: string; value: string }[] }).rows.map((x) => [x.label, x.value])).toEqual([["Environment", "Studio"], ["Setting", "Pip: local network"], ["Now", "Off"], ["To", "On"]]);
   // The environment takes no agent's change that says no yes, whichever tool sent it and from whichever environment; switching it off, and the person's own press, need none.
   const at = (p: { value: boolean; byBot?: true; confirmed?: true }, peer = false) => (peer ? w.list.peerSet({ id: "bot:pip.lan", ...p }, "b".repeat(32)) : w.list.setHere(w.app, { id: "bot:pip.lan", ...p })).then(() => on, (e: Error) => e.message);
   const REFUSED = "Pip: local network changes only with the person's yes on a card.";
