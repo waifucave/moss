@@ -27,6 +27,7 @@
     "moss.usage.read": "{ago}に取得",
     "moss.usage.lastAt": "{time}時点で{percent}%",
     "moss.usage.lastOn": "{time}時点で{percent}%",
+    "moss.usage.smallerShare": "MOSS Cloudの利用者が多いため、今日の割り当ては少なくなっています。",
     "moss.usage.unread": "まだ取得していません",
     "moss.usage.inMinutes": {
       "other": "{count}分後"
