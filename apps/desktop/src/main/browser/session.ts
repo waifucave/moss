@@ -64,7 +64,7 @@ export function hardenSession(session: Session, publicPage?: readonly string[]):
       const contents = page === undefined ? undefined : webContents.fromId(page);
       if (contents !== undefined && !contents.isDestroyed()) contents.stop();
       else void session.closeAllConnections().catch(() => undefined);
-    });
+    }, page);
     callback({ cancel });
   });
   session.webRequest.onResponseStarted((details) => writes.answered(details.id));

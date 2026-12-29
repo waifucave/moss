@@ -16,8 +16,8 @@ import {
 const PUBLIC = "93.184.216.34";
 
 describe("the app's copies are the core's", () => {
-  test("network.ts, proxy.ts and peer-owner.ts are the same file in both places", () => {
-    for (const f of ["network.ts", "proxy.ts", "peer-owner.ts"]) {
+  test("network.ts, proxy.ts, peer-owner.ts and writes.ts are the same file in both places", () => {
+    for (const f of ["network.ts", "proxy.ts", "peer-owner.ts", "writes.ts"]) {
       const app = readFileSync(join(import.meta.dir, "../src/main/browser", f), "utf8");
       const core = readFileSync(join(import.meta.dir, "../../../packages/core/src/browser", f), "utf8");
       expect(`${f}: ${app === core}`).toBe(`${f}: true`);

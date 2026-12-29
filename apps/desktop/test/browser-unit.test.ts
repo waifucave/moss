@@ -70,7 +70,7 @@ describe("a request that must go out only once, as the pages' connections change
     const writes = new Writes(), old = new Set(places), said: string[] = [];
     return {
       writes, said, old: () => [...old],
-      began: (id: number, url: string, method = "POST", ends = true) => writes.began(id, method, url, () => { said.push(`given up ${id}`); if (ends) queueMicrotask(() => writes.over(id)); }),
+      began: (id: number, url: string, method = "POST", ends = true, page: unknown = id) => writes.began(id, method, url, () => { said.push(`given up ${id}`); if (ends) queueMicrotask(() => writes.over(id)); }, page),
       change: () => writes.settle((busy) => { for (const p of old) if (!busy(p)) { old.delete(p); said.push(`ended ${p}`); } return new Set(old); }, waitMs, goneMs),
     };
   };
@@ -111,7 +111,38 @@ describe("a request that must go out only once, as the pages' connections change
     t.writes.answered(2);
     expect(t.said).toEqual([]);
     await Bun.sleep(60);
-    expect(t.said).toEqual(["given up 1", `ended ${CHAT}`, `ended ${SHOP}`]);
+    expect(t.said).toEqual([`ended ${CHAT}`, "given up 1", `ended ${SHOP}`]);
+  });
+  test("one begun since is not given up with it: it has as long, and its page's older one waits for it", async () => {
+    const t = start([SHOP], 60);
+    t.began(1, "https://shop.test/hang", "POST", true, "a");
+    t.change();
+    await Bun.sleep(45);
+    t.began(2, "https://shop.test/pay", "POST", true, "b");
+    await Bun.sleep(30);
+    expect(t.said).toEqual(["given up 1"]);
+    t.writes.over(2);
+    expect(t.said).toEqual(["given up 1", `ended ${SHOP}`]);
+    const same = start([SHOP], 60);
+    same.began(1, "https://shop.test/hang", "POST", true, "a");
+    same.change();
+    await Bun.sleep(45);
+    same.began(2, "https://shop.test/pay", "POST", true, "a");
+    await Bun.sleep(30);
+    expect(same.said).toEqual([]);
+    same.writes.answered(2);
+    same.writes.over(2);
+    await Bun.sleep(5);
+    expect(same.said).toEqual(["given up 1", `ended ${SHOP}`]);
+  });
+  test("however many come after one another, all old connections end after twice the time", async () => {
+    const t = start([SHOP], 40, 10);
+    t.began(1, "https://shop.test/a", "POST", false);
+    t.change();
+    await Bun.sleep(30);
+    t.began(2, "https://shop.test/b", "POST", false);
+    await Bun.sleep(80);
+    expect(t.said).toEqual(["given up 1", "given up 2", `ended ${SHOP}`]);
   });
   test("one that can't be given up holds its connection no longer either", async () => {
     const t = start([SHOP], 20);
