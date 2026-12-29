@@ -1006,3 +1006,13 @@ test("the coding agent's instructions and memory switch, changed in their files 
   memory = false;
   expect(await shown()).toEqual(["日本語で答えて。", false]);
 });
+
+test("a key that was removed is answered as not set, though its row is gone with it", async () => {
+  const w = world(), call = w.sources.call;
+  let kept = true;
+  w.sources.storedKeys = async () => (kept ? [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }] : []);
+  w.sources.call = async (method, params) => { if (method === "plugin.auth.signOut") kept = false; return call(method, params); };
+  const id = "key:moss/model-anthropic#0";
+  expect((await w.list.set(app, { computer: "Studio", id, value: null })).entry).toMatchObject({ id, set: false });
+  expect((await w.list.list(app, "Studio"))[0]!.entries.some((e) => e.id === id)).toBe(false);
+});

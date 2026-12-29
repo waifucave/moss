@@ -334,7 +334,8 @@ export class SettingsList {
     } finally {
       this.invalidate();
     }
-    const after = (await this.refresh()).find((o) => o.entry.id === p.id)?.entry ?? e;
+    // A row that went with the change (a key removed) is told as it is now, never as it was.
+    const after = (await this.refresh()).find((o) => o.entry.id === p.id)?.entry ?? { ...e, ...(e.kind === "secret" ? { set: p.value !== null } : { value: p.value }) };
     return { applied: true, entry: entryFor(after, caller, this.#publishedAt) };
   }
 
