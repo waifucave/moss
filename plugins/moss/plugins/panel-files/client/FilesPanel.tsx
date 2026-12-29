@@ -302,7 +302,8 @@ export function FilesPanel({ openers, root, listing, onList, initialOpen, onOpen
             aria-label={S.filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && filter.trim().startsWith("?") && onSearch) {
+              // Not the Return that ends a Japanese or Chinese word's conversion.
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && filter.trim().startsWith("?") && onSearch) {
                 e.preventDefault();
                 onSearch(filter.trim().slice(1).trim());
               }
