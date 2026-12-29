@@ -3,7 +3,7 @@
 // hands back the device's signed approve, which the holder takes (`verifySignedAnswer`). Nothing else gives an answer.
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cardAnswerSigningInput, cardContentInput, type Caller, type Card, type CardContent } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
@@ -263,5 +263,64 @@ describe("through two computers: Studio's bot writes on Laptop1, which asks; the
     expect(await save).toMatchObject({ saved: true, size: 12 });
     expect(readFileSync(join(laptop.home, "work", "notes.md"), "utf8")).toBe("Draft. Ready");
     expect(host.get("s_code")?.needsYou).toEqual({ cards: 0, questions: 0 });
+  }, 30_000);
+
+  /** Laptop1 at "Ask" with a session's folder on it, saved into from a phone linked to Studio. */
+  async function saving() {
+    const w = await world("real");
+    w.set("none");
+    cluster = new Cluster();
+    const opts = {
+      answers: () => ({ devices: w.registry, ledger: new MemoryAnswerLedger(), render }),
+      askUser: (name: string) => (name === "Studio" ? brokerAsker({ broker: w.broker }) : undefined),
+    };
+    const studio = await cluster.add("Studio", opts), laptop = await cluster.add("Laptop1", opts);
+    await laptop.node.registry.setLevel("Laptop1", "ask", { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "work"));
+    const file = join(laptop.home, "work", "notes.md");
+    writeFileSync(file, "Ready");
+    const m = sessionPanelMethods({
+      home: studio.home, view: () => ({ id: "s_code", kind: "coding", root: "home/Laptop1/work", computer: "Studio" }) as never, history: () => [], length: () => 0, localFolder: () => ({ reason: "on Laptop1" }),
+      access: { self: "Studio", tree: studio.node.tree, refused: async () => undefined },
+    });
+    const phone = { caller: { kind: "user", client: "android", device: w.phone.id } } as const;
+    const at = statSync(file), was = { size: at.size, modified: Math.floor(at.mtimeMs) };
+    /** The save, once its card has come. */
+    const save = async (text: string, over = false) => {
+      const before = w.shown.length;
+      const done = m["session.saveFile"]!({ id: "s_code", path: "notes.md", data: Buffer.from(text).toString("base64"), ...(over ? {} : { was }) }, phone);
+      for (let i = 0; i < 200 && w.shown.length === before; i++) await Bun.sleep(10);
+      expect(w.shown).toHaveLength(before + 1);
+      return { done, allow: () => respond(w.broker, w.phone, w.clock, w.shown[before]!, "approve") };
+    };
+    return { file, save, now: () => readFileSync(file, "utf8") };
+  }
+
+  test("two saves of one file wait for their cards: the newer one allowed first is saved, and the older one allowed after it writes nothing and says that the file changed", async () => {
+    const s = await saving();
+    const older = await s.save("Older words"), newer = await s.save("The newer words");
+    await newer.allow();
+    expect(await newer.done).toMatchObject({ saved: true, size: 15 });
+    await older.allow();
+    expect(await older.done).toEqual({ saved: false, why: "changed" });
+    expect(s.now()).toBe("The newer words");
+  }, 30_000);
+
+  test("a file that changes, or goes, while its save waits for the card isn't written over, one the person chose to replace neither", async () => {
+    const s = await saving();
+    for (const over of [false, true]) {
+      const waiting = await s.save("Mine", over);
+      writeFileSync(s.file, over ? "The agent's second words" : "The agent's words");
+      await waiting.allow();
+      expect(await waiting.done).toEqual({ saved: false, why: "changed" });
+      expect(s.now()).toBe(over ? "The agent's second words" : "The agent's words");
+      if (!over) writeFileSync(s.file, "Ready");
+    }
+    const waiting = await s.save("Mine", true);
+    rmSync(s.file);
+    await waiting.allow();
+    expect(await waiting.done).toEqual({ saved: false, why: "gone" });
+    expect(existsSync(s.file)).toBe(false);
   }, 30_000);
 });

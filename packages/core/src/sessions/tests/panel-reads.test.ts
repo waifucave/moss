@@ -300,7 +300,7 @@ describe("the session panels' reads", () => {
           stat: async (path) => ({ path, type: "file", size: text.length, modifiedAt: 5, executable: false }),
           list: async () => [], readPart: async () => ({ encoding: "base64", data: "" }),
           write: async (_path, data, opts) => {
-            asked.push(opts);
+            asked.push({ as: opts.as, level: opts.level });
             if (level === "read-only") throw new ContractError("refused", why);
             text = data.encoding === "base64" ? Buffer.from(data.data, "base64").toString() : data.text;
           },
