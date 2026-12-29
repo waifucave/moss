@@ -47,6 +47,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -107,7 +108,9 @@ fun FadingText(
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
 ) {
     var end by remember(text, maxLines, softWrap) { mutableStateOf<Pair<Rect, Boolean>?>(null) }
-    Text(text, style = style, color = color, maxLines = maxLines, softWrap = softWrap, textAlign = textAlign,
+    // Compose otherwise resolves an unspecified paragraph direction from the
+    // window, even for an Arabic title in an English session.
+    Text(text, style = style.copy(textDirection = TextDirection.Content), color = color, maxLines = maxLines, softWrap = softWrap, textAlign = textAlign,
         overflow = if (softWrap) TextOverflow.Clip else TextOverflow.Visible,
         onTextLayout = { layout ->
             end = if (!layout.hasVisualOverflow || layout.lineCount == 0) null else {
