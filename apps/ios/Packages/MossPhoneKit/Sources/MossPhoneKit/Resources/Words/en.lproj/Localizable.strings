@@ -3015,6 +3015,7 @@
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "This replaces the listed files and removes new ones. The conversation and commits stay.";
 "This save waits for your answer." = "This save waits for your answer.";
 "This screen can't be watched right now." = "This screen can't be watched right now.";
+"This session is archived. Restore it first." = "This session is archived. Restore it first.";
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";
 "This source couldn’t be read." = "This source couldn’t be read.";

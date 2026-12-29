@@ -828,7 +828,8 @@ class ConversationModel(
             awaitingEcho = (awaitingEcho - 1).coerceAtLeast(0)
             if (!gone) {
                 failed = Failed(message, id, waits)
-                errorText = "Your message wasn't sent. It is still here."
+                errorText = if (e is EnvironmentRefused && e.words == EnvironmentRefused.ARCHIVED_SESSION) e.words
+                    else "Your message wasn't sent. It is still here."
             }
             if (e is CancellationException) throw e
             false

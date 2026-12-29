@@ -224,7 +224,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         guard late else { return }
         await withTaskExecutorPreference(OwnQueue.link) { await withCheckedContinuation { k in Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.02); k.resume() } } }
     }
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
+    var sendFailure: LinkError?
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { if let sendFailure { throw sendFailure }; await answersLate(); sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
     var replies: [(text: String, to: String, on: HeldBubble?)] = []
     var reactions: [String] = []
@@ -1317,6 +1318,19 @@ final class ClientTests: XCTestCase {
         let set = conn.calls.last { $0.0 == "bot.instructions.set" }
         XCTAssertEqual(set?.1, #"{"id":"gamma","text":"Two"}"#)
         XCTAssertEqual(conn.creates, 1)
+    }
+
+    @MainActor
+    func testArchivedSessionKeepsTheDraftAndAsksForRestore() async {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.sendFailure = .rpc(code: -32600, words: "This session is archived. Restore it first.", dataJSON: nil)
+        let model = ConversationModel(source: .session(SessionRow(id: "c1", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1)), client: c)
+        model.draft = "Continue"
+        let sent = await model.send()
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.errorText, "This session is archived. Restore it first.")
+        XCTAssertEqual(model.draft, "Continue")
     }
 
     func testASendNamesItsAttachmentsInTheText() async throws {

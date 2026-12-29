@@ -848,7 +848,8 @@ public final class ConversationModel {
             // The words stay in the composer so nothing is lost.
             sending = max(0, sending - 1)
             failed = (message, id, waits)
-            errorText = "Your message wasn't sent. It is still here."
+            errorText = (error as? EnvironmentRefused) == .archivedSession
+                ? EnvironmentRefused.archivedSession.words : "Your message wasn't sent. It is still here."
             return false
         }
     }
