@@ -1036,10 +1036,22 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
+                // At the largest text size the last row can still be behind the floating search field.
+                if (tag == "settings-tab-levels" && picture.fontScale > 1f) {
+                    compose.onRoot().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f) }
+                    compose.waitForIdle()
+                }
                 if (making) compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
                 else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
+        }
+        if (picture.name.startsWith("moss-host-bot-levels")) {
+            compose.onNodeWithContentDescription("Approval level: Fully automatic").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            for (choice in listOf("Ask if risky", "Fully automatic")) {
+                compose.onNode(hasText(choice) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+            }
         }
         if (picture.name.startsWith("moss-65-routine-trigger")) {
             val typed = when { "-asks" in picture.name -> "words" to "parcel"; "-refused" in picture.name -> "in" to "Anna"; else -> null }
