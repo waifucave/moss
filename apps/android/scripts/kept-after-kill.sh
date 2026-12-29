@@ -7,7 +7,12 @@ p=com.waifucave.moss.code.android
 title="Fix the flaky pairing test"
 here=$(mktemp -d)
 
-screen() { adb shell uiautomator dump /sdcard/kept.xml >/dev/null 2>&1 || true; adb exec-out cat /sdcard/kept.xml 2>/dev/null || true; }
+# (The old dump goes first: a dump that fails would otherwise leave a screen of before to be read.)
+screen() {
+  adb shell rm -f /sdcard/kept.xml >/dev/null 2>&1 || true
+  adb shell uiautomator dump /sdcard/kept.xml >/dev/null 2>&1 || true
+  adb exec-out cat /sdcard/kept.xml 2>/dev/null || true
+}
 fail() {
   echo "kept after a kill: $1"
   screen | grep -oE '(text|content-desc)="[^"]+"' | head -40 || true
@@ -38,6 +43,7 @@ ended() {
   now=$(pid)
   [ "$now" != "$was" ] || fail "the process was not ended"
   adb shell monkey -p "$p" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 4
 }
 
 # A picture of another app's to share.
@@ -46,8 +52,13 @@ w, h = 90, 60
 rows = b"".join(b"\0" + b"\xf0\x69\x4c" * w for _ in range(h))
 chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' "$here/kept.png"
-adb shell mkdir -p /sdcard/Pictures
-adb push "$here/kept.png" /sdcard/Pictures/kept.png >/dev/null
+# (Just booted, the emulator's storage may not take a file yet.)
+pushed=""
+for i in $(seq 30); do
+  adb shell mkdir -p /sdcard/Pictures >/dev/null 2>&1 && adb push "$here/kept.png" /sdcard/Pictures/kept.png >/dev/null 2>&1 && { pushed=1; break; }
+  sleep 2
+done
+[ -n "$pushed" ] || fail "the picture could not be put on the emulator"
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/kept.png >/dev/null
 id=""
 for i in $(seq 20); do
