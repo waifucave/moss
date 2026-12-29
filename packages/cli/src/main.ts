@@ -4351,7 +4351,7 @@ if (import.meta.main) {
     }
 
     if (sub === "restart") {
-      const name = process.argv[4];
+      const name = rest[0];
       if (!name) { console.error("usage: moss plugin claude restart <plugin>[@<marketplace>]"); process.exit(1); }
       const c = await connect(`cli-plugin-restart-${name}`);
       try {

@@ -14,3 +14,9 @@ test("every verb moss plugin's usage names reaches the engine, or works without 
   }));
   expect(got).toEqual(Object.fromEntries(named.map((v) => [v, "MOSS isn't running on this environment: start it, then try again"])));
 }, 60_000);
+
+test("moss plugin claude restart asks for a name when none is given", async () => {
+  const none = await runCli(["plugin", "claude", "restart"]);
+  expect(none.err).toContain("usage: moss plugin claude restart <plugin>");
+  expect(none.code).toBe(1);
+}, 30_000);
