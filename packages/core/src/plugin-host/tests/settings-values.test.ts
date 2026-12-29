@@ -38,4 +38,13 @@ describe("a plugin's values", () => {
     expect(v.settings.get("notes", "lines")).toBe(8);
     expect(v.kept().account).toMatchObject({ lines: 8, loud: "yes" });
   });
+
+  test("a change made while a field that became a secret is moved to the secret store is kept", async () => {
+    const v = values({ account: { token: "test-value-1", place: "eu" }, device: {}, bot: {} });
+    const store = v.secrets.set.bind(v.secrets);
+    v.secrets.set = async (...a) => { v.settings.set("notes", "place", "日本"); return store(...a); };
+    expect(await v.settings.scrubSecrets("notes")).toEqual(["token"]);
+    expect(v.settings.get("notes", "place")).toBe("日本");
+    expect(v.kept().account).toEqual({ place: "日本" });
+  });
 });

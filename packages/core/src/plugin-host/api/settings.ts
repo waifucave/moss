@@ -317,10 +317,14 @@ export class PluginSettings {
         const stored = (await this.#o.secrets.list({ kind: "plugin", pluginId })).some((m) => m.ref.name === key);
         if (!stored) await this.#o.secrets.set(ref, plain);
       }
-      for (const s of slots) delete s[key];
       scrubbed.push(key);
     }
-    if (scrubbed.length > 0) this.#o.backend.write(pluginId, values);
+    if (scrubbed.length > 0) {
+      // Read again: the store was waited for, and a change made meanwhile stays.
+      const now = this.#o.backend.read(pluginId);
+      for (const slot of [now.account, now.device, ...Object.values(now.bot)]) for (const key of scrubbed) delete slot[key];
+      this.#o.backend.write(pluginId, now);
+    }
     return scrubbed;
   }
 
