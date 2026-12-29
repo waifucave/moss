@@ -1094,8 +1094,11 @@ class FakeEngineClient(
     }
     /** The sample folder's files, each with when it was last changed; a test changes one here as an agent would. */
     val files = mutableMapOf("notes.md" to ("Ready for review".toByteArray() to 1L), "src/theme.kt" to ("val padding = 16".toByteArray() to 1L))
+    var saveWaits: CompletableDeferred<Unit>? = null
     override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
         maybeFail()
+        // Judged on another environment, which asks the person first.
+        saveWaits?.await()
         val now = files[path]
         if (was != null && now == null) return FileSaved.Not(gone = true)
         if (was != null && now != null && FileStamp(now.first.size.toLong(), now.second) != was) return FileSaved.Not(gone = false)

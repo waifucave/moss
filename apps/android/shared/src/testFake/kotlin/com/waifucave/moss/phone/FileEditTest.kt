@@ -81,6 +81,17 @@ class FileEditTest {
         assertTrue(edit.save()); assertNull(edit.refused); assertEquals("Mine", c.words())
     }
 
+    @Test fun aSaveThatGotNoAnswerSaysThatItMayStillWaitAndKeepsTheWords() = runBlocking {
+        val c = FakeEngineClient()
+        val slow = object : EngineClient by c {
+            override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved = FileSaved.Unanswered
+        }
+        val edit = requireNotNull(FileEdit.of(slow, "c1", "notes.md", c.readStampedFile("c1", "notes.md")))
+        edit.value = TextFieldValue("Mine")
+        assertFalse(edit.save())
+        assertTrue(edit.unanswered); assertFalse(edit.failed); assertTrue(edit.dirty)
+    }
+
     @Test fun lineEndsAndTheMarkBeforeTheFirstWordStayAsTheyWere() = runBlocking {
         val c = FakeEngineClient()
         c.files["notes.md"] = "\uFEFFone\r\ntwo\r\n".toByteArray() to 1L

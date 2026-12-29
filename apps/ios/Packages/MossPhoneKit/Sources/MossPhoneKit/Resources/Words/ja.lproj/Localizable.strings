@@ -1652,6 +1652,7 @@
 "No" = "いいえ";
 "No access" = "アクセス不可";
 "No answer" = "未回答";
+"No answer came yet: this save may still wait for yours. Your changes are still here." = "まだ回答がありません。この保存はあなたの回答を待っている可能性があります。変更内容はここに残っています。";
 "No answer to copy." = "コピーできる回答はありません。";
 "No app can open this file." = "このファイルを開けるアプリがありません。";
 "No apps yet" = "アプリはまだありません";
@@ -3006,6 +3007,7 @@
 "This program uses plain text input and output." = "このプログラムは標準のテキスト入出力を使います。";
 "This pushes the branch to GitHub. Uncommitted changes stay in your folder." = "ブランチをGitHubにプッシュします。未コミットの変更はフォルダに残ります。";
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "一覧のファイルを置き換え、新しいファイルを削除します。会話とコミットは残ります。";
+"This save waits for your answer." = "この保存はあなたの回答を待っています。";
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";

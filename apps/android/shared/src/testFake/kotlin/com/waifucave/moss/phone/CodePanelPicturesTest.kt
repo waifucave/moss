@@ -411,6 +411,50 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     }
 
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneFileWaits() = fileWaits("phone", 1f)
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneFileWaitsLargest() = fileWaits("phone-largest", 2f)
+
+    /** A save that another environment asks about first: its card is reached from the open file, the words stay, and the answer saves them. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun fileWaits(device: String, scale: Float) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        lettersEverywhere(scale)
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
+        val fake = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(dark, scale) { MossCodeApp(fake, launch.launch, dark) } }
+        }
+        fun there(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        fun openFile() {
+            compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session actions").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Session actions").performClick()
+            compose.onNodeWithText("Files").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("notes.md").performClick()
+        }
+        openFile()
+        there("edit-file"); compose.onNodeWithTag("edit-file").performClick(); there("file-editor")
+        compose.onNodeWithTag("file-editor").performTextInput("Draft. ")
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val row = kotlinx.coroutines.runBlocking { fake.sessions().first { it.id == "c1" } }
+        fake.saveWaits = answer
+        compose.onNodeWithTag("edit-save").performClick()
+        compose.runOnIdle { fake.changeSession(row.copy(needsYou = com.waifucave.moss.phone.model.NeedsYou(1, 0))) }
+        there("edit-answer")
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-file-waits-${if (dark) "dark" else "light"}.png")
+        // To the session, where the card stands: nothing is asked, and nothing is lost.
+        compose.onNodeWithTag("edit-answer").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("panel-Files").fetchSemanticsNodes().isEmpty() }
+        openFile(); there("file-editor")
+        compose.onNodeWithTag("file-editor").assertTextContains("Draft. Ready for review")
+        compose.runOnIdle { assertEquals("Ready for review", fake.files.getValue("notes.md").first.decodeToString()); answer.complete(Unit) }
+        compose.waitUntil(10_000) { compose.waitForIdle(); fake.files.getValue("notes.md").first.decodeToString() == "Draft. Ready for review" }
+        compose.onNodeWithTag("edit-save").assertIsNotEnabled()
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneFileAsks() = fileAsks("phone", 1f)
     @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
     fun phoneFileAsksLargest() = fileAsks("phone-largest", 2f)

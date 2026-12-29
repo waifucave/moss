@@ -64,7 +64,8 @@ A session's terminal (`TerminalView`) takes the keyboard while it has the focus:
 
 A text file of a session's folder can be changed where it is shown (`FileEditor`, `FileEdit`; at most 512 KiB). A save names the file as it was
 opened: one that changed on the environment meanwhile isn't written over, and the person replaces it, loads the new one or goes on editing.
-Unsaved words are asked about before the file is left.
+Unsaved words are asked about before the file is left. A folder on another environment is
+judged there: a refusal is said in that environment's words, and a save that waits for a card goes on, its words kept, while the person answers it.
 
 In the browser tab a phone watches, the person can point at a part of the page (`PagePointer`; `browser.point`): they choose in a picture of
 it, so the page gets no press, and the part goes into the message as a picture with the page's own words as a file, each line marked as the page's.

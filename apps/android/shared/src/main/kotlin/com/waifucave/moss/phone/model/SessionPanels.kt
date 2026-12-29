@@ -59,6 +59,8 @@ sealed interface FileSaved {
     data class Yes(val stamp: FileStamp) : FileSaved
     /** Nothing was written: the file changed since it was opened, or ([gone]) isn't there any more. */
     data class Not(val gone: Boolean) : FileSaved
+    /** The time for an answer ran out: it may still wait for the person's answer to a card, and be saved after it. */
+    data object Unanswered : FileSaved
 }
 
 suspend fun EngineClient.readSessionFile(id: String, path: String): ByteArray = readStampedFile(id, path).bytes

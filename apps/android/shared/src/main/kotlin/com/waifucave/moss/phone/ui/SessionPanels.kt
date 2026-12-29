@@ -88,9 +88,10 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     val open = when { search -> hit?.path; preview != null -> preview; action == CodeAction.Files && file -> path; else -> null }
     val edit = open?.let { sessions.edit(id, it) }
     var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun leave(then: () -> Unit) { if (edit?.dirty == true) leaving = then else { open?.let { sessions.endEdit(id, it) }; then() } }
+    // One that is being saved is kept with its words: it may wait for a card, which stands in the session behind this page.
+    fun leave(then: () -> Unit) { if (edit?.saving == true) then() else if (edit?.dirty == true) leaving = then else { open?.let { sessions.endEdit(id, it) }; then() } }
     val shut by rememberUpdatedState { leave(close) }
-    val unsaved by rememberUpdatedState(edit?.dirty == true)
+    val unsaved by rememberUpdatedState(edit?.dirty == true && !edit.saving)
     fun back() = leave {
         when {
             hit != null -> hit = null
@@ -122,19 +123,19 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     if (picked.folder) { search = false; path = picked.path; file = false }
                     else hit = picked
                 } else CodeNote(phoneText("Search is unavailable on this connection."))
-                search -> hit?.let { FilePreview(id, it.path, sessions, it.line) }
+                search -> hit?.let { FilePreview(id, it.path, sessions, it.line, close) }
                 action == CodeAction.Files -> key(path, file) {
                     if (file) {
                         val tabs = sessions.recentFiles(id)
                         if (tabs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState())) {
                             tabs.forEach { tab -> FilterChip(path == tab, { if (path != tab) leave { path = tab } }, { Text(tab.substringAfterLast('/')) }) }
                         }
-                        FilePreview(id, path, sessions)
+                        FilePreview(id, path, sessions, toSession = close)
                     }
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)
-                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions) }
+                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions, toSession = close) }
                 shown != null -> {
                     op.Status()
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -350,7 +351,7 @@ private fun render(bytes: ByteArray, cache: File, page: Int, line: Int?): Previe
 }
 
 @Composable
-private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null) {
+private fun FilePreview(id: String, path: String, sessions: SessionsListModel, line: Int? = null, /** Back to the session behind this page. */ toSession: (() -> Unit)? = null) {
     val cache = LocalContext.current.cacheDir
     var read by remember { mutableStateOf<SessionFile?>(null) }
     val bytes = read?.bytes
@@ -370,10 +371,13 @@ private fun FilePreview(id: String, path: String, sessions: SessionsListModel, l
         catch (_: Exception) { error = true }
     }
     val canSave = "saveFile" in sessions.client.code.controls.collectAsState().value.features
+    // One that was saved while this page was closed is done: the file is shown as the environment has it.
+    LaunchedEffect(Unit) { sessions.edit(id, path)?.let { if (!it.dirty && !it.saving) sessions.endEdit(id, path) } }
     val edit = sessions.edit(id, path)
     if (edit != null) {
         // Read again once it is done: what is shown is what the environment has.
-        FileEditor(edit) { sessions.endEdit(id, path); read = null; retry++ }
+        val waits = (sessions.sessions.firstOrNull { it.id == id }?.needsYou?.total ?: 0) > 0
+        FileEditor(edit, toSession.takeIf { waits }) { sessions.endEdit(id, path); read = null; retry++ }
         return
     }
     bytes?.let { HandoffActions(path.substringAfterLast('/'), it) }

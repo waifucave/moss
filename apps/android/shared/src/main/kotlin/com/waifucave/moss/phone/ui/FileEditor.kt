@@ -32,13 +32,13 @@ import kotlinx.coroutines.launch
 
 /** A text file being changed, in its colours, with Save. A file that changed on the environment meanwhile is asked about, never written over unseen. */
 @Composable
-internal fun FileEditor(edit: FileEdit, done: () -> Unit) {
+internal fun FileEditor(edit: FileEdit, /** The session has a card for the person: goes to it, the words kept. */ answer: (() -> Unit)? = null, done: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val look = LocalCodeAppearance.current
     var leaving by remember(edit) { mutableStateOf(false) }
     val may = edit.dirty && !edit.saving && !edit.tooLarge
-    fun save() { if (may) scope.launch { edit.save() } }
+    fun save() { if (may) edit.saveNow() }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ if (edit.dirty) leaving = true else done() }, Modifier.testTag("edit-close")) { Text(phoneText(if (edit.dirty) "Cancel" else "Close")) }
@@ -46,6 +46,10 @@ internal fun FileEditor(edit: FileEdit, done: () -> Unit) {
             Button(::save, enabled = may, modifier = Modifier.testTag("edit-save")) { Text(phoneText("Save")) }
         }
         if (edit.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (answer != null && (edit.saving || edit.unanswered)) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(phoneText("This save waits for your answer."), style = MossType.footnote, color = c.secondary, modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag("edit-waits"))
+            TextButton(answer, Modifier.testTag("edit-answer")) { Text(phoneText("Show")) }
+        } else if (edit.unanswered) CodeNote(phoneText("No answer came yet: this save may still wait for yours. Your changes are still here."))
         if (edit.failed) CodeNote(phoneText("The environment didn’t confirm the save. Your changes are still here."))
         edit.refused?.let { CodeNote(phoneText(it)) }
         if (edit.tooLarge) CodeNote(phoneText("This file is too large to save from here."))
@@ -72,7 +76,7 @@ internal fun FileEditor(edit: FileEdit, done: () -> Unit) {
             text = { Text(phoneText("Your changes aren’t saved yet.")) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton({ edit.clash = null; scope.launch { edit.save(replace = true) } }, Modifier.testTag("clash-replace")) {
+                    TextButton({ edit.clash = null; edit.saveNow(replace = true) }, Modifier.testTag("clash-replace")) {
                         Text(phoneText(if (said.gone) "Save it again" else "Replace with mine"), color = if (said.gone) c.text else c.destructive) }
                     if (!said.gone) TextButton({ scope.launch { edit.reload() } }, Modifier.testTag("clash-load")) { Text(phoneText("Drop mine and load the new one"), color = c.destructive) }
                     TextButton({ edit.clash = null }) { Text(phoneText("Keep editing")) }
@@ -85,13 +89,12 @@ internal fun FileEditor(edit: FileEdit, done: () -> Unit) {
 /** Asked before a file with unsaved words is left. [then]: it may be left now. */
 @Composable
 internal fun UnsavedFile(edit: FileEdit, stay: () -> Unit, then: () -> Unit) {
-    val scope = rememberCoroutineScope()
     val c = MossTheme.colors
     AlertDialog(onDismissRequest = stay, modifier = Modifier.testTag("edit-unsaved"), title = { Text(phoneText("Save your changes to {0}?", edit.path.substringAfterLast('/'))) },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End) {
-                // A save that didn't go through says so over the file, which stays open.
-                TextButton({ scope.launch { if (edit.save()) then() else stay() } }, enabled = !edit.saving && !edit.tooLarge) { Text(phoneText("Save")) }
+                // The file stands there until it is saved: one that didn't go through, or waits for a card, says so over it.
+                TextButton({ stay(); edit.saveNow { saved -> if (saved) then() } }, enabled = !edit.saving && !edit.tooLarge) { Text(phoneText("Save")) }
                 TextButton(then, Modifier.testTag("edit-drop")) { Text(phoneText("Don’t save"), color = c.destructive) }
                 TextButton(stay) { Text(phoneText("Keep editing")) }
             }
