@@ -176,6 +176,26 @@ describe("devices", () => {
     expect(((await created.json()) as { device: { publicKey: string } }).device.publicKey).toBe(device.publicKey);
   });
 
+  test("a signature that isn't 64 bytes of base64url is a bad request on every signed call", async () => {
+    const session = await signIn();
+    const device = await newDevice();
+    expect((await register(session, device)).status).toBe(201);
+    // 86 characters, but the last one carries bits no 64 bytes end in.
+    const sig = `${"A".repeat(85)}B`;
+    const t = Date.now() + 1;
+    const bodies: [string, Record<string, unknown>][] = [
+      ["/v1/devices", { ...(await registration(session, device, { t })), sig }],
+      ["/v1/tokens", { aud: AUDIENCE, dev: device.id, t, sig }],
+      ["/v1/devices/leave", { dev: device.id, t, sig }],
+      ["/v1/account/delete", { dev: device.id, t, sig }],
+    ];
+    for (const [path, body] of bodies) {
+      const response = await call("POST", path, { session, body });
+      expect([path, response.status, await response.json()]).toEqual([path, 400, { error: "bad_request" }]);
+    }
+    expect((await mintFor(session, device)).status).toBe(200);
+  });
+
   test("an account's devices are its own", async () => {
     const a = await signIn();
     const b = await signIn();
