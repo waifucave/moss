@@ -153,3 +153,15 @@ test("removing a name that isn't saved is told so, and asks the person nothing",
   expect((await m.call({ action: "remove", name: "calendar" })).isError).toBe(false);
   expect(m.asked).toHaveLength(1);
 });
+
+test("one saved secret that can't be read hides none of the others, and can be replaced or removed", async () => {
+  const m = mishaps();
+  await m.enter("calendar", "test-value-1");
+  await m.set({ owner: { kind: "core" }, name: "chat-secret:mail" }, "{half");
+  const names = (secrets: { name: string }[]) => secrets.map((s) => s.name).sort();
+  expect(names(JSON.parse((await m.call({ action: "list" })).text))).toEqual(["calendar", "mail"]);
+  const save = await m.methods["secret.save"]!({ name: "notes", purpose: "Read the notes", value: "test-value-2" }, m.app) as { secrets: { name: string; purpose: string }[] };
+  expect(names(save.secrets)).toEqual(["calendar", "mail", "notes"]);
+  expect((await m.call({ action: "command", name: "mail", command: "x", variable: "KEY" })).text).toContain("no saved secret mail here that can be read");
+  expect((await m.methods["secret.remove"]!({ name: "mail" }, m.app) as typeof save).secrets.map((s) => s.name)).not.toContain("mail");
+});

@@ -15,6 +15,11 @@ export const SavedSecretValue = z.object({ value: z.string().min(1).max(8192), p
 /** How a card for a secret ended: its value kept, nothing entered, or entered and not kept. */
 export type PromptEnd = "saved" | "nothing" | "not-saved";
 
+/** What a saved one is for; empty for one that can't be read, which is still listed: the person can replace or remove it. */
+function purposeOf(kept: string): string {
+  try { return SavedSecretValue.parse(JSON.parse(kept)).purpose; } catch { return ""; }
+}
+
 interface Entry {
   prompt: SecretPrompt;
   granted(): boolean;
@@ -54,7 +59,8 @@ export class SecretPrompts {
       const kept = await this.store.get(m.ref);
       if (kept === null) continue;
       const last = await this.store.get(used(name));
-      rows.push({ name, purpose: SavedSecretValue.parse(JSON.parse(kept.value.reveal())).purpose, lastUsedHere: last ? Number(last.value.reveal()) : null });
+      const at = last ? Number(last.value.reveal()) : null;
+      rows.push({ name, purpose: purposeOf(kept.value.reveal()), lastUsedHere: Number.isFinite(at) ? at : null });
     }
     return rows;
   }
