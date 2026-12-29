@@ -41,7 +41,7 @@ final class SideAsk {
             about = nil
             return begun
         } catch let e as EnvironmentRefused { note = e.words }
-        catch { note = "That didn't work. Try again." }
+        catch { note = phoneText("That didn't work. Try again.") }
         return nil
     }
 

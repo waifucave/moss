@@ -72,13 +72,13 @@ struct SideChatsSheet: View {
                     HStack(spacing: 10) {
                         FadingLabel(row.sideTitle, moss: .chat, wrapLines: 2)
                         Spacer(minLength: 0)
-                        if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(row.badge.rawValue).font(.caption).foregroundStyle(Theme.subtle) }
+                        if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(phoneText(row.badge.rawValue)).font(.caption).foregroundStyle(Theme.subtle) }
                     }
                     .frame(minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                .accessibilityLabel(row.sideTitle).accessibilityValue(row.badge.rawValue)
+                .accessibilityLabel(row.sideTitle).accessibilityValue(phoneText(row.badge.rawValue))
                 .accessibilityIdentifier("side-chat-" + row.id)
             } } header: { if ask != nil { Text(phoneText(SideAsk.earlier)) } } }
             .listStyle(.plain)

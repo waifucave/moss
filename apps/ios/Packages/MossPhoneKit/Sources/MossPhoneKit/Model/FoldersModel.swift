@@ -35,7 +35,7 @@ final class FoldersModel {
             let box = try await client.messageBox(session: row.id)
             if let folders = box.folders { given = folders } else { given = []; refused = "This \(row.chat ? "chat" : "session") can't be given folders." }
         } catch {
-            if given == nil { given = []; refused = "\(row.computer) can't be reached now." }
+            if given == nil { given = []; refused = phoneText("{0} can't be reached right now.", row.computer) }
         }
     }
 
@@ -52,7 +52,7 @@ final class FoldersModel {
         busy = true; refused = nil
         defer { busy = false }
         do { try await client.act(session: row.id, .folder(path, on: on)) }
-        catch let e as EnvironmentRefused { refused = Sealed.visible(e.words) } catch { refused = "That didn't work." }
+        catch let e as EnvironmentRefused { refused = Sealed.visible(e.words) } catch { refused = phoneText("That didn't work.") }
         await read()
     }
 }
