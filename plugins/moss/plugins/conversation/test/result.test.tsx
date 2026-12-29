@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ToolResult, diffLinesOf, shortPath, splitBash, trimDiff, writeVerb } from "../client/result";
 import type { ToolCall } from "../client/types";
+import { project } from "../client/project";
 
 const call = (name: string, output: string, extra: Partial<ToolCall> = {}): ToolCall => ({ callId: "c", name, status: "succeeded", output, ...extra });
 const create = JSON.stringify({
@@ -17,6 +18,22 @@ const create = JSON.stringify({
 afterEach(cleanup);
 
 describe("a result never reads as a JSON dump for a known tool", () => {
+  test("a command's saved streams open separately by the recorded result, including paths with spaces", () => {
+    const a = "/tmp/a b/bash-output/abc-stdout.txt", b = "C:\\work here\\bash-output\\def-stderr.txt";
+    const output = `first\n[stdout: 30000 of 80000 characters shown. Full output: ${a}]\n[stderr]\nlast\n[stderr: 2000 of 50000 characters shown. Full output: ${b}]\n[exit 1]`;
+    const item = project([
+      { type: "tool_call", seq: 5, callId: "c", name: "Bash", argsJson: "{}" },
+      { type: "tool_result", seq: 6, callId: "c", output, isError: true },
+    ]).items[0]!;
+    if (item.kind !== "tool") throw new Error("expected a command");
+    const opens: unknown[] = [];
+    render(<>{ToolResult({ call: item.call, onOpenOutput: (seq, name) => opens.push([seq, name]) })}</>);
+    fireEvent.click(screen.getByRole("link", { name: a }));
+    fireEvent.keyDown(screen.getByRole("link", { name: b }), { key: "Enter" });
+    expect(opens).toEqual([[6, "abc-stdout.txt"], [6, "def-stderr.txt"]]);
+    expect(document.body.textContent).toContain("Exited with code 1");
+  });
+
   test("Write: added lines with numbers, a short path, no raw braces", () => {
     const { container } = render(<>{ToolResult({ call: call("Write", create) })}</>);
     expect(container.querySelectorAll('[data-line="add"]').length).toBe(2);

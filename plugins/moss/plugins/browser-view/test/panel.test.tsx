@@ -101,6 +101,16 @@ describe("whose tabs", () => {
 });
 
 describe("watching", () => {
+  test("a late list cannot bring back a page closed while it loaded, even after a title update", async () => {
+    const api = fakeBrowser([A, B]);
+    const list = Promise.withResolvers<typeof A[]>();
+    api.tabs = () => list.promise;
+    await mount(api);
+    act(() => { api.emit({ ...B, title: "Closing" }); api.emitClosed(B.id); });
+    await act(async () => { list.resolve([A, B]); await list.promise; });
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Docs preview"]);
+  });
+
   test("a change the browser reports re-draws the row, and a new tab joins it", async () => {
     const api = fakeBrowser([A]);
     await mount(api);

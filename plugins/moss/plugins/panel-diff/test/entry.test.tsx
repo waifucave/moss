@@ -8,6 +8,22 @@ import { FILES } from "../gallery/fixtures";
 afterEach(cleanup);
 
 describe("the diff entry", () => {
+  test("a change of session clears the previous files even while the next environment is offline", async () => {
+    const core = fakeCore({ "session.diff": ({ id }) => {
+      if (id === "second") throw new Error("Offline");
+      return { base: "main", target: "working tree", targets: [], files: FILES };
+    } });
+    const runtime = runtimeWith({ core: () => core });
+    const at = (session: string) => <TestLayer runtime={runtime}><DiffEntry props={{ session }} /></TestLayer>;
+    const view = render(at("first"));
+    await act(() => settle());
+    expect(document.querySelector(".cl-diff-file")).not.toBeNull();
+    view.rerender(at("second"));
+    await act(() => settle());
+    expect(document.querySelector(".cl-diff-file")).toBeNull();
+    expect(document.body.textContent).toContain("Offline");
+  });
+
   test("reads the diff, opens the first file, and asks again for another target", async () => {
     const core = fakeCore({ "session.diff": ({ target }) => ({ base: "main", target: target ?? "working tree", targets: ["last commit"], files: target ? FILES.slice(0, 1) : FILES }) });
     const header = document.createElement("div");

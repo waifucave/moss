@@ -29,7 +29,7 @@ export function PanelEmpty({ id, title, onFindPlugin }: { id: string; title: str
   );
 }
 
-export function PanelHost({ kind, views, front, row, options, onFindPlugin }: PanelHostProps) {
+export function PanelHost({ kind, views, front, row, options, onFindPlugin, hidden }: PanelHostProps) {
   const shown = views.filter((v) => belongsIn(v, kind));
   // Each view's header row, offered to its contents: a panel that brings its own header (a terminal's list, the changes'
   // base) draws it there; a view with none leaves the row empty, and it is not drawn.
@@ -43,7 +43,7 @@ export function PanelHost({ kind, views, front, row, options, onFindPlugin }: Pa
     return ref;
   };
   return (
-    <div className="cl-panel" role="region" aria-label={S.panel} data-kind={kind} data-count={shown.length} data-front={front ?? "options"}>
+    <div className={hidden ? undefined : "cl-panel"} role="region" aria-label={S.panel} data-kind={kind} data-count={shown.length} data-front={front ?? "options"}>
       {row}
       {front === null && options}
       {shown.map((view) => {

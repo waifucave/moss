@@ -424,6 +424,7 @@ export function ConversationView(props: ConversationViewProps) {
     onAnswerProposal,
     onOpenLink,
     onOpenFile,
+    onOpenOutput,
     onReplyFile,
     onOpenDiff,
     onOpenChanges,
@@ -465,7 +466,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerPlan, onPlanLevel, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onRunLine, followTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerPlan, onPlanLevel, onAnswerProposal, onOpenLink, onOpenFile, onOpenOutput, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onRunLine, followTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};

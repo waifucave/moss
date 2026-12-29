@@ -473,6 +473,12 @@ describe("the panel filling the area", () => {
   });
 
   const BEHIND = ".cl-panel-tabs .cl-tab:not([data-compact], [data-active])";
+  test("a tab behind the sticky controls is covered across its full height, including the raised close button", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs__end", "min-height")).toBe(decl(rules, ".cl-tab", "height"));
+    for (const part of [".cl-panel-tabs__end", ".cl-panel-tabs__new-wrap"]) {
+      expect(Number(decl(tabsCss, part, "z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));
+    }
+  });
   test("a panel tab is as wide as its name from 120 px: the one in front whole up to a hovered tab's width, another 134 at most; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBeUndefined();

@@ -306,7 +306,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   // The row of many agents at work leads to them; there is nothing in the call itself to read.
   const toTasks = alone && ctx.many?.call === calls[0]!.callId ? ctx.onOpenTasks : undefined;
   function action(call: ToolCall, nested = false): ReactNode {
-    const drawn = ToolResult({ call, agents: ctx.agents });
+    const drawn = ToolResult({ call, agents: ctx.agents, onOpenOutput: ctx.actions.onOpenOutput });
     const picture = safeAsset(call.picture?.url);
     const standard = (
       <>
