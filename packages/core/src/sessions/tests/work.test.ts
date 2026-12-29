@@ -646,7 +646,12 @@ describe("the calls", () => {
     for (const views of [[view({ status: "prompting" })], [view(), view({ id: "s_two", status: "prompting" })]]) {
       await expect(service({ dir, views }).call("session.switchBranch", { branch: "main" })).rejects.toThrow("An agent is working in this folder");
     }
-    const s = service({ dir, views: [view(), view({ id: "s_two", status: "prompting", root: "home/Studio/elsewhere" })] });
+    // Another folder's agent is no reason to wait, one in another part of the same repository is.
+    const other = repository("elsewhere");
+    mkdirSync(join(dir, "part"));
+    const two = (root: string) => service({ dir, views: [view(), view({ id: "s_two", status: "prompting", root })], more: { localFolder: (r) => ({ path: r.endsWith("elsewhere") ? other : r.endsWith("part") ? join(dir, "part") : dir }) } });
+    await expect(two("home/Studio/part").call("session.switchBranch", { branch: "main" })).rejects.toThrow("An agent is working in this folder");
+    const s = two("home/Studio/elsewhere");
     expect(await s.call("session.switchBranch", { branch: "main" })).toEqual({ branch: "main" });
     expect(s.h.work.get("s_code")!.branch).toBe("main");
   });
