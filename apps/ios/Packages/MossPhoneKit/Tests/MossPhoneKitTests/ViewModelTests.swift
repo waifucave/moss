@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -875,6 +876,23 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(m.canSend)
         let sent = await c.sent
         XCTAssertTrue(sent.isEmpty)
+    }
+
+    /// A TIFF or a BMP from Files has no name the environment takes for it: it is written again as a JPEG, however small.
+    func testAPictureOfAnotherKindGoesAsAJPEG() throws {
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).image { ctx in
+            UIColor.gray.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        for type in ["public.tiff", "com.microsoft.bmp"] {
+            let other = NSMutableData()
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(other, type as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            let ready = try PicturePrep.prepare(other as Data)
+            XCTAssertTrue(ready.data.starts(with: [0xFF, 0xD8, 0xFF]), "\(type) goes as a JPEG")
+            XCTAssertEqual(UIImage(data: ready.data)?.size, CGSize(width: 40, height: 20))
+        }
     }
 
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
