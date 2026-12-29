@@ -60,6 +60,8 @@ function story(id: string, title: string, width: number, theme: string, notices 
           await frame();
           at.push([".cl-screen__view", "[data-screen-stop]"].map((e) => { const r = element(e).getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; }).join(" "));
         }
+        const foot = element("[data-screen-stop]").getBoundingClientRect().bottom, end = element("[data-screen-panel]").getBoundingClientRect().bottom;
+        if (foot > end) throw new Error(`The buttons end at ${foot}, the panel at ${end}`);
         if (new Set(at).size !== 1) throw new Error(`A notice moves the picture or the buttons: ${at.join(" | ")}`);
         return;
       }
