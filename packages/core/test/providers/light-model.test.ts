@@ -36,7 +36,7 @@ test("effort for an automatic title model is validated on the job and leaves its
   const changed = setModelRole(before, "titles.model", undefined, "low", view);
   expect(changed.titles?.model).toBeUndefined();
   expect(changed.roleEfforts?.["titles.model"]).toBe("low");
-  expect(internalRoleEffectiveTag(changed, "titles.model", view)).toBe("anthropic/claude-haiku-5-5");
+  expect(String(internalRoleEffectiveTag(changed, "titles.model", view))).toBe("anthropic/claude-haiku-5-5");
 });
 
 describe("the table", () => {
