@@ -2,7 +2,7 @@
 // the durable host as against B's fake, so the two route the same way; then what only a host with a log on disk does: survive a restart,
 // repair a torn log, remember resends, hand notes and routine results to the next turn, count what needs the user.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STOPPED_BEFORE_RUN_WHY, type SessionView } from "@waifucave/moss-protocol";
@@ -12,10 +12,10 @@ import { advanceAndSettle, FakeClock, flush } from "../../contracts/fakes/clock"
 import { runSessionHostConformance, type SessionHostHarness } from "../../contracts/conformance/session-host";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionDriver, SessionRecord, TurnControl, TurnEnd, TurnInput, UserInput } from "../../contracts/session-host";
-import { COMPACTION_HOLD_MAX_MS, DurableSessionHost, INTERRUPT_GRACE_MS, PUMP_RETRY_MS, WROTE_BOTS_MAX } from "../durable-host";
+import { COMPACTION_HOLD_MAX_MS, DurableSessionHost, INTERRUPT_GRACE_MS, PUMP_RETRY_MS, sessionsDisk, WROTE_BOTS_MAX } from "../durable-host";
 import { projectRecords } from "../wire";
 import { MAX_RECORD_BYTES, SessionLogFile } from "../event-log";
-import { sessionLogPath, sessionMetaPath } from "../ids";
+import { sessionFolder, sessionLogPath, sessionMetaPath } from "../ids";
 import { wireDeliveryId } from "../../links/outbox";
 
 const homes: string[] = [];
@@ -2730,4 +2730,77 @@ test("a conversation whose log can't be read keeps neither the others nor the en
   expect(isContractError(err, "conflict")).toBe(true);
   expect(readFileSync(sessionMetaPath(home, undefined, "s_one"), "utf8")).toBe(meta);
   await next.host.close();
+});
+
+describe("a folder of sessions the drive can't list at a start", () => {
+  const spec = { id: "s_one", kind: "coding", computer: "Studio", backend: "fake" } as const;
+  /** One session with a title and a run set aside that waits, and the host that starts while its folder can't be listed. */
+  async function unlisted() {
+    const { home, host } = durable();
+    host.open({ ...spec, title: "The plan" }, new FakeSessionDriver());
+    await host.close();
+    const path = sessionMetaPath(home, undefined, "s_one"), folder = sessionFolder(home, undefined);
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), earlier: [{ id: "e1", at: 1, fromSeq: 1, records: 2, from: "dev_mini" }] }));
+    const kept = readFileSync(path, "utf8"), names = sessionsDisk.names;
+    const disk = spyOn(sessionsDisk, "names").mockImplementation((dir) => {
+      if (dir === folder) throw Object.assign(new Error("EIO: i/o error, scandir"), { code: "EIO" });
+      return names(dir);
+    });
+    return { kept, disk, meta: () => readFileSync(path, "utf8"), ...durable(home) };
+  }
+  const copy = { id: "s_one", kind: "coding", computer: "Mini", title: "Another", status: "idle", startedAt: 1, updatedAt: 1 } as unknown as SessionView;
+  const first = { type: "status", status: "ready", seq: 0, sessionId: "s_one", ts: 1 } as unknown as SessionRecord;
+
+  for (const [what, take] of [
+    ["opened", (h: DurableSessionHost) => void h.open(spec, new FakeSessionDriver())],
+    ["copied from another environment", (h: DurableSessionHost) => h.ingest(copy, [first], { from: "dev_mini", late: false })],
+  ] as const) test(`a session in it isn't ${what} over what is there`, async () => {
+    const w = await unlisted();
+    try {
+      expect(isContractError(thrown(() => take(w.host)), "conflict")).toBe(true);
+      expect(w.meta()).toBe(w.kept);
+      expect(w.host.list()).toEqual([]);
+    } finally { w.disk.mockRestore(); }
+    // Listed again: the session is the one that was there, its title and what waits with it.
+    thrown(() => take(w.host));
+    expect(w.host.get("s_one")?.title).toBe("The plan");
+    expect(w.host.earlier("s_one").map((e) => e.id)).toEqual(["e1"]);
+    await w.host.close();
+  });
+
+  test("its sessions are there again soon after it can be listed, and a watcher hears of them", async () => {
+    const w = await unlisted(), heard: string[] = [];
+    w.host.watch((v) => void heard.push(v.id));
+    try { w.clock.advance(60_000); } finally { w.disk.mockRestore(); }
+    expect(w.host.list()).toEqual([]);
+    w.clock.advance(60_000);
+    expect(w.host.list().map((v) => v.title)).toEqual(["The plan"]);
+    expect(heard).toEqual(["s_one"]);
+    await w.host.close();
+  });
+
+  test("nor is one over a session whose own record can't be read", async () => {
+    const { home, host } = durable();
+    host.open({ ...spec, title: "The plan" }, new FakeSessionDriver());
+    await host.close();
+    const path = sessionMetaPath(home, undefined, "s_one");
+    // A link that leads to itself in its place: reading it is an error, not an absence.
+    renameSync(path, `${path}-aside`);
+    symlinkSync(path, path);
+    const next = durable(home);
+    expect(isContractError(thrown(() => next.host.open(spec, new FakeSessionDriver())), "conflict")).toBe(true);
+    rmSync(path);
+    renameSync(`${path}-aside`, path);
+    next.host.rescan();
+    expect(next.host.open(spec, new FakeSessionDriver()).title).toBe("The plan");
+    await next.host.close();
+  });
+
+  test("another bot's folder and new sessions elsewhere go on meanwhile", async () => {
+    const w = await unlisted();
+    try {
+      expect(w.host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver()).id).toBe("b_alpha");
+    } finally { w.disk.mockRestore(); }
+    await w.host.close();
+  });
 });
