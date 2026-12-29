@@ -1,4 +1,4 @@
-import { NOT_RUNNING, TOKEN_UNREADABLE } from "./command-failure";
+import { NO_ANSWER, NOT_RUNNING, TOKEN_UNREADABLE } from "./command-failure";
 import { AnyPluginId, PLUGINS_METHODS, SESSIONS_METHODS, HostStatusResult, PairStatus, SetupState } from "@waifucave/moss-protocol";
 
 type Call = (method: string, params: unknown) => Promise<unknown>;
@@ -20,7 +20,7 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
     // nothing typed there is printed back.
     try { return PLUGINS_METHODS.pluginAuthList.result.parse(await call("plugin.auth.list", { id })).auth; }
     catch (error) {
-      if (error instanceof Error && (error.message === NOT_RUNNING || error.message === TOKEN_UNREADABLE)) throw error;
+      if (error instanceof Error && [NOT_RUNNING, TOKEN_UNREADABLE, NO_ANSWER].includes(error.message)) throw error;
       throw new Error("Unknown plugin, or MOSS couldn't read its sign-ins. Check moss plugin list.");
     }
   };

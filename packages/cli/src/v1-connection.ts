@@ -1,3 +1,4 @@
+import { NO_ANSWER } from "./command-failure";
 import { REQUEST_CAP_BYTES } from "@waifucave/moss-core";
 import type { WritableSocket } from "@waifucave/moss-protocol";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
@@ -39,7 +40,7 @@ export async function openCliConnection(endpoint: string, token: string, clientN
     const id = next++;
     const timer = setTimeout(() => {
       pending.delete(id);
-      fail(new Error("MOSS did not answer in time"));
+      fail(new Error(NO_ANSWER));
     }, 30_000);
     pending.set(id, { ok(v) { clearTimeout(timer); ok(v as T); }, fail(e) { clearTimeout(timer); fail(e); } });
     writer!.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params }));

@@ -16,6 +16,7 @@ export async function mossCall(
   const decoder = new LineDecoder();
   const pending = new Map<number, { ok(v: unknown): void; fail(e: Error): void }>();
   let writer: ConnWriter | undefined;
+  let late = false;
   const socket = await Bun.connect({ unix: await engineEndpoint(endpoint), socket: {
     data(_s, chunk) {
       for (const line of decoder.push(chunk)) {
@@ -27,7 +28,7 @@ export async function mossCall(
       }
     },
     drain() { writer?.onDrain(); },
-    close() { for (const p of pending.values()) p.fail(new Error("the daemon closed the connection")); pending.clear(); },
+    close() { for (const p of pending.values()) p.fail(new Error(late ? "MOSS did not answer in time" : "the daemon closed the connection")); pending.clear(); },
   } });
   writer = new ConnWriter(socket as unknown as WritableSocket, REQUEST_CAP_BYTES);
   let next = 1;
@@ -36,7 +37,7 @@ export async function mossCall(
     pending.set(id, { ok, fail });
     writer!.enqueue(encodeLine({ jsonrpc: "2.0", id, method: m, params: p }));
   });
-  const timer = setTimeout(() => socket.end(), timeoutMs);
+  const timer = setTimeout(() => { late = true; socket.end(); }, timeoutMs);
   try {
     await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, ...hello });
     return await request(method, params);
