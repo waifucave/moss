@@ -1,3 +1,4 @@
+import { sentence } from "./listed-words";
 import { windowText } from "./window-text";
 // Windows only: where the sandbox for bots' commands stands, with its one button (set up, set up again, repair). The sentences and the button's words
 // are the engine's (`sandbox.state`); this draws them, asks again while the setup is going, and presses the button when the person does. A No at
@@ -45,8 +46,8 @@ export function SandboxRow({ call: given }: { call: ((method: string) => Promise
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-sandbox={row.working ? "working" : row.kind}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.sandbox}<HelpMark text={S.sandboxDetail} /></span>
-                <span className="cl-settings__detail" data-sandbox-say>{row.say}</span>
-        {row.last !== undefined && !row.working ? <span className="cl-settings__detail" role="status" data-sandbox-last={row.last.result}>{row.last.say}</span> : null}
+                <span className="cl-settings__detail" data-sandbox-say>{sentence(row.say)}</span>
+        {row.last !== undefined && !row.working ? <span className="cl-settings__detail" role="status" data-sandbox-last={row.last.result}>{sentence(row.last.say)}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">

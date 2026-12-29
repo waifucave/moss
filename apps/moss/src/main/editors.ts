@@ -11,7 +11,7 @@ import { dial } from "../../../desktop/src/main/protocol/client";
 import { FileGrants, grantMediaType, grantResponse, routePick } from "../../../desktop/src/main/ui/file-grants";
 import { builtClientFile, builtClientUrl, mediaType, modelResponse, pluginFile, rangeResponse } from "../../../desktop/src/main/ui/files";
 import type { UiPluginView } from "@waifucave/moss-protocol";
-import { editorCatalogue, findEditor, extensionOf, type EditorInfo } from "../shared/editors";
+import { editorCatalogue, findEditor, extensionOf, letGo, type EditorInfo } from "../shared/editors";
 import { fileNameOf, type FileName } from "./shown-files";
 import { daemonEndpoint, type DaemonClient } from "./client";
 
@@ -85,6 +85,8 @@ export class Editors {
   private url(id: string) { return EDITOR_SCHEME + "://" + id + "/"; }
   has(src: string) { return this.frames.has(this.address(src)); }
   get dirty() { return [...this.frames.values()].some(e => e.held); }
+  /** The person discards what isn't saved: each editor that holds some lets its copy of it go first. Done once none holds any, or a second is up. */
+  letGo() { return letGo([...this.frames.values()]); }
   drop(src: string) {
     this.frames.get(src)?.links.closeAll();
     this.frames.delete(src);

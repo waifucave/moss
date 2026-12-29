@@ -186,7 +186,6 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     if (seen.current === props.settingsRev) return;
     seen.current = props.settingsRev;
     void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined);
-    void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined);
   }, [props.settingsRev]);
   const pickTheme = (next: Theme): void => {
     const was = theme;
@@ -204,11 +203,26 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
-  useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
   const pendingNotices = useRef(new Set<NotificationKey>());
+  const changedSinceRead = useRef(new Set<NotificationKey>());
+  useEffect(() => {
+    let live = true;
+    const changed = changedSinceRead.current = new Set(pendingNotices.current);
+    void bridge().notifications?.().then(saved => {
+      if (!live || "waiting" in saved) return;
+      setNotices(current => {
+        if (!current || !changed.size) return saved;
+        const next = { ...saved };
+        for (const key of changed) next[key] = current[key];
+        return next;
+      });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [props.settingsRev]);
   const flip = (key: NotificationKey, on: boolean): void => {
     if (notices === undefined || pendingNotices.current.has(key)) return;
     pendingNotices.current.add(key);
+    changedSinceRead.current.add(key);
     const put = (value: boolean) => setNotices(current => current && { ...current, [key]: value });
     const failed = (why: string) => { put(notices[key]); setFailure(why); };
     put(on);
@@ -626,12 +640,28 @@ export function SignInRow(props: { row: SignIn; underName?: true; onChanged: () 
 
 /** A key or a sign-in in the browser. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
  *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
+/** How long a press on Sign in speaks for the row: by then the row was read again, and what it says holds. */
+const STARTED_MS = 3_000;
+
 function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
   const signedIn = r.state === "signed-in";
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** The browser's page was opened by a press here, and the row hasn't been read again since. */
+  const [started, setStarted] = useState(false);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (r.state === "refreshing") seen.current = true;
+    else if (seen.current || r.state !== "signed-out") { seen.current = false; setStarted(false); }
+  }, [r.state]);
+  // One that ended again before the row was read shows no change of its state.
+  useEffect(() => {
+    if (!started) return;
+    const t = setTimeout(() => setStarted(false), STARTED_MS);
+    return () => clearTimeout(t);
+  }, [started]);
   const sendKey = async (): Promise<void> => {
     const key = draft.trim();
     setDraft("");
@@ -652,8 +682,11 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     props.onChanged();
   };
   const browser = async (): Promise<void> => {
+    setNote(undefined);
     const res = await bridge().signIn(r.pluginId, r.index);
-    setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.signedIn") : windowText("moss.bots.finishSigningInInYourBrowser"));
+    if ("ok" in res) setNote(res.why);
+    else if (res.state === "signed-in") setNote(windowText("moss.bots.signedIn"));
+    else setStarted(true);
     props.onChanged();
   };
   // "Renew here instead": this computer renews the sign-in from now on (the renewing one is off); the row reads again.
@@ -668,6 +701,9 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     setNote((await bridge().signOut(r.pluginId, r.index)) ? (r.method === "api-key" ? windowText("moss.bots.named.keyRemoval") : windowText("moss.bots.named.signOut")) : windowText("moss.bots.theEngineDidnTTakeIt"));
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
+  // A browser sign-in says where it stands for as long as it stands there: open in the browser, or ended without one.
+  const says = note ?? (r.method === "api-key" ? undefined : r.state === "refreshing" || started ? windowText("moss.bots.finishSigningInInYourBrowser")
+    : r.state === "failed" ? windowText("moss.bots.signInNotFinished") : undefined);
   const added = addedLine(r.from, Date.now());
   const renews = renewsLine(r.renewsOn);
   return (
@@ -702,7 +738,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
           {renews.end}
         </p>
       ) : null}
-      {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
+      {says !== undefined ? <p className="add__note ma2-key__note" role="status">{says}</p> : null}
     </li>
   );
 }

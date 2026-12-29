@@ -28,6 +28,7 @@
         "id": "elevenlabs",
         "name": "ElevenLabs",
         "speak": "speak",
+        "voices": "voices",
         "ready": "ready",
         "ownVoice": true,
         "models": [

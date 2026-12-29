@@ -30,7 +30,7 @@ export interface Packed { take: { path: string; why?: string }[]; leave: string[
 /** What the agent is asked before a move to `to`. */
 export function packingWords(to: string, scratch?: string): string {
   return [
-    `This session is about to move to ${to}, another computer of the user's. Your conversation and this project folder go along, with its changes. Get ready, in this turn:`,
+    `This session is about to move to ${to}, another environment of the user's. Your conversation and this project folder go along, with its changes. Get ready, in this turn:`,
     "1. Bring your work to a point where it can stop. End commands that run in the background, and save what is only in memory.",
     `2. Work out which files and folders outside the project folder you still need. Look inside what you work with for files it points to: textures of a 3D file, data a script reads, paths in a config.${scratch === undefined ? "" : ` Your scratch folder is ${scratch}: name what you still need of it.`} Never name keys, passwords or installed packages.`,
     "3. Don't copy, move or delete anything for this: the user decides, and MOSS copies.",

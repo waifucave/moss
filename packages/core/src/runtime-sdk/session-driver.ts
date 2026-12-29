@@ -1450,7 +1450,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         const left = homeAllowsLeftOut(home, cwd, extraDirs, ownForNote, undefined, settingsDirs);
         const leftOutNote = shellLeftOutNote(left, deps.outDirOf(sessionId));
         if (leftOutNote !== undefined) {
-          log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this computer: its bubblewrap lacks the 2024 security update, --bind-fd (an allowed folder is bound by path), and a write root contains MOSS's own folder, where a command could swap one before the mount`);
+          log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this environment: its bubblewrap lacks the 2024 security update, --bind-fd (an allowed folder is bound by path), and a write root contains MOSS's own folder, where a command could swap one before the mount`);
           deps.notice?.(leftOutNote.notice);
           // Every session this driver builds passes its system prompt as a string (`mossSystemPromptFor`), or none (a
           // harness without an assembler). A shape this can't append to is said, never dropped silently.

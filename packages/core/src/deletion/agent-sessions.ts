@@ -9,6 +9,7 @@
 // | its record's `agent_started` lines          | its own, also one whose id was written over later                            |
 // | the same, copied from another (`copiedFrom`) | the first one's: only gone when no session that stays names it               |
 // | `sessions-runtime/<id>.json`                | a bot's (read by `session-files.ts`)                                         |
+import { SAVED_ID } from "./saved-id";
 import { lstat, readdir, readFile, rmdir } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 import { BOT_ARCHIVE_DIR } from "@waifucave/moss-protocol";
@@ -23,11 +24,12 @@ import { heldSteps, runHeldAsync, type HeldSteps } from "../platform/rename-retr
 import { botSegment, sessionFileStem, sessionLogPath, transcriptsDir } from "../sessions/ids";
 import { deletedHere } from "./tombstones";
 
-/** The ids the runtime keeps its sessions under. */
-export const SAVED_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export { SAVED_ID } from "./saved-id";
 
 const names = (dir: string): Promise<string[]> => readdir(dir).catch(() => []);
 const text = (path: string): Promise<string> => readFile(path, "utf8").catch(() => "");
+/** The same, where an answer that isn't there must not be taken for none: undefined when the drive refuses it. */
+const known = <T>(read: Promise<T>, none: T): Promise<T | undefined> => read.catch((err: unknown) => ((err as NodeJS.ErrnoException).code === "ENOENT" || (err as NodeJS.ErrnoException).code === "ENOTDIR" ? none : undefined));
 const there = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
 
 /** The agent sessions the record at `path` names, its own apart from those of the session it was copied from. */
@@ -51,9 +53,11 @@ async function logOf(home: string, s: { id: string; bot?: string }): Promise<str
   return s.bot === undefined || await there(live) ? live : join(archives(home), botSegment(s.bot), "transcripts", `${sessionFileStem(s.id)}.ndjson`);
 }
 
-/** What the sessions that stay go on with or began. */
-async function kept(home: string, going: (id: string) => boolean): Promise<Set<string>> {
-  return new Set((await names(join(home, "run", "agents"))).flatMap((n) => {
+/** What the sessions that stay go on with or began; every id, while the records that say so can't be listed. */
+async function kept(home: string, going: (id: string) => boolean): Promise<{ has(id: string): boolean }> {
+  const records = await known(readdir(join(home, "run", "agents")), []);
+  if (records === undefined) return { has: () => true };
+  return new Set(records.flatMap((n) => {
     const id = /^(.+)\.(?:json|began)$/.exec(n)?.[1];
     return id === undefined || going(id) ? [] : written(home, id);
   }));
@@ -76,14 +80,20 @@ export async function agentSessionsOf(home: string, gone: readonly { id: string;
   const named = new Set<string>();
   if (copied.length > 0) {
     const mine = new Set(logs);
-    const folders = [...(await names(transcriptsDir(home))).map((n) => join(transcriptsDir(home), n)), ...(await names(archives(home))).map((n) => join(archives(home), n, "transcripts"))];
-    for (const dir of folders) {
-      for (const n of await names(dir)) {
+    const live = await known(readdir(transcriptsDir(home)), []), away = await known(readdir(archives(home)), []);
+    // (A record that can't be read now may name any of them: then all of them stay.)
+    let whole = live !== undefined && away !== undefined;
+    for (const dir of [...(live ?? []).map((n) => join(transcriptsDir(home), n)), ...(away ?? []).map((n) => join(archives(home), n, "transcripts"))]) {
+      const its = await known(readdir(dir), []);
+      if (its === undefined) { whole = false; break; }
+      for (const n of its) {
         if (!n.endsWith(".ndjson") || mine.has(join(dir, n))) continue;
-        const log = await text(join(dir, n));
-        for (const id of copied) if (log.includes(id)) named.add(id);
+        const log = await known(readFile(join(dir, n), "utf8"), "");
+        if (log === undefined) whole = false;
+        else for (const id of copied) if (log.includes(id)) named.add(id);
       }
     }
+    if (!whole) for (const id of copied) named.add(id);
   }
   for (const f of from) out.set(f.id, [...new Set([...f.own, ...f.kept, ...f.copied.filter((id) => !named.has(id))])].filter((id) => SAVED_ID.test(id) && !stays.has(id)));
   return out;

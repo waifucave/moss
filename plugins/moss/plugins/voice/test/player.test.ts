@@ -255,6 +255,10 @@ describe("the player", () => {
     await h.settle();
     expect([h.holder, h.audio.running, h.player.speaking("alpha")]).toEqual(["alpha", true, true]);
     expect(h.audio.sources.some((s) => s.stopped)).toBe(false);
+    // The mouth stands still with the voice, and gets the rest anew for when it goes on: as much as is left to hear.
+    const [first, cut, again] = h.cues;
+    expect([h.cues.length, cut!.cut]).toEqual([3, true]);
+    expect(Math.abs(again!.frames - (first!.frames * 20) / (TURN_MS / 1000 + 20))).toBeLessThan(20);
     await h.tick(10_000);
     expect(h.player.speaking("alpha")).toBe(true);
     await h.tick(11_000);

@@ -80,6 +80,14 @@ export interface EditorPort {
   api(method: string, params: unknown): Promise<unknown>;
   event(receive: (method: string, params: unknown) => void): void;
   held(value: boolean): void;
+  /** MOSS closes with changes the person discarded: the editor lets its copy of them go, and holds nothing then. */
+  closing(receive: () => void): void;
   placed(id: string): Promise<boolean>;
   place(name: string, extension: string): Promise<{ name: string; id: string; path: string }>;
+}
+
+/** The editors that hold changes hear that the person discards them; done once none holds any, or after `ms`. */
+export async function letGo(docs: readonly { held?: boolean; frame?: { detached: boolean; send(channel: string): void } }[], ms = 1_000): Promise<void> {
+  for (const doc of docs) if (doc.held && doc.frame && !doc.frame.detached) doc.frame.send("moss:editor-closing");
+  for (const until = Date.now() + ms; docs.some(doc => doc.held) && Date.now() < until;) await new Promise(done => setTimeout(done, 20));
 }

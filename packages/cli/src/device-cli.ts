@@ -1,3 +1,4 @@
+import { t, usage } from "./words";
 // `moss device` (lane XC, step 5): pairing a computer from the user's own terminal, so a computer with only the engine
 // (a server after `moss-core server install`) can be paired by a person. It speaks to the running daemon as the `cli`
 // role with this run's harness token, over the doors the engine already serves to that role:
@@ -47,7 +48,7 @@ export interface DeviceIo {
 
 export interface CliRun { code: number; output: string }
 
-export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | leave | add-back <name> | rename <name> <new-name> | relay get | relay set n0|off | relay set custom <https-url> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
+export const DEVICE_USAGE = usage("moss device pair [--join] | list | revoke <name> | leave | add-back <name> | rename <name> <new-name> | relay get | relay set n0|off | relay set custom <https-url> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>");
 
 /** The verbs of `moss device`, the ones the usage names: anything else gets the usage before the engine is asked. */
 export const DEVICE_VERBS: readonly string[] = ["pair", "list", "revoke", "leave", "add-back", "rename", "relay", "main", "folders", "key"];
@@ -63,8 +64,8 @@ export function typedWords(line: string): string[] {
 
 /** Plain text of another device's own words (its name, a reason): no control characters, one line, clamped. */
 function plain(s: unknown, n = 80): string {
-  const t = String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, " ").trim();
-  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  const text = String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, " ").trim();
+  return text.length > n ? `${text.slice(0, n - 1)}…` : text;
 }
 
 export async function runDevice(args: readonly string[], conn: DeviceConn, io: DeviceIo): Promise<CliRun> {
@@ -72,10 +73,10 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
   try {
     if (sub === "list") {
       const { devices, removedHere, unconfirmed } = await conn.request<{ devices: Device[]; removedHere?: Device[]; unconfirmed?: Device[] }>("device.list", {});
-      const line = (d: Device, more = ""): string => `${plain(d.name)}${d.isThis === true ? " (this environment)" : ""}${d.kind ? `  ${plain(d.kind, 20)}` : ""}${d.isMain === true ? "  main" : ""}${more}`;
-      const lines = [...devices.map((d) => line(d)), ...(removedHere ?? []).map((d) => line(d, "  removed here")),
-        ...(unconfirmed ?? []).map((d) => line(d, "  not confirmed, so it isn't let in: pair it again, or `moss device revoke`"))];
-      return { code: 0, output: lines.length === 0 ? "no devices" : lines.join("\n") };
+      const line = (d: Device, more = ""): string => `${plain(d.name)}${d.isThis === true ? t("cli.device.here") : ""}${d.kind ? `  ${plain(d.kind, 20)}` : ""}${d.isMain === true ? `  ${t("cli.device.main")}` : ""}${more}`;
+      const lines = [...devices.map((d) => line(d)), ...(removedHere ?? []).map((d) => line(d, `  ${t("cli.device.removedHere")}`)),
+        ...(unconfirmed ?? []).map((d) => line(d, `  ${t("cli.device.unconfirmed")}`))];
+      return { code: 0, output: lines.length === 0 ? t("cli.device.none") : lines.join("\n") };
     }
     if (sub === "relay") {
       const [verb, mode, url] = rest;
@@ -91,68 +92,68 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
       if (name === undefined || rest.length !== (sub === "rename" ? 2 : 1)) return { code: 2, output: DEVICE_USAGE };
       const { devices, unconfirmed } = await conn.request<{ devices: Device[]; unconfirmed?: Device[] }>("device.list", {});
       const named = [...devices, ...(sub === "revoke" ? unconfirmed ?? [] : [])].filter((x) => x.name === name);
-      if (named.length === 0) return { code: 1, output: `no paired device is named ${plain(name)}` };
+      if (named.length === 0) return { code: 1, output: t("cli.device.unknown", { name: plain(name) }) };
       // Two of one name: which one is meant isn't said, so none is removed.
-      if (named.length > 1) return { code: 1, output: `${named.length} devices are named ${plain(name)}: rename one first (${named.map((x) => `${plain(x.kind ?? "device", 20)} ${plain(x.id, 40)}`).join(", ")})` };
+      if (named.length > 1) return { code: 1, output: t("cli.device.sameNameList", { count: named.length, name: plain(name), devices: named.map((x) => `${plain(x.kind ?? "device", 20)} ${plain(x.id, 40)}`).join(", ") }) };
       const d = named[0]!;
       if (sub === "rename") {
         const result = await conn.request<{ applied: boolean }>("device.rename", { id: d.id, name: rest[1] });
-        return { code: 0, output: result.applied ? `renamed ${plain(name)} to ${plain(rest[1])}` : "Confirm the rename in MOSS." };
+        return { code: 0, output: result.applied ? t("cli.device.renamed", { name: plain(name), to: plain(rest[1]) }) : t("cli.device.confirmRename") };
       }
-      if (d.isThis === true) return { code: 1, output: "that is this environment" };
-      const answer = io.ask === undefined ? undefined : await io.ask(`Remove ${plain(d.name)} from your devices? [y/N] `);
-      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not removed" };
+      if (d.isThis === true) return { code: 1, output: t("cli.device.isThis") };
+      const answer = io.ask === undefined ? undefined : await io.ask(t("cli.device.askRemove", { name: plain(d.name) }));
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: t("cli.device.notRemoved") };
       const r = await conn.request<{ applied?: boolean; card?: string }>("device.revoke", { id: d.id });
-      if (r?.applied === false) return { code: 0, output: `removing ${plain(d.name)} waits for your OK on its card (in the app, or on a paired device)` };
+      if (r?.applied === false) return { code: 0, output: t("cli.device.removeWaits", { name: plain(d.name) }) };
       const away = d.runsCore === true && d.online === false;
-      return { code: 0, output: `removed ${plain(d.name)}${away ? "\nIt was off: it deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers." : ""}` };
+      return { code: 0, output: `${t("cli.device.removed", { name: plain(d.name) })}${away ? `\n${t("cli.device.wasOff")}` : ""}` };
     }
     if (sub === "leave") {
       if (rest.length > 0) return { code: 2, output: DEVICE_USAGE };
-      const answer = io.ask === undefined ? undefined : await io.ask("Leave your devices? This environment is alone at once; the others list it until they hear of it. [y/N] ");
-      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "nothing changed" };
+      const answer = io.ask === undefined ? undefined : await io.ask(t("cli.device.askLeave"));
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: t("cli.device.nothingChanged") };
       const r = await conn.request<{ applied?: boolean }>("device.leave", {});
-      return { code: 0, output: r?.applied === false ? "leaving waits for your OK on its card, in the app" : "this environment left your devices" };
+      return { code: 0, output: r?.applied === false ? t("cli.device.leaveWaits") : t("cli.device.left") };
     }
     if (sub === "add-back") {
       const name = rest[0];
       if (name === undefined || rest.length !== 1) return { code: 2, output: DEVICE_USAGE };
       const { removedHere } = await conn.request<{ removedHere?: Device[] }>("device.list", {});
       const named = (removedHere ?? []).filter((x) => x.name === name);
-      if (named.length !== 1) return { code: 1, output: named.length === 0 ? `no device named ${plain(name)} was removed here alone` : `${named.length} devices are named ${plain(name)}` };
-      const answer = io.ask === undefined ? undefined : await io.ask(`Add ${plain(name)} back? [y/N] `);
-      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not added" };
+      if (named.length !== 1) return { code: 1, output: named.length === 0 ? t("cli.device.noneRemovedHere", { name: plain(name) }) : t("cli.device.sameName", { count: named.length, name: plain(name) }) };
+      const answer = io.ask === undefined ? undefined : await io.ask(t("cli.device.askAddBack", { name: plain(name) }));
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: t("cli.device.notAdded") };
       const r = await conn.request<{ applied?: boolean }>("device.addBack", { id: named[0]!.id });
-      return { code: 0, output: r?.applied === false ? `adding ${plain(name)} back waits for your OK on its card, in the app` : `added ${plain(name)} back` };
+      return { code: 0, output: r?.applied === false ? t("cli.device.addWaits", { name: plain(name) }) : t("cli.device.addedBack", { name: plain(name) }) };
     }
     if (sub === "main") return await main(rest, conn, io);
     if (sub === "folders") {
       // Lane PW: the folders here another computer's command left unchecked (a Windows holder's list), and clearing one.
       if (rest.length === 0) {
         const r = await conn.request<{ unchecked: { path: string; why: string; at: number }[]; readable: boolean }>("computer.peerFolders", {});
-        if (!r.readable) return { code: 1, output: "MOSS can't read its list of these folders: no command from another environment gets any folder here until it can" };
-        if (r.unchecked.length === 0) return { code: 0, output: "no folder here is waiting for you to look at it" };
+        if (!r.readable) return { code: 1, output: t("cli.device.foldersUnreadable") };
+        if (r.unchecked.length === 0) return { code: 0, output: t("cli.device.foldersNone") };
         return { code: 0, output: r.unchecked.map((u) => `${plain(u.path, 300)}\n  ${plain(u.why, 300)}`).join("\n") };
       }
       if (rest[0] !== "clear" || rest.length !== 2) return { code: 2, output: DEVICE_USAGE };
       const folder = rest[1]!;
-      const answer = io.ask === undefined ? undefined : await io.ask(`Have you looked at ${plain(folder, 300)}? Commands from your other environments may write it again. [y/N] `);
-      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not cleared" };
+      const answer = io.ask === undefined ? undefined : await io.ask(t("cli.device.askFolder", { folder: plain(folder, 300) }));
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: t("cli.device.notCleared") };
       const r = await conn.request<{ cleared: boolean }>("computer.peerFolders.clear", { path: folder });
-      return r.cleared ? { code: 0, output: `${plain(folder, 300)} is cleared: commands from your other environments may write it again` } : { code: 1, output: `${plain(folder, 300)} isn't on the list (see \`moss device folders\`)` };
+      return r.cleared ? { code: 0, output: t("cli.device.cleared", { folder: plain(folder, 300) }) } : { code: 1, output: t("cli.device.notListed", { folder: plain(folder, 300) }) };
     }
     if (sub === "pair") return await pair(rest, conn, io);
     if (sub === "key") {
       // `moss device key reset <program>` (lane XC, xc-6b): a program here whose answer key was lost (reinstalled, its
       // data cleared) may register a new one. Only the person's own terminal is taken (the CLI caller check).
       const [verb, program] = rest;
-      const name = program === "moss" ? "MOSS" : program === "code" ? "MOSS Code" : program === "host" ? "MOSS's background helper" : undefined;
+      const name = program === "moss" ? "MOSS" : program === "code" ? "MOSS Code" : program === "host" ? t("cli.device.helper") : undefined;
       if (verb !== "reset" || name === undefined || rest.length !== 2) return { code: 2, output: DEVICE_USAGE };
       const r = await conn.request<{ opened?: true; accepted?: true; card?: string; none?: true }>("device.programKey.reset", { program });
-      if (r.none === true) return { code: 0, output: `${name} holds no key on this environment yet: open ${name} and it registers one` };
-      if (r.accepted === true) return { code: 0, output: `${name}'s new key is accepted on this environment` };
-      if (r.opened === true) return { code: 0, output: `${name} can register a new key in the next 10 minutes: open ${name} now` };
-      return { code: 0, output: `${name}'s new key waits for your OK on its card: answer it in ${name}, or on another of your devices` };
+      if (r.none === true) return { code: 0, output: t("cli.device.keyNone", { name }) };
+      if (r.accepted === true) return { code: 0, output: t("cli.device.keyAccepted", { name }) };
+      if (r.opened === true) return { code: 0, output: t("cli.device.keyOpen", { name }) };
+      return { code: 0, output: t("cli.device.keyWaits", { name }) };
     }
     return { code: 2, output: DEVICE_USAGE };
   } catch (e) {
@@ -171,41 +172,41 @@ async function main(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
     const chosen = lease?.main ?? null;
     const nameOf = (id: string): string => {
       const d = devices.find((x) => x.id === id);
-      return d === undefined ? "an environment this environment doesn't know" : `${plain(d.name)}${d.isThis === true ? " (this environment)" : ""}`;
+      return d === undefined ? t("cli.device.stranger") : `${plain(d.name)}${d.isThis === true ? t("cli.device.here") : ""}`;
     };
     // No one chosen and no one holding: a single computer, or none picked yet.
-    if (holder === null && chosen === null) return { code: 0, output: "no environment is the main one now: choose one with `moss device main set <name>`" };
+    if (holder === null && chosen === null) return { code: 0, output: t("cli.device.noMain") };
     // A main is chosen but no one holds the lease now (an outage): name it, and say it can't be confirmed.
     if (holder === null && chosen !== null) {
       const here = devices.find((x) => x.id === chosen)?.isThis === true;
-      return { code: 0, output: `${nameOf(chosen)} is the main environment, but it can't be ${here ? "confirmed" : "reached"} right now` };
+      return { code: 0, output: t(here ? "cli.device.mainUnconfirmed" : "cli.device.mainAway", { name: nameOf(chosen) }) };
     }
-    if (holder !== null && chosen !== null && holder !== chosen) return { code: 0, output: `${nameOf(chosen)} is the main environment; ${nameOf(holder)} runs your bots for now` };
+    if (holder !== null && chosen !== null && holder !== chosen) return { code: 0, output: t("cli.device.mainStandIn", { name: nameOf(chosen), other: nameOf(holder) }) };
     const d = devices.find((x) => x.id === holder);
-    return { code: 0, output: d === undefined ? "the main environment is one this environment doesn't know" : `${nameOf(holder!)} is the main environment` };
+    return { code: 0, output: d === undefined ? t("cli.device.mainStranger") : t("cli.device.mainIs", { name: nameOf(holder!) }) };
   }
   if (rest[0] !== "set" || rest.length !== 2) return { code: 2, output: DEVICE_USAGE };
   const name = rest[1]!;
   const named = devices.filter((x) => x.name === name);
-  if (named.length === 0) return { code: 1, output: `no paired device is named ${plain(name)}` };
-  if (named.length > 1) return { code: 1, output: `${named.length} devices are named ${plain(name)}: rename one first` };
+  if (named.length === 0) return { code: 1, output: t("cli.device.unknown", { name: plain(name) }) };
+  if (named.length > 1) return { code: 1, output: t("cli.device.sameNameFirst", { count: named.length, name: plain(name) }) };
   const d = named[0]!;
-  if (d.runsCore !== true) return { code: 1, output: `${plain(d.name)} can't run bots, so it can't be the main environment` };
-  const answer = io.ask === undefined ? undefined : await io.ask(`Make ${plain(d.name)} the main environment? Your bots run there from now on. [y/N] `);
-  if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not changed" };
+  if (d.runsCore !== true) return { code: 1, output: t("cli.device.cantRun", { name: plain(d.name) }) };
+  const answer = io.ask === undefined ? undefined : await io.ask(t("cli.device.askMain", { name: plain(d.name) }));
+  if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: t("cli.device.notChanged") };
   const r = await conn.request<{ applied?: boolean; card?: unknown }>("main.set", { device: d.id });
-  if (r?.applied === false) return { code: 0, output: `making ${plain(d.name)} the main environment waits for your OK on its card (on ${plain(d.name)}, or a device paired with it)` };
-  return { code: 0, output: `${plain(d.name)} is the main environment now` };
+  if (r?.applied === false) return { code: 0, output: t("cli.device.mainWaits", { name: plain(d.name) }) };
+  return { code: 0, output: t("cli.device.mainNow", { name: plain(d.name) }) };
 }
 
 async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Promise<CliRun> {
   if (rest.length > 1 || (rest.length === 1 && rest[0] !== "--join")) return { code: 2, output: DEVICE_USAGE };
   // The words are typed or there is no pairing: with no terminal, nothing is begun.
-  if (io.ask === undefined) return { code: 1, output: "pairing needs you to type the four words: run it in a terminal" };
+  if (io.ask === undefined) return { code: 1, output: t("cli.device.pairTerminal") };
   let code: string | undefined;
   if (rest[0] === "--join") {
-    const pasted = (await io.ask("Paste the other environment's pairing code or line: "))?.trim();
-    if (pasted === undefined || pasted === "") return { code: 1, output: "no code given: nothing joined" };
+    const pasted = (await io.ask(t("cli.device.pairPaste")))?.trim();
+    if (pasted === undefined || pasted === "") return { code: 1, output: t("cli.device.pairNoCode") };
     code = pasted;
   }
   const events: PairingEvent[] = [];
@@ -223,16 +224,16 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
       const got = events.find((e) => e.pairingId === id && e.step !== undefined && steps.includes(e.step));
       if (got !== undefined) return got;
       const left = end - Date.now();
-      if (left <= 0) throw new Error("the other device didn't answer in time");
+      if (left <= 0) throw new Error(t("cli.device.pairNoAnswer"));
       await new Promise<void>((r) => { wake = r; setTimeout(r, Math.min(left, 1_000)); });
     }
   };
   let view: PairingView;
   if (code === undefined) {
     view = await conn.request<PairingView>("device.pair.begin", {});
-    if (view.code !== undefined) io.print(`Pairing code: ${view.code}`);
-    if (view.qr !== undefined) io.print(`On the other environment run: moss device pair --join, then paste this:\n${view.qr}\n(or scan the QR in the app)`);
-    io.print("Waiting for the other device…");
+    if (view.code !== undefined) io.print(t("cli.device.pairCode", { code: view.code }));
+    if (view.qr !== undefined) io.print(t("cli.device.pairJoin", { line: view.qr }));
+    io.print(t("cli.device.pairWaiting"));
   } else {
     view = await conn.request<PairingView>("device.pair.join", { code });
   }
@@ -241,20 +242,20 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
   let words = view.words;
   if (words === undefined) {
     const ev = await next(id, ["words", "failed", "expired"]);
-    if (ev.step !== "words" || ev.words === undefined) return { code: 1, output: ev.step === "expired" ? "the pairing code expired" : `the pairing ended: ${plain(ev.reason ?? "no reason given", 200)}` };
+    if (ev.step !== "words" || ev.words === undefined) return { code: 1, output: ev.step === "expired" ? t("cli.device.pairCodeExpired") : t("cli.device.pairEnded", { reason: plain(ev.reason ?? t("cli.device.noReason"), 200) }) };
     words = ev.words;
-    if (ev.peerName !== undefined) io.print(`The other device calls itself: ${plain(ev.peerName)}`);
+    if (ev.peerName !== undefined) io.print(t("cli.device.pairPeer", { name: plain(ev.peerName) }));
   }
-  io.print(`Check that the other device shows these four words: ${words.join(" ")}`);
-  const typed = await io.ask("Type the four words to confirm: ");
+  io.print(t("cli.device.pairWords", { words: words.join(" ") }));
+  const typed = await io.ask(t("cli.device.pairType"));
   if (typed === undefined || typedWords(typed).join(" ") !== words.map((w) => w.toLowerCase()).join(" ")) {
     await cancel();
-    return { code: 1, output: "the words didn't match: the pairing is cancelled" };
+    return { code: 1, output: t("cli.device.pairMismatch") };
   }
   await conn.request("device.pair.confirm", { pairingId: id, words: typedWords(typed) });
   const end = await next(id, ["done", "failed", "expired"]);
-  if (end.step !== "done") return { code: 1, output: end.step === "expired" ? "the pairing expired" : `the pairing ended: ${plain(end.reason ?? "no reason given", 200)}` };
-  return { code: 0, output: "paired" };
+  if (end.step !== "done") return { code: 1, output: end.step === "expired" ? t("cli.device.pairExpired") : t("cli.device.pairEnded", { reason: plain(end.reason ?? t("cli.device.noReason"), 200) }) };
+  return { code: 0, output: t("cli.device.paired") };
 }
 
 export async function openDeviceConn(endpoint: string, token: string): Promise<DeviceConn> {

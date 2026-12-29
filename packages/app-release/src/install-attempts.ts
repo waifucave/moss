@@ -8,6 +8,16 @@ import { join } from "node:path";
 /** How long after an install that came to nothing the app waits before it tries the same version again by itself: the first time, then each time. */
 export const TRY_AGAIN_MS = 60 * 60_000, TRY_AGAIN_LATER_MS = 24 * 60 * 60_000;
 
+/** Why an attempt couldn't be noted: no room on the disk, or what the system said of the app's folder. */
+export type Unnoted = { room: true } | { room: false; folder: string; why: string };
+
+export function unnoted(err: unknown, folder: string): Unnoted {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  if (e?.code === "ENOSPC" || e?.code === "EDQUOT") return { room: true };
+  // "EACCES: permission denied, open '…'": the folder is named already.
+  return { room: false, folder, why: (typeof e?.message === "string" ? e.message : String(err)).split(", ")[0]!.slice(0, 120) };
+}
+
 interface Attempt { from: string; to: string; tries: number; at: number; /** The engine didn't stop, so nothing was installed. */ notBegun?: true }
 
 export class InstallAttempts {
@@ -35,6 +45,9 @@ export class InstallAttempts {
 
   /** What was noted before the last `began`, for `withdrawn`. */
   #before: Attempt | undefined;
+
+  /** Why the last `began` said false. */
+  whyNot: Unnoted | undefined;
 
   /** An install of `version` starts now. False when it couldn't be noted (a disk too full for one line): the next start wouldn't know of it, so the
    *  app doesn't install by itself then. Never throws. */
@@ -69,6 +82,7 @@ export class InstallAttempts {
       return true;
     } catch (err) {
       try { rmSync(`${this.#path}.tmp`, { force: true }); } catch { /* nothing was written */ }
+      this.whyNot = unnoted(err, this.home);
       this.log(`updater: the attempt wasn't noted: ${err instanceof Error ? err.message : String(err)}`);
       return false;
     }

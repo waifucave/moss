@@ -1,4 +1,3 @@
-import { windowText } from "./window-text";
 import { chip } from "./chip";
 // The Plugins page's front: what needs the person first, then their plugins, a few of them and the rest behind "Show all", narrowed by the
 // search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
@@ -21,7 +20,7 @@ const GROUP_OF: Record<InstalledPlugin["state"], InstalledGroup> = {
   running: "on", waiting: "on", off: "off",
 };
 
-/** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this computer: it supports …"). */
+/** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this environment: it supports …"). */
 const NOT_HERE = "Not for this environment";
 
 /** A state in words, with its reason when the reason says more ("Waiting for your OK: waiting for your OK" doesn't), and never the state's

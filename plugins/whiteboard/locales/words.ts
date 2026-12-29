@@ -17,6 +17,8 @@ export const L = {
   get files() { return t("whiteboard.files"); },
   get picker() { return t("whiteboard.picker"); },
   get changed() { return t("whiteboard.changed"); },
+  gone: (name: string) => t("whiteboard.gone", { name }),
+  get saveNew() { return t("whiteboard.saveNew"); },
   get finish() { return t("whiteboard.finish"); },
   get busy() { return t("whiteboard.busy"); },
   get opening() { return t("whiteboard.opening"); },

@@ -606,10 +606,8 @@ export class TreeRouter {
       if ((tool === "AppScreenshot" || tool === "PluginInstall" || tool === "PluginStatus") && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
       }
-      // The runtime's own patch tool (a script's) writes this disk alone.
-      if (tool === "apply_patch" && current !== this.#d.directory.self()) {
-        return { kind: "refused", reason: `Nothing was patched: apply_patch works only on ${this.#d.directory.self()}, where this session runs, and you are attached to ${current}. Use edit_file and write_file there.` };
-      }
+      // A script's patch is made where the session is attached (`door.ts`), and where that is here by the runtime's own tool.
+      if (tool === "apply_patch") return this.#phone ? { kind: "refused", reason: `Nothing was patched: ${current} is a phone, which takes its files one by one. Use edit_file and write_file there.` } : this.#onAttached(current);
       // Runtime-only shells have no remote executor. A running task keeps its own handle.
       if ((tool === "PowerShell" || tool === "Monitor") && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };

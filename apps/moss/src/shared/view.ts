@@ -81,7 +81,11 @@ export interface MossView {
   firstRun?: boolean;
   checkpoint?: string;
   sharedSetup?: boolean;
-  connection: { kind: ConnectionKind; reason?: string };
+  /** `why`: the engine that answers isn't one MOSS can use yet; the start page says the reason then. */
+  connection: { kind: ConnectionKind; reason?: string; /** A release notice's title, for the start page's card; `asks`: the person has something to do. */ title?: string; asks?: true };
+  /** An update that waits for the person's press alone, because they went back from it: its line and its button. No `text`: the connection's
+   *  own line says it. */
+  update?: { text?: string; button?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
    *  it is loading, never that there are no bots. Absent once the list has answered. */
@@ -511,6 +515,8 @@ export interface BotSetting {
   description?: string;
   /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
   options?: { value: string; title: string; detail?: string; help?: string }[];
+  /** The options aren't all there is: another may be typed. */
+  more?: true;
   min?: number;
   max?: number;
   value?: unknown;
@@ -571,7 +577,7 @@ export interface ModelRow {
 
 /** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
 export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
-  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
+  return `${m.title} · ${m.provider}${m.ready ? "" : ` ${windowText("moss.bots.model.notSignedIn")}`}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
@@ -725,6 +731,8 @@ export interface MossBridge {
    *  Main applies it to the window as it answers. */
   guideStep?(step: string): Promise<void>;
   retryEngine(): Promise<void>;
+  /** Installs the update of `MossView.update`; main takes it only right after the person's own press. */
+  installUpdate(): Promise<boolean>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
@@ -911,6 +919,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setBotSetting: "call",
   guideStep: "none",
   retryEngine: "none",
+  installUpdate: "none",
   appearance: "none",
   setAppearance: "call",
   appIcon: "none",

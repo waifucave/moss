@@ -124,7 +124,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
     }),
     [M.libraryOpen.name]: handler(M.libraryOpen, async ({ id, action }, ctx) => {
       const caller = requireUser(ctx, "open a file");
-      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a file is opened from the app on this computer");
+      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a file is opened from the app on this environment");
       const f = one(id);
       const { on: _on, state: _state, ...r } = await openNamed(deps.files(), f.session, f.name, action);
       return r;

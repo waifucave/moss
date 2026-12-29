@@ -34,8 +34,8 @@ export interface OneAtATime {
   chosen?: ActiveRef;
 }
 
-/** An entry's id as the plugin API names it (`PointEntry.entryId`): its `id`, or its index in the contributing list. */
-export const entryIdOf = (c: Contribution): string => c.entryId ?? c.ref.slice(c.ref.lastIndexOf("/") + 1);
+export { entryIdOf } from "./entry-id";
+import { entryIdOf } from "./entry-id";
 
 export const refOf = (c: Contribution): ActiveRef => ({ pluginId: c.pluginId, entryId: entryIdOf(c) });
 
@@ -132,19 +132,41 @@ export const titleText = (t: string | { en: string }): string => (typeof t === "
  *  and another takes over, or none is left. Never at the start (nothing was active before), and never for the user's
  *  own choice. */
 export class ActiveNotices {
-  readonly #last = new Map<string, { ref?: ActiveRef; name?: string }>();
+  readonly #last = new Map<string, { ref?: ActiveRef; name?: string; title: OneAtATime["title"]; point: RegisteredPoint }>();
   readonly #off: () => void;
 
   constructor(private readonly o: {
     registry: ActiveRegistry & Pick<PluginRegistry, "watch">;
-    tell(point: RegisteredPoint, title: string, text: string): void;
+    language?(): string | Promise<string>;
+    tell(point: RegisteredPoint, title: string, text: string, unavailable?: boolean): void;
   }) {
     for (const one of oneAtATimePoints(o.registry)) this.#last.set(one.point.name, this.#seen(one));
     this.#off = o.registry.watch(() => this.#check());
   }
 
-  #seen(one: OneAtATime): { ref?: ActiveRef; name?: string } {
-    return one.active === undefined ? {} : { ref: refOf(one.active), name: fillerName(this.o.registry, one.active) };
+  #seen(one: OneAtATime): { point: RegisteredPoint; title: OneAtATime["title"]; ref?: ActiveRef; name?: string } {
+    const { point, title, active } = one;
+    if (!active) return { point, title };
+    const owner = point.declaredBy === "core" && serviceNames.some(n => n === point.name)
+      ? this.o.registry.get?.(active.pluginId)?.name : undefined;
+    const name = (typeof owner === "string" ? owner : owner?.en ?? fillerName(this.o.registry, active)).slice(0, 200);
+    return { point, title, ref: refOf(active), name };
+  }
+
+  #announce(point: RegisteredPoint, titles: OneAtATime["title"], previous: string, next?: string): void {
+    const tell = (lang: string) => {
+      const ja = lang.startsWith("ja");
+      const title = typeof titles === "string" ? titles : titles[lang] ?? titles[lang.split("-")[0]!] ?? titles.en;
+      const text = next !== undefined
+        ? ja ? `${previous} が停止したため、代わりに ${next} を使います。` : `${previous} isn't running, so ${next} takes its place for now.`
+        : ja ? `${previous} が停止したため、現在は${title}を使えません。`
+        : point.name === "desktop.notifier" ? `${title} are unavailable because ${previous} stopped.`
+        : `${previous} isn't running, and nothing else fills ${title} for now.`;
+      this.o.tell(point, title, text, next === undefined);
+    };
+    const language = this.o.language?.() ?? "en";
+    if (typeof language === "string") tell(language);
+    else void language.then(tell, () => tell("en"));
   }
 
   #check(): void {
@@ -156,12 +178,14 @@ export class ActiveNotices {
       if (was?.ref === undefined || (seen.ref !== undefined && seen.ref.pluginId === was.ref.pluginId && seen.ref.entryId === was.ref.entryId)) continue;
       // The one that was active is still a filler: the user chose another, or a choice came back. Nothing to say.
       if (one.fillers.some((c) => same(c, was.ref))) continue;
-      const title = titleText(one.title);
-      this.o.tell(one.point, title, seen.name === undefined
-        ? `${was.name} isn't running, and nothing else fills ${title} for now.`
-        : `${was.name} isn't running, so ${seen.name} takes its place for now.`);
+      this.#announce(one.point, one.title, was.name!, seen.name);
     }
-    for (const name of [...this.#last.keys()]) if (!now.some((o) => o.point.name === name)) this.#last.delete(name);
+    for (const [name, was] of this.#last) {
+      if (now.some(o => o.point.name === name)) continue;
+      this.#last.delete(name);
+      // The last desktop notifier cannot deliver its own departure notice.
+      if (was.name && name === "desktop.notifier") this.#announce(was.point, was.title, was.name);
+    }
   }
 
   close(): void {

@@ -474,6 +474,10 @@ export const NOT_OPENED_AGAIN = "This conversation couldn't be opened again; you
 /** The same for one that was to begin a conversation. The runtime's own reason stays in the engine's log. */
 export const NOT_STARTED = "The agent couldn't start; your next message tries once more.";
 
+/** Attached agents keep the unanswered input until a process can take it. */
+export const START_EXITED = "The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try.";
+export const START_TIMEOUT = "The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try.";
+
 /** A runtime that ended before its first word: it was to go on with a saved conversation (`resumed`), or to begin one. */
 export class RuntimeNeverUp extends Error {
   constructor(resumed: boolean) {

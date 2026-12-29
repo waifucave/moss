@@ -21,7 +21,7 @@ const BETA = "b".repeat(32);
 const GAMMA = "c".repeat(32);
 const SECRET = "sk-test-dummy123";
 
-function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /** Beta's MOSS takes them by the one door. */ door?: boolean } = {}) {
+function world(o: { /** The listener's list says there are more. */ open?: true; peerList?: unknown; betaOnline?: boolean; betaFeatures?: string[] | undefined; /** Beta's MOSS takes them by the one door. */ door?: boolean } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   // The level goes to the environments' registry (the contract fake), which refuses a raise without a proof.
   const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
@@ -57,7 +57,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
     pluginsWithSettings: () => ["moss/voice"],
     pluginChoices: async (pluginId, key) => (pluginId === "moss/voice" && key === "listener" ? [
       { value: "a#mac", title: "This Mac", detail: "free", now: true }, { value: "b#cloud", title: "Cloud", detail: "$1 an hour", help: "Your words go to Cloud." },
-      { value: "c#later", title: "Later", off: "add your Later key in Settings first" }, { title: "no value" }, "not a choice",
+      { value: "c#later", title: "Later", off: "add your Later key in Settings first" }, { title: "no value" }, "not a choice", ...(o.open ? [{ more: true }] : []),
     ] : undefined),
     storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
     botsHere: async () => [],
@@ -77,6 +77,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /
     ...(o.door ? { carry: async (computer: string, method: string, params: Record<string, unknown>) => { requests.push({ device: computer, method, params }); return method === "settings.set" ? { applied: true, entry: { id: params["id"], section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } } : method === "settings.icon" ? { png: null } : { choices: [] }; } } : {}),
     async request(device, method, params) {
       requests.push({ device, method, params });
+      if (method === "settings.choices" && o.peerList !== undefined) return o.peerList;
       return { applied: true, entry: { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } };
     },
     store: { read: () => { fileReads++; return { ...records }; }, write: (all) => { records = all; } },
@@ -122,6 +123,27 @@ describe("this environment's list", () => {
     expect(w.fileReads).toBe(0);
     expect(await w.list.list(app)).toHaveLength(2);
     expect(w.fileReads).toBe(1);
+  });
+
+  test("a paired phone sets a bot's effort and speed from the model's choices", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", effort: "high" } as never];
+    const call = w.sources.call;
+    w.sources.call = async (method, params) => method === "models.list" ? {
+      default: "sample/base", models: [
+        { id: "sample/base", efforts: ["low", "high"], signedIn: true },
+        { id: "sample/fast", efforts: ["low"], variantOf: { model: "sample/base", label: "Fast" }, signedIn: true },
+      ],
+    } : call(method, params);
+    const set = (key: string, value: string) => w.list.set(phone, { computer: "Studio", id: `bot:pip.${key}`, value });
+    await set("effort", "low");
+    await set("effort", "default");
+    await set("speed", "sample/fast");
+    expect(w.calls.filter((c) => c.method === "bot.edit").map((c) => c.params)).toEqual([
+      { id: "pip", patch: { effort: "low" } }, { id: "pip", patch: { effort: null } },
+      { id: "pip", patch: { model: "sample/fast", effort: null } },
+    ]);
+    expect((await refusal(set("speed", "other"))).code).toBe("invalid");
   });
 
   test("a paired phone and the CLI can set just the material through settings", async () => {
@@ -773,6 +795,28 @@ describe("settings.choices", () => {
     // Back to the plugin's default.
     expect(await set("")).toMatchObject({ applied: true });
     expect((await refusal(w.list.choices({ computer: "Studio", list: "plugin:moss/voice.speakReplies" }))).code).toBe("not_found");
+  });
+
+  test("a list that says it isn't complete: a value that isn't on it is taken too, one that can't be chosen now still isn't; the list and every reader of it say so", async () => {
+    const w = world({ open: true });
+    const id = "plugin:moss/voice.listener";
+    const list = await w.list.choiceList({ computer: "Studio", list: id });
+    expect([list.more, list.choices.map((c) => c.value)]).toEqual([true, ["a#mac", "b#cloud", "c#later"]]);
+    expect(await w.list.peerChoices({ list: id })).toMatchObject({ more: true });
+    // Who reads the choices alone gets them as before.
+    expect(await w.list.choices({ computer: "Studio", list: id })).toHaveLength(3);
+    const set = (value: string) => w.list.set(app, { computer: "Studio", id, value });
+    expect(await set("a voice of my own")).toMatchObject({ applied: true });
+    expect((await refusal(set("c#later"))).message).toBe("Later: add your Later key in Settings first");
+    expect((await refusal(set("  "))).code).toBe("invalid");
+    expect((await world().list.choiceList({ computer: "Studio", list: id })).more).toBeUndefined();
+  });
+
+  test("another environment's list says it isn't complete, when its MOSS can say so", async () => {
+    for (const more of [true, undefined]) {
+      const w = world({ peerList: { choices: [{ value: "a", title: "A" }], ...(more ? { more } : {}) } });
+      expect(await w.list.choiceList({ computer: "Beta", list: "plugin:moss/voice.listener" })).toEqual({ choices: [{ value: "a", title: "A" }], ...(more ? { more } : {}) });
+    }
   });
 
   test("a bot's own field names its bot, and the plugin is asked for that bot", async () => {

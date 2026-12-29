@@ -722,10 +722,10 @@ describe("the user's choice that can't move the lease", () => {
     const answer = await w.n("Laptop").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
     expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "refused", message: expect.stringContaining("no account and no group") });
     // The way out that works is named: signing this computer in to the same account.
-    expect((answer as { rejected: Error }).rejected.message).toBe("This environment can't become the main computer: it has no account and no group with Studio, and Studio is on the lease of its group. Sign this environment in to the same account as Studio.");
+    expect((answer as { rejected: Error }).rejected.message).toBe("This environment can't become the main environment: it has no account and no group with Studio, and Studio is on the lease of its group. Sign this environment in to the same account as Studio.");
     // Asked from another computer, the sentence names this one.
     const remote = await w.n("Laptop").mc.coordinator.checkChooseSelf("Laptop").then(() => undefined, (e: unknown) => (e as Error).message);
-    expect(remote).toBe("Laptop can't become the main computer: Laptop has no account and no group with Studio, and Studio is on the lease of its group. Sign Laptop in to the same account as Studio.");
+    expect(remote).toBe("Laptop can't become the main environment: Laptop has no account and no group with Studio, and Studio is on the lease of its group. Sign Laptop in to the same account as Studio.");
     expect(w.n("Laptop").mc.lease.holds()).toBe(false);
     expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
     expect(w.holder()).toBe("Studio");

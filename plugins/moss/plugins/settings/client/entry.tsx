@@ -10,7 +10,7 @@ import { windowText } from "./window-text";
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { desktopNotifier, readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { desktopNotifier, errorWords, readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { filesOf, watchCopying, type LibrarySpace } from "./copying";
@@ -276,10 +276,10 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   // Which plugin the notice switches are saved in: asked with the page's read. A press made meanwhile waits for the answer, and one
   // after a failed read asks again.
   const notifier = useRef<Promise<string | undefined> | undefined>(undefined);
-  const askNotifier = async (plugins: Loaded["plugins"]): Promise<string | undefined> => {
+  const askNotifier = async (loading: Promise<Loaded>): Promise<string | undefined> => {
     const active = await core!.call("point.active.list", {})
       .then(r => r.points.find((p: OneAtATimeView) => p.point === "desktop.notifier")?.active?.pluginId, () => undefined);
-    return active ?? desktopNotifier(plugins, async id => (await core!.call("plugin.get", { id })).plugin.manifest);
+    return active ?? desktopNotifier((await loading).plugins, async id => (await core!.call("plugin.get", { id })).plugin.manifest);
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -421,7 +421,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? err.message : "") });
+    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? errorWords(err) : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
@@ -433,8 +433,9 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     loading?.then((l) => live && setLoaded(l), () => undefined);
     api.computers?.list?.().then((c) => live && setComputers(c), () => undefined);
     api.devices?.list().then((d) => live && setDevices(d), () => undefined);
-    // The switches edit the notifier's own fields, just like the Plugins page.
-    notifier.current = section !== "notifications" ? undefined : loading?.then(({ plugins }) => askNotifier(plugins)).catch(() => undefined);
+    // The switches edit the notifier's own fields, just like the Plugins page. Asked as Settings opens, whichever page is shown: Notifications
+    // then has the saved values when it is opened, and doesn't show the defaults first (window row 13).
+    notifier.current = loading && askNotifier(loading).catch(() => undefined);
     const notices = notifier.current?.then(async (id) => (id && live ? (await core!.call("plugin.settings.get", { id })).settings : [])).catch(() => []);
     void Promise.all(APPEARANCE_KEYS.map(async (field) => {
       const key = settingKey("appearance", field);
@@ -462,7 +463,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     return () => {
       live = false;
     };
-  }, [api, core, revision, section === "notifications"]);
+  }, [api, core, revision]);
 
   const added = useSpotEntries("settings.section");
   // While Settings is open the window isn't loaded anew for a plugin that is installed or turned on: the page, what is typed in it and the
@@ -549,7 +550,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       pressedSince.current.add(settingKey(head, key));
       void Promise.resolve().then(async () => {
         if (head === "appearance") return api.settings.set(settingKey(head, key), value);
-        const id = await notifier.current ?? await askNotifier((await load(core!)).plugins);
+        const id = await notifier.current ?? await askNotifier(load(core!));
         const result = id ? await core?.call("plugin.settings.set", { id, key, value }) : undefined;
         if (!result?.applied) throw new Error("Notification setting was not saved");
       }).then(
@@ -609,7 +610,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.
             onOpenSetup: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("app.openSetup", {}).then(() => props.close?.(), () => setFailure(S.setupGuideFailed)),
-            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? err.message : S.settingsFileFailed)),
+            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? errorWords(err) : S.settingsFileFailed)),
             // The deletion lane: the person's press asks; the engine's sealed card decides (Settings steps aside for it).
             ...(loaded?.account !== undefined ? { onDeleteAccount: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("account.delete", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)) } : {}),
             onEraseEverything: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("home.erase", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)),

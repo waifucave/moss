@@ -1,31 +1,31 @@
 // The words for how an agent session ended, written once: the session column, the live tab, the sidebar, the canvas and
-// the conversation all read them from here. Pure: no React, nothing imported but a type.
+// the conversation all read them from here, each time they draw, so the words follow the window's language. No React.
+import { kitText } from "./ui/kit-text";
+import { windowLanguage } from "./ui/strings";
 import type { SessionView } from "./views";
 
 /** The role is an instruction for every backend. Only MOSS can trim the native coding tools. */
 export function projectLeadHint(backend: string): string {
-  return backend === "moss-code"
-    ? "It hands out the work and checks it. Your plugins still work."
-    : "It keeps its own tools and is asked to hand out the work.";
+  return backend === "moss-code" ? kitText("moss.kit.session.leadOwn") : kitText("moss.kit.session.leadOther");
 }
 
 /** What a private chat says of itself (`SessionView.private`), where one begins and at its top; the second behind a question mark. */
-export const PRIVATE_LINE = "Not saved. It's gone when you close it.";
-export const PRIVATE_HELP = "The model's provider reads what you write, as in any chat. MOSS keeps only how much it used, for Usage: it's in no list or search, and your phones and other environments don't have it.";
+export const privateLine = (): string => kitText("moss.kit.session.private");
+export const privateHelp = (): string => kitText("moss.kit.session.privateHelp");
 
 /** How an agent ended: the protocol's `agent_finished.stopReason` kept apart so each reads as what happened. */
 export type AgentEnd = "finished" | "stopped" | "declined" | "stalled" | "sign-in" | "crashed" | "failed" | "ended";
 
 /** One word or phrase per end: the agent list, the sidebar and the canvas say the same. */
-export const END_LABEL: Record<AgentEnd, string> = {
-  finished: "Finished",
-  stopped: "Stopped",
-  declined: "Declined (the model refused)",
-  stalled: "Stalled",
-  "sign-in": "Needs sign-in",
-  crashed: "Crashed",
-  failed: "Failed",
-  ended: "Ended",
+export const END_LABEL: Readonly<Record<AgentEnd, string>> = {
+  get finished() { return kitText("moss.kit.session.end.finished"); },
+  get stopped() { return kitText("moss.kit.session.end.stopped"); },
+  get declined() { return kitText("moss.kit.session.end.declined"); },
+  get stalled() { return kitText("moss.kit.session.end.stalled"); },
+  get "sign-in"() { return kitText("moss.kit.session.end.signIn"); },
+  get crashed() { return kitText("moss.kit.session.end.crashed"); },
+  get failed() { return kitText("moss.kit.session.end.failed"); },
+  get ended() { return kitText("moss.kit.session.end.ended"); },
 };
 
 /** The report's title after the agent's name: `Codex finished`, `Codex needs sign-in`. */
@@ -78,5 +78,7 @@ export function endOfSession(s: Pick<SessionView, "status" | "failure">): AgentE
 
 /** The day a model's provider ends it (`models.list`'s `endsOn`), as its row in a picker says it: "ends Feb 18". */
 export function modelEnds(day: string): string {
-  return `ends ${new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+  const lang = windowLanguage();
+  const date = new Date(`${day}T00:00:00Z`).toLocaleDateString(/^en(?:-|$)/i.test(lang) ? undefined : lang, { day: "numeric", month: "short", timeZone: "UTC" });
+  return kitText("moss.kit.session.modelEnds", { day: date });
 }

@@ -68,7 +68,7 @@ export class MountStatusTracker {
     if (attached && this.#d.byFolderSessions() === 0) return { status: "off", detail: "Nothing is mounted: sessions are attached to one environment at a time." };
     const s = this.#d.support();
     if ("none" in s) return { status: "unsupported", detail: this.#d.os === "windows" ? `${s.none} (${WINFSP_REPOSITORY})` : s.none };
-    return { status: "ready", detail: "Live folders are available to by-folder sessions on this computer." };
+    return { status: "ready", detail: "Live folders are available to by-folder sessions on this environment." };
   }
 
   /** Something that decides the state changed (a session started or ended, the helper arrived): tells the listener once per change. */

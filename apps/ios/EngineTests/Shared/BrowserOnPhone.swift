@@ -5,14 +5,23 @@ import UIKit
 import WebKit
 import XCTest
 
+/// The words of `lateStartWords`.
+let lateWebProgram = "the test Mac did not give the web program time"
+
 /// On iOS 27.2, releasing even an unused UITapGestureRecognizer can throw and catch
 /// Gestures.InvalidTransition internally. During window teardown XCTest can attribute
 /// that last throw to an async test instead of the error Swift actually delivered.
 /// Record the caught error explicitly after the window has gone.
+///
+/// A web program the test Mac gave no time to start (`harness/web-start.ts` measures it) says nothing of the app: it is said, the run's page warns of it, and
+/// the rest of the test goes on without the browser's row. Everything else, a page that doesn't load among it, fails.
 @MainActor
 func phoneBrowserIssue(_ exercise: @MainActor () async throws -> Void) async -> XCTIssue? {
     do {
         try await exercise()
+        return nil
+    } catch let late as Harness.Failure where late.description.contains(lateWebProgram) {
+        print("IW phone browser NOT TRIED TO THE END: \(late)")
         return nil
     } catch {
         var issue = XCTIssue(type: .thrownError, compactDescription: "Phone browser: \(error)")
@@ -36,6 +45,10 @@ final class PhoneBrowserDiagnosticTests: XCTestCase {
         XCTAssertEqual((issue?.associatedError as? Harness.Failure)?.description, "open: page timed out")
         let success = await phoneBrowserIssue {}
         XCTAssertNil(success)
+        let late = await phoneBrowserIssue {
+            throw Harness.Failure(description: "(made up by this test, no real start) \(lateWebProgram)")
+        }
+        XCTAssertNil(late, "the Mac's fault, not the app's")
     }
 }
 

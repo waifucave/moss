@@ -21,6 +21,8 @@
     "whiteboard.files": "Files are unavailable.",
     "whiteboard.picker": "Choose a file in MOSS Code.",
     "whiteboard.changed": "The file has changed. Open it again or save a copy.",
+    "whiteboard.gone": "{name} isn't where it was: it was moved or deleted. Your changes are still here.",
+    "whiteboard.saveNew": "Save as a new file",
     "whiteboard.finish": "Save your changes before opening another file.",
     "whiteboard.busy": "Saving",
     "whiteboard.opening": "Opening",
