@@ -40,6 +40,8 @@ export interface HostSupervisionInput {
   away?(): AwayTabs | undefined;
   /** Stops the engine (and with it, by `app.quit`, the apps) after the host was told to go. */
   quitEverything(): void;
+  /** The dev copy's app that carries the host (dev-copy.ts): its only source, and it goes when both dev apps are quit. */
+  readonly devCopyBundle?: string;
   /** The newest app that carries the host (lane RL's `hostSource`); default: the world's own read of the records. */
   source?(): AppInstallRecord | undefined;
   /** Opens a place in MOSS or MOSS Code, starting it first when it isn't running (`MossServer.openPlace`, "Open in MOSS"'s own way). Absent: MOSS Code
@@ -67,6 +69,8 @@ export interface HostSupervision {
   readonly handlers: Readonly<Record<string, MossHandler>>;
   /** An app said that it quits (`pair.quit`). */
   appQuits(conn: MossConn, closed: boolean): void;
+  /** A window came or went. */
+  appsChanged(): void;
   boot(): Promise<void>;
   dispose(): void;
 }
@@ -95,6 +99,9 @@ export async function openAtSession(o: Pick<HostSupervisionInput, "botOf"> & { o
   }
 }
 
+/** How long both apps of the dev copy may be gone (one that starts again) before its host goes. */
+export const DEV_COPY_APPS_GONE_MS = 5_000;
+
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {
   const log = input.log ?? ((line: string) => console.error(line));
   let supervisor: EngineHostSupervisor | undefined;
@@ -104,6 +111,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     stopHost: (reason) => door?.stopHost(reason) ?? false,
     ...(input.appKept === true ? { appKept: true } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
+    ...(input.devCopyBundle !== undefined ? { devCopyBundle: input.devCopyBundle } : {}),
     // A start that failed counts once, while the start is still the supervisor's (a host that already said ready is heard by
     // its connection's close instead).
     startFailed: () => { if (supervisor?.status().state === "starting") supervisor.exited(); },
@@ -159,6 +167,25 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
   });
   const s = supervisor;
   const d = door;
+  // The dev copy's host: nobody else quits it (its engine is no login item's), so it goes a moment after both dev apps went, and comes again with one.
+  let hadApps = false, away: ReturnType<typeof setTimeout> | undefined;
+  const followApps = (): void => {
+    if (input.devCopyBundle === undefined) return;
+    clearTimeout(away);
+    if (apps.now()) {
+      hadApps = true;
+      if (s.status().state === "stopped") void s.boot().catch((e: unknown) => log(`[host] boot failed: ${(e as Error).message}`));
+    } else if (hadApps) {
+      away = setTimeout(() => {
+        // One still on its way up is told when it is there.
+        if (apps.now() || s.status().state === "starting") return followApps();
+        hadApps = false;
+        log("[host] both apps of the dev copy are quit: its background host goes too");
+        s.stop("quit-everything");
+      }, DEV_COPY_APPS_GONE_MS);
+      away.unref?.();
+    }
+  };
   return {
     supervisor: s,
     frames,
@@ -167,12 +194,18 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     appQuits(conn, closed) {
       apps.quits(String(conn.connId), closed);
       d.appsChanged();
+      followApps();
+    },
+    appsChanged() {
+      d.appsChanged();
+      followApps();
     },
     async boot() {
       const how = await s.boot();
       log(`[host] boot: ${how}`);
     },
     dispose() {
+      clearTimeout(away);
       s.dispose();
       d.dispose();
     },

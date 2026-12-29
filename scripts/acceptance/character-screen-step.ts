@@ -49,6 +49,8 @@ export async function characterScreenStep(o: {
   const listen = (at: { session: string }) => cdp.evaluate(at.session, `(() => { window.__heard = []; for (const t of ["pointerdown", "contextmenu"]) addEventListener(t, (e) => window.__heard.push(t + " " + e.button + " on " + (e.target.className || e.target.tagName) + (e.isTrusted ? "" : " (made up)")), true); return true; })()`);
   const heard = async (at: { session: string }): Promise<string> => `the part heard: ${String(await cdp.evaluate(at.session, "(window.__heard ?? []).join(', ') || 'nothing'").catch(() => "it is gone"))}`;
 
+  /** What the host reads of the window itself. */
+  const reads = async (): Promise<string> => { const at = o.hostLog().length; await o.play(`surface-focus ${REF}`); return /surface: the test seam reads a window: ([^\n]*)/.exec(o.hostLog().slice(at))?.[1] ?? "nothing"; };
   await listen(drawn);
   // It opened once, and nothing the engine told since made it go and come back.
   if (said(opened) !== 1 || said(closed) !== 0) fail(`its window opened ${said(opened)} times and closed ${said(closed)} times for one switch`);
@@ -64,9 +66,7 @@ export async function characterScreenStep(o: {
   const [x0, y0, x1, y1] = drag.slice(1).map(Number) as [number, number, number, number];
   if (x1 >= x0 || y1 !== y0) fail(`the drag to the left took it from (${x0}, ${y0}) to (${x1}, ${y1}): it slides along the lower edge`);
   // By the window itself and the host: a press sent over DevTools makes its page say it has the focus, whatever the window has.
-  from = o.hostLog().length;
-  await o.play(`surface-focus ${REF}`);
-  const keys = /surface: the test seam reads a window: ([^\n]*)/.exec(o.hostLog().slice(from))?.[1] ?? "nothing";
+  const keys = await reads();
   if (!/can take the keyboard no, has it no/.test(keys)) fail(`the press gave its window the keyboard, or it can take it (${keys})`);
   const pageSays = `${drawn.focus ? "yes" : "no"} before the press, ${(await part())?.focus === true ? "yes" : "no"} after`;
 
@@ -92,13 +92,13 @@ export async function characterScreenStep(o: {
   cdp = await o.hostCdp();
   await until("the figure drawn after a restart", 120_000, part, 500);
   // MOSS Code alone, then quit as the person does: the figure goes with it, though the engine and the host keep working.
-  const stands = (): boolean => said(opened) > said(closed);
+  // (Its window is only hidden then: the host holds it back, and shows it again with the next app.)
   const quit = await o.code();
-  await until("the figure with MOSS Code's window alone", 30_000, () => (stands() ? true : undefined), 300);
-  await quit(() => until("the figure gone once MOSS Code was quit", 20_000, () => (stands() ? undefined : true), 200));
-  await until("the figure back with MOSS", 60_000, () => (stands() ? true : undefined), 300);
+  await until("the figure with MOSS Code's window alone", 30_000, async () => (/held back no/.test(await reads()) ? true : undefined), 500);
+  await quit(() => until("the figure gone once MOSS Code was quit", 20_000, async () => (/shown no, held back yes/.test(await reads()) ? true : undefined), 500));
+  await until("the figure back with MOSS", 60_000, async () => (/held back no/.test(await reads()) ? true : undefined), 500);
   await set(false);
-  await until("its window gone once it is off", 20_000, () => (stands() ? undefined : true), 200);
+  await until("its window gone once it is off", 20_000, () => (said(opened) > said(closed) ? undefined : true), 200);
   cdp.close();
   return `its window opened by its switch (${drawn.w}x${drawn.h}, the keyboard after the press: ${keys}; its page says focused: ${pageSays}), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off`;
 }

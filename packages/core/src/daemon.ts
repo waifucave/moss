@@ -97,7 +97,7 @@ import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
-import { devCopyNoIsland, engineAbout } from "./dev-copy";
+import { devCopyHostBundle, devCopyNoIsland, engineAbout, INSTALLED_HOST_LOOK_MS, installedHostUp } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
 import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
@@ -4198,6 +4198,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let mossServer: MossServer | undefined;
   // lane HS: start. The background host's supervision (below, once the socket listens); read by the server's door.
   let hostSupervision: HostSupervision | undefined;
+  // The dev copy's own background host (dev-copy.ts), and whether the installed MOSS's runs beside it.
+  const devCopyHost = devCopyHostBundle(process.env, resolveMossProfile(), DIST_BUILD);
+  let installedHere = devCopyHost !== undefined && installedHostUp(), installedLook: ReturnType<typeof setInterval> | undefined;
   // lane HS: end
   const pairSide: DaemonPairSide | undefined = opts.pair === false ? undefined : await startDaemonPairSide({
     runDir: dirs.runDir,
@@ -5140,7 +5143,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
-    // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
+    // The dev copy (dev-copy.ts): its windows draw no island, and its host none beside the installed MOSS's.
+    hostIsland: () => devCopyHost === undefined || !installedHere,
     hostGaveUp: () => devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
     windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
     pagesProgramChanged: () => daemonParts?.browser?.service.pagesProgramChanged(),
@@ -5416,7 +5420,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   hostSupervision = opts.pair === false ? undefined : startHostSupervision({
     home: mossHome, os: process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux",
     profile: resolveMossProfile(), release: CORE_VERSION, run: bunRunner, dist: DIST_BUILD,
-    testBuild: typeof __MOSS_TEST_BUILD__ === "string", env: process.env,
+    testBuild: typeof __MOSS_TEST_BUILD__ === "string", env: process.env, ...(devCopyHost !== undefined ? { devCopyBundle: devCopyHost } : {}),
     connections: () => mossServer?.connections() ?? [],
     ...(pairSide?.appKept === true ? { appKept: true } : {}),
     ask: (conn, method, params, ms) => mossServer === undefined ? Promise.reject(new Error("the daemon's endpoint isn't open")) : mossServer.ask(conn, method, params, ms),
@@ -5444,10 +5448,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const hs = hostSupervision;
     Object.assign(mossLaneHandlers, hs.handlers);
     // Every close goes to the host's door (the host's own is its exit); a window that connects makes it look for an app again.
-    mossServer.onClosed((conn) => { hs.door.closed(conn); hs.door.appsChanged(); });
+    mossServer.onClosed((conn) => { hs.door.closed(conn); hs.appsChanged(); });
     mossServer.surfaces.router.watchFront((front) => hs.door.frontChanged(front));
-    mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); queueMicrotask(() => hs.door.appsChanged()); });
+    mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); queueMicrotask(() => hs.appsChanged()); });
   }
+  if (devCopyHost !== undefined && installedHere) console.error("[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window");
+  if (devCopyHost !== undefined) installedLook = setInterval(() => {
+    if (installedHere === (installedHere = installedHostUp())) return;
+    console.error(installedHere ? "[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window" : "[host] the installed MOSS is gone: the dev copy draws its own island");
+    mossServer?.hostIslandChanged();
+  }, INSTALLED_HOST_LOOK_MS);
   void hostSupervision?.boot().catch((err: unknown) => console.error(`[host] boot failed: ${(err as Error).message}`));
   // lane HS: end
   // C-M2 and the daemon integration: H's links, then J's computer node and D's bot side over them (daemon-parts.ts),
@@ -8260,6 +8270,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       else pairSide?.keepApp();
       pairSide?.dispose();
       hostSupervision?.dispose();
+      clearInterval(installedLook);
       mossServer?.dispose();
       telemetry.stop();
       settingsListWire.stop();

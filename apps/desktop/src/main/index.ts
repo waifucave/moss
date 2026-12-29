@@ -65,7 +65,7 @@ import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { devCopyOf, devCopyTitle, INSTALLED_HOST_LOOK_MS, installedHostUp } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
@@ -97,7 +97,7 @@ import { visibleOnXvfb, visibleSurface, xServerNow } from "@waifucave/moss-app-r
 import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
 import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
-import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
+import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions, hostFromCheckout } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, syncCodeTray, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
@@ -185,9 +185,13 @@ let mountSaid = false;
 let hostStateNow: HostState | undefined;
 /** lane HS: the engine stopped trying to start the host (`host_changed`'s `gaveUp`), and whether the notice was shown. */
 let hostGaveUp = false;
-/** Nothing draws the island: the engine gave up on the host, or this is the dev copy (two engines would each draw one at the
- *  same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
-const islandGone = (): boolean => hostGaveUp || devCopy !== undefined;
+/** Nothing draws the island: the engine gave up on the host, or this is the dev copy with no host of its own or beside the installed MOSS's (two
+ *  engines would each draw one at the same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
+const islandGone = (): boolean => hostGaveUp || (devCopy !== undefined && (!hostOwnsScreen(hostStateNow) || installedHostUp()));
+/** The dev copy's host beside the installed MOSS's: the island and the pill, which each stand in one place, are the other's. */
+const besideInstalled = (): boolean => program === "host" && devCopy !== undefined && installedHostUp();
+/** What this process draws of the island's cards (mount-plan.ts), `besideInstalled` too. */
+const cardsHere = (): { drawsIsland: boolean; hasWindow: boolean } => fallbackHereOf({ ...mountNow, surfaces: mountNow.surfaces && !besideInstalled() }, islandGone());
 let hostDownNoticed = false;
 // lane HS: end
 const args = parseLaunchArgs(process.argv, process.env);
@@ -262,8 +266,10 @@ if (typeof __MOSS_PREVIEW_BUILD__ === "string") {
 const here = dirname(fileURLToPath(import.meta.url));
 const dirs = { core: join(here, "..", "renderer", "core"), layer: join(here, "..", "renderer", "layer") };
 const devIcon = devAppIcon({ profile: identity.profile, packaged: app.isPackaged, platform: process.platform });
-/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title, and no island. */
-const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile: identity.profile });
+/** The dev host's helper that runs a checkout's build (scripts/dev-app.ts): Electron takes it for a packaged app by its name, and it is none. */
+const packaged = app.isPackaged && !hostFromCheckout(process.execPath, process.resourcesPath);
+/** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title, and no island in its windows. */
+const devCopy = devCopyOf(process.env, { packaged, profile: identity.profile });
 const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 
 // Before anything else: no Dock icon until a window is shown, and none at all in a headless run.
@@ -326,7 +332,7 @@ if (app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string" && typeof __MOSS_A
 }
 
 // The dev overrides (the daemon binary, the app token) count only in a dev or unpackaged run.
-const env = pairEnv(process.env, devOverridesAllowed({ packaged: app.isPackaged, profile: identity.profile }));
+const env = pairEnv(process.env, devOverridesAllowed({ packaged, profile: identity.profile }));
 // lane HS: the host reads the engine's start file for it (host-program.ts), the window the pair's.
 const start = program === "host" ? hostStartInfo(home) : readStartInfo(home, process.argv);
 const safeMode = start.safeMode || args.safeMode;
@@ -382,12 +388,12 @@ const { catchUp, event: releaseEvent, bringWatch, notice: releaseNotice } = crea
   // An install that did not start: the panels are held again for the engine.
   installFailed: () => { updateConsent.reset(); unsavedReport.resume(); },
   // The way out for an app that can never connect: the engine of its own bundle takes the home's engine out (`engine reset`), and the next start installs its own.
-  resetCommand: () => { const b = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
+  resetCommand: () => { const b = locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath }); return b === undefined ? undefined : `"${b}" engine reset`; },
   bring: async (p) => await pair.client!.request<{ state: "waiting" | "switching" }>("release.bring", p, BRING_ANSWER_MS),
   // A switch whose new engine hasn't answered: start it through the OS (the login item runs it under `supervise`; with none registered, register it first).
   // A test-marked build never registers a login item or starts the daemon through the OS.
   startEngine: async () => {
-    const binary = installedEngine ?? locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+    const binary = installedEngine ?? locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath });
     if (binary === undefined || typeof __MOSS_TEST_BUILD__ === "string") return false;
     return await startEngineThroughOs(identity.profile, cliLauncher({ binary, home, profile: identity.profile }), log);
   },
@@ -975,7 +981,7 @@ async function ready(): Promise<void> {
         : sealed.elementOf(token) === OWN_ELEMENT ? "fallback" : "window";
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
-      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()), window: windowNameOf(from) ?? MAIN_WINDOW }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
+      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()), window: windowNameOf(from) ?? MAIN_WINDOW }) || (source === "fallback" && !fallbackMayDraw(placed, cardsHere()))) {
         const refusal = pressRefusal(source, placed);
         log(refusal.log);
         return { accepted: false, reason: refusal.reason };
@@ -1428,7 +1434,7 @@ async function ready(): Promise<void> {
         else if (command === "surface-focus") {
           const s = surfaces.get(m[3] ?? ""), yes = (v: boolean): string => (v ? "yes" : "no");
           if (s === undefined || s.win.isDestroyed()) log("surface: the test seam reads a window: none");
-          else log(`surface: the test seam reads a window: shown ${yes(s.win.isVisible())}, can take the keyboard ${yes(s.win.isFocusable())}, has it ${yes(s.win.isFocused())}, a window of this program has it ${yes(BrowserWindow.getFocusedWindow() !== null)}`);
+          else log(`surface: the test seam reads a window: shown ${yes(s.win.isVisible())}, held back ${yes(frontRule(s).waits)}, can take the keyboard ${yes(s.win.isFocusable())}, has it ${yes(s.win.isFocused())}, a window of this program has it ${yes(BrowserWindow.getFocusedWindow() !== null)}`);
         }
         else continue;
         log(`test: screen seam ${command}`);
@@ -1502,7 +1508,7 @@ async function ready(): Promise<void> {
   // the home under the install lock, so the login item and every start use the NEWEST installed copy, not this app's own.
   // lane HS: the host is no app of its own: it records nothing and puts no engine under the home.
   if (program === "code" && (app.isPackaged || typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { program: "code", bundlePath: ownBundle, release: ownRelease }, log);
-  const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath, placement: true });
+  const bundledEngine = locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath, placement: true });
   // It runs beside the first dial (below): an engine that already answers is connected at once, and the pair's login commands wait for it.
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
     // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
@@ -1529,7 +1535,8 @@ async function ready(): Promise<void> {
   pair = makePair();
   setMenu();
   // The install marker: this home's daemon is the app's (or a package's), so it never updates itself (updater.ts).
-  if (app.isPackaged) writeInstallMarker(home, installKindOf(process.platform, process.env), log);
+  if (packaged) writeInstallMarker(home, installKindOf(process.platform, process.env), log);
+  if (devCopy !== undefined) followInstalled();
   // A test-marked build never updates itself: a real release in its place would reach the login keychain.
   // lane HS: start. The host's own menu-bar icon (item 112); it never updates itself (its app does, and stops it first).
   if (program === "host" && !headless && typeof __MOSS_TEST_BUILD__ !== "string") {
@@ -2243,7 +2250,7 @@ const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
   let lastBotHolder = "";
-  const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  const bundled = locateDaemonBinary({ env, packaged, resourcesPath: process.resourcesPath });
   const p = new Pair({
     endpoint: daemonEndpoint(home),
     hello: () => {
@@ -2607,7 +2614,7 @@ function fallbackHere(cardId: string): boolean {
   // Both "strip" and timed fallback would create a separate BrowserWindow.
   // Pairing uses only the embedded confirmation in MOSS or Code's Devices page.
   if (isOwnChange(cardId)) return false;
-  return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
+  return fallbackMayDraw(enginePlaces.get(cardId), cardsHere());
 }
 
 /** lane HV: the host leaves by itself once its engine is gone for good (host-runtime.ts `EngineWatch`): armed from the host's
@@ -2734,7 +2741,7 @@ const newSessionKey = new SystemKey({
 let wantedKey: string | undefined;
 function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
   wantedKey = systemKey(settings.newSessionKey, process.platform);
-  if (tray !== undefined && !quiet) newSessionKey.set(wantedKey);
+  if (tray !== undefined && !quiet && devCopy === undefined) newSessionKey.set(wantedKey);
 }
 
 let codePanel: CodePanel | undefined;
@@ -2755,7 +2762,8 @@ function takeCodeTray(): void {
   trayState = { safeMode: runtime.safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
   syncFourFingerTap();
   refreshTray();
-  newSessionKey.set(wantedKey);
+  // (The dev copy takes no key of the whole system: it is the installed MOSS's.)
+  if (devCopy === undefined) newSessionKey.set(wantedKey);
   const client = pair?.client;
   if (client !== undefined) { void refreshMenuShard(client); void readAtWork(client); }
 }
@@ -2953,6 +2961,20 @@ function hostStatusHeard(params: unknown): void {
   if (quiet || !Notification.isSupported()) { log(`host: the engine gave up starting the host (the notice not shown: ${quiet ? "headless" : "no notifications"})`); return; }
   log("host: the engine gave up starting the host (the notice shown)");
   try { new Notification({ title, body, silent: true }).show(); } catch { /* the desktop has no notifications */ }
+}
+
+/** The dev copy, as the installed MOSS's host comes and goes: whose island and pill it is, and which of its programs shows the cards. */
+function followInstalled(): void {
+  let was = installedHostUp();
+  if (was && program === "host") log("host: the installed MOSS runs: this one keeps its island and pill away");
+  setInterval(() => {
+    const now = installedHostUp();
+    if (now === was) return;
+    was = now;
+    if (program === "host") log(now ? "host: the installed MOSS runs: this one keeps its island and pill away" : "host: the installed MOSS is gone: this one shows its island and pill");
+    applyMount();
+    for (const id of [...heldOffFallbacks]) if (sealed.isPending(id) && fallbackHere(id) && heldOffFallbacks.delete(id)) void armFallback(id);
+  }, INSTALLED_HOST_LOOK_MS).unref();
 }
 
 /** Applies the mount plan now: the screen's surfaces, the background parts, the pages, and whose menu-bar icon. */
@@ -4240,7 +4262,7 @@ function syncFourFingerTap(): void {
   }
 }
 function syncFourFingerTapUnguarded(): void {
-  if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || process.platform !== "darwin") return;
+  if (headless || preview || devCopy !== undefined || typeof __MOSS_TEST_BUILD__ === "string" || process.platform !== "darwin") return;
   if (touches === null) touches = loadTouches(join(here, "native", "touches.node"), log);
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
@@ -4494,6 +4516,7 @@ function syncSurfaces(): void {
   const wanted = (mountNow.surfaces ? runtime.surfaceEntries() : []).filter((w) => {
     // On Wayland a surface is a framed window the person places: one that is meant to stand anywhere, see-through, isn't opened there.
     if (w.moves && session_ === "wayland") return false;
+    if (!w.moves && besideInstalled()) return false;
     const holds = surfaceSettingHolds(w.setting, surfaceSwitches.of(w.pluginId), w.anySetting);
     if (holds === undefined) surfaceSwitches.read(w.pluginId);
     return holds === true;

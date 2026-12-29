@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOST_LOCK_FILE, HOST_START_FILE, MOSS_ERR } from "@waifucave/moss-protocol";
-import { HOST_PROGRAM_ARG, desktopProgram, headlessUserData, hostHello, hostIdentity, hostTrayMenu, midWorkWarning, readHostStart, secondHostRetryMs, takeHostLock, hostProfileAndHome } from "../src/main/host-program";
+import { HOST_PROGRAM_ARG, desktopProgram, headlessUserData, hostHello, hostIdentity, hostTrayMenu, midWorkWarning, readHostStart, secondHostRetryMs, takeHostLock, hostFromCheckout, hostProfileAndHome } from "../src/main/host-program";
 import { TabFrameSender, jpegSize, type HostTabFrameParams } from "../src/main/browser/frame-sender";
 import { CORE_STRINGS_EN } from "../src/main/ui/core-strings";
 
@@ -45,6 +45,12 @@ describe.if(process.platform === "darwin")("the host lock (macOS)", () => {
     expect((await Bun.file(join(home, HOST_LOCK_FILE)).text()).trim()).toBe("5678");
     b!.release();
   });
+});
+
+test("the dev helper that runs a checkout's build is no packaged app; one inside a packaged dev app, and the release's, are", () => {
+  const dev = "/t/dist/dev/app/MOSS Code Dev.app/Contents/Frameworks/MOSS Host Dev.app/Contents", dist = "/Applications/MOSS.app/Contents/Frameworks/MOSS Host.app/Contents";
+  const at = (c: string, has: string) => hostFromCheckout(`${c}/MacOS/x`, `${c}/Resources`, (p) => p === `${c}/Resources/${has}`);
+  expect([at(dev, "app/boot.js"), at(dev, "app.asar"), at(dist, "app.asar"), at(dist, "app/boot.js")]).toEqual([true, false, false, false]);
 });
 
 test("Windows and Linux: no OS lock (Electron's single-instance lock stands)", () => {
