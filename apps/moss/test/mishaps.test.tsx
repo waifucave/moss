@@ -16,6 +16,7 @@ const { PairDevice } = await import("../src/window/settings/PairDevice");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
+const { SideStrip } = await import("../src/window/SideStrip");
 afterEach(cleanup);
 
 const settle = async (ms = 30): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -164,4 +165,19 @@ test("Escape keeps a bot's settings open over instructions typed and not saved",
   await act(async () => { fireEvent.change(field, { target: { value: "Be brief." } }); });
   await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
   expect(closed).toBe(1);
+});
+
+test("the Escape that only cancels a conversion leaves the routines search as typed", async () => {
+  bridge({});
+  const bot = { id: "juniper", name: "Juniper", mood: "idle" } as unknown as BotRow;
+  const none = () => {};
+  const r = render(h(SideStrip, { open: true, at: "routines", bot, bots: [bot], environment: {} as never, wide: false, onAt: none, onFile: none, onWide: none, onSettings: none, onPlugin: none, onBot: none }));
+  await settle();
+  const field = r.container.querySelector<HTMLInputElement>(".library__foot input")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "あさ" } }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape", isComposing: true }); });
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape", keyCode: 229 }); });
+  expect(field.value).toBe("あさ");
+  await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+  expect(field.value).toBe("");
 });
