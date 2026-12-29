@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card, Level, TurnOrigin } from "@waifucave/moss-protocol";
+import { Card, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, RESOLVED_KEEP_MS, UNRESOLVED_PATHS_REASON, type MossApprovalRequest } from "../../src/approvals/broker";
-import { botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
+import { CODE_MAX, botApprovalCheck, botToolRequest, effectOf, isBuiltinTool, resolveSessionPath, ruleKeyOf } from "../../src/approvals/bot-check";
 import { fileRuleStore, savedRulesPath } from "../../src/approvals/rule-store";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "../../src/approvals/strings";
 import type { Clock } from "../../src/contracts/clock";
@@ -300,6 +300,23 @@ describe("a bot's tool calls through the broker", () => {
       expect(resolveSessionPath("via-link/new/file.md", scratch)).toBe(join(real, "new", "file.md"));
     }
     expect(resolveSessionPath("a.md", scratch, homedir())).toBe(join(scratch, "a.md"));
+  });
+
+  test("long commands and edits with emoji stay readable on every card", async () => {
+    const b = new MossApprovalBroker({ clock: clockAt(), levels: () => "ask" });
+    const command = "echo " + "旅".repeat(193) + "🍵" + " مرحبا".repeat(700);
+    const edit = { file_path: "plan.txt", old_string: "tea", new_string: "" };
+    const start = JSON.stringify(edit, null, 2).lastIndexOf('"');
+    edit.new_string = "旅".repeat(CODE_MAX - start - 1) + "🍵 次";
+    for (const [tool, input] of [["Bash", { command }], ["Edit", edit]] as const) {
+      const shown = answerNext(b, "deny");
+      expect(await b.request(botToolRequest(ctx, "user", tool, input))).toMatchObject({ allowed: false, by: "card" });
+      const card = await shown;
+      expect([tool, Card.safeParse(card).success]).toEqual([tool, true]);
+      if (tool === "Bash") expect(card.fields.command).toEqual({ type: "code", language: "sh", code: command });
+      else expect(card.fields.detail).toMatchObject({ code: expect.stringContaining("more characters not shown here") });
+    }
+    b.close();
   });
 
   test("the card: table strings in text, everything a model or plugin chose in code, hiding characters out", () => {
