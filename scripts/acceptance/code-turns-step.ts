@@ -2,6 +2,7 @@
 // long reply does to the conversation at the three text sizes, with its folded parts opened and its table selected; the session in a window of its own,
 // written in there and that window closed while the session works; and the window's keys with New project open. It goes on past what it finds and
 // fails once, with all of it. What the transcript's widths and the keys show is said in the row's words and fails nothing: it is looked at, not gated.
+// The failure lines of the last part, each made for real, do fail it.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -100,9 +101,12 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     const failed = /couldn[’']t be stopped|wasn[’']t sent|didn[’']t work/i.exec(said)?.[0];
     if (failed !== undefined) fail(`${what}: the window says "${failed}"`);
     const running = Number((await read(HERE, "e.querySelectorAll('.cl-conv-call [data-status=running]').length")) ?? 0);
-    const count = (await words()).split("ACCEPTANCE-REPLY-OK").length;
+    // (After a turn stopped in its words the fake model still reads that turn's order in what it is sent, and answers as slowly: any new answer is one.)
+    const answers = async () => (await words()).split(/ACCEPTANCE-REPLY-OK|ACCEPTANCE-SLOW-PARTIAL/).length;
+    const count = await answers();
     await type("after the stop, are you there");
-    await until(`the next message answered after ${what}`, 60_000, async () => ((await words()).split("ACCEPTANCE-REPLY-OK").length > count ? true : undefined), async () => (await words()).slice(-300));
+    await until(`the next message answered after ${what}`, 60_000, async () => ((await answers()) > count ? true : undefined), async () => (await words()).slice(-300));
+    if ((await view()).status === "prompting") await rpc.request("session.interrupt", { sessionId: session });
     await idle("the answered turn over");
     return `${what}: the turn ended, nothing said to have failed${running > 0 ? `, ${running} call(s) still drawn as running` : ""}, and the next message was answered`;
   };
@@ -228,7 +232,8 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     await say("ACCEPTANCE-SLOW");
     await busy("the turn started while it stands in its own window");
     await sleep(2_500);
-    await cdp.evaluate(own, "window.close()").catch(() => undefined);
+    // (A page's own `window.close()` closes nothing here.)
+    await cdp.send("Page.close", {}, own).catch(() => undefined);
     await until("its window closed", 30_000, () => (pages().includes(own) ? undefined : true));
     await open();
     await holds(main, HALF + MORE, "both halves in the main window's box");
@@ -245,6 +250,8 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     return "the words typed in the main window were in its own window, what was added there was in the main window after that window was closed, and the turn went on and ended on Stop";
   });
 
+  // Looked at, not gated: what keeps the window standing under these keys is the shell's own key handling, which this walk's lane doesn't hold.
+  // Make it a failure when that is mended.
   await part("the window's keys with New project open", async () => {
     await open();
     if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
@@ -301,7 +308,9 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
       await toCodingSession(cdp, own, press);
       await openOwnPanel(cdp, "Files");
       await until("the folder's row", 30_000, async () => ((await holding(".cl-files__row[data-path$=inner]")) === undefined ? undefined : true));
-      renameSync(folder, `${folder}-gone`);
+      // Windows may keep a folder something holds open from being renamed: then these lines aren't made there.
+      try { renameSync(folder, `${folder}-gone`); }
+      catch (err) { return `the session's folder couldn't be renamed away on this system (${(err as NodeJS.ErrnoException).code ?? "refused"}), so its failure lines weren't made`; }
       await look(async () => {
         await press("the folder that is gone", ".cl-files__row[data-path$=inner]");
         return said(".cl-files__loading", /couldn’t be read/, "files-folder");
@@ -327,7 +336,7 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
       try { renameSync(`${folder}-gone`, folder); } catch { /* never moved */ }
       await deleteSession(ctx, own).catch(() => undefined);
     }
-    if (missed.length > 0) seen.push(`a failure line that did not come with the folder gone: ${missed.join("; ")}`);
+    if (missed.length > 0) fail(`a failure line did not come with the folder gone: ${missed.join("; ")}`);
     return `with the session's folder gone, ${lines.join("; ") || "no line came"}`;
   });
 
