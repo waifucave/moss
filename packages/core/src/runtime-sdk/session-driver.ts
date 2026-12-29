@@ -121,6 +121,7 @@ import { SESSION_REPLACED } from "./session-replaced";
 import { COWORK_SESSION_UNSUPPORTED_CODE, isUnrunnableStoredMode, runnableModeOf, unrunnableModeMessage, type DrivableSessionMode } from "../sessions/session-mode";
 import { type HostCodeAuthority } from "./host-code-broker";
 import { buildCoreBrand } from "./brand";
+import { cutRulesText, cutSaveNotes, finishCutRulesFirst } from "../sessions/atomic-file";
 
 export type MossLegRefusalCode =
   | "winter_executable_unavailable"   // P8b-2: no `winter` binary resolves (setting → env → bundle → home)
@@ -714,6 +715,19 @@ export function rekeyTranscriptToCwd(
   return record;
 }
 
+/** The files a session has been told of: its run folder is built at every open, and it is said once. */
+const toldOfRules = new Set<string>();
+
+/** Before a run folder is built from a project's own settings: a cut save of them is finished, waited for, and a session whose rules
+ *  may be missing is told. */
+async function rulesFirst(home: string, sessionId: string, input: Pick<RunHomeInput, "cwd" | "trustedProjectRoot">, say: (text: string) => void): Promise<void> {
+  if (!input.trustedProjectRoot) return;
+  const file = await finishCutRulesFirst(cutSaveNotes(home), input.cwd);
+  if (file === undefined || toldOfRules.has(`${sessionId}\n${file}`)) return;
+  toldOfRules.add(`${sessionId}\n${file}`);
+  say(cutRulesText(file));
+}
+
 /**
  * Round 4, minor 3: the `runHomeFor` a run-home router calls for ITS OWN cold resume (a message delivered to
  * an exited MOSS session) — the one incarnation that never passes through `resume()`. The cwd is
@@ -729,6 +743,8 @@ export function coldResumeRunHomeFor(deps: {
   records: RuntimeSessionRecords | undefined;
   runHome: NonNullable<MossLegDeps["runHome"]>;
   log: (line: string) => void;
+  /** Says something in the session's own conversation (`rulesFirst`); without it, the log. */
+  say?: (sessionId: string, text: string) => void;
 }): RunHomeFor {
   return async (ctx) => {
     const cwd = canonicalCwd(ctx.cwd);
@@ -743,7 +759,9 @@ export function coldResumeRunHomeFor(deps: {
       const record = deps.records?.get(ctx.sessionId);
       if (record !== undefined && deps.records !== undefined) rekeyTranscriptToCwd({ home: deps.home, records: deps.records, log: deps.log }, ctx.sessionId, record, cwd);
     } catch { /* a records store that will not answer: the child opens on whatever the canonical key holds */ }
-    return deps.runHome.build(deps.runHome.inputFor({ mode: ctx.mode, dispatchChild: origin === "dispatch-child", leg: ctx.leg, cwd, workdirLess }));
+    const input = deps.runHome.inputFor({ mode: ctx.mode, dispatchChild: origin === "dispatch-child", leg: ctx.leg, cwd, workdirLess });
+    await rulesFirst(deps.home, ctx.sessionId, input, (text) => (deps.say === undefined ? deps.log(text) : deps.say(ctx.sessionId, text)));
+    return deps.runHome.build(input);
   };
 }
 
@@ -1399,16 +1417,17 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       const inHome = workDirInHomeRefusal(home, [...(primary ? [primary] : []), ...extraDirs], { id: sessionId });
       // A typed refusal the person sees as said (`session_cwd_unavailable`, reason `in_moss_home`), not a bare start failure.
       if (inHome !== undefined) throw new MossLegRefusal("session_cwd_unavailable", `this session can't start: ${inHome}`, "in_moss_home");
-      if (deps.runHome !== undefined)
-        runHome = await deps.runHome.build(
-          deps.runHome.inputFor({
-            mode,
-            dispatchChild: live.origin === "dispatch-child",
-            leg: "winter",
-            cwd,
-            workdirLess: primary === undefined,
-          }),
-        );
+      if (deps.runHome !== undefined) {
+        const input = deps.runHome.inputFor({
+          mode,
+          dispatchChild: live.origin === "dispatch-child",
+          leg: "winter",
+          cwd,
+          workdirLess: primary === undefined,
+        });
+        await rulesFirst(home, sessionId, input, (text) => { deps.hub.append(sessionId, { type: "continuity_warning", sessionId, threadId: "main", warning: "project_rules_unfinished", text }); });
+        runHome = await deps.runHome.build(input);
+      }
       try {
         // The run folder is the session's own now: its Bash reads it, and no other run's (`codeSessionHomeDenyRead`).
         if (runHome !== undefined) {

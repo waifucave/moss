@@ -2393,7 +2393,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // for its OWN cold-resume path. Absent (router 0.0.11) — the router is created as before.
       ...(runHomeDeps === undefined ? {} : {
         // Round 4, minor 3: the cwd canonicalized and the lazy transcript re-key run, as at every `resume()`.
-        runHomeFor: coldResumeRunHomeFor({ home: mossHome, store, records: runtime?.records, runHome: runHomeDeps, log: (line) => console.error(`runtime-sdk: ${line}`) }),
+        runHomeFor: coldResumeRunHomeFor({ home: mossHome, store, records: runtime?.records, runHome: runHomeDeps, log: (line) => console.error(`runtime-sdk: ${line}`), say: (sessionId, text) => { hub.append(sessionId, { type: "continuity_warning", sessionId, threadId: "main", warning: "project_rules_unfinished", text }); } }),
       }),
       secrets,
       directoryStore: runtime?.directory,

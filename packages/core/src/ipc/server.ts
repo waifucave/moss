@@ -151,7 +151,7 @@ import { withProblemsForRoles, type RoleHealthRegistry } from "../providers/role
 import type { InternalRouter } from "../providers/internal-router";
 import { internalRoleProblemsFor } from "../providers/internal-role-problems";
 import { catalogRoleProblemsFor } from "../providers/catalog-role-problems";
-import { usageTrackingFrom, pinsFor, addLocalDir, effortRefusalFor, loadSettings, saveSettings, setAdvisorModel, Settings, modelRolesFor, setModelRole, setSkillDenied, skillDenyRule, setMcpServerDisabled, setConnectorToolPermission, connectorPermissionTable, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, stripCredentialShapedMcpHeaders, sdkDenyRules, sdkUserMcpServers, liveSettingsView, computerUseMirrorFrom, type McpServerSettingsEntry } from "../settings";
+import { usageTrackingFrom, pinsFor, addLocalDir, ProjectSettingsRefused, effortRefusalFor, loadSettings, saveSettings, setAdvisorModel, Settings, modelRolesFor, setModelRole, setSkillDenied, skillDenyRule, setMcpServerDisabled, setConnectorToolPermission, connectorPermissionTable, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, stripCredentialShapedMcpHeaders, sdkDenyRules, sdkUserMcpServers, liveSettingsView, computerUseMirrorFrom, type McpServerSettingsEntry } from "../settings";
 import { addMcpServerInScope, mcpServerInScope, McpRenameRefusal, removeMcpServerForgettingPermissions, renameMcpServerCarryingSettings, type McpScope, type McpScopeTarget } from "../agent/mcp/mcp-write";
 import { saveAnswerEverywhere, saveAnswerInProject, SavedAnswerRefused } from "../agent/saved-answers";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../runtime-sdk/run-home-input";
@@ -4650,8 +4650,15 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         if (!added.ok) {
           throw new RpcFailure(added.kind === "not_found" ? ERR.NOT_FOUND : ERR.INVALID_PARAMS, added.error);
         }
-        const persisted = p.persist && meta.cwd !== null;
-        if (persisted) addLocalDir(meta.cwd!, p.path, opts.mossHome);
+        let persisted = p.persist && meta.cwd !== null;
+        if (persisted) {
+          // (The folder is the session's already: a project file that can't be saved leaves only "for this project" undone.)
+          try { addLocalDir(meta.cwd!, p.path, opts.mossHome); } catch (err) {
+            if (!(err instanceof ProjectSettingsRefused)) throw err;
+            persisted = false;
+            console.error(`${meta.cwd}: the folder wasn't saved for the project: ${(err as Error).message}`);
+          }
+        }
         hub.append(p.sessionId, { type: "directory_added", sessionId: p.sessionId, threadId: "main", path: p.path, persisted });
         return { ok: true, roots: opts.dirs?.roots(p.sessionId) ?? [] };
       }
