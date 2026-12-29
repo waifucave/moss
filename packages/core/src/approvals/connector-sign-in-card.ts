@@ -3,7 +3,8 @@
 // or proposed it (`missed`), and right after a connector was added from a session (`addedFrom`). The yes starts the sign-in and opens its page in the person's own browser on
 // this environment; what went wrong comes back as the next card's sentence. Nothing waits on it: the agent was told in words.
 //
-// One card of a connector at a time, in the session that missed it last, gone when that session is. After "Not now" that session isn't
+// One card of a connector at a time, in the conversation that missed it last (a run's and a copy's are its bot's, `placeOf`), gone when
+// that conversation is. After "Not now" that session isn't
 // asked again until the connector was signed in once. A turn nobody asked for moves no card and raises one only while none waits and
 // nobody said "Not now", and it counts as the one thing a day such turns may bring up by themselves (`registry/suggest.ts`).
 import type { ApprovalRequest } from "../contracts/approval-broker";
@@ -42,6 +43,8 @@ export interface ConnectorSignInCardsDeps {
   waiting(pluginId: string, server: string): { name: string; site: string } | undefined;
   /** Starts the sign-in and opens its page; rejects with a sentence. */
   signIn(session: string, pluginId: string, server: string): Promise<void>;
+  /** Where a session's card goes: a side thread ends with its task, so its card is the conversation's it came from. */
+  placeOf?(session: string): string;
   /** Whether this session's turn is one the person didn't ask for. */
   unasked?(session: string): boolean;
   /** When such a turn last brought something up by itself (epoch ms), shared with what proposes connectors. */
@@ -66,7 +69,8 @@ export class ConnectorSignInCards {
   }
 
   /** Asks in this session. Whether a card is there now. */
-  offer(session: string, pluginId: string, server: string, why?: string): boolean {
+  offer(from: string, pluginId: string, server: string, why?: string): boolean {
+    const session = this.#place(from);
     const key = JSON.stringify([session, pluginId, server]);
     if (this.#open.has(key)) return true;
     if (this.#later.has(key) || this.#started.get(connectorOf(pluginId, server)) === session) return false;
@@ -89,7 +93,7 @@ export class ConnectorSignInCards {
 
   /** A turn of this session's ran into the sign-in, or was told of it. Whether its card is there now. */
   missed(session: string, pluginId: string, server: string): boolean {
-    if (this.#open.has(JSON.stringify([session, pluginId, server])) || this.#o.unasked?.(session) !== true) return this.offer(session, pluginId, server);
+    if (this.#open.has(JSON.stringify([this.#place(session), pluginId, server])) || this.#o.unasked?.(session) !== true) return this.offer(session, pluginId, server);
     const ours = (key: string): boolean => key.endsWith(`,${JSON.stringify(pluginId)},${JSON.stringify(server)}]`);
     const now = (this.#o.now ?? Date.now)();
     if ([...this.#open.keys(), ...this.#later].some(ours) || now - (this.#o.own?.get() ?? 0) < DAY_MS) return false;
@@ -97,6 +101,8 @@ export class ConnectorSignInCards {
     this.#o.own?.set(now);
     return true;
   }
+
+  #place(session: string): string { return this.#o.placeOf?.(session) ?? session; }
 
   /** The session is over or gone: its cards go with it. */
   sessionEnded(session: string): void {
@@ -114,7 +120,7 @@ export class ConnectorSignInCards {
 
   /** The person said yes, in this session, to adding this connector: should its server ask for a sign-in, that session shows it at once. */
   addedFrom(session: string, pluginId: string): void {
-    this.#addedFrom.set(pluginId, session);
+    this.#addedFrom.set(pluginId, this.#place(session));
   }
 
   /** A server asks for a sign-in now. */
@@ -140,7 +146,7 @@ export class ConnectorSignInCards {
   /** The person's press on "Sign in" in this session, on the card or in its connectors row. */
   async start(session: string, pluginId: string, server: string): Promise<void> {
     const at = connectorOf(pluginId, server);
-    this.#started.set(at, session);
+    this.#started.set(at, this.#place(session));
     try {
       await this.#o.signIn(session, pluginId, server);
     } catch (err) {

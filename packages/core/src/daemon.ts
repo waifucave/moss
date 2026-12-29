@@ -2939,6 +2939,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     broker: () => offlineParts?.broker,
     unasked: (id) => { const origin = offlineParts?.side()?.host.turnOrigin(id); return origin !== undefined && origin !== "user"; },
     own: lastOwn,
+    // A routine's run, a fork and any other side thread end with their task: their card is the conversation's they came from.
+    placeOf: (id) => {
+      const host = offlineParts?.side()?.host;
+      let v = host?.get(id);
+      for (let n = 0; n < 8 && v?.kind === "side-thread" && v.parent !== undefined; n++) v = host!.get(v.parent);
+      return v?.id ?? id;
+    },
     sessionOf: (id) => { const v = offlineParts?.side()?.host.get(id); return v === undefined ? undefined : v.bot === undefined ? {} : { bot: v.bot }; },
     waiting: (id, name) => { const site = connectorSignIns.siteOf(id, name); return site === undefined || connectorSignIns.waits(id, name) === undefined ? undefined : { name: pluginNameOf(id), site }; },
     signIn: async (session, id, name) => openPage(programOf(session), (await connectorSignIns.signIn(id, name)).authorizeUrl),

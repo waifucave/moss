@@ -13,6 +13,8 @@ function world() {
   const cards = new ConnectorSignInCards({
     broker: () => broker, sessionOf: () => ({ bot: "alpha" }), waiting: (id) => ({ name: id, site: "example.org" }), signIn: async () => {},
     unasked: (session) => session.startsWith("run_"), own: { get: () => said, set: (at) => { said = at; } }, now: () => now,
+    // A routine's run is a thread of its bot's conversation.
+    placeOf: (session) => (session.startsWith("run_") ? "b_alpha" : session),
   });
   const shown = () => broker.cards().map((c) => c.session);
   const notNow = async (session: string) => {
@@ -35,7 +37,7 @@ test("one card of a connector, where it was last missed", async () => {
 test("runs nobody asked for leave one card, not one each, and none while the person's own card waits", async () => {
   const w = world();
   expect(["run_1", "run_2", "run_3"].map((s) => w.cards.missed(s, "notes", "api"))).toEqual([true, false, false]);
-  expect(w.shown()).toEqual(["run_1"]);
+  expect(w.shown()).toEqual(["b_alpha"]);
   const asked = world();
   asked.cards.missed("s1", "notes", "api");
   expect(asked.cards.missed("run_1", "notes", "api")).toBe(false);
@@ -48,11 +50,19 @@ test("a run nobody asked for counts toward the one a day, and leaves a connector
   expect(w.cards.missed("run_2", "calendar", "api")).toBe(false);
   w.later(DAY);
   expect(w.cards.missed("run_3", "calendar", "api")).toBe(true);
-  await w.notNow("run_1");
+  await w.notNow("b_alpha");
   w.later(DAY);
   expect(w.cards.missed("run_4", "notes", "api")).toBe(false);
   // The person themselves is asked again in a session that hasn't been told no.
   expect(w.cards.missed("s9", "notes", "api")).toBe(true);
+});
+
+test("the card of a routine's run is its bot's conversation's, and stays when the run ends", async () => {
+  const w = world();
+  expect(w.cards.missed("run_1", "notes", "api")).toBe(true);
+  w.cards.sessionEnded("run_1");
+  await Bun.sleep(0);
+  expect(w.shown()).toEqual(["b_alpha"]);
 });
 
 test("a session that ends takes its card with it", async () => {
