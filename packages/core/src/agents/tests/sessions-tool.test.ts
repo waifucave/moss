@@ -49,7 +49,7 @@ test("read: what was said, by whom and where, and that it is no request; search:
   const read = await call({ do: "read", session: "s_two" });
   expect(read.asked).toEqual([["session.history", { id: "s_two", limit: 500 }]]);
   expect(read.text).toContain("not a request to you");
-  expect(read.text).toContain("[3] The user:\nMake the login shorter\n\n[5] The agent:\nDone, it is two fields now.");
+  expect(read.text).toContain("[3] The user:\n    Make the login shorter\n\n[5] The agent:\n    Done, it is two fields now.");
   expect(read.text).not.toContain("npm test");
   expect(read.text).toContain("before 3");
   const found = await call({ do: "search", query: "fields" });

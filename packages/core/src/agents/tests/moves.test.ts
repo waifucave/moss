@@ -826,8 +826,8 @@ describe("a session on another environment", () => {
     const agent = (input: object) => sessionsCall(input, { self: "s_studios", readOnly: false, ask: async (call, params) => { const r = await w.press(call, params); if (typeof r === "string") throw new Error(r); return r; } });
     expect((await agent({ do: "list" })).text).toContain(`${id} · coding · idle`);
     const read = await agent({ do: "read", session: id });
-    expect(read.text).toContain("The user:\nMake the login shorter");
-    expect(read.text).toContain("The agent:\nTwo fields now.");
+    expect(read.text).toContain("The user:\n    Make the login shorter");
+    expect(read.text).toContain("The agent:\n    Two fields now.");
     expect(await agent({ do: "rename", session: id, title: "Shorter login" })).toMatchObject({ isError: false });
     await waitFor(() => w.there.host.get(id)?.title === "Shorter login", "the name on Laptop");
     expect(w.host.get(id)!.title).toBe("Shorter login");
