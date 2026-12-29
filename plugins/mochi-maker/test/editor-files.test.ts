@@ -667,6 +667,20 @@ describe("two editors in one picked folder", () => {
     expect(notes.at(-1)).toContain("meshes/a.json");
   });
 
+  test("a hand edit after publication survives a planned removal", async () => {
+    await desktop.openProject();
+    const mesh = "grant:g1/meshes/a.json", { request } = channel;
+    channel.request = (async (...a: Parameters<typeof request>) => {
+      const result = await request.apply(channel, a);
+      if (a[0] === "writeFile" && (a[1] as { path: string }).path === marker) files.tree.set(mesh, bytes("by hand"));
+      return result;
+    }) as typeof request;
+    await expect(save()).rejects.toThrow("changed since it was opened here");
+    expect(text(files.tree.get(mesh))).toBe("by hand");
+    expect(files.tree.has(marker)).toBe(true);
+    expect(existsSync(files.diskPath(lock))).toBe(false);
+  });
+
   test("a failed final removal reports a committed save and releases the lock for a retry", async () => {
     await desktop.openProject();
     const { request } = channel;

@@ -351,6 +351,10 @@ export class MossDesktop implements DesktopApi {
       label = dir;
     }
     if (!files.some(([p]) => p === MANIFEST) || new Set(files.map(([p]) => p)).size !== files.length) throw new Error(kitText("moss.kit.mochi.invalidSave"));
+    const caps = CAPS.project;
+    if (files.length > caps.maxEntries || files.some(([, b]) => b.length > caps.maxEntryBytes) ||
+        files.reduce((total, [, b]) => total + b.length, 0) > caps.maxTotalBytes)
+      throw new Error(kitText("moss.kit.mochi.largeRecord"));
     const busy = kitText("moss.kit.mochi.locked", { name: label });
     const held = await this.o.channel.request<boolean | "readOnly">("beginSave", { token }, { timeoutMs: WRITE_MS });
     if (held === "readOnly") throw new Error(kitText("moss.kit.mochi.readOnly", { name: label }));
@@ -393,6 +397,17 @@ export class MossDesktop implements DesktopApi {
       planned.set(path, hash);
     }
     const journal = await journalOf(texts, gone, planned);
+    // A hand edit need not take the editors' lock. Check the actual target
+    // again just before replacing or removing it, including the record.
+    const check = async (path: string) => {
+      const ref = join(token, path), st = await this.o.files.stat(ref);
+      const expected = hashes.get(path);
+      if (st === null && expected === undefined) return;
+      if (st?.type === "file" && expected !== undefined &&
+          st.size <= (path === JOURNAL ? CAPS.project.maxTotalBytes : CAPS.project.maxEntryBytes) &&
+          await hashOf(await this.readOne(ref, st.size)) === expected) return;
+      throw new Error(kitText("moss.kit.mochi.reopen"));
+    };
     const remove = async (path: string) => {
       await this.o.channel.request("removeProjectFile", { path: join(token, path) }, { timeoutMs: WRITE_MS });
       hashes.delete(path);
@@ -401,11 +416,13 @@ export class MossDesktop implements DesktopApi {
     // panel may finish its own partial publication, never a later writer's.
     try {
       for (const [path, bytes, hash] of assets) {
+        await check(path);
         await this.writeFile(join(token, path), bytes, true);
         hashes.set(path, hash);
       }
       if (journal.changes.length) {
         const id = await hashOf(journal.bytes);
+        await check(JOURNAL);
         await this.writeFile(join(token, JOURNAL), journal.bytes, true);
         this.cut.set(token, { id });
         hashes.set(JOURNAL, id);
@@ -413,12 +430,14 @@ export class MossDesktop implements DesktopApi {
       if (pending || journal.changes.length) {
         try {
           for (const c of journal.changes) {
+            await check(c.path);
             if (c.text === null) await remove(c.path);
             else {
               await this.writeFile(join(token, c.path), new TextEncoder().encode(c.text), true);
               hashes.set(c.path, c.newHash!);
             }
           }
+          await check(JOURNAL);
           await remove(JOURNAL);
         } catch (err) {
           throw new Error(kitText("moss.kit.mochi.unfinished", { why: err instanceof Error ? err.message : String(err) }));
