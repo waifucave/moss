@@ -55,7 +55,7 @@ When it only has a question, the choices stand in the conversation. Press one, o
 
 Ask *“Every weekday at 9, sort my Downloads folder. Tell me what you moved. If nothing moved, don’t reply.”* The [routine](/docs/routines/) runs in its own thread. The bot reads the report and can write a summary or stay quiet.
 
-A routine can also start when a web page changes or a webhook arrives. It uses the environment’s approval level unless you set one for the routine. A higher level needs your approval.
+A routine can also start when a web page changes or a webhook arrives. It has its bot’s approval level, which is the environment’s. A lower level in a routine’s file is kept; a higher one is ignored.
 
 ## What it does on its own
 
@@ -81,7 +81,7 @@ Press the bot's name at the top of its conversation to change its [look](/docs/f
 
 Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
-On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. Only your first bot can [manage settings and use saved secrets](/docs/settings/).
+On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. Only your first bot can [manage settings and use saved secrets](/docs/settings/); no other bot can be given that.
 
 **Speed and effort.** On the **Model** tab, below the model, **Speed** shows when the model has faster modes, and **Effort** when the model the bot runs on (its own, or your default model) offers effort levels. **Default** is the effort of your default model, or for a model of the bot's own the one that model starts with, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 
