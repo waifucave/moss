@@ -1368,8 +1368,11 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(asked, [["id": "t1"], ["id": "t1", "after": 4, "computer": "Laptop"]])
         conn.hostRefusal = .rpc(code: -32004, words: "there's no tab t1", dataJSON: nil)
         do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("the tab is gone") } catch is TabGone {}
-        conn.hostRefusal = .rpc(code: -32601, words: "unknown method", dataJSON: nil)
-        do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("no such call there") } catch is TabPicturesNotOffered {}
+        // (-32600: another environment, whose MOSS is older.)
+        for code: Int64 in [-32601, -32600] {
+            conn.hostRefusal = .rpc(code: code, words: "no", dataJSON: nil)
+            do { _ = try await c.tabPicture(id: "t1", after: nil, on: "Laptop"); XCTFail("no such call there") } catch is TabPicturesNotOffered {}
+        }
         conn.hostRefusal = .offline("not connected")
         do { _ = try await c.tabPicture(id: "t1", after: nil, on: nil); XCTFail("out of reach") } catch let e as LinkError { XCTAssertEqual(e, .offline("not connected")) }
     }

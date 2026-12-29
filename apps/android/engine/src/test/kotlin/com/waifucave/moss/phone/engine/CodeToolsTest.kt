@@ -126,8 +126,13 @@ class CodeToolsTest {
         assertEquals(listOf("""browser.picture {"id":"t1"}""", """browser.picture {"id":"t1","after":4,"computer":"Laptop"}"""), asked)
         refusal = EngineRpcError(-32004, "there's no tab t1")
         try { calls.tabPicture("t1", null, null); fail("the tab is gone") } catch (_: TabGone) {}
-        refusal = EngineRpcError(-32601, "unknown method")
-        try { calls.tabPicture("t1", null, null); fail("no such call there") } catch (_: TabPicturesNotOffered) {}
+        // (-32600: another environment, whose MOSS is older.)
+        for (code in listOf(-32601L, -32600L)) {
+            refusal = EngineRpcError(code, "no")
+            try { calls.tabPicture("t1", null, "Laptop"); fail("no such call there") } catch (_: TabPicturesNotOffered) {}
+        }
+        refusal = EngineRpcError(-32603, "a slip")
+        try { calls.tabPicture("t1", null, null); fail("a slip") } catch (_: EngineRpcError) {}
     }
 
     @Test fun archiveShowsOnlyTheTwoMessageKindsAndKeepsTheCursor() = runBlocking {

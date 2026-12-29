@@ -13,6 +13,8 @@ import type { BrowserEvent } from "./service";
 const KEPT_MAX = 16;
 
 const RETRY_MS = 5_000;
+/** Whoever looks waits this long at most for the one that is asked for; it is there at their next look, if it comes later. */
+export const ASK_WAIT_MS = 5_000;
 
 /** A frame this environment has of a tab: the image in base64, and when it was made. */
 export interface SeenFrame { data: string; at: number }
@@ -25,6 +27,7 @@ export interface TabPicturesOptions {
   shrink?(bytes: Uint8Array): Promise<Picture | undefined>;
   now?(): number;
   pictureMs?: number;
+  askWaitMs?: number;
 }
 
 interface Row {
@@ -103,10 +106,13 @@ export class TabPictures {
     if ((frame === undefined || frame.at < row.since) && !row.asked && this.#now() >= (row.askAfter ?? 0)) {
       row.asked = true;
       const at = this.#now();
-      const data = await this.o.ask(tab).catch(() => undefined);
-      if (data === undefined) { row.asked = false; row.askAfter = this.#now() + RETRY_MS; }
-      // (Its own `took` has it as well, where the asking goes through the service.)
-      if (data !== undefined && (row.taken === undefined || row.taken.at < at)) row.taken = { data, at };
+      const asking = this.o.ask(tab).then((data) => {
+        // (Its own `took` has it as well, where the asking goes through the service.)
+        if (row.taken === undefined || row.taken.at < at) row.taken = { data, at };
+      }, () => { row.asked = false; row.askAfter = this.#now() + RETRY_MS; });
+      let late: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([asking, new Promise<void>((done) => { late = setTimeout(done, this.o.askWaitMs ?? ASK_WAIT_MS); })]);
+      clearTimeout(late);
       frame = this.#newest(tab, row);
     }
     if (frame === undefined || shown?.of === frame) return;
