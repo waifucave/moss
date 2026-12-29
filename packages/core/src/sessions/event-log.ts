@@ -22,7 +22,7 @@
 //   runtime event's long fields before recording (`shrinkRecord`).
 // * **Loading repairs, and cuts only the tail.** A last line with no newline is a write that never finished, and is
 //   dropped. A bad line (one that doesn't parse, breaks the `seq` order, or is longer than any record can be) followed
-//   by good lines whose `seq` goes on is a lost record: the log keeps loading, and the file is rewritten once with a
+//   by good lines whose `seq` goes on is a lost record, or several where the damage took their newlines too: the log keeps loading, and the file is rewritten once with a
 //   placeholder in its place (`LOST_EVENT_TYPE`), and without lines that were no record at all. Bad lines with no good
 //   line after them are cut. Either way the whole file is first copied aside as `<file>.corrupt-<time>`, so nothing is
 //   lost silently. Where that can't be written now (a full disk, a read-only one) the log is read as it is, a lost
@@ -43,6 +43,8 @@ export const MAX_RECORD_BYTES = 8 * 1024 * 1024;
 /** What a lost record reads back as: a runtime event no reader projects or counts. */
 export const LOST_EVENT_TYPE = "record_lost";
 
+/** No record's line is shorter: its four fields and nothing in them. */
+const LEAST_RECORD_BYTES = `{"type":"","seq":0,"sessionId":"","ts":0}\n`.length;
 const CHUNK_BYTES = 1 << 20;
 const RECENT_RECORDS = 512;
 /** How much one read of a range takes from the file at most. */
@@ -175,14 +177,17 @@ export class SessionLogFile {
       const length = partBytes + tail.length;
       const record = length <= MAX_RECORD_BYTES ? this.#parse(parts.length === 0 ? tail : Buffer.concat([...parts, tail])) : undefined;
       const good = this.#offsets.length;
-      if (record !== undefined && record.seq >= good && record.seq <= good + bad.length) {
+      // Damage can take the newlines with it (a block of the drive read back as zeros), so what is one bad line now may have been
+      // several records: as many as its bytes had room for.
+      const room = bad.length === 0 ? 0 : Math.max(bad.length, Math.floor((lineStart - bad[0]!) / LEAST_RECORD_BYTES));
+      if (record !== undefined && record.seq >= good && record.seq <= good + room) {
         // The bad lines before it held `record.seq - good` records; any others were not records at all.
         for (let seq = good; seq < record.seq; seq++) {
           lost.set(seq, lastTs);
-          this.#offsets.push(bad[seq - good]!);
+          this.#offsets.push(bad[Math.min(seq - good, bad.length - 1)]!);
           ends.push(-1);
         }
-        garbage += bad.length - (record.seq - good);
+        garbage += Math.max(0, bad.length - (record.seq - good));
         bad = [];
         this.#offsets.push(lineStart);
         ends.push(end);
@@ -504,6 +509,10 @@ export class SessionLogFile {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
     const r = value as Partial<SessionRecord>;
     if (!Number.isSafeInteger(r.seq) || r.sessionId !== this.#sessionId || typeof r.type !== "string" || typeof r.ts !== "number") return undefined;
+    // What every reader of these takes for granted. Any other kind of record, a later MOSS's too, is as it is.
+    const { event, input } = value as { event?: { type?: unknown } | null; input?: { from?: unknown } | null };
+    if (r.type === "driver" && typeof event?.type !== "string") return undefined;
+    if (r.type === "input" && typeof input?.from !== "string") return undefined;
     return value as SessionRecord;
   }
 }
