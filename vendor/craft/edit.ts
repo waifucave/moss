@@ -62,6 +62,9 @@ export class EditPlace {
     this.props().onRenamed?.(this.props().id, path);
   }
 
+  /** Its file isn't there any more: the document is a new one again, and its next save asks the page for a place. */
+  lost(): void { this.#file = undefined; this.#written = false; }
+
   file(path: string, version?: string): void { this.props().onFile?.(path, version); }
 
   /** The page's answer. */

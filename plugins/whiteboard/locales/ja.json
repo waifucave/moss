@@ -21,6 +21,8 @@
     "whiteboard.files": "ファイルを利用できません。",
     "whiteboard.picker": "MOSS Codeでファイルを選んでください。",
     "whiteboard.changed": "ファイルが変更されています。開き直すか、コピーを保存してください。",
+    "whiteboard.gone": "{name}が元の場所にありません。移動または削除されています。変更内容はここに残っています。",
+    "whiteboard.saveNew": "新しいファイルとして保存",
     "whiteboard.finish": "他のファイルを開く前に変更を保存してください。",
     "whiteboard.busy": "保存中",
     "whiteboard.opening": "開いています",

@@ -34,7 +34,7 @@ function Editor({ props: p }: { props: { id: string; path?: string; save?: numbe
   const [written, setWritten] = useState("");
   // One whose changes have a copy: told that they are left, it lets the copy go first and then holds nothing. "stuck" never says so.
   useEffect(() => { if (p.closing === true && written === "copied") { gone.push(at ?? "new"); setTimeout(() => p.onState(p.id, { dirty: false }), 20); } }, [p.closing]);
-  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => { setWritten("copied"); p.onState(p.id, { dirty: true, kept: true }); }}>Write with a copy</button><button onClick={() => { setWritten("stuck"); p.onState(p.id, { dirty: true, kept: true }); }}>Write and get stuck</button><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => { setWritten("copied"); p.onState(p.id, { dirty: true, kept: true }); }}>Write with a copy</button><button onClick={() => { setWritten("stuck"); p.onState(p.id, { dirty: true, kept: true }); }}>Write and get stuck</button><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button><button onClick={() => p.onPlace(p.id, 7, "xlsx")}>Save it as a new one</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
@@ -287,6 +287,20 @@ describe("the library", () => {
     await act(async () => void fireEvent.click(screen.getByRole("alertdialog").querySelectorAll("button")[1]!));
     await ready();
     expect([w.of("library.remove"), names(), ids()]).toEqual([[{ files: ["file_a"] }], ["Costs.xlsx"], ["p.Studio/Costs.xlsx"]]);
+  });
+
+  test("a listed file whose own place is empty asks for a new one: it is that file from then on, in the same editor", async () => {
+    const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
+    const listed = (name: string) => item(8, name, { id: at(name).id, kind: "sheet", session: undefined, own: { folder: "MOSS/Library", path: at(name).path } });
+    let files = ["Orders.xlsx"];
+    const w = mount({ "library.list": () => ({ items: files.map(listed), more: false, asking: false }), "library.place": () => { files = ["Orders 2.xlsx"]; return at("Orders 2.xlsx"); } }, {}, true);
+    await ready();
+    await press(/^Orders\.xlsx/);
+    const editor = document.querySelector("[data-editor]");
+    expect(editor).not.toBeNull();
+    await press("Save it as a new one");
+    await ready();
+    expect([w.of("library.place"), document.querySelector(".cl-library__beside-name")!.textContent, names(), document.querySelector("[data-editor]") === editor]).toEqual([[{ name: "Orders.xlsx", extension: "xlsx" }], "Orders 2.xlsx", ["Orders 2.xlsx"], true]);
   });
 
   test("a new file saved and renamed frees its first name for the next one", async () => {

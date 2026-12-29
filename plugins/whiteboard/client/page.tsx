@@ -4,7 +4,7 @@ import { openChannel, useHoldAwake, usePluginApi, useTabTitle, useTokens } from 
 import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { KeptWork } from "../../office/client/kept";
-import { keptBack, KeptOffer } from "../../office/client/kept-offer";
+import { keptBack, KeptOffer, PanelAsk } from "../../office/client/kept-offer";
 import { FileView, type ViewProps } from "../../../vendor/craft/view";
 import { QuietTop, type QuietItem } from "../../creative/client/quiet";
 import { heldBy, readFromPage, writeFromPage } from "../../creative/client/large";
@@ -67,6 +67,8 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const closing = props.closing || props.edit?.closing;
   useEffect(() => { if (closing) void work.forget().then(() => { putAway(true); const p = edit.current; p?.onState?.(p.id, { dirty: false }); }); }, [closing]);
   const [failed, fails] = useState<string>();
+  /** The name of the document's file, once a save found that it isn't there any more. */
+  const [gone, setGone] = useState<string>();
   const holds = dirty && !away;
   useHoldAwake(holds, { kept: work.kept });
   useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty: holds, ...(holds && work.kept ? { kept: work.kept } : {}) }); }, [holds, work.kept]);
@@ -106,6 +108,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const open = (file?: File) => run(L.opening, async () => {
     const s = latest.current;
     if (s.value !== s.saved) throw new Error(L.finish);
+    setGone(undefined);
     const f = files();
     if (!file) {
       if (!f.pickOpen) throw new Error(L.picker);
@@ -128,12 +131,16 @@ export function usePage<T>(format: Format<T>, props: Props) {
     void work.opened(file.path);
     return true;
   });
-  const save = (as = false) => run(L.busy, async () => {
+  /** `as`: where the person says; `new`: as a new file, for one whose own is gone (in the library the page finds the place). */
+  const save = (as: boolean | "new" = false) => run(L.busy, async () => {
     const s = latest.current;
     const f = files();
     let file = s.file;
+    setGone(undefined);
+    if (as === "new") place?.lost();
+    const placed = place !== undefined && (!file || as === "new");
     if (as || !file || file.readOnly) {
-      const picker = place && !file ? place.api(api).files : f;
+      const picker = placed ? place!.api(api).files : f;
       if (!picker?.pickSave) throw new Error(L.picker);
       const pick = await picker.pickSave({ suggestedName: file?.name ?? untitled + "." + ext, filters: [{ name: title, extensions: [ext] }] });
       if ("cancelled" in pick || !pick.grants[0]) return false;
@@ -143,10 +150,15 @@ export function usePage<T>(format: Format<T>, props: Props) {
     }
     const bytes = bytesOf(s.value), hash = await heldBy(bytes);
     const target = file;
+    let lost = false;
     await writeFromPage(f, target.path, bytes, undefined, async () => {
-      if (place && !s.file && await f.stat(target.path)) throw new Error(L.changed);
+      if (placed && await f.stat(target.path)) throw new Error(L.changed);
       if (target.hash !== undefined && await heldBy(await readFromPage(f, target.path)) !== target.hash) throw new Error(L.changed);
+    }).catch(async (e: unknown) => {
+      if (target.hash === undefined || await f.stat(target.path).then((is) => is !== null, () => true)) throw e;
+      lost = true;
     });
+    if (lost) { setGone(target.name); return false; }
     place?.saved();
     publish({ ...latest.current, saved: s.value, file: { ...file, hash } });
     say({ text: L.saved });
@@ -203,7 +215,8 @@ export function usePage<T>(format: Format<T>, props: Props) {
     redo={{ id: "redo", label: L.redo, run: () => history(true) }}
     main={{ id: "save", label: L.save, run: () => save() }}
     state={{ left: false, right: false, ink: dark ? "light" : "dark", redo: !!state.future.length }} />;
-  const offer = <KeptOffer offer={work.offer} why={failed} onKeep={() => void work.keep().then(fails)} onDiscard={() => { fails(undefined); work.discard(); }} />;
+  const offer = <><KeptOffer offer={work.offer} why={failed} onKeep={() => void work.keep().then(fails)} onDiscard={() => { fails(undefined); work.discard(); }} />
+    {gone !== undefined && !busy ? <PanelAsk text={L.gone(gone)} data={{ "data-whiteboard-gone": gone }} other={{ label: L.cancel, press: () => setGone(undefined) }} main={{ label: L.saveNew, press: () => void save("new") }} /> : null}</>;
   return { ...state, api, channel, offer, held: !holds ? undefined : work.state, top, name, files, dark, busy, commit, save, history, fail, say, run };
 }
 

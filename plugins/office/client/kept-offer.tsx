@@ -17,16 +17,26 @@ export function KeptOffer({ offer, why, onKeep, onDiscard }: { offer: { name: st
   if (offer === undefined) return null;
   const text = [kitText("moss.kit.editor.keptOffer", { name: offer.name, time: keptWhen(offer.at) }), ...(offer.changed === true ? [kitText("moss.kit.editor.keptChanged")] : []), ...(offer.stopped === true ? [kitText("moss.kit.editor.keptStopped")] : [])].join(windowLanguage().startsWith("ja") ? "" : " ");
   return (
+    <PanelAsk text={text} data={{ "data-kept-offer": offer.name }} {...(why !== undefined ? { why: kitText("moss.kit.editor.keptFailed") } : {})}
+      other={{ label: kitText("moss.kit.editor.discard"), press: onDiscard, data: { "data-kept-discard": "" } }} main={{ label: kitText("moss.kit.editor.keep"), press: onKeep, data: { "data-kept-keep": "" } }} />
+  );
+}
+
+interface AskButton { label: string; press(): void; data?: Record<`data-${string}`, string> }
+
+/** A question over a panel's document, with its two answers. */
+export function PanelAsk({ text, why, other, main, data }: { text: string; why?: string; other: AskButton; main: AskButton; data?: Record<`data-${string}`, string> }) {
+  return (
     <div style={{ position: "absolute", inset: 0, zIndex: 5, display: "grid", placeItems: "center", padding: 12, background: "color-mix(in srgb, var(--moss-color-canvas, #fff) 60%, transparent)" }}>
-      <div role="alertdialog" aria-label={text} data-kept-offer={offer.name} style={{
+      <div role="alertdialog" aria-label={text} {...data} style={{
         width: "min(340px, 100%)", boxSizing: "border-box", padding: 16, borderRadius: 14, fontSize: 13, lineHeight: 1.45, overflowWrap: "anywhere",
         background: "var(--moss-color-float, #fff)", color: "var(--moss-color-text, #1f1f1f)", border: "1px solid var(--moss-color-hairline, rgba(127,127,127,.25))", boxShadow: "var(--moss-shadow-float, 0 8px 24px #00000022)",
       }}>
         <p style={{ margin: "0 0 14px" }}>{text}</p>
-        {why !== undefined ? <p role="alert" style={{ margin: "0 0 14px" }}>{kitText("moss.kit.editor.keptFailed")}</p> : null}
+        {why !== undefined ? <p role="alert" style={{ margin: "0 0 14px" }}>{why}</p> : null}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button type="button" data-kept-discard="" onClick={onDiscard} style={{ ...button, background: "var(--moss-color-control, #ececec)", color: "inherit" }}>{kitText("moss.kit.editor.discard")}</button>
-          <button type="button" data-kept-keep="" onClick={onKeep} style={{ ...button, background: "var(--moss-color-accent-fill, #1f1f1f)", color: "var(--moss-color-accent-contrast, #fff)", fontWeight: 600 }}>{kitText("moss.kit.editor.keep")}</button>
+          <button type="button" {...other.data} onClick={other.press} style={{ ...button, background: "var(--moss-color-control, #ececec)", color: "inherit" }}>{other.label}</button>
+          <button type="button" {...main.data} onClick={main.press} style={{ ...button, background: "var(--moss-color-accent-fill, #1f1f1f)", color: "var(--moss-color-accent-contrast, #fff)", fontWeight: 600 }}>{main.label}</button>
         </div>
       </div>
     </div>
