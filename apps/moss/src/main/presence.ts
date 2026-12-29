@@ -4,7 +4,7 @@
 // on every new connection (after an engine restart the router has no reports and sends cards to the island until one
 // comes). The window's page never reports it: it only says which bot or page it shows, which main checks against the
 // bots it knows.
-import { PRESENCE_REFRESH_MS, type PresenceReport, type Showing } from "@waifucave/moss-protocol";
+import { deviceZoneReporter, PRESENCE_REFRESH_MS, type PresenceReport, type Showing } from "@waifucave/moss-protocol";
 import { MAIN_WINDOW_ID } from "./identity";
 
 export interface WindowReading {
@@ -18,6 +18,7 @@ export interface PresenceClient {
 }
 
 export class PresenceReporter {
+  private readonly reportZone = deviceZoneReporter();
   private reading: WindowReading | undefined;
   private lastSent: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -57,6 +58,7 @@ export class PresenceReporter {
     const client = this.client;
     if (client === undefined) return;
     const report = this.report();
+    void this.reportZone(client, this.reading?.focused === true && this.reading.visible);
     const text = JSON.stringify(report);
     if (!beat && text === this.lastSent) return;
     this.lastSent = text;

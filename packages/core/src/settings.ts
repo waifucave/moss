@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isTimeZone } from "./routines/zone";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
@@ -400,7 +401,11 @@ const McpServerSettingsEntry = z.preprocess(
 );
 export type McpServerSettingsEntry = z.infer<typeof McpServerSettingsEntry>;
 
+const personTimeZone = z.string().min(1).max(64).refine(isTimeZone);
+
 export const Settings = z.object({
+  timeZone: personTimeZone.optional(),
+  deviceTimeZone: personTimeZone.optional(),
   schemaVersion: z.literal(3),
   /** The person's default model. Absent until they have one: a fresh home has none until a provider is added
    *  (`default-model.ts`, the owner's 2026-11-20 ruling); the engine writes the one provider's recommended model, or the
@@ -961,6 +966,8 @@ export type Settings = z.infer<typeof Settings>;
  * `localModel` (whether THIS computer runs a model of its own), `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
  */
 export const SYNCED_SETTINGS_KEYS = [
+  "timeZone",
+  "deviceTimeZone",
   "provider",
   "pins",
   "roleEfforts",

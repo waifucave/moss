@@ -342,6 +342,7 @@
 "Auto" = "Auto";
 "Auto-compact at" = "Auto-compact at";
 "Automatic" = "Automatic";
+"Automatic follows the last device you used. Choose a city to keep its time when you travel." = "Automatic follows the last device you used. Choose a city to keep its time when you travel.";
 "Automatic summary" = "Automatic summary";
 "Available" = "Available";
 "Available on demand" = "Available on demand";
@@ -1404,6 +1405,7 @@
 "Last connected {0}." = "Last connected {0}.";
 "Last connected %@." = "Last connected %1$@.";
 "Last connected %lld." = "Last connected %1$lld.";
+"Last device time zone" = "Last device time zone";
 "Last five" = "Last five";
 "Last seen" = "Last seen";
 "Last seen " = "Last seen ";
@@ -2425,6 +2427,7 @@
 "Rotate" = "Rotate";
 "Round" = "Round";
 "Routine" = "Routine";
+"Routine time zone" = "Routine time zone";
 "Routines" = "Routines";
 "Routines with no internet" = "Routines with no internet";
 "Row" = "Row";

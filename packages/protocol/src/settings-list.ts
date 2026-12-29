@@ -16,6 +16,7 @@
 // * Text is the engine's, in English; a client with its own translation for an id may use it. Wire names keep
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
+import { ownTimeZone } from "./own-day";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -337,3 +338,24 @@ export const SETTINGS_LIST_EVENTS = {
     doc: "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
   }),
 } as const;
+
+/** Report once on focus, reconnection or a zone change. A still-open window in another
+ *  place must not keep setting the clock back on every presence heartbeat. */
+export function deviceZoneReporter(zone = ownTimeZone) {
+  type Client = { request<T>(method: string, params: unknown): Promise<T> };
+  let last: { client: Client; zone: string } | undefined;
+  return async (client: Client | undefined, focused: boolean): Promise<void> => {
+    if (!client || !focused) { last = undefined; return; }
+    const here = zone();
+    if (client === last?.client && here === last.zone) return;
+    const turn = last = { client, zone: here };
+    try {
+      const result = await client.request<{ computers: SettingsComputerList[] }>("settings.list", {});
+      const self = result.computers.find(c => c.self);
+      const entry = self?.entries.find(e => e.id === "ui.deviceTimeZone");
+      if (turn === last && self && entry && entry.value !== here) {
+        await client.request("settings.set", { computer: self.computer, id: entry.id, value: here });
+      }
+    } catch { if (turn === last) last = undefined; }
+  };
+}

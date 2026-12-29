@@ -114,9 +114,23 @@ class CoreEngineClient(
     @Volatile private var inFront = false
     private val registering = Mutex()
 
+    private suspend fun reportZone() {
+        val link = lock.withLock { conn } ?: return
+        if (!inFront || link.state() != LinkState.UP || "settings.list" !in link.features()) return
+        try {
+            val zone = SettingValue.Text(java.util.TimeZone.getDefault().id)
+            val own = link.settingsList(null).map(Typed::settingsComputerList).firstOrNull { it.isSelf } ?: return
+            val row = own.entries.firstOrNull { it.id == "ui.deviceTimeZone" } ?: return
+            if (inFront && row.value != zone && lock.withLock { conn === link }) {
+                link.settingsSet(own.computer, row.id, Typed.coreSettingValue(zone), false)
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Try on the next foreground or connection. */ }
+    }
+
     fun pushForeground(front: Boolean) {
         phoneBrowser.inFront(front)
         inFront = front
+        if (front) scope.launch { reportZone() }
         pulse?.cancel()
         pulse = scope.launch {
             if (front) runCatching { PhonePush.gateway()?.token?.addOnSuccessListener { refreshPush(it) } }
@@ -415,6 +429,7 @@ class CoreEngineClient(
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
+                scope.launch { reportZone() }
                 scope.launch {
                     runCatching { lock.withLock { conn }?.pushPresence(inFront, false) }
                     runCatching {
