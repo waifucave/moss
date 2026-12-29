@@ -72,7 +72,7 @@ class DemoEngineClient(
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = throw PairingException(PairingError.unreachable)
     override suspend fun cancelPairing(proposal: PairingProposal) {}
     override suspend fun unpair() = leave()
-    override suspend fun codeDirectory() = CodeDirectory(listOf(CodeEnvironment(content.environment, "online")))
+    override suspend fun codeDirectory() = CodeDirectory(listOf(CodeEnvironment(content.environment, "online")), linksAvailable = true)
     /** The phone's own pages of Settings are the demo's too; an environment's have nothing to set. */
     override suspend fun settingsList(computer: String?) = listOf(SettingsComputerList(content.environment, "demo", isSelf = true, online = true))
     override val code: CodeTools = object : CodeTools by Refusing.tools {

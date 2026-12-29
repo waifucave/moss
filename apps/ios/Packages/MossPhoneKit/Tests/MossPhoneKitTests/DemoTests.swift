@@ -67,4 +67,18 @@ final class DemoTests: XCTestCase {
         await client.unpair()
         await fulfillment(of: [left], timeout: 2)
     }
+
+    /// The blocks under More, moved in the demo, stand in the real app as they were; the real app's own order is kept.
+    @MainActor func testTheBlocksMovedInTheDemoAreNotKept() throws {
+        let name = "moss.tests.blocks", kept = try XCTUnwrap(UserDefaults(suiteName: name))
+        kept.removePersistentDomain(forName: name); defer { kept.removePersistentDomain(forName: name) }
+        let demo = BotPlacesBar(store: nil)
+        demo.order.swapAt(0, 1); demo.toggle(.screen)
+        XCTAssertEqual(BotPlacesBar(store: kept).order, BotPlace.allCases)
+        XCTAssertEqual(BotPlacesBar(store: kept).pinned, [.routines, .library])
+        let real = BotPlacesBar(store: kept)
+        real.order.swapAt(0, 1); real.toggle(.screen)
+        XCTAssertEqual(BotPlacesBar(store: kept).order, real.order)
+        XCTAssertEqual(BotPlacesBar(store: nil).order, BotPlace.allCases, "the demo begins with the usual ones")
+    }
 }

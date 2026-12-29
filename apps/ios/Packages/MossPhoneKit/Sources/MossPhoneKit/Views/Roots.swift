@@ -280,7 +280,7 @@ public struct MossRoot: View {
     @State private var railOpen: Bool
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
-    @State private var placesBar = BotPlacesBar()
+    @State private var placesBar: BotPlacesBar
     /// Where Settings opens, from the right sidebar.
     @State private var settingsAt: String?
     @State private var link: LinkKeeper
@@ -307,6 +307,7 @@ public struct MossRoot: View {
         self.demo = demo
         let keeps = real && !demo
         _asksFirst = State(initialValue: WhereMessagesGo.asks(keeps))
+        _placesBar = State(initialValue: BotPlacesBar(store: demo ? nil : .standard))
         // Launch arguments drive the fake only: on the real client none of them applies (no bot made, no session started,
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given

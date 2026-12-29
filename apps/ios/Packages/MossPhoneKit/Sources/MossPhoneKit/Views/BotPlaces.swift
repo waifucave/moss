@@ -45,11 +45,13 @@ struct OpensMossCode<Look: View>: View {
 @MainActor @Observable final class BotPlacesBar {
     /// With the chat and the blocks' own tab, five is what the bar holds.
     static let most = 3
-    var pinned: [BotPlace] { didSet { store.set(pinned.map(\.rawValue), forKey: "bot-bar") } }
-    var order: [BotPlace] { didSet { store.set(order.map(\.rawValue), forKey: "bot-places") } }
-    @ObservationIgnored private let store = UserDefaults.standard
-    init() {
-        let read = { (key: String) in UserDefaults.standard.stringArray(forKey: key)?.compactMap(BotPlace.init) }
+    var pinned: [BotPlace] { didSet { store?.set(pinned.map(\.rawValue), forKey: "bot-bar") } }
+    var order: [BotPlace] { didSet { store?.set(order.map(\.rawValue), forKey: "bot-places") } }
+    @ObservationIgnored private let store: UserDefaults?
+    /// `store`: none in the demo, which begins with the usual blocks and keeps nothing.
+    init(store: UserDefaults? = .standard) {
+        self.store = store
+        let read = { (key: String) in store?.stringArray(forKey: key)?.compactMap(BotPlace.init) }
         pinned = read("bot-bar") ?? [.routines, .library]
         let kept = read("bot-places") ?? []
         order = kept + BotPlace.allCases.filter { !kept.contains($0) }
