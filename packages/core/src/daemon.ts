@@ -5969,6 +5969,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         onRemoved: (id) => {
           pluginListSync?.removed(id);
           connectorIcons?.removed(id);
+          connectorCards.removed(id);
           void connectorSignIns.removed(id, (account) => signInMcpServers().has(`named:${account}`)).catch((err: unknown) => console.error(`[plugins] signing ${id}'s connectors out: ${err instanceof Error ? err.name : "error"}`));
         },
       }),

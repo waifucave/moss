@@ -90,6 +90,19 @@ export class ConnectorSignInCards {
     if (session !== undefined && this.offer(session, pluginId, server)) this.#addedFrom.delete(pluginId);
   }
 
+  /** The connector is gone: its cards go (a "Sign in" for it would do nothing), and nothing of it is remembered. */
+  removed(pluginId: string): void {
+    for (const [key, o] of [...this.#open]) {
+      if (o.pluginId !== pluginId) continue;
+      this.#open.delete(key);
+      this.#o.broker()?.withdrawHeld({ cardId: o.card });
+    }
+    const ours = (at: string): boolean => (JSON.parse(at) as string[]).at(-2) === pluginId;
+    for (const key of [...this.#later]) if (ours(key)) this.#later.delete(key);
+    for (const at of [...this.#started.keys()]) if (ours(at)) this.#started.delete(at);
+    this.#addedFrom.delete(pluginId);
+  }
+
   /** The person's press on "Sign in" in this session, on the card or in its connectors row. */
   async start(session: string, pluginId: string, server: string): Promise<void> {
     const at = connectorOf(pluginId, server);
