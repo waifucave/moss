@@ -30,12 +30,13 @@ final class SmallestPhoneUITests: XCTestCase {
         if time > 0 { element.press(forDuration: time) } else { element.tap() }
     }
 
-    private struct Entry { let label: String, frame: CGRect }
+    private struct Entry { let label: String, frame: CGRect; var card: CGRect? = nil }
     /// The entries of the menu that holds `one`: the system's is a list narrower than the screen, ours has a name.
     private func entries(with one: String) throws -> [Entry] {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .menuItem]
         func held(_ box: XCUIElementSnapshot) -> [Entry] {
-            AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }.map { Entry(label: $0.label, frame: $0.frame) }
+            AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }
+                .map { Entry(label: $0.label, frame: $0.frame, card: box.identifier == "attachment-card" ? box.frame : nil) }.sorted { $0.frame.minY < $1.frame.minY }
         }
         let menus = AuditRunner.descendants(try app.snapshot()).filter {
             ["session-menu", "attachment-card"].contains($0.identifier) || ($0.elementType == .collectionView && $0.frame.width < screen.width - 1)
@@ -44,6 +45,8 @@ final class SmallestPhoneUITests: XCTestCase {
     }
     private func takesAPress(_ entry: Entry) -> Bool {
         guard entry.frame.minY >= screen.minY, entry.frame.maxY <= screen.maxY, entry.frame.minX >= screen.minX, entry.frame.maxX <= screen.maxX else { return false }
+        // The plus's card lies in a window over the keyboard, where the test tool calls nothing hittable: there it is the card's own room that counts.
+        if let card = entry.card { return entry.frame.minY >= card.minY - 1 && entry.frame.maxY <= card.maxY + 1 }
         return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", entry.label)).allElementsBoundByIndex
             .contains { abs($0.frame.midY - entry.frame.midY) < 2 && abs($0.frame.midX - entry.frame.midX) < 2 && $0.isHittable }
     }
@@ -54,15 +57,16 @@ final class SmallestPhoneUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", first)).firstMatch.waitForExistence(timeout: 20), "\(name): it didn't open", line: line)
         Thread.sleep(forTimeInterval: 0.8)
         AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-\(name)", header: nil)
-        var seen: [String] = [], reached = Set<String>(), known = first, before: [CGRect] = []
+        var seen: [String] = [], reached = Set<String>(), known = first, before: [CGRect] = [], still = 0
         for _ in 0..<40 {
             let now = try entries(with: known)
             XCTAssertFalse(now.isEmpty, "\(name): the menu that holds \(known) is gone", line: line)
             for entry in now where !seen.contains(entry.label) { seen.append(entry.label) }
             for entry in now where !reached.contains(entry.label) && takesAPress(entry) { reached.insert(entry.label) }
-            let ends = now.map(\.frame) == before
+            // Twice no further: a single pull can be taken for a press that thinks better of it.
+            still = now.map(\.frame) == before ? still + 1 : 0
             before = now.map(\.frame)
-            if ends || (reached.isSuperset(of: seen) && reached.contains(last)) { break }
+            if still == 2 || (reached.isSuperset(of: seen) && reached.contains(last)) { break }
             // From the lowest entry a finger can lie on, a part of the way up.
             guard let from = now.last(where: takesAPress) else { break }
             known = from.label
@@ -171,7 +175,7 @@ final class SmallestPhoneUITests: XCTestCase {
         open(code ? ["-screen", "sessions", "-scenario", "keptFiles", "-everyPlace"] : ["-screen", "conversation", "-open", "alpha", "-scenario", "keptFiles"])
         press(code ? app.buttons["open-library"].firstMatch : app.buttons["Library"].firstMatch)
         press(app.buttons["library-filter"].firstMatch)
-        try reach("library", first: "All files", last: code ? "View, Automatic" : "Name")
+        try reach("library", first: "All files", last: code ? "View" : "By name")
     }
 
     func testTheWatchedScreensMore() throws {

@@ -277,8 +277,10 @@ final class CodeLayoutPictures: XCTestCase {
     }
 
     /// The menu with every entry there is, the way back and forward too: all of it stands over the message box, and so does what its rows open.
-    func testFullMenu() throws {
-        app.launchArguments = ["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace", "-stillMotion"]
+    func testFullMenu() throws { try fullMenu([]) }
+    func testFullMenuDark() throws { try fullMenu(["-dark"]) }
+    private func fullMenu(_ look: [String]) throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace", "-stillMotion"] + look
         app.launch()
         try ready(identified("session-title"))
         identified("sidebar-open").tap()
@@ -299,6 +301,8 @@ final class CodeLayoutPictures: XCTestCase {
                 XCTAssertLessThanOrEqual(entry.frame.maxY, foot, name)
             }
             XCTAssertEqual(Set(menu.buttons.allElementsBoundByIndex.map(\.label)), Set(names))
+            // A green run keeps nothing but its log: the picture is in it.
+            AuditRunner.printScreen("code-menu-\(names[0])-\(look.isEmpty ? "light" : "dark")", header: nil)
         }
         XCTAssertTrue(app.buttons["session-more"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         app.buttons["session-more"].tap()

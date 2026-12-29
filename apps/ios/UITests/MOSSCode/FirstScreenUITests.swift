@@ -178,6 +178,7 @@ final class FirstScreenCodeUITests: XCTestCase {
         let last = app.buttons[rows.last!].firstMatch
         XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 20), "\(rows.last!) is out of sight", file: file, line: line)
         let place = last.frame
+        AuditRunner.printScreen("code-list-menu-\(path.last ?? "whole")", header: nil)
         // Its rows stand under each other, all as wide; what lies behind the menu doesn't.
         let said = AuditRunner.descendants(try app.snapshot()).filter { $0.elementType == .button && abs($0.frame.minX - place.minX) < 1 && abs($0.frame.width - place.width) < 1 }
         for name in rows { XCTAssertEqual(Set(said.filter { $0.label == name }.map(\.frame.minY)).count, 1, name, file: file, line: line) }
