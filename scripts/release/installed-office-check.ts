@@ -11,6 +11,7 @@ import { basename, join } from "node:path";
 import { computerNameFor } from "../../packages/core/src/devices/registry";
 import { defaultDeviceName } from "../../packages/core/src/ipc/device-links";
 import { machineName } from "../../packages/core/src/platform/machine-name";
+import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { startFakeAnthropic } from "../acceptance/fake-anthropic";
 import { minimalDocx } from "../acceptance/office-step";
 import { settingsWithFake } from "../acceptance/state";
@@ -37,7 +38,7 @@ async function main(label: string, core: string): Promise<void> {
   writeFileSync(join(home, "settings.json"), settingsWithFake(undefined, fake.url));
   writeFileSync(join(folder, "Report.docx"), minimalDocx());
   let log = "";
-  const engine = spawn(core, ["daemon", "run"], { cwd: home, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const engine = spawn(core, ["daemon", "run"], { cwd: home, env: { ...env, ...USAGE_INERT_ENV }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [engine.stdout, engine.stderr]) s.on("data", (b: Buffer) => { log += b; });
   try {
     let up = { code: 1 as number | null, out: "" };

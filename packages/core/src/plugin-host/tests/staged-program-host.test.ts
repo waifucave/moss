@@ -39,7 +39,7 @@ export const run = async ({ folder, name }) => {
     writeFileSync(join(tool, "draw-cli"), "#!/bin/sh\necho \"drew $1\"\n", { mode: 0o755 });
     const staged = stageBundledPlugins({ root: src, manifest: measureBundledTree(src), out: stagedBundledDir(home) }), secrets = new MemorySecretStore();
     expect(existsSync(join(staged.dir!, "draw", "editors"))).toBe(false);
-    const opened = await openPluginRegistry({ mossHome: home, os: process.platform === "darwin" ? "macos" : "linux", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [staged.dir!], settleMs: 50 });
+    const opened = await openPluginRegistry({ mossHome: home, os: "linux", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [staged.dir!], settleMs: 50 });
     const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, bundledDigests: staged.digests, bundledStagedDir: staged.dir!, bundledInPlace: staged.inPlace, log: () => undefined });
     try {
       const run = (folder: string, name: string) => ph.host.invoke<{ path: string; dir: string; code: number; out: string }>({ pluginId: "draw", handler: "run", args: { folder, name }, caller: USER });

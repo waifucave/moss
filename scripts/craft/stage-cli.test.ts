@@ -66,7 +66,7 @@ esac`;
     expect(alike(new Map([["見", "a"], ["積", "a"], ["あ", "c"], [" ", "c"]]))).toEqual(["見 = 積", "あ = nothing"]);
     withProgram(`for last; do :; done; printf '\\211PNG' > "$last"`, (exe) => expect(() => checkDrawing("photocraft", exe, () => undefined)).toThrow("Japanese isn't drawn: 見 = 積"));
     // Sheets' pages are drawn from a PDF, on Linux alone.
-    expect(() => checkDrawing("gridcraft", "/nowhere", () => undefined, { platform: "darwin" })).not.toThrow();
+    expect(() => checkDrawing("gridcraft", "/nowhere", () => undefined, { platform: "win32" })).not.toThrow();
     expect([JAPANESE.at(-1), EMOJI.at(-1)]).toEqual([" ", " "]);
   });
 });
