@@ -3,7 +3,7 @@ import Observation
 
 /// The first-run pairing: scan the code on the computer, show the four words, confirm.
 @MainActor @Observable
-public final class PairingModel {
+public final class PairingModel: Identifiable {
     public enum Step: Equatable, Sendable {
         case scanning
         /// A link opened the app: asking the person first. Nothing is dialled until they go on.
