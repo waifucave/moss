@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { replaceJsonFile } from "../sessions/atomic-file";
+import { removeCutSaves, replaceJsonFile } from "../sessions/atomic-file";
 import { sep } from "node:path";
 
 interface TrustFile { version: 1; trustedDirs: string[] }
@@ -10,6 +10,7 @@ export class TrustStore {
   private epoch = 0;
   authorityRevision(): number { return this.epoch; }
   constructor(private readonly path: string) {
+    removeCutSaves(path);
     this.trusted = TrustStore.read(path);
   }
 

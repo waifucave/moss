@@ -2065,7 +2065,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // like every other write this function makes.
     if (persistMigration) {
       backupPreWs20Once(path, raw);
-      replaceJsonFile(path, migrated);
+      replaceJsonFile(path, migrated, { mode: 0o600 });
     }
     return parsed.data;
   }
@@ -2079,7 +2079,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.parse(migrated);
-  if (persistMigration) replaceJsonFile(path, migrated);
+  if (persistMigration) replaceJsonFile(path, migrated, { mode: 0o600 });
   return result;
 }
 
@@ -2192,7 +2192,7 @@ export function writeStoredSettings(path: string, merged: Record<string, unknown
   // Validate again after merging, before any write.
   const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
-  replaceJsonFile(path, merged);
+  replaceJsonFile(path, merged, { mode: 0o600 });
   advanceAuthorityRevision(path);
 }
 
