@@ -91,7 +91,7 @@ describe("a routine that runs once", () => {
     again.engine.stop();
   });
 
-  test("a restart keeps missed slots from a pause once and none from before a schedule change", async () => {
+  test("a restart reports no missed runs from a pause or from before a schedule change", async () => {
     for (const change of ["resume", "edit"]) {
       const home = newHome(), clock = new FakeClock({ start: START }), w = engineOn(home, clock);
       write(home, change === "resume" ? "every 1h" : "every 6h");
@@ -105,9 +105,7 @@ describe("a routine that runs once", () => {
       const again = engineOn(home, clock);
       await again.engine.start();
       await settle();
-      const missed = again.engine.runs(ID).runs;
-      expect(missed.map((r) => r.outcome)).toEqual(change === "resume" ? ["missed"] : []);
-      if (change === "resume") expect(missed[0]?.summary).toContain("2 runs didn't happen");
+      expect([change, again.engine.runs(ID).runs]).toEqual([change, []]);
       clock.advance(HOUR);
       await settle();
       expect(again.runs).toHaveLength(1);

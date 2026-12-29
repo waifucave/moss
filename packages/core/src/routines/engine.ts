@@ -963,13 +963,18 @@ export class RoutineEngine {
         const key = triggerKey(l.routine.id, i);
         let last = this.#state.fires[key];
         if (last === undefined) this.#setFire(key, now);
-        else if (catchUp || resumed) {
+        else if (resumed) {
+          // A deliberate pause is silent. Advance only through elapsed slots so a
+          // restart cannot mistake them for downtime or move the next interval.
+          const through = t.parsed.kind === "interval" ? now - (now - last) % t.parsed.ms : now;
+          if (through > last) this.#setFire(key, last = through);
+        } else if (catchUp) {
           const fires = firesBetween(t.parsed, last, now, tz, own ? MOST_COUNTED : 1), first = fires[0];
           // A fire under the grace late still runs as if on time (a coding routine's only after a sleep); the rule is for the ones made late.
           if (first !== undefined) {
-            last = resumed && t.parsed.kind === "interval" ? now - (now - last) % t.parsed.ms : now;
+            last = now;
             this.#setFire(key, last);
-            if (!resumed && (wake || own) && now - first <= SCHEDULE_LATE_MS) onTime = first;
+            if ((wake || own) && now - first <= SCHEDULE_LATE_MS) onTime = first;
             else { missed += fires.length; missedAt = Math.max(missedAt, fires.at(-1)!); }
           }
         }
@@ -995,8 +1000,7 @@ export class RoutineEngine {
     if (missed === 0 && onTime !== undefined) {
       void this.#run(l, "its schedule", undefined, undefined, false, undefined, onTime);
     } else if (missed > 0) {
-      if (resumed) this.#notRun(l, "began", { at: missedAt, runs: missed, said: "the routine or its bot was paused" });
-      else if (l.routine.missed === "run-once") void this.#run(l, "its schedule, for the runs missed while this environment was off");
+      if (l.routine.missed === "run-once") void this.#run(l, "its schedule, for the runs missed while this environment was off");
       else this.#notRun(l, wake ? "asleep" : "off", { at: missedAt, runs: missed });
     }
   }

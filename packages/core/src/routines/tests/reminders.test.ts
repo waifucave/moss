@@ -97,7 +97,7 @@ test("after a missed reminder's notice the list and its detail still say that it
   engine.stop();
 });
 
-test("a slot that passed during a pause is skipped even within the grace, with one notice after resume", async () => {
+test("a slot that passed during a deliberate pause is skipped silently even within the grace", async () => {
   const { engine, clock, told, ran, write, pass } = setup();
   write("every 1h");
   await engine.start();
@@ -106,10 +106,29 @@ test("a slot that passed during a pause is skipped even within the grace, with o
   await engine.edit(ID, BOT, { paused: false });
   await pass(TELL_MS);
   expect(ran).toEqual([]);
-  expect(told).toEqual([expect.stringContaining("paused")]);
+  expect(told).toEqual([]);
+  expect(engine.runs(ID).runs).toEqual([]);
   await engine.wake();
   await pass(TELL_MS);
-  expect([ran.length, told.length]).toEqual([0, 1]);
+  expect([ran.length, told.length]).toEqual([0, 0]);
+  expect(engine.get(ID)?.nextRunAt).toBe(START + 2 * HOUR);
+  engine.stop();
+});
+
+test("a bot switched off and back on keeps its hourly schedule without reporting the gap", async () => {
+  const { engine, bots, clock, told, ran, write, pass } = setup();
+  write("every 1h");
+  await engine.start();
+  bots.has = () => false;
+  await engine.rescan();
+  clock.stall(3 * HOUR + 15 * MIN);
+  bots.has = () => true;
+  await engine.rescan();
+  await pass(TELL_MS);
+  expect([ran, told, engine.runs(ID).runs]).toEqual([[], [], []]);
+  expect(engine.get(ID)?.nextRunAt).toBe(START + 4 * HOUR);
+  await pass(45 * MIN - TELL_MS);
+  expect(ran).toHaveLength(1);
   engine.stop();
 });
 
