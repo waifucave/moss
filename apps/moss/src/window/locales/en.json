@@ -654,6 +654,7 @@
     "moss.bots.dynamic.getting": "getting it",
     "moss.bots.dynamic.getFile": "Get {file} from {on} and open it",
     "moss.bots.dynamic.file": "File",
+    "moss.bots.dynamic.messageTooLong": "Shorten this message to 100,000 characters or fewer to save or send it.",
     "moss.bots.dynamic.image": "Image",
     "moss.bots.dynamic.stopFailed": "The turn could not be stopped. Press Stop again.",
     "moss.bots.dynamic.retrySend": "MOSS couldn't send just now. Your message is still here: press Send again.",

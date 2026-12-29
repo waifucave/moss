@@ -651,6 +651,7 @@
     "moss.bots.dynamic.getting": "取得中",
     "moss.bots.dynamic.getFile": "{file}を{on}から取得して開く",
     "moss.bots.dynamic.file": "ファイル",
+    "moss.bots.dynamic.messageTooLong": "保存または送信するには、メッセージを100,000文字以内にしてください。",
     "moss.bots.dynamic.image": "画像",
     "moss.bots.dynamic.stopFailed": "停止できませんでした。もう一度「停止」を押してください。",
     "moss.bots.dynamic.retrySend": "送信できませんでした。メッセージは残っています。もう一度「送信」を押してください。",

@@ -95,6 +95,52 @@ test("the next words retry the same reply, with one diagnostic and no message or
 });
 
 describe("the window's delivery marks", () => {
+  test("a reply arriving while a reset page is on its way stays after the replacement history", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    let reset!: (bot: string) => void, finish!: (page: ConversationPage) => void;
+    const message = (seq: number, text: string): Message => ({ id: "s:" + seq, seq, at: seq, from: "bot", text });
+    const page = (...messages: Message[]): ConversationPage => ({ bot: bot.id, hasMore: false, messages });
+    window.moss = {
+      ...bridgeFor(page(message(1, "Old history")), live),
+      onConversationReset: (fn) => { reset = fn; return () => {}; },
+    };
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    window.moss.conversation = () => new Promise<ConversationPage>((resolve) => { finish = resolve; });
+    await act(async () => reset(bot.id));
+    const rows = () => [...r.container.querySelectorAll(".bubble--bot")].map(b => b.textContent);
+    expect(rows()).toEqual(["Old history"]);
+    await act(async () => live.fn!(bot.id, message(2, "Just arrived")));
+    await act(async () => finish(page(message(1, "New history"))));
+    expect(rows()).toEqual(["New history", "Just arrived"]);
+  });
+
+  test("a page arriving above an open thread leaves it open, but a new separate answer closes it", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    const first: Message = { id: "s:2", seq: 2, at: 2, from: "user", message: "m2-aaaaa", text: "When?" };
+    const reply: Message = { id: "s:3", seq: 3, at: 3, from: "bot", message: "m3-aaaaa", text: "Friday", thread: first.id, replyTo: first.id };
+    let finish!: (page: ConversationPage) => void;
+    window.moss = {
+      ...bridgeFor({ bot: bot.id, hasMore: false, messages: [] }, live),
+      conversation: async (bot, before) => before === undefined ? { bot, hasMore: true, before: 2, messages: [first, reply] }
+        : new Promise<ConversationPage>((resolve) => { finish = resolve; }),
+      react: async () => ({ ok: true }),
+    };
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? { ...media(q), matches: true } : media(q)) as typeof window.matchMedia;
+    try {
+      const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      await act(async () => { fireEvent.scroll(r.container.querySelector(".messages")!); });
+      await act(async () => { fireEvent.click(r.container.querySelector(".said-quote")!); });
+      expect(r.container.querySelector(".thread")).toBeTruthy();
+      await act(async () => finish({ bot: bot.id, hasMore: false, messages: [{ id: "s:1", seq: 1, at: 1, from: "bot", text: "Older" }] }));
+      expect(r.container.querySelector(".thread")).toBeTruthy();
+      await act(async () => live.fn!(bot.id, { id: "s:4", seq: 4, at: 4, from: "bot", text: "New topic" }));
+      expect(r.container.querySelector(".thread")).toBeNull();
+    } finally { window.matchMedia = media; }
+  });
+
   for (const place of ["chat", "thread", "small window", "file chat"]) test(`one reply that throws leaves the ${place} open with its words`, async () => {
     const text = "**Late train**\n\nPlatform 3 <b>east</b>";
     const broken = breakMarkdown(text);
@@ -118,6 +164,35 @@ describe("the window's delivery marks", () => {
       expect(container.querySelector("textarea")).toBeTruthy();
       expect(warn.mock.calls.filter(([line]) => String(line).startsWith("reply: "))).toEqual([["reply: Markdown failed (RangeError)"]]);
     } finally { warn.mockRestore(); broken.mockRestore(); }
+  });
+
+  test("a message read only in the thread keeps its reaction and can be answered there", async () => {
+    const root: Message = { id: "s:4", seq: 4, at: 4, from: "bot", message: "m4-aaaaa", text: "Which train?", ownReactions: { "0": "👍" } };
+    const last: Message = { id: "s:1714", seq: 1714, at: 1714, from: "user", message: "m1714-aaaaa", text: "The early one", replyTo: root.id, thread: root.id, replied: { from: "bot", text: root.text } };
+    const asked: string[] = [], sent: (string | undefined)[] = [];
+    window.moss = {
+      ...bridgeFor({ bot: bot.id, hasMore: true, before: last.seq, messages: [last] }, {}),
+      replyThread: async (_bot, message) => { asked.push(message); return { messages: [root, last], more: false }; },
+      react: async () => ({ ok: true }),
+      send: async (_bot, _text, _images, _files, _about, replyTo) => { sent.push(replyTo); return { ok: true }; },
+    };
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? { ...media(q), matches: true } : media(q)) as typeof window.matchMedia;
+    try {
+      const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+      await settle();
+      await act(async () => { fireEvent.click(r.container.querySelector(".said-quote")!); });
+      expect(r.container.querySelector(".thread .reaction--own")?.textContent).toBe("👍");
+      await act(async () => { fireEvent.contextMenu(r.container.querySelector(".thread .bubble--bot")!); });
+      await act(async () => { fireEvent.click(r.getByRole("menuitem", { name: "Reply" })); });
+      expect(r.container.querySelector(".thread")).toBeTruthy();
+      const field = r.container.querySelector("textarea")!;
+      fireEvent.change(field, { target: { value: "Actually the last one" } });
+      await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+      expect(asked).toEqual([last.message!]);
+      expect(sent).toEqual([root.message]);
+      expect(r.container.querySelectorAll("[data-moss-transcript] [data-message]")).toHaveLength(1);
+    } finally { window.matchMedia = media; }
   });
 
   test("a long thread offers the replies left out of its middle, without exposing the chat twice", async () => {
@@ -231,7 +306,7 @@ describe("the window's delivery marks", () => {
     await act(async () => { fireEvent.change(r.container.querySelector("textarea")!, { target: { value: "Yes please" } }); });
     await act(async () => { fireEvent.keyDown(r.container.querySelector("textarea")!, { key: "Enter" }); });
     await settle();
-    expect(asked).toEqual([["thread", "kite", "s:9"], ["send", "kite", "Yes please", [], [], undefined, "s:9"]]);
+    expect(asked).toEqual([["thread", "kite", "m9-aaaaa"], ["send", "kite", "Yes please", [], [], undefined, "m9-aaaaa"]]);
     await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
     await settle();
     expect(r.container.querySelector(".thread")).toBeNull();
@@ -243,7 +318,7 @@ describe("the window's delivery marks", () => {
     };
     const own = (): (string | null)[] => [...r.container.querySelectorAll(".reaction--own")].map((e) => e.textContent);
     await hold("👍");
-    expect(asked.at(-1)).toEqual(["react", "kite", "s:9", "👍", "1", "Shall I print them?"]);
+    expect(asked.at(-1)).toEqual(["react", "kite", "m9-aaaaa", "👍", "1", "Shall I print them?"]);
     expect(own()).toEqual(["👍"]);
     await act(async () => { live.fn!("kite", { ...third, ownReactions: { "1": "👍" } }); });
     expect(own()).toEqual(["👍"]);
@@ -251,7 +326,7 @@ describe("the window's delivery marks", () => {
     takes = false;
     await act(async () => { fireEvent.click(r.container.querySelector(".reaction--own")!); });
     await settle();
-    expect(asked.at(-1)).toEqual(["react", "kite", "s:9", null, "1", undefined]);
+    expect(asked.at(-1)).toEqual(["react", "kite", "m9-aaaaa", null, "1", undefined]);
     expect(own()).toEqual(["👍"]);
     expect(r.container.textContent).toContain("MOSS isn't connected to its engine.");
     window.matchMedia = media;
@@ -279,7 +354,7 @@ describe("the window's delivery marks", () => {
       await settle();
     };
     await answer(2, "Yes, tonight after eight.");
-    expect(sent.at(-1)).toEqual(["kite", "Yes, tonight after eight.", [], [], undefined, "s:2", { piece: "2", words: "Can you sign in there today?" }]);
+    expect(sent.at(-1)).toEqual(["kite", "Yes, tonight after eight.", [], [], undefined, "m2-aaaaa", { piece: "2", words: "Can you sign in there today?" }]);
     const said = { from: "bot" as const, text: report.text };
     await act(async () => { live.fn!("kite", { id: "s:3", from: "user", text: "Yes, tonight after eight.", at: 1_003, seq: 3, message: "m3-aaaaa", replyTo: "s:2", thread: "s:2", replied: said, replyOn: { message: "m2-aaaaa", piece: "2", words: "Can you sign in there today?" } }); });
     await settle();

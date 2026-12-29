@@ -53,7 +53,7 @@ import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, QuestionState, MossView } from "../../shared/view";
-import { MOOD_WORDS } from "../../shared/view";
+import { MESSAGE_MAX, MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -217,6 +217,9 @@ export function Conversation(props: { /** While the window is small: where the m
     // Read again (the same bot, its log set back): what is shown stays until the new read replaces it whole, so nothing
     // leaves the person's view meanwhile.
     const again = readFor.current?.id === id && readFor.current.rereads !== rereads;
+    // The old transcript stays on screen during a reset. Keep only changes heard
+    // during the new read when replacing that transcript, including removals.
+    let arrivals: Map<string, Message> | undefined = again ? new Map() : undefined;
     readFor.current = { id, rereads };
     const gen = more.current.gen + 1;
     more.current = { hasMore: false, loading: false, gen };
@@ -247,13 +250,25 @@ export function Conversation(props: { /** While the window is small: where the m
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
       setOlder(more.current.hasMore ? "idle" : "start");
       const got = page.messages.filter(isShown);
-      setMessages((now) => (again ? got : merge(got, now)));
+      const heard = arrivals;
+      arrivals = undefined;
+      setMessages((now) => {
+        if (!heard) return merge(got, now);
+        const fresh = new Map(now.filter(m => heard.has(m.id)).map(m => [m.id, m]));
+        const page = got.filter(m => !heard.get(m.id)?.gone).map(m => {
+          const current = fresh.get(m.id);
+          fresh.delete(m.id);
+          return current ?? m;
+        });
+        return [...page, ...fresh.values()];
+      });
       setState("ready");
       settled.current = performance.now() + 400;
     };
     settled.current = Infinity;
     void readPage();
     const take = (m: Message): void => {
+      arrivals?.set(m.id, m);
       if (!known.current.has(m.id)) {
         if (m.from === "user") {
           // The person reading further up is taken to the end; nothing makes room on that way.
@@ -445,7 +460,15 @@ export function Conversation(props: { /** While the window is small: where the m
   const right = useHeld();
   // The person's reactions as the messages have them, and over them what was pressed and isn't in its message yet.
   const [asked, setAsked] = useState<Readonly<Record<string, string | null>>>({});
-  const stood = useMemo(() => Object.fromEntries(messages.flatMap((m) => Object.entries(m.ownReactions ?? {}).map(([piece, emoji]) => [`${m.id}/${piece}`, emoji]))), [messages]);
+  const [whole, setWhole] = useState<{ of: string; messages: readonly Shown[]; before?: number; reading?: boolean; failed?: boolean }>();
+  // Thread history can be much older than the main process's last 1,000 rows.
+  // Keep the row ids for layout and use each message's permanent id for actions.
+  const threadHistory = whole?.of === thread ? whole?.messages : undefined;
+  const byRow = useMemo(() => new Map([...(threadHistory ?? []), ...messages].map(m => [m.id, m])), [messages, threadHistory]);
+  const rowsById = useRef(byRow);
+  rowsById.current = byRow;
+  const permanent = useCallback((row: string) => rowsById.current.get(row)?.message ?? row, []);
+  const stood = useMemo(() => Object.fromEntries([...byRow.values()].flatMap((m) => Object.entries(m.ownReactions ?? {}).map(([piece, emoji]) => [`${m.id}/${piece}`, emoji]))), [byRow]);
   useEffect(() => { setAsked((now) => { const left = Object.entries(now).filter(([key, emoji]) => (stood[key] ?? null) !== emoji); return left.length === Object.keys(now).length ? now : Object.fromEntries(left); }); }, [stood]);
   useEffect(() => { setAsked({}); }, [id]);
   // The same object while none changed: every bubble reads it, and a message that comes would have each of them drawn again.
@@ -458,7 +481,7 @@ export function Conversation(props: { /** While the window is small: where the m
   const react = useCallback((key: string, emoji: string | null, says?: string) => {
     const cut = key.lastIndexOf("/"), drop = (): void => setAsked(({ [key]: _gone, ...rest }) => rest);
     setAsked((now) => ({ ...now, [key]: emoji }));
-    void bridge().react?.(id, key.slice(0, cut), emoji, key.slice(cut + 1), says).then((r) => { setPressWhy(r.ok ? undefined : r.why); if (!r.ok) drop(); }, drop);
+    void bridge().react?.(id, permanent(key.slice(0, cut)), emoji, key.slice(cut + 1), says).then((r) => { setPressWhy(r.ok ? undefined : r.why); if (!r.ok) drop(); }, drop);
   }, [id]);
   /** Where a session the bot started isn't drawn a second time. */
   const repeated = useMemo(() => repeatedSessions(messages), [messages]);
@@ -466,11 +489,11 @@ export function Conversation(props: { /** While the window is small: where the m
   const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
   const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
   // What of it isn't loaded here is read from the environment.
-  const [whole, setWhole] = useState<{ of: string; messages: readonly Shown[]; before?: number; reading?: boolean; failed?: boolean }>();
+
   useEffect(() => {
     let live = true;
     setWhole(undefined);
-    if (thread !== undefined) void bridge().replyThread?.(id, thread).then((r) => {
+    if (thread !== undefined) void bridge().replyThread?.(id, permanent(thread)).then((r) => {
       if (live && r !== undefined) setWhole({ of: thread, messages: r.messages.filter(isShown), before: r.more ? r.messages[1]?.seq : undefined });
     }, () => undefined);
     return () => { live = false; };
@@ -492,7 +515,7 @@ export function Conversation(props: { /** While the window is small: where the m
     });
   };
   const inThread = loaded.length === 0 ? undefined : withPhotoRows(wholeThread(loaded, whole?.of === thread ? whole!.messages : []));
-  const held = answering?.on === undefined ? undefined : { message: all.find((m) => m.id === answering.id)?.message ?? "", piece: answering.on.piece };
+  const held = answering?.on === undefined ? undefined : { message: byRow.get(answering.id)?.message ?? "", piece: answering.on.piece };
   /** The environment keeps what answers what (an older one doesn't). */
   const inThreads = bridge().react !== undefined && messages.some(isKept);
   // A message of the bot's that isn't in the open thread closes it: the chat goes on.
@@ -501,7 +524,9 @@ export function Conversation(props: { /** While the window is small: where the m
     if (inIt === undefined) { heardBefore.current = undefined; return; }
     const was = heardBefore.current, ids = new Set(inIt.split(","));
     heardBefore.current = new Set(all.map((m) => m.id));
-    if (was !== undefined && all.some((m) => !was.has(m.id) && !ids.has(m.id) && m.coming !== true && (m.from === "bot" || m.from === "question"))) setThreadGoes(true);
+    // Paging backwards adds old rows before the ones we already heard.
+    const lastKnown = was === undefined ? -1 : all.findLastIndex(m => was.has(m.id));
+    if (lastKnown >= 0 && all.slice(lastKnown + 1).some((m) => !ids.has(m.id) && m.coming !== true && (m.from === "bot" || m.from === "question"))) setThreadGoes(true);
   }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
@@ -585,9 +610,9 @@ export function Conversation(props: { /** While the window is small: where the m
       {inThread !== undefined ? <ThreadOver messages={inThread} {...(held !== undefined ? { held } : {})} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
         earlier={whole?.of === thread && whole?.before !== undefined ? <button type="button" className="text-button" disabled={whole.reading} onClick={() => void earlier()}>{whole.reading ? windowText("moss.bots.pages.loadingReplies") : whole.failed ? windowText("moss.bots.pages.repliesFailed") : windowText("moss.bots.pages.earlierReplies")}</button> : null}
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); dock.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} /> : null}
-      {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && messages.some((m) => m.id === right.held!.message && isKept(m))} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
-        onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
-      <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={away === true} {...(inThread !== undefined ? { answers: answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && byRow.get(right.held.message)?.message !== undefined} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
+        onReply={(by) => { const { message, on } = right.held!; if (!inThread) { lift.current = { id: message, by }; openThread(message); } setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
+      <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={away === true} {...(inThread !== undefined ? { answers: permanent(answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id), ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
       </TranscriptLanguage.Provider>
     </main>
@@ -873,7 +898,7 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   const [why, setWhy] = useState<string | undefined>(undefined);
   return (
     <div className="question" data-question={q.callId} data-question-state={q.state}>
-      <BotQuestionCard question={q} name={props.name} answer={async (answers) => {
+      <BotQuestionCard question={q} bot={props.bot} name={props.name} answer={async (answers) => {
         const r = await bridge().answer(props.bot, q.callId, answers);
         setWhy(r.ok ? undefined : r.why);
         // The card takes answers again when the answer did not go in (it says so beside the engine's own words).
@@ -1047,6 +1072,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
+  const [draftReady, setDraftReady] = useState<string>();
   const pending = useRef(new Map<string, { edited: boolean }>());
   const [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -1069,6 +1095,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   useLayoutEffect(() => {
     if (draftBot.current !== props.bot.id) {
       draftBot.current = props.bot.id;
+      setDraftReady(undefined);
       typed.current = false;
       setSending(pending.current.has(props.bot.id));
       setWhy(undefined);
@@ -1077,7 +1104,12 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       setText("");
     }
     let live = true;
-    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current && draftBot.current === props.bot.id) setText(value); });
+    const bot = props.bot.id;
+    void (bridge().menuDraft?.(bot) ?? Promise.resolve("")).catch(() => "").then(value => {
+      if (!live || draftBot.current !== bot) return;
+      if (!typed.current) setText(value);
+      setDraftReady(bot);
+    });
     return () => { live = false; };
   }, [props.bot.id]);
   const edit = (value: string) => {
@@ -1085,16 +1117,17 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     const receipt = pending.current.get(props.bot.id);
     if (receipt) receipt.edited = true;
     setText(value);
-    bridge().menuAction?.({ bot: props.bot.id, draft: value });
+    if (value.length <= MESSAGE_MAX) bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
   // What he said and MOSS couldn't send goes into the box, once.
   const said = props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? props.talk.said : undefined;
   const taken = useRef(0);
   useEffect(() => {
-    if (said?.words === undefined || taken.current === said.n) return;
+    // The first render on a bot switch can still carry the previous bot's text.
+    if (draftReady !== props.bot.id || said?.words === undefined || taken.current === said.n) return;
     taken.current = said.n;
     edit(text.trim() === "" ? said.words : `${text.trimEnd()} ${said.words}`);
-  }, [said?.n]);
+  }, [said?.n, draftReady, props.bot.id]);
   // Grow with the text, up to COMPOSER_MAX_HEIGHT, then scroll inside the box.
   useLayoutEffect(() => {
     const el = field.current;
@@ -1135,6 +1168,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const send = async (): Promise<void> => {
     const bot = props.bot.id;
     if (pending.current.has(bot)) return;
+    if (text.length > MESSAGE_MAX) return;
     if (receiving.current > 0) { setWhy(windowText("moss.bots.theAttachmentIsStillLoadingSendAgain")); return; }
     const t = text.trim();
     if (t === "" && images.length === 0 && files.length === 0) return;
@@ -1148,9 +1182,9 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setWhy(undefined);
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
     // (Only where the app can hand a file of its own on.)
-    const about = bridge().handFile !== undefined && props.about !== undefined && (props.about.library !== undefined || props.about.seq !== undefined || props.about.path !== undefined) && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
+    const about = bridge().handFile !== undefined && props.about !== undefined && (props.about.library !== undefined || props.about.seq !== undefined || props.about.path !== undefined) && told.current !== aboutKey && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
-    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
+    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t, bot)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.retrySend") }));
     pending.current.delete(bot);
     if (r.ok && !receipt.edited) bridge().menuAction?.({ bot, draft: "", sent: text });
@@ -1158,12 +1192,12 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setSending(false);
     if (r.ok) {
       props.onAnswered?.();
-      told.current = props.about?.name;
+      told.current = aboutKey;
       if (!receipt.edited) { typed.current = true; setText(""); }
       // Another picture can arrive while this message is on its way.
       setImages((now) => now.filter((i) => !images.includes(i)));
       setFiles((now) => now.filter((f) => !files.includes(f)));
-    } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
+    } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = aboutKey; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 8 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -1175,7 +1209,9 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setImages([]); setFiles([]);
   }, [props.bot.id]);
   const told = useRef<string | undefined>(undefined);
-  useEffect(() => { told.current = undefined; }, [props.about?.name, props.bot.id]);
+  const file = props.about;
+  const aboutKey = file && JSON.stringify([file.bot, file.library, file.path, file.seq, file.n, file.name]);
+  useEffect(() => { told.current = undefined; }, [aboutKey, props.bot.id]);
   const drop = (id: string): void => bridge().releaseAttachments([id]);
   const take = (got: Attached[]): void => {
     if (got.length === 0) return;
@@ -1286,7 +1322,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   };
   return (
     <div ref={props.dock} className="composer" data-composer data-answers={props.answers} data-small={props.small || undefined} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-      {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
+      {text.length > MESSAGE_MAX ? <p className="composer__why" role="status">{windowText("moss.bots.dynamic.messageTooLong")}</p>
+        : why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
       {why === undefined && said !== undefined ? (
         <p className="composer__why" role="status">
           {said.why}

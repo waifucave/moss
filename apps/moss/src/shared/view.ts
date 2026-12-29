@@ -280,6 +280,9 @@ export interface QuestionState {
   notes?: Record<string, string>;
 }
 
+/** Maximum length of a draft and one outgoing message in this app. */
+export const MESSAGE_MAX = 100_000;
+
 export interface Message {
   id: string;
   from: "user" | "bot" | "note" | "question" | "report";

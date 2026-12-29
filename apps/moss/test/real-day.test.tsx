@@ -136,6 +136,19 @@ for (const ok of [true, false]) test("switching bots while sending keeps the oth
   expect(c.box().value).toBe(ok ? "" : "Check Friday");
 });
 
+test("the first message on each same-named file carries the file in front", async () => {
+  const c = await chat(), attached: (number | undefined)[] = [];
+  c.api.handFile = async () => {};
+  c.api.send = async (_, __, ___, ____, about) => { attached.push(about?.seq); return { ok: true }; };
+  for (const seq of [8, 8, 27, 27]) {
+    c.r.rerender(<Conversation bot={kite} cards={[]} panelOpen={false} onPanel={() => {}} away
+      about={{ bot: kite.id, name: "Budget.xlsx", kind: "file", n: 1, seq }} />);
+    c.type("Check this");
+    await act(async () => { c.enter(); });
+  }
+  expect(attached).toEqual([8, undefined, 27, undefined]);
+});
+
 test("a file picker that returns after a switch cannot put its file on the other bot's message", async () => {
   const c = await chat(), picked = Promise.withResolvers<Awaited<ReturnType<MossBridge["pickAttachments"]>>>();
   const released: string[] = [];
@@ -217,6 +230,31 @@ function source() {
   };
   return { engine: new MossEngine(new SealedFrames("moss")), client, calls, release: () => slow.resolve(page("slow")) };
 }
+
+test("closing Screen before the first frame releases that stream without closing the new one", async () => {
+  const { engine, client } = source();
+  const slow = Promise.withResolvers<{ stream: string }>();
+  const closed: string[] = [];
+  let first = true;
+  await engine.attach({
+    async request<T>(method: string, params?: unknown): Promise<T> {
+      if (method === "picture.open") {
+        if (first) { first = false; return await slow.promise as T; }
+        return { stream: "new" } as T;
+      }
+      if (method === "picture.close") closed.push((params as { stream: string }).stream);
+      return client.request<T>(method, params);
+    },
+  });
+  const opening = engine.openPicture("desk");
+  engine.closePicture("desk");
+  expect(await engine.openPicture("desk")).toBe(true);
+  slow.resolve({ stream: "old" });
+  expect(await opening).toBe(false);
+  expect(closed).toEqual(["old"]);
+  engine.closePicture("desk");
+  expect(closed).toEqual(["old", "new"]);
+});
 
 test("a slow opening cannot take live replies from the last bot opened, including after reconnect", async () => {
   const { engine, client, calls, release } = source();

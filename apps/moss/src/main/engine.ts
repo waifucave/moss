@@ -551,6 +551,7 @@ export class MossEngine {
   private deliveries = new Map<string, DeliveryLog>();
   /** The live pictures this window follows: stream → picture id. */
   private streams = new Map<string, string>();
+  private openingPictures = new Map<string, object>();
   /** The bot and publisher of each picture this window listed (`pictures`), for taking a bot's browser tab over. */
   private pictureOf = new Map<string, { bot: string; publisher: string }>();
   /** The tab events (`tab_changed`, `tab_closed`) the engine sends the app, for the take-over. */
@@ -1735,8 +1736,21 @@ export class MossEngine {
   }
 
   async openPicture(id: string): Promise<boolean> {
+    const request = {}, client = this.client;
+    this.openingPictures.set(id, request);
     const r = await this.read<{ stream: string }>("pictures", "picture.open", { id, maxFps: 10 });
+    const current = this.openingPictures.get(id) === request;
+    if (current) this.openingPictures.delete(id);
     if (r === undefined) return false;
+    // The page can close and reopen on the same picture before this answer.
+    // Release just the stream that came too late.
+    if (!current || client !== this.client) {
+      if (client === this.client) {
+        this.early.delete(r.stream);
+        void client?.request("picture.close", { stream: r.stream }, 5_000).catch(() => undefined);
+      }
+      return false;
+    }
     this.streams.set(r.stream, id);
     const first = this.early.get(r.stream);
     this.early.delete(r.stream);
@@ -1745,6 +1759,7 @@ export class MossEngine {
   }
 
   closePicture(id: string): void {
+    this.openingPictures.delete(id);
     for (const [stream, pic] of [...this.streams]) {
       if (pic !== id) continue;
       this.streams.delete(stream);
