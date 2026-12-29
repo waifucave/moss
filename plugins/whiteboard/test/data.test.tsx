@@ -142,8 +142,11 @@ test("of a database chosen with the picker, whose folder nobody can look into, o
 
 test("a source of the wrong kind is said in plain words, for a bot and for the person", () => {
   const said = (name: string, bytes: Uint8Array) => { try { readSource({ name }, bytes); return "read"; } catch (e) { return displayedError((e as Error).message); } };
-  // "Año,Café" as Windows saves it in the West: no Shift_JIS either.
-  expect(said("a.csv", new Uint8Array([0x41, 0xf1, 0x6f, 0x2c, 0x43, 0x61, 0x66, 0xe9, 0x0a, 0x31, 0x2c, 0x32]))).toBe("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
+  // As Windows saves them in the West (Windows-1252; 0x92 is ’): most pass as Shift_JIS bytes, and are no Japanese.
+  const western = (s: string) => Uint8Array.from(s, c => c === "’" ? 0x92 : c.charCodeAt(0));
+  for (const s of ["Item,Price £\nTea,3", "Note\nit’s late", "Prénom,Âge\nZoé,7", "Año,Café\n1,2", "élève,note\nÉva,12", "Straße,25 °C\nGröße,1"])
+    expect([s, said("a.csv", western(s))]).toEqual([s, "This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again."]);
+  expect(said("a.csv", Uint8Array.of(...encode("数量は三つです,1"), 0xff))).toBe("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
   expect(said("a.json", encode("{oops"))).toBe("This isn't valid JSON.");
   expect(said("a.db", encode("not a database"))).toBe("This isn't a SQLite file.");
   const db = new Database(":memory:");

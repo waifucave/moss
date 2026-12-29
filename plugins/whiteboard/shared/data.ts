@@ -1,4 +1,6 @@
 // A data page keeps its last complete table. Only an explicit refresh reads a source again.
+import { shiftJisText } from "@waifucave/moss-plugin-sdk/shift-jis";
+
 export type Cell = string | number | boolean | null;
 export interface Table { columns: string[]; rows: Cell[][] }
 /** `behind`: this database's newest rows go to a file beside it, which isn't read. True: that file is there and holds something;
@@ -86,22 +88,15 @@ export async function whetherBehind(page: DataPage, stat: ((path: string) => Pro
 }
 
 const isCsv = (source: Source) => source.name.toLowerCase().endsWith(".csv");
-const decoded = (encoding: "utf-8" | "shift_jis", bytes: Uint8Array): string | undefined => {
-  try {
-    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
-  } catch {
-    return undefined;
-  }
-};
 
-/** A text source as a page. UTF-8 first; a CSV that isn't, and is Shift_JIS throughout as Excel saves it in Japan, is read as that
- *  and says so. Anything else is refused: guessed at, its letters could be read as others. */
+/** A text source as a page. UTF-8 first; a CSV that is Japanese in Shift_JIS, as Excel saves it in Japan, is read as that and says so.
+ *  Anything else is refused: guessed at, its letters could be read as others. */
 export function fromBytes(source: Source, bytes: Uint8Array): DataPage {
-  const text = decoded("utf-8", bytes);
+  let text: string | undefined;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* Another encoding, below. */ }
   if (text !== undefined) return fromText(source, text);
-  const japanese = isCsv(source) ? decoded("shift_jis", bytes) : undefined;
-  // A pair that is no character decodes to a private one: another encoding's text, not Japanese.
-  if (japanese !== undefined && !/[\uE000-\uF8FF]/.test(japanese)) return fromText({ ...source, encoding: "shift_jis" }, japanese);
+  const japanese = isCsv(source) ? shiftJisText(bytes) : undefined;
+  if (japanese !== undefined) return fromText({ ...source, encoding: "shift_jis" }, japanese);
   throw new Error("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
 }
 const parsed = (text: string): unknown => {
