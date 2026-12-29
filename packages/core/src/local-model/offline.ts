@@ -106,12 +106,9 @@ export class Offline {
     return { warning: WAITING_NOTE, text: WAITING_TEXT };
   }
 
-  /** He presses Send now on a message that waits, or writes another: the connection is looked for at once. Why it still waits, or nothing when it doesn't. */
-  async tryNow(session: string): Promise<string | undefined> {
-    if (!this.#held.has(session)) return undefined;
-    await this.look();
-    return this.#held.has(session) ? WAITING_TEXT : undefined;
-  }
+  /** He presses Send now on a message that waits, or writes another: the connection is looked for at once. (While there is none
+   *  the message waits on, as its conversation says.) */
+  async tryNow(session: string): Promise<void> { if (this.#held.has(session)) await this.look(); }
 
   /** Calls `fn` once, when the connection is back. */
   whenBack(endpoint: string | undefined, fn: () => void): void {
