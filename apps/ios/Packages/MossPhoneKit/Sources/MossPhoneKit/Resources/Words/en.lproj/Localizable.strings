@@ -433,6 +433,9 @@
 "Can't reach {0}" = "Can't reach {0}";
 "Can't reach %@" = "Can't reach %1$@";
 "Can't reach %lld" = "Can't reach %1$lld";
+"Can't reach {0}. Is it on?" = "Can't reach {0}. Is it on?";
+"Can't reach %@. Is it on?" = "Can't reach %1$@. Is it on?";
+"Can't reach %lld. Is it on?" = "Can't reach %1$lld. Is it on?";
 "Cancel" = "Cancel";
 "Cancel edit" = "Cancel edit";
 "Cancel reply" = "Cancel reply";
@@ -1728,6 +1731,9 @@
 "No conversations found." = "No conversations found.";
 "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider." = "No default model was picked for you: the models your provider serves are not recommended as a default (each is marked weak, less reliable when it acts for you). You can still pick one as your default in Settings or the setup guide, or add another provider.";
 "No dictation in your language" = "No dictation in your language";
+"No dictation in {0}" = "No dictation in {0}";
+"No dictation in %@" = "No dictation in %1$@";
+"No dictation in %lld" = "No dictation in %1$lld";
 "No earlier conversations" = "No earlier conversations";
 "No environment can be reached right now." = "No environment can be reached right now.";
 "No file by that name" = "No file by that name";
@@ -2854,6 +2860,7 @@
 "Text" = "Text";
 "Text size" = "Text size";
 "That bot isn't there any more." = "That bot isn't there any more.";
+"That bot's environment isn't paired with this phone any more." = "That bot's environment isn't paired with this phone any more.";
 "That code has expired. Show a new one on your environment." = "That code has expired. Show a new one on your environment.";
 "That code is for MOSS Code. Open MOSS Code on this phone to pair it." = "That code is for MOSS Code. Open MOSS Code on this phone to pair it.";
 "That code is for MOSS. Open MOSS on this phone to pair it." = "That code is for MOSS. Open MOSS on this phone to pair it.";
@@ -2874,6 +2881,7 @@
 "That file is empty." = "That file is empty.";
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "That folder can't be used. Choose a folder outside the MOSS directory on your environment.";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "That isn't a MOSS pairing code. Scan the code your environment shows.";
+"That may not have been removed. Look before you try again." = "That may not have been removed. Look before you try again.";
 "That may not have been saved. Close this and look before you try again." = "That may not have been saved. Close this and look before you try again.";
 "That may not have been saved. Look before you try again." = "That may not have been saved. Look before you try again.";
 "That may not have been saved. Pull down to see how it stands." = "That may not have been saved. Pull down to see how it stands.";
@@ -2947,6 +2955,7 @@
 "The four words: {0}" = "The four words: {0}";
 "The four words: %@" = "The four words: %1$@";
 "The four words: %lld" = "The four words: %1$lld";
+"The key may not have been saved. Look before you try again." = "The key may not have been saved. Look before you try again.";
 "The key wasn't taken." = "The key wasn't taken.";
 "The last turn failed." = "The last turn failed.";
 "The library can't be read now" = "The library can't be read now";
@@ -2987,6 +2996,7 @@
 "The pull request stays open on GitHub." = "The pull request stays open on GitHub.";
 "The rule" = "The rule";
 "The run isn’t available in the session list yet." = "The run isn’t available in the session list yet.";
+"The secret may not have been saved. Look before you try again." = "The secret may not have been saved. Look before you try again.";
 "The secret wasn't saved. Try again." = "The secret wasn't saved. Try again.";
 "The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key." = "The service needs the key too. Open this routine in MOSS on your environment and choose Copy with key.";
 "The session list hasn’t refreshed yet." = "The session list hasn’t refreshed yet.";
@@ -3017,6 +3027,7 @@
 "The %lld reads and changes the files in them. Removing one leaves the folder as it is." = "The %1$lld reads and changes the files in them. Removing one leaves the folder as it is.";
 "Theme" = "Theme";
 "Themes" = "Themes";
+"There are no bots yet. Open MOSS to make one." = "There are no bots yet. Open MOSS to make one.";
 "There is a routine named {0} on {1} already." = "There is a routine named {0} on {1} already.";
 "There is a routine named %@ on %@ already." = "There is a routine named %1$@ on %2$@ already.";
 "There is a routine named %@ on %lld already." = "There is a routine named %1$@ on %2$lld already.";
@@ -3024,6 +3035,7 @@
 "There is a routine named %lld on %lld already." = "There is a routine named %1$lld on %2$lld already.";
 "There is no other environment to move it to." = "There is no other environment to move it to.";
 "There isn't enough free memory for the local model right now. Close something, then try again." = "There isn't enough free memory for the local model right now. Close something, then try again.";
+"There was nothing to send." = "There was nothing to send.";
 "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide." = "There's no model to answer with yet: add a model provider (a key or a sign-in), sign in again to your default model's provider, or pick a default model, in Settings or the setup guide.";
 "They weren't saved. Try again." = "They weren't saved. Try again.";
 "Thinking" = "Thinking";
@@ -3100,6 +3112,7 @@
 "This phone isn't paired with {0} yet." = "This phone isn't paired with {0} yet.";
 "This phone isn't paired with %@ yet." = "This phone isn't paired with %1$@ yet.";
 "This phone isn't paired with %lld yet." = "This phone isn't paired with %1$lld yet.";
+"This phone isn't paired yet. Open MOSS to pair it." = "This phone isn't paired yet. Open MOSS to pair it.";
 "This phone leaves all of your environments. To use it with them again, pair it with any one of them." = "This phone leaves all of your environments. To use it with them again, pair it with any one of them.";
 "This phone leaves all of your environments. To use {0} here again, pair it with any one of them." = "This phone leaves all of your environments. To use {0} here again, pair it with any one of them.";
 "This phone leaves all of your environments. To use %@ here again, pair it with any one of them." = "This phone leaves all of your environments. To use %1$@ here again, pair it with any one of them.";
@@ -3538,6 +3551,7 @@
 "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it." = "Your linked environment sends audio to your chosen voice provider. Your words become chat messages. Voice stays on when the screen locks or you use another app. Close this sheet to end it.";
 "Your message has no room for this. Send it first." = "Your message has no room for this. Send it first.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
+"Your message wasn't sent. Try it in MOSS." = "Your message wasn't sent. Try it in MOSS.";
 "Your name in Documents" = "Your name in Documents";
 "Your own address" = "Your own address";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.";
@@ -3776,6 +3790,9 @@
 "{0} didn't answer. Check that it is running, then try again." = "{0} didn't answer. Check that it is running, then try again.";
 "%@ didn't answer. Check that it is running, then try again." = "%1$@ didn't answer. Check that it is running, then try again.";
 "%lld didn't answer. Check that it is running, then try again." = "%1$lld didn't answer. Check that it is running, then try again.";
+"{0} didn't get your message. Try it in MOSS." = "{0} didn't get your message. Try it in MOSS.";
+"%@ didn't get your message. Try it in MOSS." = "%1$@ didn't get your message. Try it in MOSS.";
+"%lld didn't get your message. Try it in MOSS." = "%1$lld didn't get your message. Try it in MOSS.";
 "{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0} doesn't say which of its tools only read, so all of them start at Ask.";
 "%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@ doesn't say which of its tools only read, so all of them start at Ask.";
 "%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lld doesn't say which of its tools only read, so all of them start at Ask.";
@@ -3814,6 +3831,9 @@
 "{0} finished" = "{0} finished";
 "%@ finished" = "%1$@ finished";
 "%lld finished" = "%1$lld finished";
+"{0} finished without an answer." = "{0} finished without an answer.";
+"%@ finished without an answer." = "%1$@ finished without an answer.";
+"%lld finished without an answer." = "%1$lld finished without an answer.";
 "{0} follows this from the next message." = "{0} follows this from the next message.";
 "%@ follows this from the next message." = "%1$@ follows this from the next message.";
 "%lld follows this from the next message." = "%1$lld follows this from the next message.";
@@ -3868,6 +3888,9 @@
 "{0} is offline, so this session can’t be deleted now." = "{0} is offline, so this session can’t be deleted now.";
 "%@ is offline, so this session can’t be deleted now." = "%1$@ is offline, so this session can’t be deleted now.";
 "%lld is offline, so this session can’t be deleted now." = "%1$lld is offline, so this session can’t be deleted now.";
+"{0} is on it." = "{0} is on it.";
+"%@ is on it." = "%1$@ is on it.";
+"%lld is on it." = "%1$lld is on it.";
 "{0} is used up for now. Try again later, or choose another model." = "{0} is used up for now. Try again later, or choose another model.";
 "%@ is used up for now. Try again later, or choose another model." = "%1$@ is used up for now. Try again later, or choose another model.";
 "%lld is used up for now. Try again later, or choose another model." = "%1$lld is used up for now. Try again later, or choose another model.";
@@ -3892,6 +3915,9 @@
 "%@ isn't available with “%lld”." = "%1$@ isn't available with “%2$lld”.";
 "%lld isn't available with “%@”." = "%1$lld isn't available with “%2$@”.";
 "%lld isn't available with “%lld”." = "%1$lld isn't available with “%2$lld”.";
+"{0} isn't paired with this phone any more. Open MOSS to pair it again." = "{0} isn't paired with this phone any more. Open MOSS to pair it again.";
+"%@ isn't paired with this phone any more. Open MOSS to pair it again." = "%1$@ isn't paired with this phone any more. Open MOSS to pair it again.";
+"%lld isn't paired with this phone any more. Open MOSS to pair it again." = "%1$lld isn't paired with this phone any more. Open MOSS to pair it again.";
 "{0} isn’t paired with this phone" = "{0} isn’t paired with this phone";
 "%@ isn’t paired with this phone" = "%1$@ isn’t paired with this phone";
 "%lld isn’t paired with this phone" = "%1$lld isn’t paired with this phone";
@@ -3948,6 +3974,9 @@
 "{0} need you" = "{0} need you";
 "%@ need you" = "%1$@ need you";
 "%lld need you" = "%1$lld need you";
+"{0} needs you. Open MOSS." = "{0} needs you. Open MOSS.";
+"%@ needs you. Open MOSS." = "%1$@ needs you. Open MOSS.";
+"%lld needs you. Open MOSS." = "%1$lld needs you. Open MOSS.";
 "{0} new replies" = "{0} new replies";
 "%@ new replies" = "%1$@ new replies";
 "%lld new replies" = "%1$lld new replies";
