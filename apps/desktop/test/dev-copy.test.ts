@@ -32,7 +32,7 @@ test("the dev copy takes no key of the whole system and no install marker, the f
   expect(source).toContain("if (tray !== undefined && !quiet && devCopy === undefined) newSessionKey.set(wantedKey);");
   expect(source).toContain("if (devCopy === undefined) newSessionKey.set(wantedKey);");
   expect(source.match(/newSessionKey\.set\(/g)?.length).toBe(2);
-  expect(source).toContain("if (devCopy !== undefined && installedHostUp()) return void fourFingerTap?.stop();");
+  expect(source).toContain("if (devCopy !== undefined && installedUp) return void fourFingerTap?.stop();");
   expect(source).toContain("if (tray !== undefined) syncFourFingerTap();");
   expect(source).toContain("if (packaged) writeInstallMarker(");
   // What the person places (a character) stays: it stands where nothing of the other's does.

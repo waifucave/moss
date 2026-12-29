@@ -287,6 +287,18 @@ describe("at the top of its bot's chat", () => {
       expect(cues()).toEqual(["curious", "shy", "warm-smile", "rest"]);
     } finally { globalThis.setTimeout = real; }
   });
+  test("a character that is gone, with another of its kind there: no figure, no shape, no clicks taken", async () => {
+    const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
+    await m.say({ names: { expressions: [], motions: [], outfits: [] }, box: { canvas: { width: 200, height: 300 }, figure: { x: 10, y: 10, width: 100, height: 200 } }, shape: { columns: 2, rows: 2, cells: "1111" } });
+    expect((m.last("mask") as { cells: string }).cells).toContain("1");
+    expect(m.last("visible")).toBe(true);
+    // (What the bot had picked is no figure any more; the owl, of the same format, is.)
+    await m.set("botFigure", "pack:acme#gone", "juniper");
+    await act(() => Bun.sleep(350));
+    expect(m.drawn()).toBeUndefined();
+    expect((m.last("mask") as { cells: string }).cells).not.toContain("1");
+    expect(m.last("visible")).toBe(false);
+  });
   test("a bot that is removed takes its character along; one only switched off here stands nowhere here", async () => {
     const m = await mount({ bots: { juniper: { botFigure: FOX } }, activity: [bot("juniper", "idle", 1)] });
     expect(m.last("visible")).toBe(true);

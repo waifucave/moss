@@ -97,7 +97,7 @@ import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
-import { devCopyHostBundle, devCopyNoIsland, engineAbout, INSTALLED_HOST_LOOK_MS, installedHostUp } from "./dev-copy";
+import { devCopyHostBundle, devCopyNoIsland, engineAbout, followInstalledHost } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
 import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
@@ -4201,7 +4201,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let hostSupervision: HostSupervision | undefined;
   // The dev copy's own background host (dev-copy.ts), and whether the installed MOSS's runs beside it.
   const devCopyHost = devCopyHostBundle(process.env, resolveMossProfile(), DIST_BUILD);
-  let installedHere = devCopyHost !== undefined && installedHostUp(), installedLook: ReturnType<typeof setInterval> | undefined;
+  // (Until the first look answers it counts as running: no island is drawn for a moment beside the other's.)
+  let installedHere = devCopyHost !== undefined, installedLook: (() => void) | undefined;
   // lane HS: end
   const pairSide: DaemonPairSide | undefined = opts.pair === false ? undefined : await startDaemonPairSide({
     runDir: dirs.runDir,
@@ -5454,12 +5455,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     mossServer.surfaces.router.watchFront((front) => hs.door.frontChanged(front));
     mossServer.surfaces.door.watch((live) => { if (live.some((l) => l.program === "moss" || l.program === "code")) hs.supervisor.poke(); queueMicrotask(() => hs.appsChanged()); });
   }
-  if (devCopyHost !== undefined && installedHere) console.error("[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window");
-  if (devCopyHost !== undefined) installedLook = setInterval(() => {
-    if (installedHere === (installedHere = installedHostUp())) return;
-    console.error(installedHere ? "[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window" : "[host] the installed MOSS is gone: the dev copy draws its own island");
+  if (devCopyHost !== undefined) installedLook = followInstalledHost((up) => {
+    console.error(up ? "[host] the installed MOSS runs: the dev copy's island is left out, and its cards show in its window" : "[host] the installed MOSS doesn't run: the dev copy draws its own island");
+    if (installedHere === (installedHere = up)) return;
     mossServer?.hostIslandChanged();
-  }, INSTALLED_HOST_LOOK_MS);
+  });
   void hostSupervision?.boot().catch((err: unknown) => console.error(`[host] boot failed: ${(err as Error).message}`));
   // lane HS: end
   // C-M2 and the daemon integration: H's links, then J's computer node and D's bot side over them (daemon-parts.ts),
@@ -6991,7 +6991,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // computer, and judged at each call.
           containedTool: (ctx, tool) => {
             const routed = mcp.routedTool(ctx.kind, tool, agentBackendOf(ctx), ctx.botId);
-            return routed !== undefined && pluginToolContained(registry, routed.plugin, routed.server, routed.tool);
+            return routed !== undefined && pluginToolContained(registry, routed.plugin, routed.server, routed.tool, { built });
           },
           // A plugin's read-only tool (lane B's `pluginToolReadOnly`: `readOnly` on the tree the user OK'd, never a dev
           // folder, a networked server or one with no plugin fence here; or the build's copy's, such as the builder's
@@ -8278,7 +8278,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       else pairSide?.keepApp();
       pairSide?.dispose();
       hostSupervision?.dispose();
-      clearInterval(installedLook);
+      installedLook?.();
       mossServer?.dispose();
       telemetry.stop();
       settingsListWire.stop();

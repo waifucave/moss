@@ -51,6 +51,20 @@ describe("the switches of a window on the screen", () => {
     await settle();
     expect([r.on(), r.later.length]).toEqual([true, 3]);
   });
+  test("a first read that failed waits for its time, however often its window is looked at; a change the person made asks at once", async () => {
+    const r = rig();
+    r.s.first("acme");
+    r.asked[0]!.fail();
+    await settle();
+    for (let i = 0; i < 5; i++) r.s.first("acme");
+    expect([r.asked.length, r.later.map((l) => l.ms), r.changes()]).toEqual([1, [2_000], 0]);
+    r.s.read("acme");
+    r.asked[1]!.answer([{ key: "shows", value: true }]);
+    await settle();
+    r.later[0]!.fn();
+    r.s.first("acme");
+    expect([r.asked.length, r.on()]).toEqual([2, true]);
+  });
   test("a plugin that is gone is forgotten: back again, its window waits for its switches", async () => {
     const r = rig();
     r.s.read("acme");

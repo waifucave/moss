@@ -65,7 +65,7 @@ import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { devCopyOf, devCopyTitle, INSTALLED_HOST_LOOK_MS, installedHostUp } from "@waifucave/moss-app-release/dev-copy";
+import { devCopyOf, devCopyTitle, followInstalledHost } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
@@ -185,11 +185,13 @@ let mountSaid = false;
 let hostStateNow: HostState | undefined;
 /** lane HS: the engine stopped trying to start the host (`host_changed`'s `gaveUp`), and whether the notice was shown. */
 let hostGaveUp = false;
+/** The dev copy: whether the installed MOSS's host runs beside it (`followInstalled`); until the first look answers it counts as running. */
+let installedUp = true;
 /** Nothing draws the island: the engine gave up on the host, or this is the dev copy with no host of its own or beside the installed MOSS's (two
  *  engines would each draw one at the same notch); the window then shows the cards (its fallback card), as the engine's router places them. */
-const islandGone = (): boolean => hostGaveUp || (devCopy !== undefined && (!hostOwnsScreen(hostStateNow) || installedHostUp()));
+const islandGone = (): boolean => hostGaveUp || (devCopy !== undefined && (!hostOwnsScreen(hostStateNow) || installedUp));
 /** The dev copy's host beside the installed MOSS's: the island and the pill, which each stand in one place, are the other's. */
-const besideInstalled = (): boolean => program === "host" && devCopy !== undefined && installedHostUp();
+const besideInstalled = (): boolean => program === "host" && devCopy !== undefined && installedUp;
 /** What this process draws of the island's cards (mount-plan.ts), `besideInstalled` too. */
 const cardsHere = (): { drawsIsland: boolean; hasWindow: boolean } => fallbackHereOf({ ...mountNow, surfaces: mountNow.surfaces && !besideInstalled() }, islandGone());
 let hostDownNoticed = false;
@@ -2969,17 +2971,13 @@ function hostStatusHeard(params: unknown): void {
 
 /** The dev copy, as the installed MOSS's host comes and goes: whose island and pill it is, and which of its programs shows the cards. */
 function followInstalled(): void {
-  let was = installedHostUp();
-  if (was && program === "host") log("host: the installed MOSS runs: this one keeps its island and pill away");
-  setInterval(() => {
-    const now = installedHostUp();
-    if (now === was) return;
-    was = now;
-    if (program === "host") log(now ? "host: the installed MOSS runs: this one keeps its island and pill away" : "host: the installed MOSS is gone: this one shows its island and pill");
+  followInstalledHost((up) => {
+    if (program === "host") log(up ? "host: the installed MOSS runs: this one keeps its island and pill away" : "host: the installed MOSS doesn't run: this one shows its island and pill");
+    if (installedUp === (installedUp = up)) return;
     applyMount();
     if (tray !== undefined) syncFourFingerTap();
     for (const id of [...heldOffFallbacks]) if (sealed.isPending(id) && fallbackHere(id) && heldOffFallbacks.delete(id)) void armFallback(id);
-  }, INSTALLED_HOST_LOOK_MS).unref();
+  });
 }
 
 /** Applies the mount plan now: the screen's surfaces, the background parts, the pages, and whose menu-bar icon. */
@@ -4269,7 +4267,7 @@ function syncFourFingerTap(): void {
 function syncFourFingerTapUnguarded(): void {
   if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || process.platform !== "darwin") return;
   // (The dev copy's tap is for its own pill: beside the installed MOSS's, the tap is that one's.)
-  if (devCopy !== undefined && installedHostUp()) return void fourFingerTap?.stop();
+  if (devCopy !== undefined && installedUp) return void fourFingerTap?.stop();
   if (touches === null) touches = loadTouches(join(here, "native", "touches.node"), log);
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
@@ -4525,7 +4523,7 @@ function syncSurfaces(): void {
     if (w.moves && session_ === "wayland") return false;
     if (!w.moves && besideInstalled()) return false;
     const holds = surfaceSettingHolds(w.setting, surfaceSwitches.of(w.pluginId), w.anySetting);
-    if (holds === undefined) surfaceSwitches.read(w.pluginId);
+    if (holds === undefined) surfaceSwitches.first(w.pluginId);
     return holds === true;
   });
   // By ref: a plugin's copy of an entry id another plugin has (a folder-installed copy of the island) is its own surface.
@@ -4898,6 +4896,8 @@ function clickThrough(s: Surface): void {
   if (shape !== undefined) s.clicks.follow((at) => { const [width, height] = s.win.getSize(); return inMask(at, shape, { width: width!, height: height! }); }, s.win.isVisible(), cursor());
   else s.clicks.set(s.regions, s.win.isVisible(), cursor());
   if (s.cards) sayScreenCard();
+  // Nobody can point at it now (the screen is locked, the computer sleeps, it is hidden): the cursor is looked up again once somebody can (`watchWindow`).
+  if (windowPause.isPaused(s.win.id)) return;
   const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
   // One that moves is looked at on every system: a panel of an app that isn't active misses moves, and its shape moves by itself.
   // The nearer the cursor, the oftener, so that a quick click meets the window as its shape says.
@@ -5333,7 +5333,7 @@ function endTalks(p: { window: string } | { sleep: true }): void {
  *  placed in it. (The guards come from `web-contents-created`.) */
 function watchWindow(win: BrowserWindow): void {
   const id = win.id;
-  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushToFrames(win, WINDOW_PAUSED_CHANNEL, paused), front: win.isFocused(), rest: (resting) => pushToFrames(win, WINDOW_RESTING_CHANNEL, resting) });
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => { pushToFrames(win, WINDOW_PAUSED_CHANNEL, paused); for (const s of surfaces.values()) if (s.win === win) clickThrough(s); }, front: win.isFocused(), rest: (resting) => pushToFrames(win, WINDOW_RESTING_CHANNEL, resting) });
   win.on("focus", () => windowPause.setFront(id, true));
   win.on("blur", () => windowPause.setFront(id, false));
   win.on("show", () => windowPause.setShown(id, true));

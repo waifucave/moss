@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { appIdentity } from "../apps/desktop/src/main/identity";
 import { locateDaemonBinary } from "../packages/app-release/src/engine-launch";
 import { mossIdentity } from "../apps/moss/src/main/identity";
-import { installedHostUp as installedHostUpInApps } from "../packages/app-release/src/dev-copy";
-import { devCopyHostBundle, installedHostUp } from "../packages/core/src/dev-copy";
+import { followInstalledHost as followInApps, lookForInstalledHost as lookInApps } from "../packages/app-release/src/dev-copy";
+import { devCopyHostBundle, followInstalledHost, lookForInstalledHost } from "../packages/core/src/dev-copy";
 import { hostHelperPath } from "../packages/core/src/host/world";
 import { helperSocketPath } from "../packages/core/src/computer-use/protocol";
 import { loginLabel } from "../packages/core/src/platform/login/render";
@@ -171,19 +171,29 @@ describe("the dev copy's background host", () => {
     for (const none of [undefined, "", "1", "x"]) expect(devCopyHostToStop(none, EXE, ps(EXE))).toBeUndefined();
   });
 
-  test("the installed MOSS's host is known by its own lock's pid and its program; the apps and the engine go by the same", () => {
+  test("the installed MOSS's host is known by its own lock's pid and its program; the apps and the engine go by the same", async () => {
     const user = join(scratch, "user");
     const lock = join(user, ".moss", "run", "host.lock");
     const dist = "/Applications/MOSS.app/Contents/Frameworks/MOSS Host.app/Contents/MacOS/MOSS Host";
-    for (const up of [installedHostUp, installedHostUpInApps]) {
+    for (const up of [lookForInstalledHost, lookInApps]) {
       rmSync(user, { recursive: true, force: true });
-      expect(up({ userHome: user, image: () => dist, alive: () => true })).toBe(false);
+      expect(await up({ userHome: user, image: async () => dist, alive: () => true })).toBe(false);
       mkdirSync(join(user, ".moss", "run"), { recursive: true });
       writeFileSync(lock, "4242\n");
-      expect(up({ userHome: user, image: () => dist, alive: () => true })).toBe(true);
-      expect(up({ userHome: user, image: () => dist, alive: () => false })).toBe(false);
-      expect(up({ userHome: user, image: () => EXE, alive: () => true })).toBe(false);
+      expect(await up({ userHome: user, image: async () => dist, alive: () => true })).toBe(true);
+      expect(await up({ userHome: user, image: async () => dist, alive: () => false })).toBe(false);
+      expect(await up({ userHome: user, image: async () => EXE, alive: () => true })).toBe(false);
       expect(readFileSync(lock, "utf8")).toBe("4242\n");
+    }
+  });
+
+  test("it is looked for now and then, and said once and at each change", async () => {
+    for (const follow of [followInstalledHost, followInApps]) {
+      const answers = [true, true, false, false, true], heard: boolean[] = [];
+      const end = follow((up) => { heard.push(up); }, async () => answers.shift() ?? true, 2);
+      await Bun.sleep(60);
+      end();
+      expect(heard).toEqual([true, false, true]);
     }
   });
 });

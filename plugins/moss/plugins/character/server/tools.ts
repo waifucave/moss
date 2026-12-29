@@ -41,7 +41,7 @@ export const FIGURE_TOOLS: readonly ToolDef[] = [
 
 
 /** What no figure taking the call means, said to the caller. */
-export const NO_FIGURE = "Nothing moved: no avatar that is yours to move is on show right now. A bot's own character is seen in its chat in MOSS and, where \"On the screen\" is on, on the screen. The avatar in MOSS Code is seen beside a coding session and on the screen.";
+export const NO_FIGURE = "Nothing moved: no avatar is shown that is yours to move right now. A bot's own character is seen in its chat in MOSS and, where \"On the screen\" is on, on the screen. The avatar in MOSS Code is seen beside a coding session and on the screen.";
 
 /** What a bot that has a character is told of it. */
 export function bodyNote(can: Abilities | undefined): string {

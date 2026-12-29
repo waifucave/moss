@@ -5,8 +5,9 @@
 // window isn't in front), as it does for a host the engine gave up on. It also has the plugins that wait only for their service to be live
 // (`tryServices`, contracts/plugin-registry-rules.ts), so that the service can be tried. Two engines would otherwise each draw an island at the same
 // notch. Honoured only on the dev profile and never in a release build (`DIST_BUILD`), whatever the environment says.
-import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { MossProfile } from "./profile";
@@ -38,23 +39,33 @@ export function devCopyHostBundle(env: Record<string, string | undefined>, profi
   return devCopyNoIsland(env, profile, distBuild) && path !== undefined && isAbsolute(path) && path.endsWith(".app") ? path : undefined;
 }
 
-/** The installed MOSS's background host runs (macOS): it draws an island and a pill of its own, so the dev copy keeps its own two away. Read only: the pid
- *  its host wrote under `~/.moss`, whether that process runs, and that its program is the installed host's. Its lock is never tried and nothing of it is touched. */
-export function installedHostUp(o: { userHome?: string; image?: (pid: number) => string | undefined; alive?: (pid: number) => boolean } = {}): boolean {
+/** Whether the installed MOSS's background host runs (macOS): it draws an island and a pill of its own, so the dev copy keeps its own two away. Read only: the
+ *  pid its host wrote under `~/.moss`, whether that process runs, and that its program is the installed host's. Its lock is never tried and nothing of it is
+ *  touched. Nothing waits for it: `ps` is asked once for each pid. */
+export async function lookForInstalledHost(o: { userHome?: string; image?: (pid: number) => Promise<string | undefined>; alive?: (pid: number) => boolean } = {}): Promise<boolean> {
   try {
-    const pid = Number(readFileSync(join(o.userHome ?? homedir(), ".moss", "run", "host.lock"), "utf8").trim().split(/\s+/)[0]);
+    const pid = Number((await readFile(join(o.userHome ?? homedir(), ".moss", "run", "host.lock"), "utf8")).trim().split(/\s+/)[0]);
     if (!Number.isInteger(pid) || pid <= 1) return false;
     if (o.alive === undefined) process.kill(pid, 0); // (throws when nothing runs under it)
     else if (!o.alive(pid)) return false;
-    // `ps` once for each pid: this is asked every few seconds.
-    if (installedSeen?.pid !== pid || o.image !== undefined) installedSeen = { pid, host: /\/MOSS Host\.app\/Contents\/MacOS\/[^/]+$/.test((o.image ?? imageOf)(pid) ?? "") };
+    if (installedSeen?.pid !== pid || o.image !== undefined) installedSeen = { pid, host: /\/MOSS Host\.app\/Contents\/MacOS\/[^/]+$/.test((await (o.image ?? imageOf)(pid)) ?? "") };
     return installedSeen.host;
   } catch { return false; }
 }
 let installedSeen: { pid: number; host: boolean } | undefined;
-const imageOf = (pid: number): string => execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim();
+const imageOf = (pid: number): Promise<string> => new Promise((done, no) => { execFile("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }, (err, out) => (err === null ? done(out.trim()) : no(err))); });
 /** How often the dev copy looks whether the installed MOSS's host came or went. */
-export const INSTALLED_HOST_LOOK_MS = 5_000;
+export const INSTALLED_HOST_LOOK_MS = 30_000;
+
+/** Looks now and every `INSTALLED_HOST_LOOK_MS`: `heard` the first answer and each other one after it. The returned function ends it. */
+export function followInstalledHost(heard: (up: boolean) => void, look: () => Promise<boolean> = lookForInstalledHost, every = INSTALLED_HOST_LOOK_MS): () => void {
+  let was: boolean | undefined, over = false;
+  const once = (): void => void look().then((up) => { if (over || up === was) return; was = up; heard(up); });
+  once();
+  const timer = setInterval(once, every);
+  timer.unref();
+  return () => { over = true; clearInterval(timer); };
+}
 
 /** Whether this engine is the dev copy's, whose windows draw no island: the variable is `1`, the profile is dev, the build isn't a release. */
 export function devCopyNoIsland(env: Record<string, string | undefined>, profile: MossProfile, distBuild: boolean): boolean {

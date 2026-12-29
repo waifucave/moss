@@ -162,7 +162,9 @@ export interface OnScreen {
 
 export function Figure({ place, session, screen }: { place: "panel" | "screen" | "head"; session?: string; screen?: OnScreen }) {
   const api = usePluginApi();
-  const { shown, formats, ready } = useFigure(screen?.figure);
+  const { shown: found, formats, ready } = useFigure(screen?.figure);
+  // A bot whose character is gone (its plugin or its file removed) shows none, never another's, and nothing stays where it stood.
+  const shown = screen?.figure !== undefined && screen.figure !== "" && found?.id !== screen.figure ? undefined : found;
   const format = shown === undefined ? undefined : formats.find((f) => f.format === shown.format);
   const mount = useMemo(() => `${place}-${Math.random().toString(36).slice(2, 10)}`, [place]);
   const link = useRendererLink(mount, format);
@@ -302,8 +304,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   }, [api, bot, word, kept, shown?.id, screen?.figure, failed, names === undefined]);
 
   if (!ready) return null;
-  // A bot whose character is gone (its plugin removed) shows none, never another's.
-  if (screen?.figure !== undefined && screen.figure !== "" && shown?.id !== screen.figure) return null;
+  if (shown === undefined && screen?.figure !== undefined && screen.figure !== "") return null;
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
   return (
     <div ref={setEl} className="cl-figure" data-place={place} data-stands={place === "screen" && shown?.whole !== true ? "" : undefined} data-format={shown?.format} data-figure={marked() ? shown?.id : undefined} data-activity={marked() ? (state ?? "") : undefined} data-figure-cue={marked() ? lastCue : undefined}>

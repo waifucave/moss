@@ -128,7 +128,7 @@ export async function characterScreenStep(o: {
   await c.request("session.send", { id: bot.mainSession, message: { text: 'ACCEPTANCE-CALL set_expression {"name":"surprised"}', clientMessageId: randomUUID() } }, 30_000);
   const wears = await until("the expression the bot chose, on its character", 60_000, async () => {
     const card = (await c.request<{ cards: { kind: string; tool?: string }[] }>("card.list", {})).cards[0];
-    if (card !== undefined) fail(`a card asks before the bot may use its own face (${card.kind} ${card.tool ?? ""})`);
+    if (card !== undefined) fail(`a card asks before the bot may use its own face (${JSON.stringify(card).slice(0, 300)})`);
     const v = await seen(`document.querySelector(".cl-figure-screen .clvr-avatar")?.getAttribute("data-expression") ?? ""`);
     return v === "surprised" ? v : undefined;
   }, 200);
