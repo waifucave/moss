@@ -1488,7 +1488,8 @@ export function classify(m: Manifest): PluginClassName {
 function urlFields(m: Manifest): string[] {
   const out: string[] = [];
   const auth = (list: readonly unknown[] | undefined) => {
-    for (const a of list ?? []) if (isObject(a) && a.method === "oauth-pkce") out.push(String(a.authorizeUrl), String(a.tokenUrl));
+    // The manifest may be one the schema refused: `auth` is then whatever its JSON held.
+    for (const a of Array.isArray(list) ? list : []) if (isObject(a) && a.method === "oauth-pkce") out.push(String(a.authorizeUrl), String(a.tokenUrl));
   };
   auth(m.auth);
   const c = m.contributes ?? {};
