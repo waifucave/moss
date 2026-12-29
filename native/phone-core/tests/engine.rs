@@ -690,7 +690,8 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     assert_ne!(server_id, old_server);
     pair_engines(&mut laptop, &mut server).await;
     studio.ok(json!({ "cmd": "waitDevice", "device": server_id })).await;
-    until_group(&at_studio, "Server back", |g| has(g, &server_id)).await;
+    // Studio says where it is once it is linked with it itself: the phone dials it from there on.
+    until_group(&at_studio, "Server back, and where it is", |g| g.environments.iter().any(|e| e.id == server_id && !e.addrs.is_empty())).await;
     server.ok(json!({ "cmd": "waitDevice", "device": me })).await;
     let at_server = core.clone().connect(server_id.clone(), opts()).await.unwrap();
     until_event(&at_server, "Server again", |e| matches!(e, ConnEvent::Up)).await;
