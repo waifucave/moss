@@ -71,6 +71,7 @@ internal fun samplePortrait(): String {
 /** A bot's character on Android: how it comes, what is asked before, what stands where it can't, and what its web view may reach. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
 class BotFigureTest {
     @get:Rule val cache = TemporaryFolder()
@@ -183,8 +184,10 @@ class BotFigureTest {
         assertTrue(page.told.none { it["type"] == "speech" })
         VoiceLevels.say("s_alpha", levels)
         assertEquals(4, page.last("speech").getJSONArray("frames").length())
+        val told = page.told.size
         m.close()
-        assertFalse(VoiceLevels.heard)
+        VoiceLevels.say("s_alpha", levels)
+        assertEquals("a closed one still hears", told, page.told.size)
     }
 
     @Test fun aFileWithOtherBytesIsNeverKept() = runTest {
