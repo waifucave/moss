@@ -299,7 +299,9 @@ export class OneGroup {
   hello(): { stay: number; left?: unknown[] } {
     const s = this.#state();
     const left = outsAboutMe(s, this.#o.key.id);
-    return { stay: s.parted ? freshStay() : s.stay, ...(left.length > 0 ? { left } : {}) };
+    // (A pairing that is still being written down has opened the new one already: what is signed in it counts for whoever pairs next too.)
+    const over = s.parted !== undefined && (Object.keys(s.opened).length === 0 || s.parted.outs.some((o) => o.gen === s.stay));
+    return { stay: over ? freshStay() : s.stay, ...(left.length > 0 ? { left } : {}) };
   }
 
   /** The device pairing here shows the outs about itself: one a member signed is news here as from anybody, before it is looked up. */

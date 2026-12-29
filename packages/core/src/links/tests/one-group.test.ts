@@ -342,6 +342,17 @@ for (const service of [false, true]) {
       expect([listOf(b), listOf(c)]).toEqual([["Server"], ["Laptop"]]);
     }, 40_000);
 
+    test("a computer that left is in one stay from the pairing that opens it on, also while that pairing is still being written down", async () => {
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      await pair(a, b);
+      const g = b.links.oneGroup!, was = g.hello().stay;
+      await g.leave();
+      const { stay } = g.hello();
+      expect(stay).not.toBe(was);
+      g.opens(idOf(c), { gen: 0, after: [] }, stay);
+      expect([b.links.registry.belong().parted !== undefined, g.hello().stay]).toEqual([true, stay]);
+    }, 40_000);
+
     test("a computer that left under an older MOSS takes the ones it left for left, and is paired with them as it is; one its person removed is still removed", async () => {
       const { net, hs, ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
       const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
