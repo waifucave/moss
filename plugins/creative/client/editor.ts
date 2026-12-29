@@ -359,12 +359,17 @@ export abstract class BaseEditor implements EditorLike {
   protected async assertBound(): Promise<void> {
     await this.#binding;
     const b = this.bound;
-    if (b === undefined) throw new Error(`${this.app.title} didn't confirm which document it shows, so nothing was written.`);
     let shown: Snapshot;
     try {
       shown = await this.snapshot();
     } catch {
       throw new Error(`${this.app.title} didn't say which document it is showing, so nothing was written.`);
+    }
+    // A document made in the editor: no file was opened here, so the one it shows is it.
+    if (b === undefined) {
+      if (shown.active === undefined) throw new Error(`${this.app.title} shows no document, so nothing was written.`);
+      this.bound = bind(shown.active, this.name ?? shownName(shown.active));
+      return;
     }
     if (!isBound(b, shown.active)) throw new Error(DIFFERENT_DOCUMENT);
   }
