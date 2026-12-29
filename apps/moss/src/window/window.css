@@ -344,6 +344,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .found__picture { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 3px; border-radius: 12px; background: var(--field); color: var(--muted); overflow: hidden; }
 .found__picture img { width: 100%; height: 100%; object-fit: cover; }
 .finder__none { margin: 0; padding: 26px 20px 38px; text-align: center; color: var(--muted); }
+/* Nothing found, and a conversation that couldn't be read: one paragraph of two lines. */
+.finder__none:has(+ .finder__none) { padding-bottom: 6px; }
+.finder__none + .finder__none { padding-top: 0; }
 @media (prefers-reduced-motion: no-preference) { .finder-layer { animation: finder-in 0.16s ease-out; } .finder { animation: finder-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); } @keyframes finder-in { from { opacity: 0; } } @keyframes finder-up { from { translate: 0 14px; } } }
 @media (prefers-reduced-motion: reduce) { .finder__mark, .finder__scroll { transition: none; } }
 .person-menu { width: min(248px, calc(100vw - var(--list-w) - 12px)); overflow: visible; }
