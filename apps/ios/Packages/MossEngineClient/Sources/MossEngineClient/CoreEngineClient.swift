@@ -128,7 +128,7 @@ public actor CoreEngineClient: EngineClient {
         let old = activity[id]
         if let old, old.since > item.since || old == item { return }
         activity[id] = item
-        if app == .moss, old?.state != item.state { emit(.activity(item)) }
+        if old?.state != item.state { emit(.activity(item)) }
         // An initial list, a replayed state and streamed fragments are silent.
         if live, item.state == "done", let old, ["thinking", "working", "asking", "listening"].contains(old.state) {
             emit(.answerFinished)
@@ -1351,6 +1351,10 @@ public actor CoreEngineClient: EngineClient {
     }
 
     // MARK: Bots and sessions
+
+    public func sessionActivity() async -> [PhoneActivity] {
+        app == .code ? Array(activity.values) : []
+    }
 
     public func botMoods() async -> [String: String] {
         app == .moss ? activity.mapValues(\.state) : [:]

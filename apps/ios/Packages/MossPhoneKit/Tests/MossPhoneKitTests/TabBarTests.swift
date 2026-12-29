@@ -326,11 +326,31 @@ final class TabBarTests: XCTestCase {
         var row = SampleData.tabBarSessions[0]
         XCTAssertEqual(BarItem(row: row).tabStatus, .running)
         row.status = .idle
-        XCTAssertEqual(BarItem(row: row).tabStatus, .done)
+        XCTAssertNil(BarItem(row: row).tabStatus)
         row.status = .failed
         XCTAssertEqual(BarItem(row: row).tabStatus, .failed)
         row.needsYou = NeedsYou(cards: 1, questions: 0)
         XCTAssertEqual(BarItem(row: row).tabStatus, .needsYou)
+    }
+
+    func testDoneOnlyWhileTheSessionActivitySaysDone() async {
+        let (_, _, bar) = await makeBar()
+        var row = SampleData.tabBarSessions[0]
+        row.status = .idle
+        bar.apply(.sessionChanged(row))
+        func state() -> BarItem.Status? { bar.items.first { $0.id == row.id }?.tabStatus }
+        func activity(_ value: String, _ since: Int64, kind: String = "sessions") {
+            bar.apply(.activity(PhoneActivity(subject: .init(kind: kind, id: row.id), state: value, since: since)))
+        }
+        XCTAssertNil(state())
+        activity("done", 1, kind: "bots")
+        XCTAssertNil(state())
+        activity("done", 2)
+        XCTAssertEqual(state(), .done)
+        activity("idle", 3)
+        XCTAssertNil(state())
+        activity("done", 2)
+        XCTAssertNil(state(), "a late snapshot cannot bring back a cleared check")
     }
 
     func testTheDefaultIconIsStableForAnId() {

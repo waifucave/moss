@@ -678,7 +678,7 @@ sealed class EngineEvent {
     /** The environments this phone has changed: one came in or went, or has another name. */
     data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
-    data class Activity(val row: BotActivity) : EngineEvent()
+    data class Activity(val row: BotActivity, val kind: String = "bots") : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */

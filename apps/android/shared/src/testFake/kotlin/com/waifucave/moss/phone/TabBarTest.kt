@@ -321,9 +321,38 @@ class TabBarTest {
     @Test fun theBadgeTracksWorkAndNeedsYouWins() {
         val session = row("s")
         assertEquals(TabStatus.running, BarItem(session.copy(status = SessionStatus.prompting)).tabStatus)
-        assertEquals(TabStatus.done, BarItem(session).tabStatus)
+        assertNull(BarItem(session).tabStatus)
         assertEquals(TabStatus.failed, BarItem(session.copy(status = SessionStatus.failed)).tabStatus)
         assertEquals(TabStatus.needsYou, BarItem(session.copy(status = SessionStatus.failed, needsYou = NeedsYou(1, 0))).tabStatus)
+    }
+
+    @Test fun aTabOpenedAfterTheFeedStartedUsesItsSnapshot() = runTest {
+        val r = rig(rows = listOf(row("one")), client = { fake ->
+            object : EngineClient by fake {
+                override fun sessionActivity() = listOf(BotActivity("one", BotMood.done, 4))
+            }
+        })
+        assertEquals(TabStatus.done, r.bar.items.single().tabStatus)
+        r.bar.apply(EngineEvent.Activity(BotActivity("one", BotMood.idle, 5), "sessions"))
+        assertNull(r.bar.items.single().tabStatus)
+    }
+
+    @Test fun doneOnlyWhileTheSessionActivitySaysDone() = runTest {
+        val r = rig(rows = listOf(row("one"), row("two")))
+        fun state(id: String = "one") = r.bar.items.first { it.id == id }.tabStatus
+        fun activity(mood: BotMood, since: Long) {
+            r.bar.apply(EngineEvent.Activity(BotActivity("one", mood, since), "sessions"))
+        }
+        assertNull(state())
+        r.bar.apply(EngineEvent.Activity(BotActivity("one", BotMood.done, 1)))
+        assertNull(state())
+        activity(BotMood.done, 2)
+        assertEquals(TabStatus.done, state())
+        assertNull(state("two"))
+        activity(BotMood.idle, 3)
+        assertNull(state())
+        activity(BotMood.done, 2)
+        assertNull("a late snapshot cannot bring back a cleared check", state())
     }
 
     @Test fun theSampleDataHasWhatThePicturesShow() {

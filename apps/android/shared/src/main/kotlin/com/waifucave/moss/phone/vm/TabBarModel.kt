@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.vm
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
@@ -72,7 +73,7 @@ internal enum class TabStatus(val text: String) {
     running("Running"), needsYou("Needs you"), waiting("Waiting"), done("Done"), failed("Failed"), stopped("Stopped")
 }
 
-data class BarItem(val row: SessionRow) {
+data class BarItem(val row: SessionRow, val activity: BotMood? = null) {
     // Only external backends replace the shared shard. Old session picks stay on the wire.
     internal val tabAgent: String? get() = row.backend?.takeUnless { it.isEmpty() || it == "moss" || it == "moss-code" }
     internal val tabStatus: TabStatus? get() = when (row.badge) {
@@ -81,7 +82,7 @@ data class BarItem(val row: SessionRow) {
         SessionBadge.waiting -> TabStatus.waiting
         SessionBadge.failed -> TabStatus.failed
         SessionBadge.stopped -> TabStatus.stopped
-        SessionBadge.none -> if (row.status == SessionStatus.idle) TabStatus.done else null
+        SessionBadge.none -> if (activity == BotMood.done) TabStatus.done else null
     }
     val id: String get() = row.id
     val needsYou: Boolean get() = (row.needsYou?.total ?: 0) > 0
@@ -164,7 +165,11 @@ class TabBarModel(
             return eligible.sortedWith(compareByDescending<SessionRow> { it.updatedAt }.thenByDescending { it.id }).take(MAX_ITEMS)
         }
 
-    val items: List<BarItem> get() = barRows.map { BarItem(it) }
+    private val activity = mutableStateMapOf<String, BotActivity>()
+    private fun receive(item: BotActivity) {
+        if ((activity[item.id]?.since ?: Long.MIN_VALUE) <= item.since) activity[item.id] = item
+    }
+    val items: List<BarItem> get() = barRows.map { BarItem(it, activity[it.id]?.mood) }
     fun isOnBar(id: String): Boolean = barRows.any { it.id == id }
     val isFull: Boolean get() = barRows.size >= MAX_ITEMS
 
@@ -333,6 +338,8 @@ class TabBarModel(
             val stream = client.events().produceIn(this)
             launch { client.code.controls.collect { c -> for (id in sessions.hold(c, computer)) this@TabBarModel.apply(EngineEvent.SessionRemoved(id)) } }
             if (!sessions.loaded) sessions.load()
+            activity.clear()
+            client.sessionActivity().forEach(::receive)
             reconcile()
             for (event in stream) this@TabBarModel.apply(event)
         }
@@ -340,6 +347,10 @@ class TabBarModel(
     fun stop() { loop?.cancel(); loop = null }
 
     fun apply(event: EngineEvent) {
+        if (event is EngineEvent.Activity) {
+            if (event.kind == "sessions") receive(event.row)
+            return
+        }
         val reconnecting = sessions.connection != ConnectionState.Connected
         sessions.apply(event)
         if (event is EngineEvent.EventsMissed ||
@@ -354,6 +365,7 @@ class TabBarModel(
             }
         }
         if (event is EngineEvent.SessionRemoved) {
+            activity.remove(event.id)
             draftStore?.setDraft("", hostID, event.id)
             if (edited && event.id in storedIDs) {
                 storedIDs = storedIDs.filter { it != event.id }

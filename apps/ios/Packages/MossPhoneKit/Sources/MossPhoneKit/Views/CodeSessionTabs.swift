@@ -18,7 +18,7 @@ struct CodeSessionTabs: View {
                 if !bar.items.isEmpty {
                     Section("Open tabs") {
                         ForEach(bar.items) { item in
-                            Button { pick(item.row) } label: { label(item.row, add: false) }
+                            Button { pick(item.row) } label: { label(item.row, tab: item) }
                                 .accessibilityAddTraits(item.id == bar.shownID ? .isSelected : [])
                                 .swipeActions {
                                     Button("Close tab") { bar.remove(item.id) }
@@ -37,7 +37,7 @@ struct CodeSessionTabs: View {
                                 Button {
                                     bar.add(row.id)
                                     if bar.isOnBar(row.id) { pick(row) }
-                                } label: { label(row, add: true) }
+                                } label: { label(row, tab: nil) }
                                 .accessibilityHint("Open in a new tab")
                             }
                         }
@@ -53,17 +53,17 @@ struct CodeSessionTabs: View {
         }.tint(.primary)
     }
 
-    private func label(_ row: SessionRow, add: Bool) -> some View {
+    private func label(_ row: SessionRow, tab: BarItem?) -> some View {
         HStack {
-            if !add { SessionTabMark(item: BarItem(row: row)) }
+            if let tab { SessionTabMark(item: tab) }
             VStack(alignment: .leading) {
                 Text(verbatim: Sealed.visible(row.title ?? phoneText(row.untitled))).fadesWhenLong()
-                let state = add ? row.badge.rawValue : (BarItem(row: row).tabStatus?.rawValue ?? "")
+                let state = tab?.tabStatus?.rawValue ?? row.badge.rawValue
                 let info = [row.computer, row.place, phoneText(state)].filter { !$0.isEmpty }
                 Text(verbatim: Sealed.visible(info.joined(separator: " · "))).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong()
             }
             Spacer()
-            if add { MossGlyph(.plus) }
+            if tab == nil { MossGlyph(.plus) }
             else if bar.shownID == row.id { MossGlyph(.check) }
         }.frame(minHeight: 44).contentShape(.rect)
     }

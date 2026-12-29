@@ -67,6 +67,7 @@ public struct BarItem: Identifiable, Hashable, Sendable {
         return id
     }
     enum Status: String { case running = "Running", needsYou = "Needs you", waiting = "Waiting", done = "Done", failed = "Failed", stopped = "Stopped" }
+    var activity: String? = nil
     var tabStatus: Status? {
         switch row.badge {
         case .running: return .running
@@ -74,7 +75,7 @@ public struct BarItem: Identifiable, Hashable, Sendable {
         case .waiting: return .waiting
         case .failed: return .failed
         case .stopped: return .stopped
-        case .none: return row.status == .idle ? .done : nil
+        case .none: return activity == "done" ? .done : nil
         }
     }
     public var id: String { row.id }
@@ -141,7 +142,13 @@ public final class TabBarModel {
         return Array(eligible.sorted { ($0.updatedAt, $1.id) > ($1.updatedAt, $0.id) }.prefix(Self.maxItems))
     }
 
-    public var items: [BarItem] { barRows.map { BarItem(row: $0) } }
+    private var activity: [String: PhoneActivity] = [:]
+    private func receive(_ item: PhoneActivity) {
+        let id = item.subject.id
+        guard item.subject.kind == "sessions", (activity[id]?.since ?? .min) <= item.since else { return }
+        activity[id] = item
+    }
+    public var items: [BarItem] { barRows.map { BarItem(row: $0, activity: activity[$0.id]?.state) } }
     public func isOnBar(_ id: String) -> Bool { barRows.contains { $0.id == id } }
     public var isFull: Bool { barRows.count >= Self.maxItems }
 
@@ -303,6 +310,8 @@ public final class TabBarModel {
     public func start() async {
         guard loop == nil else { return }
         let stream = await client.events()
+        activity.removeAll()
+        for item in await client.sessionActivity() { receive(item) }
         if !sessions.loaded { await sessions.load() }
         reconcile()
         loop = Task(executorPreference: OwnQueue.link) { @MainActor [weak self] in
@@ -315,10 +324,12 @@ public final class TabBarModel {
     public func stop() { loop?.cancel(); loop = nil }
 
     public func apply(_ event: EngineEvent) {
+        if case .activity(let item) = event { receive(item); return }
         let reconnecting = sessions.connection != .connected
         sessions.apply(event)
         switch event {
         case .sessionRemoved(let id):
+            activity[id] = nil
             draftStore?.setDraft("", host: hostID, session: id)
             draftStore?.setWork(nil, host: hostID, session: id)
             if storedIDs.contains(id) { storedIDs.removeAll { $0 == id }; persist() }
