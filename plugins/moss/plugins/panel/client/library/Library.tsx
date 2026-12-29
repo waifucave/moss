@@ -183,6 +183,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.session === undefined && item.bot !== undefined && props.onBot !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onBot!(item.bot!.id)}>{L.chat}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
+        {props.onEdit && <button type="button" className="cl-library__act" onClick={props.onEdit}>{L.edit}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && !item.id.startsWith("k.") && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
         {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
