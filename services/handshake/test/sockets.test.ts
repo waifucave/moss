@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
 
 import { CLOSE, HandshakeClient, HandshakeError, type ServiceFrame, type SocketLike } from "../client";
+import handshake from "../src/index";
 import { box, connect, Frames, ORIGIN, rawSocket, registeredPair, sleep, worker } from "./helpers";
 
 const isHello = (f: ServiceFrame) => f.t === "hello";
@@ -23,6 +24,17 @@ describe("tickets", () => {
     expect(forged.status).toBe(401);
     const plain = await worker(new Request(ticket.url.replace(/^ws/, "http")));
     expect(plain.status).toBe(426);
+  });
+});
+
+describe("the service's own address", () => {
+  test("typed with a slash at its end, a ticket's URL still opens the socket", async () => {
+    const { pair, a } = await registeredPair();
+    const typed = new HandshakeClient({ origin: ORIGIN, fetch: (request) => handshake.fetch(request, { ...env, HANDSHAKE_ORIGIN: "https://handshake.test/" }), connect });
+    const ticket = await typed.pair(pair, a).ticket();
+    expect(ticket.url).toMatch(/^wss:\/\/handshake\.test\/v1\/socket\?ticket=/);
+    const { frames } = await rawSocket(ticket.url);
+    expect(await frames.until(isHello)).toMatchObject({ t: "hello", scope: "pair" });
   });
 });
 

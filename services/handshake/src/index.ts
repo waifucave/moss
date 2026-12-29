@@ -371,7 +371,7 @@ async function finish(env: Env, call: Call, result: Reply, until?: number): Prom
     expiresAt: Date.now() + LIMITS.ticketTtlMs,
     ...(until !== undefined ? { until } : {}),
   });
-  const ws = env.HANDSHAKE_ORIGIN.replace(/^http/, "ws");
+  const ws = env.HANDSHAKE_ORIGIN.replace(/\/+$/, "").replace(/^http/, "ws");
   return json({ url: `${ws}/v1/socket?ticket=${ticket}`, expiresAt: claims.expiresAt });
 }
 
