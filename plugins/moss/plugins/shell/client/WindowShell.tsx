@@ -11,6 +11,7 @@ import { Held } from "./held";
 import { keptShell } from "./kept-window";
 import type { ScreenShown } from "./Shell";
 import { Shell, type AskedPanel, type ShellProps, type ShellRoute } from "./Shell";
+import { windowUp } from "./window-up";
 
 /** The panel's tab the app names with a session: a page of its browser, or another environment's screen (the small window's way back). */
 function askedPanel(args: Readonly<Record<string, string>>): AskedPanel | undefined {
@@ -54,7 +55,8 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
       go({ route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } });
     }
     if (m.name === "open-bot" && args.bot !== undefined) go({ route: "bot", params: { bot: args.bot } });
-    if (m.name === "open-new-session") go({ route: "new", params: args.handed !== undefined ? { handed: args.handed } : {} });
+    // (Its key leaves a window over the page, and what is typed in it, alone. Things handed to a new session are the person's own asking.)
+    if (m.name === "open-new-session" && (args.handed !== undefined || !windowUp())) go({ route: "new", params: args.handed !== undefined ? { handed: args.handed } : {} });
     if (m.name === "open-session" && args.session !== undefined) {
       // A bot's main conversation is its tab; any other session is an agent's or a coding session's.
       const main = /^([a-z0-9-]+):main$/.exec(args.session);
