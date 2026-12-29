@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { LINK_FEATURE_SCREEN_WORK, type LinkView, type ScreenWork } from "@waifucave/moss-protocol";
 import type { LinkTransport } from "../../src/contracts/link-transport";
 import { keyOf, type Work, type Worker } from "../../src/screen/bot-screen";
-import { deviceWord, hearsWork, ScreenWorks, WORK_TOLD, type WorkDevice } from "../../src/screen/works";
+import { deviceWord, hearsWork, ofCodeWindow, ScreenWorks, WORK_TOLD, type WorkDevice } from "../../src/screen/works";
 
 const settle = () => Bun.sleep(5);
 const DEVICES: WorkDevice[] = [
@@ -30,14 +30,14 @@ function net(older: readonly string[] = []) {
 }
 
 function environment(n: ReturnType<typeof net>, id: string, name: string, paired: (d: string) => boolean = () => true) {
-  const own = new Map<string, Work>(), heard: [Worker, string, ScreenWork | null][] = [], over: string[] = [];
+  const own = new Map<string, Work>(), heard: [Worker, string, ScreenWork | null][] = [], priv: boolean[] = [], over: string[] = [];
   const works = new ScreenWorks({
     self: () => ({ device: id, computer: name }), own: () => [...own.values()], devices: () => DEVICES, computerOf: (d) => DEVICES.find((x) => x.id === d)?.name,
-    changed: (who, computer, now) => heard.push([who, computer, now === null ? null : now(undefined)]), over: (s, d) => over.push(`${s} ${d}`),
+    changed: (who, computer, now, p) => { priv.push(p); heard.push([who, computer, now === null ? null : now(undefined)]); }, over: (s, d) => over.push(`${s} ${d}`),
   });
   works.linksUp(n.end(id), paired);
-  const use = (w: Worker, now: Omit<Work, "bot" | "session"> | null) => { if (now === null) own.delete(keyOf(w)); else own.set(keyOf(w), { ...w, ...now }); works.worked(w, now === null ? null : { ...w, ...now }); };
-  return { works, heard, over, use };
+  const use = (w: Worker, now: Omit<Work, "bot" | "session"> | null) => { const was = own.get(keyOf(w))?.private; if (now === null) own.delete(keyOf(w)); else own.set(keyOf(w), { ...w, ...now }); works.worked(w, now === null ? null : { ...w, ...now }, now?.private ?? was); };
+  return { works, heard, priv, over, use };
 }
 
 const S = { session: "s_1" }, NOTES = { on: "app" as const, app: "Notes", doing: "Write the list" };
@@ -106,6 +106,38 @@ describe("a use on one environment, on the others", () => {
     attic.works.turnOver("s_1");
     await settle();
     expect(studio.over).toEqual(["s_1 attic"]);
+  });
+});
+
+describe("a private chat's use", () => {
+  test("no other environment is told, not as it happens nor with the list of a new link; here it is said as a private one's, in the list only for who may know it", async () => {
+    const n = net(), studio = environment(n, "studio", "Studio"), attic = environment(n, "attic", "Attic");
+    n.link("studio", "attic", true);
+    await settle();
+    const before = n.sent.length;
+    studio.use(S, { ...NOTES, private: "here" });
+    n.link("studio", "attic", false);
+    n.link("studio", "attic", true);
+    await settle();
+    expect(n.sent.slice(before).filter(([from]) => from === "studio").map(([, , p]) => p.list)).toEqual([[]]);
+    expect([attic.works.list(undefined), attic.heard]).toEqual([[], []]);
+    expect([studio.works.list(undefined), studio.works.list("phone"), studio.works.list("phone", () => true)]).toEqual([[], [], [{ ...S, ...NOTES, computer: "Studio", here: true }]]);
+    studio.use(S, null);
+    await settle();
+    expect([studio.priv, studio.heard.at(-1), attic.heard]).toEqual([[true, true], [S, "Studio", null], []]);
+  });
+
+  test("the card in MOSS Code's window is of that window; a part of another program, MOSS's window and a phone are not", () => {
+    const code = { role: "app", program: "code", peerPid: 11 }, moss = { role: "app", program: "moss", peerPid: 12 }, all = [code, moss, { role: "layer", peerPid: 11 }, { role: "layer", peerPid: 12 }, { role: "layer" }, { role: "remote" }] as never[];
+    expect(all.map((c) => ofCodeWindow(c, all))).toEqual([true, false, true, false, false, false]);
+  });
+
+  test("one that another environment keeps is told to nobody", async () => {
+    const n = net(), studio = environment(n, "studio", "Studio"), attic = environment(n, "attic", "Attic");
+    n.link("studio", "attic", true);
+    studio.use(S, { ...NOTES, private: "elsewhere" });
+    await settle();
+    expect([studio.heard, attic.heard, studio.works.list(undefined)]).toEqual([[], [], []]);
   });
 });
 

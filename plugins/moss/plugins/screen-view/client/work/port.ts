@@ -12,9 +12,10 @@ export function pictureOf(image: unknown): WorkPicture | undefined {
 
 export function workPort(core: Door): WorkPort {
   const named = ({ bot, session }: Worker): Worker => ({ ...(bot === undefined ? {} : { bot }), ...(session === undefined ? {} : { session }) });
+  // (A call that failed or took too long says nothing about who is at work: only an engine that is gone does.)
   const done = (call: Promise<unknown>): Promise<boolean> => call.then(() => true, () => false);
   return {
-    works: () => core.call("screen.works", {}).then((r: { list?: Work[] } | undefined) => r?.list ?? [], () => []),
+    works: () => core.call("screen.works", {}).then((r: { list?: Work[] } | undefined) => r?.list ?? [], (err: unknown) => (/isn't running/.test(String((err as Error | undefined)?.message)) ? [] : undefined)),
     picture: (who, computer, after) => core.call("screen.work", { ...named(who), computer, after }).then((r: { image?: unknown } | undefined) => pictureOf(r?.image), () => undefined),
     changed: (fn) => core.on("screen_work_changed", (e) => fn(e as unknown as Worker & { computer: string; now: Work | null })),
     take: (who, computer, stream) => done(core.call("screen.take", { ...named(who), computer, stream })),

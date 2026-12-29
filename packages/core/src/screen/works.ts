@@ -5,14 +5,16 @@
 //   when a link comes up. Never a picture: that is asked for by whoever looks (`screen.work`), of the environment that has it. An older one tells nothing.
 // * **Each notice has a number** of the environment that has the use, and only grows, over its restarts too: one that comes late changes nothing.
 // * **A link that goes down** takes what was known from there away at once. The list at the next one is the whole truth, not an addition.
+// * **A private chat's use** goes over no link and into no other device's list: whoever may know the chat hears of it (`knowsPrivate`, daemon.ts).
 // * **The conversation's environment** says there when its turn is over (`screen.work.over`), so the use ends at once and not after the idle minute.
 import { z } from "zod";
 import { BotId, type Caller, LINK_FEATURE_SCREEN_WORK, SCREEN_METHODS as M, ScreenWork, SessionId } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
+import { isCodeWindow, type MossConn } from "../ipc/moss";
 import { viewerOf } from "../links/through-here";
-import { handler, requireUser, type MethodHandler } from "../rpc/handler";
-import { keyOf, type Work, type Worker } from "./bot-screen";
+import { handler, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { keyOf, type Private, type Work, type Worker } from "./bot-screen";
 
 export const WORK_TOLD = "screen.work.told";
 export const WORK_OVER = "screen.work.over";
@@ -53,8 +55,8 @@ export interface ScreenWorksOptions {
   devices(): readonly WorkDevice[];
   /** The environment's name, for one of the person's other computers. */
   computerOf(device: string): string | undefined;
-  /** Something changed; `now` for the device it is said to (`shown`). */
-  changed(who: Worker, computer: string, now: ((device: string | undefined) => ScreenWork) | null): void;
+  /** Something changed; `now` for the device it is said to (`shown`). `priv`: only for those who may know the private chat it is of. */
+  changed(who: Worker, computer: string, now: ((device: string | undefined) => ScreenWork) | null, priv: boolean): void;
   /** A conversation's turn is over on `device`, its own environment. */
   over(session: string, device: string): void;
   now?(): number;
@@ -96,15 +98,18 @@ export class ScreenWorks {
 
   /** A use here as a device sees it. */
   shown(now: Work, device: string | undefined): ScreenWork {
-    const self = this.o.self(), { held, ...rest } = now;
+    const self = this.o.self(), { held, private: _p, ...rest } = now;
     return this.#shown({ ...rest, ...(held === undefined ? {} : { held: this.#holder(held) }) }, self?.computer ?? "", true, device);
   }
 
-  worked(who: Worker, now: Work | null): void {
+  worked(who: Worker, now: Work | null, priv?: Private): void {
+    // (A private chat that another environment keeps: whoever may know it is not here.)
+    if (priv === "elsewhere") return;
     const key = keyOf(who), self = this.o.self();
     if (now === null) this.#since.delete(key); else if (!this.#since.has(key)) this.#since.set(key, this.#time());
     if (self === undefined) return;
-    this.o.changed(who, self.computer, now === null ? null : (device) => this.shown(now, device));
+    this.o.changed(who, self.computer, now === null ? null : (device) => this.shown(now, device), priv !== undefined);
+    if (priv !== undefined) return;
     const said = { n: this.#next(), ...who, now: now === null ? null : this.#told(now) };
     for (const device of this.#listeners()) this.#send(device, WORK_TOLD, said);
   }
@@ -116,8 +121,9 @@ export class ScreenWorks {
 
   // ---- all
 
-  list(device: string | undefined): ScreenWork[] {
-    const rows = this.o.own().map((w) => ({ at: this.#since.get(keyOf(w)) ?? 0, work: this.shown(w, device) }));
+  /** `knows`: whether who asks may know of a private chat's use. */
+  list(device: string | undefined, knows: (now: Work) => boolean = () => false): ScreenWork[] {
+    const rows = this.o.own().filter((w) => w.private === undefined || knows(w)).map((w) => ({ at: this.#since.get(keyOf(w)) ?? 0, work: this.shown(w, device) }));
     for (const [from, t] of this.#there) {
       const computer = this.o.computerOf(from);
       if (computer !== undefined) for (const w of t.list.values()) rows.push({ at: w.at, work: this.#shown(w, computer, false, device) });
@@ -136,7 +142,7 @@ export class ScreenWorks {
     const by = deviceWord(device.split("@")[0]!, this.o.devices());
     return { device, ...(by === undefined ? {} : { by }) };
   }
-  #told(now: Work): Told { const { held, ...rest } = now; return { ...rest, ...(held === undefined ? {} : { held: this.#holder(held) }) }; }
+  #told(now: Work): Told { const { held, private: _p, ...rest } = now; return { ...rest, ...(held === undefined ? {} : { held: this.#holder(held) }) }; }
 
   // ---- the others
 
@@ -153,7 +159,7 @@ export class ScreenWorks {
   #greet(device: string): void {
     if (this.#greeted.has(device) || !this.#knows(device)) return;
     this.#greeted.add(device);
-    this.#send(device, WORK_TOLD, { n: this.#next(), list: this.o.own().map((w) => this.#told(w)) });
+    this.#send(device, WORK_TOLD, { n: this.#next(), list: this.o.own().filter((w) => w.private === undefined).map((w) => this.#told(w)) });
   }
 
   #down(device: string): void {
@@ -162,7 +168,7 @@ export class ScreenWorks {
     if (t === undefined) return;
     this.#there.delete(device);
     const computer = this.o.computerOf(device);
-    if (computer !== undefined) for (const w of t.list.values()) this.o.changed(whoOf(w), computer, null);
+    if (computer !== undefined) for (const w of t.list.values()) this.o.changed(whoOf(w), computer, null, false);
   }
 
   #heard(raw: unknown, device: string): void {
@@ -194,7 +200,7 @@ export class ScreenWorks {
       if (had === undefined && t.list.size >= LIST_MAX) return;
       t.list.set(key, { ...now, at: had?.at ?? this.#time() });
     }
-    this.o.changed(who, computer, now === null ? null : (to) => this.#shown(now, computer, false, to));
+    this.o.changed(who, computer, now === null ? null : (to) => this.#shown(now, computer, false, to), false);
   }
 
   #send(device: string, method: string, params: unknown): void {
@@ -207,12 +213,17 @@ const whoOf = (w: Worker): Worker => (w.bot !== undefined ? { bot: w.bot } : { s
 /** Who is told what a bot or a session does at a computer: the person's own windows and devices, and MOSS's own parts in them (never another plugin, whatever it was allowed). */
 export const hearsWork = (caller: Caller): boolean => caller.kind !== "plugin" || caller.pluginId === "moss" || caller.pluginId.startsWith("moss/");
 
+type Conn = Pick<MossConn, "role" | "program" | "surface" | "peerPid">;
+/** A window of MOSS Code, or a part in one: a part has a connection of its own, of the same process. */
+export const ofCodeWindow = (conn: Conn, all: readonly Conn[]): boolean =>
+  isCodeWindow(conn) || (conn.role === "layer" && conn.peerPid !== undefined && all.some((c) => c.peerPid === conn.peerPid && isCodeWindow(c)));
+
 /** `screen.works`: the person's own, on this device's link or in their window. */
-export function screenWorksHandlers(works: Pick<ScreenWorks, "list">): Record<string, MethodHandler> {
+export function screenWorksHandlers(works: Pick<ScreenWorks, "list">, knows?: (now: Work, ctx: MethodContext) => boolean): Record<string, MethodHandler> {
   return {
     [M.screenWorks.name]: handler(M.screenWorks, (_p, ctx) => {
       requireUser(ctx, "read who uses a computer");
-      return { list: works.list(viewerOf(ctx)) };
+      return { list: works.list(viewerOf(ctx), (now) => knows?.(now, ctx) === true) };
     }),
   };
 }

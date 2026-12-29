@@ -236,6 +236,22 @@ describe("the bot at a computer", () => {
     return { said, calls, say: (next: Work | null) => act(async () => { list = next === null ? [] : [next]; for (const fn of hears) fn({ bot: "juniper", computer: "Studio", now: next }); await Promise.resolve(); }) };
   };
 
+  test("a page the person has in hand stays with its Give back when the bot opens another one meanwhile", async () => {
+    const t = fakePort({ tab: "tab_1", title: "Cart", held: true }), pictures = [PICTURE];
+    install(t.port, pictures);
+    const now: Work = { bot: "juniper", computer: "Studio", here: true, on: "browser", tab: "tab_1", taken: { mine: true, by: "Mac" } };
+    (window as unknown as { moss: { work: WorkPort } }).moss.work = { works: async () => [now], picture: async () => undefined, changed: () => () => {}, take: async () => false, giveBack: async () => false };
+    const r = await panel();
+    await settle();
+    expect(r.container.querySelector(".screen")?.getAttribute("data-picture")).toBe("pic1");
+    // The list is read again as the bot moves on, with its newer page first.
+    (window as unknown as { moss: { pictures: () => Promise<PictureRow[]> } }).moss.pictures = async () => [{ ...PICTURE, id: "pic2" }, PICTURE];
+    r.rerender(h(SidePanel, { bot: { ...BOT, mood: "working", tool: "Browser" } as BotRow, onClose: () => {} }));
+    await settle(30);
+    expect([r.container.querySelector(".screen")?.getAttribute("data-picture"), r.container.querySelector("[data-give-back]")?.textContent]).toEqual(["pic1", "Give back"]);
+    r.unmount();
+  });
+
   test("its Screen page is headed by its own picture and what it does, with no \"Live\"; on another environment with none of its screens here there is no button", async () => {
     const w = withWork({ ...NOTES });
     const r = await panel();

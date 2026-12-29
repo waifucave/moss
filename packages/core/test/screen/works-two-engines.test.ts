@@ -7,10 +7,12 @@ import { join } from "node:path";
 import type { ScreenDisplay, ScreenWork } from "@waifucave/moss-protocol";
 import { botManifest, pluginFromFolder, writePlugin } from "../../src/bots/tests/fixtures";
 import { SystemClock } from "../../src/clock/system-clock";
+import { FakeSessionDriver } from "../../src/contracts/fakes/session-host";
+import { privacyOf } from "../../src/screen/bot-screen";
 import { FakeAgentBackend, type AgentStep } from "../../src/contracts/fakes/agent-backend";
 import { mainSessionIdFor } from "../../src/sessions/ids";
 import { FakeHelper } from "./fakes";
-import { countingDecoders, joinEngines, openView, waitFor, type JoinedEngine } from "./joined-engines";
+import { countingDecoders, joinEngines, openView, waitFor, type AppConn, type JoinedEngine } from "./joined-engines";
 
 setDefaultTimeout(120_000);
 const stops: (() => Promise<void>)[] = [];
@@ -18,7 +20,7 @@ afterEach(async () => { for (const s of stops.splice(0).reverse()) await s(); })
 
 type Said = { session?: string; bot?: string; computer: string; now: ScreenWork | null };
 /** What an engine's app hears of computers in use. */
-async function hears(e: JoinedEngine): Promise<Said[]> {
+async function hears(e: { app: AppConn }): Promise<Said[]> {
   const out: Said[] = [];
   await e.app.call("events.subscribe", { areas: ["screen"] });
   e.app.hears.add((m) => { const p = m["params"] as { event?: { type?: string } & Said } & { type?: string } & Said | undefined, ev = p?.event ?? p; if (ev?.type === "screen_work_changed") out.push(ev); });
@@ -104,6 +106,26 @@ test("the agent's program ends in the middle: the use is over on both, and no pi
   await waitFor("over on Desk", () => desk.at(-1)?.now === null);
   expect(await e.desk.app.call<unknown>("screen.work", { session, computer: "Studio" })).toEqual({ now: null });
   expect([await e.desk.app.call<unknown>("screen.works", {}), await e.studio.app.call<unknown>("screen.works", {})]).toEqual([{ list: [] }, { list: [] }]);
+});
+
+test("a private chat on Studio uses the computer: MOSS Code's window there hears it and reads its picture; MOSS's window there and Desk hear and read nothing, also of its end", async () => {
+  const { e, screens, desk, studio } = await two([[{ say: "Working." }, { wait: true }]]);
+  const host = e.studio.daemon.mossParts.bots()!.host, chat = "c_private", moss = await e.studio.join("moss"), other = await hears({ app: moss });
+  stops.push(async () => moss.close());
+  host.open({ id: chat, kind: "coding", computer: "Studio", root: `home/Studio/${chat}`, backend: "moss-code", chat: {}, private: true }, new FakeSessionDriver());
+  await host.sendUser(chat, { text: "Look.", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: Date.now() });
+  screens.acted(undefined, chat, { on: "app", app: "Notes" }, { private: privacyOf(host.get(chat), undefined) });
+  screens.answered(chat, [{ type: "image", mimeType: "image/png", data: PNG }]);
+  await waitFor("its picture told in its window", () => studio.at(-1)?.now?.picture !== undefined);
+  expect((await e.studio.app.call<{ list: ScreenWork[] }>("screen.works", {})).list).toEqual([{ session: chat, computer: "Studio", here: true, on: "app", app: "Notes", picture: expect.any(Number) }]);
+  expect((await e.studio.app.call<{ image?: unknown }>("screen.work", { session: chat })).image).toBeDefined();
+  for (const [app, at] of [[moss, {}], [e.desk.app, { computer: "Studio" }]] as const) {
+    expect(await app.call<unknown>("screen.works", {})).toEqual({ list: [] });
+    expect(await app.call<unknown>("screen.work", { session: chat, ...at })).toEqual({ now: null });
+  }
+  screens.ended(chat);
+  await waitFor("its end told in its window", () => studio.at(-1)?.now === null);
+  expect([other, desk]).toEqual([[], []]);
 });
 
 test("Studio stops: what was used there is away on Desk at once", async () => {

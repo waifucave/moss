@@ -39,7 +39,7 @@ const SETTLED_MAX = 200;
 const Session = z.string().min(1).max(256);
 const Ask = z.string().regex(/^[0-9a-f]{24}$/);
 const WhoParams = z.object({ session: Session });
-const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean() });
+const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean(), private: z.literal(true).optional() });
 const AskParams = z.object({ ask: Ask, session: Session, kind: z.enum(["app", "foreground"]), id: z.string().min(1).max(512), name: z.string().max(512), note: z.boolean() });
 const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1).max(512), name: z.string().max(512), why: z.enum([...BLOCKED_WHYS, ...CONNECT_WHYS]) });
 const UnofferParams = z.object({ ask: Ask });
@@ -64,6 +64,8 @@ export interface AccessConversation {
   agent?: string;
   /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
   waits: boolean;
+  /** A private chat (`SessionView.private`). */
+  private?: true;
 }
 
 export interface AccessLinkOptions {
@@ -159,7 +161,7 @@ export class AccessLink {
     };
     serve("access.who", WhoParams, ({ session }) => {
       const c = this.#conversation(session);
-      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits };
+      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits, ...(c.private === undefined ? {} : { private: true as const }) };
     });
     serve("access.ask", AskParams, (p, from) => this.#show(p, from));
     serve("access.close", CloseParams, (p, from) => this.#close(p, from));
@@ -239,7 +241,7 @@ export class AccessLink {
     let w: z.infer<typeof WhoResult>;
     try { w = await who; } catch (err) { this.#log(`${session} on ${device} isn't known there`, err); return undefined; }
     return {
-      session: key, ...(w.bot === undefined ? {} : { bot: w.bot }), waits: w.waits,
+      session: key, ...(w.bot === undefined ? {} : { bot: w.bot }), waits: w.waits, ...(w.private === undefined ? {} : { private: true as const }),
       there: {
         ask: async (q) => { await this.#request(device, "access.ask", { ...q, session }); },
         close: (ask, how, tell) => void this.#send(device, "access.close", { ask, how, tell }),

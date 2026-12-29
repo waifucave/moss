@@ -101,7 +101,9 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   }, [id, props.bot.mood, props.bot.tool]);
   const available = Array.isArray(pictures) ? pictures : [];
   const pageKey = (p: PictureRow) => "picture-" + p.id;
-  const picture = model.front === "screen" ? available[0] : available.find(p => pageKey(p) === model.front);
+  /** The page the person has in hand: it stays in front whatever the bot opens meanwhile. */
+  const inHand = useRef<string>(undefined);
+  const picture = model.front === "screen" ? available.find(p => p.id === inHand.current) ?? available[0] : available.find(p => pageKey(p) === model.front);
   useEffect(() => {
     if (!Array.isArray(pictures)) return;
     adopt(pictures.filter(p => !p.screen).map(pageKey));
@@ -152,6 +154,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
     </>
   );
   const own = work?.on === "browser" && work.here === true && tab !== undefined;
+  inHand.current = own && work.taken?.mine === true ? pictureId : undefined;
   const screen = (
       <section className="screen ma2-screen" data-picture={picture?.id ?? "none"} aria-label={windowText("moss.bots.named.screenOf", { name })}>
         {work !== undefined && workDoor !== undefined ? <AgentScreen name={name} work={work} picture={still} port={workDoor} {...(sources === undefined ? {} : { sources })} {...(own ? { instead: live } : {})} />

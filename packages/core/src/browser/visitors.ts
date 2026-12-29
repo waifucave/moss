@@ -13,6 +13,8 @@ export interface Visitor {
   bot?: string;
   /** A coding session, also one a bot started. */
   coding?: true;
+  /** A private chat there. */
+  private?: true;
 }
 
 /** How many are remembered; the one that called longest ago goes first. */
@@ -24,7 +26,7 @@ export class VisitingSessions {
     /** This environment has the session, or a copy of it. */
     known(session: string): boolean;
     /** Asks the environment that keeps the session who it is; undefined: it can't say. */
-    who(device: string, session: string): Promise<{ bot?: string; waits?: boolean } | undefined>;
+    who(device: string, session: string): Promise<{ bot?: string; waits?: boolean; private?: true } | undefined>;
   }) {}
 
   /** A call of `as` for `session` is about to run here. Never rejects. */
@@ -35,7 +37,7 @@ export class VisitingSessions {
     if (who === undefined) {
       const said = await this.o.who(as.device, session).catch(() => undefined);
       if (said === undefined) return;
-      who = { device: as.device, ...(said.bot === undefined ? {} : { bot: said.bot }), ...(said.waits === true ? { coding: true as const } : {}) };
+      who = { device: as.device, ...(said.bot === undefined ? {} : { bot: said.bot }), ...(said.waits === true ? { coding: true as const } : {}), ...(said.private === true ? { private: true as const } : {}) };
     }
     this.#by.delete(session);
     this.#by.set(session, who);

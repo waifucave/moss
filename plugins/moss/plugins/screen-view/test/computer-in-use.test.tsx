@@ -5,8 +5,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ScreenSources } from "../client/ScreenView";
 import type { SessionHooks, SessionView } from "../client/session";
 import { SessionAtComputer } from "../client/work/ComputerInUse";
-import { pictureOf } from "../client/work/port";
-import type { Work, Worker, WorkPort } from "../client/work/work";
+import { pictureOf, workPort } from "../client/work/port";
+import { useWork, useWorkPicture, type Work, type Worker, type WorkPort } from "../client/work/work";
 
 afterEach(cleanup);
 const S = { session: "s_1" }, DISPLAY = { id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 2880, pixelHeight: 1800, scale: 2, main: true };
@@ -90,6 +90,47 @@ describe("the card", () => {
     expect([card()!.textContent, card()!.querySelector(".cl-use-card__view")]).toEqual(["MOSS Code is using Studio", null]);
   });
 
+  test("two places that show the same use share one picture, asked for once", async () => {
+    const w = world({ ...NOTES, picture: 3 }), Place = () => { const work = useWork(w.port, S); return <img alt="" src={useWorkPicture(w.port, work)?.url} />; };
+    const r = render(<><Place /><Place /></>);
+    await settle();
+    await w.say({ ...NOTES, picture: 4 });
+    expect([...r.container.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toEqual(["data:image/jpeg;base64,AA4=", "data:image/jpeg;base64,AA4="]);
+    expect(w.calls).toEqual(["picture of Studio after 0", "picture of Studio after 3"]);
+  });
+
+  test("no picture is asked for while the window isn't seen; seen again, the newest alone", async () => {
+    const w = world({ ...NOTES, picture: 3 }), root = document.documentElement;
+    await shown(w);
+    try {
+      root.setAttribute("data-moss-paused", "");
+      for (const picture of [4, 5, 6]) await w.say({ ...NOTES, picture });
+      expect(w.calls).toEqual(["picture of Studio after 0"]);
+      root.removeAttribute("data-moss-paused");
+      await act(async () => { document.dispatchEvent(new Event("moss:visibilitychange")); });
+      await settle();
+      expect(w.calls).toEqual(["picture of Studio after 0", "picture of Studio after 3"]);
+      expect(card()!.querySelector("img")!.getAttribute("src")).toBe("data:image/jpeg;base64,AA6=");
+    } finally { root.removeAttribute("data-moss-paused"); }
+  });
+
+  test("a read of the list that fails keeps what is shown; an answer without it, or an engine that is gone, ends it", async () => {
+    const read = async (answer: () => Promise<unknown>) => workPort({ call: answer, on: () => () => {} }).works();
+    expect([await read(async () => { throw new Error("no answer in 10 s"); }), await read(async () => { throw new Error("MOSS Code isn't running"); }), await read(async () => ({ list: [NOTES] }))]).toEqual([undefined, [], [NOTES]]);
+    const w = world(NOTES), every = globalThis.setInterval;
+    let again = (): void => {};
+    globalThis.setInterval = ((fn: () => void) => { again = fn; return 0; }) as never;
+    try {
+      await shown(w);
+      for (const [answer, there] of [[undefined, true], [[], false]] as const) {
+        w.port.works = async () => answer as Work[] | undefined;
+        await act(async () => { again(); });
+        await settle();
+        expect(card() !== null).toBe(there);
+      }
+    } finally { globalThis.setInterval = every; }
+  });
+
   test("only the pixels of a JPEG are drawn from an answer", () => {
     expect(pictureOf({ number: 1, width: 10, height: 5, data: "AAA=" })?.url).toBe("data:image/jpeg;base64,AAA=");
     for (const bad of [undefined, {}, { number: 1, width: 0, height: 5, data: "AAA=" }, { number: 1, width: 10, height: 5, data: "x\" onerror=" }]) expect(pictureOf(bad)).toBeUndefined();
@@ -124,6 +165,20 @@ describe("its page", () => {
     await press();
     expect(w.calls.slice(-2).sort()).toEqual(["give back s_1 Studio", "watch ended"]);
     expect(button()!.textContent).toBe("Take over");
+  });
+
+  test("the screen in hand can be given back whatever the agent goes on with, and it is the one shown when it works on two computers", async () => {
+    const w = world({ ...NOTES, picture: 3 });
+    await shown(w);
+    await open();
+    await press();
+    await w.say({ ...S, computer: "Attic", on: "app", app: "Mail" }, "Attic");
+    await w.say({ ...S, computer: "Studio", on: "browser", tab: "t_7" });
+    expect(button()!.textContent).toBe("Give back");
+    await press();
+    expect(w.calls).toContain("give back s_1 Studio");
+    await w.say({ ...S, computer: "Attic", on: "app", app: "Mail", taken: { mine: true, by: "Mac" } }, "Attic");
+    expect(card()!.textContent).toBe("You have control of Attic");
   });
 
   test("a take that is refused sends nothing there, says so under the picture and can be pressed again", async () => {

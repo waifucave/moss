@@ -1761,7 +1761,7 @@ export class MossEngine {
   /** Who uses a computer now, for the card in the chat and the Screen page (the screen-view plugin's `WorkPort`, the window's half of it). */
   private readonly workListeners = new Set<Parameters<WorkPort["changed"]>[0]>();
   readonly work: WorkPort = workPort({
-    call: (method, params) => this.client === undefined ? Promise.reject(new Error("no engine")) : this.client.request(method, params, 10_000),
+    call: (method, params) => this.client === undefined ? Promise.reject(new Error("MOSS's engine isn't running")) : this.client.request(method, params, 10_000),
     on: (_event, fn) => { const hear = fn as unknown as Parameters<WorkPort["changed"]>[0]; this.workListeners.add(hear); return () => this.workListeners.delete(hear); },
   });
 

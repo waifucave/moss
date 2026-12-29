@@ -1,6 +1,6 @@
 // A computer in use by a bot or a coding session, as the card in the chat and its page follow it (the engine's `screen.works`, `screen.work` and `screen_work_changed`).
 // Without React and without a way to the engine of its own: each app gives a `WorkPort`, so both show the same.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { windowText } from "../window-text";
 
 export interface Worker { bot?: string; session?: string }
@@ -18,8 +18,8 @@ export interface Work extends Worker {
 }
 export interface WorkPicture { number: number; width: number; height: number; url: string }
 export interface WorkPort {
-  /** Everything at work now; nothing where the engine can't say (an older one, or none now). */
-  works(): Promise<Work[]>;
+  /** Everything at work now; nothing where the engine is gone. `undefined`: it wasn't said this time, which changes nothing. */
+  works(): Promise<Work[] | undefined>;
   /** The newest picture, unless it is the one numbered `after`. */
   picture(who: Worker, computer: string, after: number): Promise<WorkPicture | undefined>;
   changed(fn: (e: Worker & { computer: string; now: Work | null }) => void): () => void;
@@ -30,7 +30,7 @@ export interface WorkPort {
 
 const same = (a: Worker, b: Worker): boolean => a.bot === b.bot && a.session === b.session;
 
-/** What `who` does at a computer now. At work on two at once: the one shown stays until it is over, then the other is. */
+/** What `who` does at a computer now. At work on two at once: the one the person has here, else the one shown stays until it is over, then the other is. */
 export function useWork(port: WorkPort | undefined, who: Worker | undefined): Work | undefined {
   const [all, setAll] = useState<readonly Work[]>([]);
   const shown = useRef<string>(undefined);
@@ -46,34 +46,65 @@ export function useWork(port: WorkPort | undefined, who: Worker | undefined): Wo
       heard++;
       setAll((was) => { const rest = was.filter((w) => w.computer !== e.computer); return e.now === null ? rest : was.some((w) => w.computer === e.computer) ? was.map((w) => (w.computer === e.computer ? e.now! : w)) : [...was, e.now]; });
     });
-    const read = (): void => { const before = heard; void port.works().then((list) => { if (live && heard === before) setAll(list.filter((w) => same(w, me))); }, () => undefined); };
+    const read = (): void => { const before = heard; void port.works().then((list) => { if (live && list !== undefined && heard === before) setAll(list.filter((w) => same(w, me))); }, () => undefined); };
     read();
     // (The connection to the engine may have been away: nothing says so to a window.)
     const again = setInterval(read, 20_000);
     return () => { live = false; off(); clearInterval(again); };
   }, [port, bot, session]);
-  const now = all.find((w) => w.computer === shown.current) ?? all[0];
+  const now = all.find((w) => w.taken?.mine === true) ?? all.find((w) => w.computer === shown.current) ?? all[0];
   shown.current = now?.computer;
   return now;
 }
 
-/** The newest picture of it, only while it is looked at. The one before stays until the next is there; another computer's never does. */
+/** Whether this window is seen now (its app marks one that is away). */
+const seen = (): boolean => document.visibilityState !== "hidden" && !document.documentElement.hasAttribute("data-moss-paused");
+
+/** The newest picture of one use, for everything in this window that shows it: the card and the page have the same one, asked for once. */
+class Newest {
+  readonly hears = new Set<() => void>();
+  have: WorkPicture | undefined;
+  #want = 0;
+  #busy = false;
+  constructor(private readonly port: WorkPort, private readonly who: Worker, private readonly computer: string) {}
+  /** There is this one now. */
+  is(number: number): void { this.#want = number; this.ask(); }
+  /** Asks for it, while the window is seen: one that comes back has the newest alone. */
+  readonly ask = (): void => {
+    const asked = this.#want;
+    if (this.#busy || asked === 0 || asked === this.have?.number || !seen()) return;
+    this.#busy = true;
+    void this.port.picture(this.who, this.computer, this.have?.number ?? 0).then((p) => { if (p !== undefined) { this.have = p; for (const f of this.hears) f(); } }, () => undefined).then(() => {
+      this.#busy = false;
+      if (this.#want !== asked) this.ask();
+    });
+  };
+}
+const shared = new WeakMap<WorkPort, Map<string, Newest>>();
+const SEEN = ["visibilitychange", "moss:visibilitychange"];
+
+/** The newest picture of it, only while it is looked at. The one before stays until the next is there; another computer's never does, and none is kept once nothing shows it. */
 export function useWorkPicture(port: WorkPort | undefined, work: Work | undefined): WorkPicture | undefined {
-  const [seen, setSeen] = useState<{ of: string; picture: WorkPicture }>();
-  const of = work === undefined ? "" : JSON.stringify([work.bot, work.session, work.computer]), number = work?.picture ?? 0;
-  const last = useRef(0);
-  useEffect(() => { last.current = 0; setSeen(undefined); }, [of, port]);
+  const [, again] = useReducer((n: number) => n + 1, 0), { bot, session, computer } = work ?? {}, number = work?.picture ?? 0;
+  const of = computer === undefined ? undefined : JSON.stringify([bot, session, computer]);
   useEffect(() => {
-    if (port === undefined || work === undefined || number === 0) return;
-    let live = true;
-    void port.picture({ ...(work.bot === undefined ? {} : { bot: work.bot }), ...(work.session === undefined ? {} : { session: work.session }) }, work.computer, last.current).then((p) => {
-      if (!live || p === undefined || p.number <= last.current) return;
-      last.current = p.number;
-      setSeen({ of, picture: p });
-    }, () => undefined);
-    return () => { live = false; };
-  }, [port, of, number]);
-  return seen !== undefined && seen.of === of && work !== undefined ? seen.picture : undefined;
+    if (port === undefined || of === undefined || computer === undefined) return;
+    const all = shared.get(port) ?? new Map<string, Newest>();
+    shared.set(port, all);
+    const newest = all.get(of) ?? new Newest(port, { ...(bot === undefined ? {} : { bot }), ...(session === undefined ? {} : { session }) }, computer);
+    all.set(of, newest);
+    newest.hears.add(again);
+    again();
+    for (const e of SEEN) document.addEventListener(e, newest.ask);
+    return () => {
+      for (const e of SEEN) if (newest.hears.size === 1) document.removeEventListener(e, newest.ask);
+      newest.hears.delete(again);
+      if (newest.hears.size === 0) all.delete(of);
+    };
+  }, [port, of]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newest = port === undefined || of === undefined ? undefined : shared.get(port)?.get(of);
+  useEffect(() => { if (port !== undefined && of !== undefined) shared.get(port)?.get(of)?.is(number); }, [port, of, number]);
+  return newest?.have;
 }
 
 /** What the card's bar says. "Your computer" only on that computer itself. */

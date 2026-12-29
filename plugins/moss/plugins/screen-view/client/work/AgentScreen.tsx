@@ -33,7 +33,8 @@ export function AgentScreen({ name, work, picture, port, sources, instead }: {
   // The page goes away with the screen in hand: the agent has it back at once.
   useEffect(() => letGo, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { back(); setRefused(false); }, [work.bot, work.session, work.computer]); // eslint-disable-line react-hooks/exhaustive-deps
-  const can = sources !== undefined && work.here !== true && work.on !== "browser" && (work.taken === undefined || work.taken.mine === true);
+  // (What this window has it can always give back.)
+  const can = held || sources !== undefined && work.here !== true && work.on !== "browser" && (work.taken === undefined || work.taken.mine === true);
   const n = useN(taking);
   if (instead !== undefined) return <section className="cl-use-screen" data-agent-screen>{instead}</section>;
   return (
