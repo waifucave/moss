@@ -94,13 +94,23 @@ describe("what the engine didn't write isn't repeated to the bot", () => {
 
 describe("\"Not done\" only where nothing was done", () => {
   const lost = new ContractError("computer_offline", "Beta can't be reached now.", { lostInFlight: true });
-  const unheard = new ContractError("timeout", "`settings.set` to Beta ran past 30000 ms");
+  const unheard = new ContractError("timeout", "`settings.set` to Beta ran past 30000 ms", { lostInFlight: true });
 
   test("a change whose link was lost in flight, or that wasn't answered in time, may have been done", async () => {
     for (const err of [lost, toMethodError(lost), unheard, toMethodError(unheard)]) {
       const r = await action(deps({ dispatch: throws(err) }))("plugin.setEnabled", { id: "moss/voice", enabled: true });
       expect(r).toMatchObject({ isError: true, text: `It may have been done: ${err.message}` });
     }
+  });
+  test("a read that wasn't answered, and a wait that ran out with nothing sent, aren't", async () => {
+    const list = await action(deps({ dispatch: throws(lost) }))("plugin.list");
+    expect(list.text).toBe(`Not done: ${lost.message}`);
+    const entry = { id: "plugin:moss/voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:moss/voice.listener" };
+    const d = deps({ list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choices: throws(unheard) } as never });
+    expect((await settingsTools(d).find((t) => t.name === "SettingsGet")!.run({ id: entry.id })).text).toBe(`Not done: ${unheard.message}`);
+    const signIn = new ContractError("timeout", "the sign-in wasn't finished in time");
+    const w = await secrets({ dispatch: throws(signIn) });
+    expect((await w.call({ action: "provider", name: "openai", provider: "moss/model-openai" })).text).toBe(`Not done: ${signIn.message}`);
   });
   test("one another environment took but didn't answer for isn't called not done", async () => {
     const entry = { id: "appearance.theme", section: "appearance", title: "Light or dark", value: "light", kind: "choice", change: "yes", choices: [{ value: "dark", title: "Dark" }] };

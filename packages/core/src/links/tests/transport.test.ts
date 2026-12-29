@@ -55,6 +55,14 @@ describe("MossLinkTransport, the conformance cases", () => {
     expect(c.t("b").links().map((l) => l.peer)).toEqual([c.id("a")]);
   });
 
+  test("a request nobody answered in time had gone out: what it asked for may have been done", async () => {
+    const c = await cluster(["a", "b"]);
+    c.t("b").handle("slow", () => new Promise(() => {}));
+    const link = await c.t("a").connect(c.id("b"));
+    const err = await rejection(link.request("slow", {}, { timeoutMs: 30 }));
+    expect([(err as ContractError).code, (err as ContractError).detail?.["lostInFlight"]]).toEqual(["timeout", true]);
+  });
+
   test("a handler's ContractError reaches the caller with its code; a missing method answers not_found", async () => {
     const c = await cluster(["a", "b"]);
     c.t("b").handle("tree.read", () => {

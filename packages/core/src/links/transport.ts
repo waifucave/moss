@@ -1485,7 +1485,7 @@ class Session {
         if (method === "tool.run" && this.#link.computer) {
           const uncertain = toolUnanswered(this.#link.peer);
           p.reject(new ContractError("timeout", `The reply timed out. ${uncertain.message}`, uncertain.detail));
-        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`));
+        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`, { peer: this.#link.peer, method, lostInFlight: true }));
       }, opts.timeoutMs);
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);

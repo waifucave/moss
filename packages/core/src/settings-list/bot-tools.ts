@@ -152,15 +152,17 @@ export function refusalOf(err: unknown, hide: (text: string) => string = (text) 
   const { message } = err as Error, home = homedir();
   return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/").replaceAll(`${home}\\`, "~\\") : message).slice(0, 600);
 }
-/** A failure after the call had gone out (the link lost while it was in flight, no answer in time): what it asked for may be done. */
+/** A failure after the call had gone out (the link lost while it was in flight, no answer from it in time), as whoever failed it
+ *  marked it: what it asked for may be done. */
 function mayHaveRun(err: unknown): boolean {
-  const { code, data, detail } = (err ?? {}) as { code?: unknown; data?: { code?: unknown; lostInFlight?: unknown }; detail?: { lostInFlight?: unknown } };
-  return detail?.lostInFlight === true || data?.lostInFlight === true || code === "timeout" || data?.code === "timeout";
+  const { data, detail } = (err ?? {}) as { data?: { lostInFlight?: unknown }; detail?: { lostInFlight?: unknown } };
+  return detail?.lostInFlight === true || data?.lostInFlight === true;
 }
-/** What a tool says of a failure, undefined where there is nothing to say of it: "Not done" only where that is so. */
-export function failureOf(err: unknown, hide?: (text: string) => string): string | undefined {
+/** What a tool says of a failure, undefined where there is nothing to say of it: "Not done" only where that is so. `reading`:
+ *  the call only read, so there is nothing it may have done. */
+export function failureOf(err: unknown, hide?: (text: string) => string, reading = false): string | undefined {
   const why = refusalOf(err, hide);
-  if (mayHaveRun(err)) return `It may have been done: ${why ?? "the current state shows whether it was."}`;
+  if (!reading && mayHaveRun(err)) return `It may have been done: ${why ?? "the current state shows whether it was."}`;
   return why === undefined ? undefined : `Not done: ${why}`;
 }
 /** The fields' names alone: what stood in them may be a secret. */
@@ -471,7 +473,9 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       catch (err) {
         if (err instanceof NoEnvironment) return unchanged(err.message);
         if (err instanceof z.ZodError) return wrongFields(err);
-        return { text: failureOf(err) ?? "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
+        const action = (parsed.data as { action?: string }).action as Action | undefined;
+        const reading = readOnly || (name === "SettingsAction" && action !== undefined && ACTION_ASKS[action] === "reads");
+        return { text: failureOf(err, undefined, reading) ?? "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
       }
     },
   });
