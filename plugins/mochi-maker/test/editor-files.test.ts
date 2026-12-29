@@ -285,6 +285,89 @@ describe("the folder asked for before the work", () => {
   });
 });
 
+describe("Mochi Maker's save journal", () => {
+  const sha = (t: string) => new Bun.CryptoHasher("sha256").update(t).digest("hex");
+  const record = (...files: [path: string, old: string | null, text: string | null][]) => bytes(JSON.stringify({ version: 1, files: files.map(([path, old, text]) => ({ path, oldHash: old === null ? null : sha(old), newHash: text === null ? null : sha(text), text })) }));
+  const at = "grant:g1/.mochi-save.json";
+  const here = () => Object.fromEntries([...files.tree].filter(([p]) => p.startsWith("grant:g1/")).map(([p, b]) => [p.slice(9), text(b)]));
+  const opened = async () => Object.fromEntries((await desktop.openProject())!.files.map(([p, b]) => [p, text(b)]));
+  let told: string[];
+  beforeEach(() => { told = []; desktop = new MossDesktop({ files, channel, onNote: (t) => told.push(t) }); });
+
+  test("a save of the desktop app cut short: the project opens with all of it, the person is told, and MOSS's next save finishes it and takes the record away", async () => {
+    // Large, as a real one is: no size keeps it from being seen.
+    const long = `{"v":2,"note":"${"x".repeat(2_500_000)}"}`;
+    files.tree.set(at, record(["mochi-project.json", '{"v":1}', long], ["meshes/a.json", "old mesh", null], ["meshes/b.json", null, "new mesh"]));
+    // One of its changes had been made already.
+    files.tree.set("grant:g1/meshes/b.json", bytes("new mesh"));
+    const got = await opened();
+    expect([got["mochi-project.json"] === long, got["meshes/a.json"], got["meshes/b.json"], ".mochi-save.json" in got]).toEqual([true, undefined, "new mesh", false]);
+    expect(told).toEqual([expect.stringContaining("was cut short. It is opened with everything")]);
+    expect(files.tree.has(at)).toBe(true);
+    await desktop.saveProject("Hana", "Hana", Object.entries(got).filter(([p]) => p !== "notes.txt").map(([p, t]) => [p, bytes(t)]), "k");
+    expect(here()).toEqual({ "mochi-project.json": long, "meshes/b.json": "new mesh", "notes.txt": "mine", [assetName("a")]: "png-a" });
+  });
+
+  test("a record that can't be used says why, the folder is opened as it is, and no save goes over it", async () => {
+    for (const [bad, why] of [[record(["meshes/a.json", "another mesh", "new"]), "because meshes/a.json was changed since"], [bytes('{"version":1,"files":[{"path":"../up.json"}]}'), "its record can’t be read"], [bytes("{"), "its record can’t be read"]] as const) {
+      told = [];
+      desktop = new MossDesktop({ files, channel, onNote: (t) => told.push(t) });
+      files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+      files.tree.set(at, bad);
+      const before = here();
+      expect((await opened())["meshes/a.json"]).toBe("old mesh");
+      expect(told).toEqual([expect.stringContaining(why)]);
+      await expect(desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")]], "k")).rejects.toThrow("save a copy in another folder");
+      expect(here()).toEqual(before);
+    }
+  });
+
+  test("a record that came since the project was opened here is somebody else's: the save says so and leaves it", async () => {
+    await opened();
+    files.tree.set(at, record(["mochi-project.json", '{"v":1}', '{"v":5}']));
+    await expect(desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")]], "k")).rejects.toThrow("Another save of this project was cut short since");
+    expect([files.tree.has(at), here()["mochi-project.json"]]).toEqual([true, '{"v":1}']);
+  });
+
+  test("MOSS's own save, stopped after any step: the project is the old one or the whole new one, and the next save leaves no record", async () => {
+    const next: [string, string][] = [["mochi-project.json", '{"v":2}'], ["parameters.json", "[1]"], ["meshes/c.json", "third"], [assetName("a"), "png-a"], [assetName("b"), "png-b"]];
+    const start = new Map(files.tree);
+    const { write, remove } = files;
+    let steps = 0;
+    for (let stop = 0; ; stop++) {
+      files.tree.clear();
+      for (const [p, b] of start) files.tree.set(p, b);
+      files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+      desktop = new MossDesktop({ files, channel });
+      await opened();
+      let left = stop;
+      const step = () => { if (left-- <= 0) throw new Error("the power went"); };
+      files.write = async (...a) => { step(); return write.apply(files, a); };
+      files.remove = async (...a) => { step(); return remove.apply(files, a); };
+      const done = await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k").then(() => true, () => false);
+      Object.assign(files, { write, remove });
+      if (done) { steps = stop; break; }
+      files.picks.folder.push({ token: "grant:g1", name: "Hana" });
+      desktop = new MossDesktop({ files, channel });
+      const { [assetName("b")]: _, ...got } = await opened();
+      const old = { "mochi-project.json": '{"v":1}', "meshes/a.json": "old mesh", "notes.txt": "mine", [assetName("a")]: "png-a" };
+      const whole = { "mochi-project.json": '{"v":2}', "parameters.json": "[1]", "meshes/c.json": "third", "notes.txt": "mine", [assetName("a")]: "png-a" };
+      expect([stop, got]).toEqual([stop, got["mochi-project.json"] === '{"v":1}' ? old : whole]);
+      await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k");
+      expect([stop, files.tree.has(at), here()["meshes/a.json"], here()["meshes/c.json"]]).toEqual([stop, false, undefined, "third"]);
+    }
+    // The new picture, the record, three files, one removed, and the record gone.
+    expect(steps).toBe(7);
+  });
+
+  test("a file too large to be the project's is named, and stays in the folder", async () => {
+    files.tree.set("grant:g1/export/turn 春.mp4", new Uint8Array(1024 * 1024 + 1));
+    expect("export/turn 春.mp4" in (await opened())).toBe(false);
+    expect(told).toEqual([expect.stringContaining("not opened with it: export/turn 春.mp4.")]);
+    expect(files.tree.has("grant:g1/export/turn 春.mp4")).toBe(true);
+  });
+});
+
 describe("recent projects, autosave and recovery", () => {
   test("a project opened or saved is in the recent list, which reaches the grant again", async () => {
     await desktop.openProject();

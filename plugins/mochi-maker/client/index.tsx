@@ -3,7 +3,7 @@ import { kitText as viewText } from "@waifucave/moss-plugin-sdk/ui";
 // host half's tool requests for this panel's session. `MochiPanel` fills the `panel` spot keyed `mochi-maker`, in coding
 // sessions (`when.session`).
 import { openChannel, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { answerRequests } from "./answer";
 import { AskCard, pressFor, type Asking } from "./ask";
 import { CHANNEL_NAME, channelAdapter, type ChannelLike, type HostEvents } from "./channel";
@@ -15,6 +15,7 @@ import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
 import { runPanelTool, type MochiLike } from "./run-tool";
 import { editorLook, mountControls, panelHost } from "./controls";
+import { EditorLanguageNote } from "../../../vendor/craft/language";
 
 export interface MochiPanelProps { session?: string }
 
@@ -22,6 +23,9 @@ export interface MochiPanelProps { session?: string }
 const BOOT_MS = 30_000;
 /** Room in a reply for what is around the picture. */
 const REPLY_OVERHEAD = 8 * 1024;
+
+/** A line over the editor, for what the panel itself has to say. */
+const NOTE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "8px 12px", borderRadius: 10, background: "var(--moss-color-surface)", color: "var(--moss-color-text)", border: "1px solid var(--moss-color-hairline)" };
 
 type Status = { state: "loading" } | { state: "ready" } | { state: "error"; message: string };
 
@@ -43,6 +47,8 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState<Asking>();
+  const [language, setLanguage] = useState<string>();
+  const [notes, setNotes] = useState<readonly string[]>([]);
   // A tool running, or work not yet saved, keeps the panel from being put to sleep.
   useHoldAwake(busy || dirty);
 
@@ -62,7 +68,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         closeChannel = () => opened.close();
         const link = channelAdapter(opened as unknown as ChannelLike, api.host as unknown as HostEvents);
         channel = link;
-        const desktop = new MossDesktop({ files: files as unknown as FilesLike, channel: link, onDirty: (s) => setDirty(s.dirty), press: pressFor(setAsking) });
+        const desktop = new MossDesktop({ files: files as unknown as FilesLike, channel: link, onDirty: (s) => setDirty(s.dirty), onNote: (text) => setNotes((all) => (all.includes(text) ? all : [...all, text])), press: pressFor(setAsking) });
         const scaler = canvasScaler();
         await link.request("register", { peer, session: props.session });
         stopAnswering = answerRequests({
@@ -80,6 +86,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         if (stopped || holder.current === null) return;
         booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame), panelHost);
         if (stopped) { booted.stop(); return; }
+        setLanguage((booted.window.mochiPanel as { language?: string } | undefined)?.language);
         setPage(holder.current?.querySelector("iframe")?.contentDocument ?? undefined);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
           if (stopped) return;
@@ -105,6 +112,15 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div ref={holder} style={{ position: "absolute", inset: 0 }} />
+      <div style={{ position: "absolute", left: 12, right: 12, bottom: 12, display: "grid", gap: 8 }}>
+        {notes.map((text) => (
+          <div key={text} role="status" style={NOTE} data-mochi-note="">
+            <span>{text}</span>
+            <button type="button" onClick={() => setNotes((all) => all.filter((t) => t !== text))}>{viewText("moss.kit.editor.ok")}</button>
+          </div>
+        ))}
+        <EditorLanguageNote started={language} style={NOTE} />
+      </div>
       {asking !== undefined && <AskCard asking={asking} tokens={tokens} />}
       {status.state !== "ready" && (
         <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", padding: 16, textAlign: "center" }}>
