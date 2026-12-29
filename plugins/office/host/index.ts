@@ -7,7 +7,6 @@
 //   ui.hello              what a panel calls before it opens its channel: it starts this half and waits until it accepts
 //   ui.open               the Files panel's preview press: reads the file and hands it to its editor's panel
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
@@ -19,7 +18,7 @@ import { changedSince, readWhole, writeDocument, writeInPlace, SaveGuards, type 
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
-import { bundledProgramPath, Headless } from "./headless";
+import { Headless } from "./headless";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
@@ -123,15 +122,8 @@ const headlessOf = (a: HostPluginApi): Headless =>
   (headless ??= new Headless({
     files: filesOf(a),
     guards,
-    downloads: a.downloads,
-    confirm: (text) => a.confirm(text),
+    program: (folder, name) => a.downloads.program(folder, name),
     tmpRoot: join(tmpdir(), "office-headless"),
-    // MOSS's own build of an app's program ships in this plugin's folder (the release stages it): used as it is.
-    bundled: (app) => {
-      const rel = bundledProgramPath(app.id, process.platform);
-      const path = rel === undefined ? undefined : join(import.meta.dir, "..", rel);
-      return path !== undefined && existsSync(path) ? path : undefined;
-    },
   }));
 
 /** Whose call this is, from the core's own record: a session's copies are its own, so a call without one works on nothing. */

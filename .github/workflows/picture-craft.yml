@@ -145,12 +145,14 @@ jobs:
       - name: Build unsigned installers and check the artifact table
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A plugin's build file may pin a CI artifact until its release is out (the editors' programs): it is read with this token.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           bash scripts/ci/bun-install-retry.sh --frozen-lockfile
           case "$SYSTEM" in
-            linux-*) bun scripts/build-packages.ts --arch "${SYSTEM#linux-}" --check ;;
-            *) bun scripts/release/build.ts --channel latest ;;
+            linux-*) bun scripts/build-packages.ts --arch "${SYSTEM#linux-}" --check --allow-ci-artifacts ;;
+            *) bun scripts/release/build.ts --channel latest --allow-ci-artifacts ;;
           esac
           bun scripts/release/check-artifacts.ts --os "$SYSTEM"
           echo "Measured commit $(git rev-parse HEAD)"

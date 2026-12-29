@@ -90,6 +90,9 @@ at the picture show under the panel's cards, menus and bubbles, on the ground th
 the paint, crop, shape and text tools then go on in new lines piece by
 piece, each label with its field, and a bar on several lines shows no rules between its groups.
 
+`libs/patches/0021-program-names-out.patch` (Documents and Photo, for their command-line programs), in `crates/control/src/agents`
+(`folders.rs`, `live.rs`): the folder an agent's files default to is `Documents/MOSS/Agents`, and a message says "the launcher".
+
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
 
@@ -577,6 +580,18 @@ Video (`filmcraft/patches/0004-quiet.patch`) and Motion (`effectcraft/patches/00
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and
 `moss-editor.json` (`scripts/craft/stage-web.ts`). Each output carries its editor's `LICENSE-MIT`, `LICENSE-APACHE` and
 `NOTICE`, and `MOSS-NOTICE.txt` with the upstream credit and patch list.
+
+The command-line programs of Sheets, Documents, Slides and Photo (`"program": true` in `pins.json`) ship for macOS on Apple silicon,
+Windows on x64 and Linux on x64 and arm64. MOSS's bots work with them while the editor's panel is closed.
+`scripts/craft/stage-cli.ts` puts the program beside the same licence and notice files, with the licence of every face built into
+it: Sheets has its own four faces of Carlito and two of Inter, Documents and Slides every face of their craft-fonts manifests as the
+makers' native builds do, Photo only its interface's. `scripts/craft/program-check.ts` asks each what MOSS asks of it.
+Photo's is built without its graphics card renderer (`--no-default-features`), which MOSS never asks for. What changes in their sources:
+
+- `wordcraft/patches/0010-program-names-out.patch`, `deckcraft/patches/0010-program-names-out.patch` and
+  `photocraft/patches/0020-program-names-out.patch`: the maker's name, site and chat server are out of the programs' help and
+  messages (`apps/<editor>-cli/src`). Photo's Windows program has no icon and no company of the makers' (`apps/photocraft-cli/build.rs`).
+
 An asset with a notice (Carlito's licence) ships it under the name `pins.json` gives it, and `MOSS-NOTICE.txt` names it.
 `scripts/craft/names.ts` fails the build if an output names the upstream's brand, its chat server, its site or its
 update endpoints anywhere but those licence and notice files.

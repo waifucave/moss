@@ -1,0 +1,46 @@
+diff --git a/apps/photocraft-cli/build.rs b/apps/photocraft-cli/build.rs
+index c1e78c5..3a7ffac 100644
+--- a/apps/photocraft-cli/build.rs
++++ b/apps/photocraft-cli/build.rs
+@@ -1,5 +1,5 @@
+ //! Records the checkout's git commit for `--version` (`git_checkout.rs`, every target), and on
+-//! Windows only embeds the app icon and version info (VERSIONINFO) into `photocraft-cli.exe`.
++//! Windows only embeds version info (VERSIONINFO) into `photocraft-cli.exe`.
+ //!
+ //! On every other target the Windows part does nothing, even when `PHOTOCRAFT_REQUIRE_WINRES` is set. A
+ //! missing resource compiler is a warning, so a cross-compile from macOS or Linux still links,
+@@ -12,7 +12,6 @@ mod git_checkout;
+ /// Embeds the Windows resources and delay-loads the print-only system DLLs (#8272).
+ fn main() -> std::io::Result<()> {
+     println!("cargo:rerun-if-changed=build.rs");
+-    println!("cargo:rerun-if-changed=../../assets/app-icon/photocraft.ico");
+     println!("cargo:rerun-if-env-changed=PHOTOCRAFT_REQUIRE_WINRES");
+     println!("cargo:rerun-if-changed=../photocraft/git_checkout.rs");
+     git_checkout::emit();
+@@ -33,10 +32,9 @@ fn main() -> std::io::Result<()> {
+     // FileVersion / ProductVersion strings and the numeric FILEVERSION / PRODUCTVERSION are left
+     // to `WindowsResource::new`, which reads the Cargo package version. A pre-release such as
+     // `1.2.3-rc.1` stays in the strings; the numeric fields are `1.2.3.0`.
+-    res.set_icon("../../assets/app-icon/photocraft.ico")
+-        .set("ProductName", "PhotoCraft")
+-        .set("FileDescription", "PhotoCraft command-line interface")
+-        .set("CompanyName", "Learning Machines LLC")
++    // MOSS: no icon and no company of the makers'; the licence and notice files name them.
++    res.set("ProductName", "Photo for MOSS")
++        .set("FileDescription", "Edits pictures without a window")
+         .set("LegalCopyright", "Copyright (c) the PhotoCraft authors. MIT OR Apache-2.0.")
+         .set("OriginalFilename", "photocraft-cli.exe")
+         .set("InternalName", "photocraft-cli");
+diff --git a/apps/photocraft-cli/src/args.rs b/apps/photocraft-cli/src/args.rs
+index 45bcc95..245a897 100644
+--- a/apps/photocraft-cli/src/args.rs
++++ b/apps/photocraft-cli/src/args.rs
+@@ -281,7 +281,7 @@ pub(crate) struct CommandsArgs {
+ }
+ 
+ /// Run the MCP server on stdio: in the open PhotoCraft window when the person lets agents use it
+-/// (ArtCraft Launcher › Settings › AI agents), otherwise headless
++/// (the launcher's switch), otherwise headless
+ ///
+ /// The open window is found again on every call, with no port or token to configure. Without
+ /// the person's consent, or with --headless, it runs headless: each automation root grants that

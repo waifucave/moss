@@ -50,8 +50,8 @@ describe("the pins", () => {
     for (const [id, [tag, libsRev, names]] of Object.entries(want)) {
       const e = pins.editors[id]!;
       expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
-      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch", "0008-comment-card.patch"] : [])]);
-      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : []), ...(id === "wordcraft" ? ["0005-comment-authors.patch"] : [])]);
+      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch", "0008-comment-card.patch", "0021-program-names-out.patch"] : [])]);
+      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : []), ...(id === "wordcraft" ? ["0005-comment-authors.patch"] : []), ...(e.program === true ? ["0010-program-names-out.patch"] : [])]);
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
     for (const id of ["wordcraft", "filmcraft"]) expect(craftFontsFor(pins, id)?.commit).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");

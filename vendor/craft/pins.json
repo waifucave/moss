@@ -24,7 +24,8 @@
       "0017-layer-rows-and-page-shadow.patch": "278cba83a343f3754ea27e0adc80f067718dfbeb786265789e9826b34cadfb85",
       "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b",
       "0019-brush-tip.patch": "c9c737f318b9d906cc850007e369bf2cdfd6b26dae16b0e50f42bafe7b57b8d2",
-      "0020-photo-pdf-name.patch": "7a0e7cdd7bd2ab389c1b7223d01b8ea719235dfbb6eaa9a76876a2b556652e61"
+      "0020-photo-pdf-name.patch": "7a0e7cdd7bd2ab389c1b7223d01b8ea719235dfbb6eaa9a76876a2b556652e61",
+      "0021-program-names-out.patch": "b73bc4e3494cf59d3b1b5b082f2af2296638530aab7d35c427fe36b2e10c9695"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -121,7 +122,8 @@
           "OFL-Carlito.txt": "crates/ui-egui/moss-fonts/OFL.txt",
           "OFL-inter.txt": "crates/ui-egui/moss-fonts/OFL-Inter.txt"
         }
-      }
+      },
+      "program": true
     },
     "figcraft": {
       "repo": "storytold/figcraft",
@@ -238,7 +240,8 @@
         "0005-vector-control-names.patch",
         "0006-moss-disclosures.patch",
         "0007-latex-source-link.patch",
-        "0008-comment-card.patch"
+        "0008-comment-card.patch",
+        "0021-program-names-out.patch"
       ],
       "libsLocked": true,
       "patches": {
@@ -246,7 +249,8 @@
         "0002-moss-icons.patch": "fbcb0dc7b63bdcd504b6605156d9d2c4bc1152ca57e9a5970e46bc785cb653d0",
         "0003-moss-symbols.patch": "ebd46147acc5cd90f4a89f7e19d95002f3cfbe379cb810335bc0741d7330c51e",
         "0004-quiet.patch": "8b4c8590eaaa1f1874f73bdcc558dd7cec646cbd6c98c0bbc134bc1a202ec983",
-        "0005-comment-authors.patch": "26a2b330d186ccfbab94954d3cc2688033f3ba9b6f9381bc2ea8002b533d18c9"
+        "0005-comment-authors.patch": "26a2b330d186ccfbab94954d3cc2688033f3ba9b6f9381bc2ea8002b533d18c9",
+        "0010-program-names-out.patch": "f741edcd9b8942d9f7dd3ff71d9bc1c7e2ac590501ed5e38beee16c5a9230a52"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -258,7 +262,8 @@
       "i18n": {
         "repo": "storytold/craft-i18n",
         "commit": "02f5956811881daad9ea25c87501671b1e140a97"
-      }
+      },
+      "program": true
     },
     "deckcraft": {
       "repo": "storytold/deckcraft",
@@ -275,7 +280,8 @@
         "0001-names-out.patch": "cfc2fb6aa7b91fbbf10179ba0922029ab1325ddd78ece70b106f18f5d3f6ae9a",
         "0002-moss-icons.patch": "704aa954fe61b1b40ae1de3155f8525d705db11c73c92b686615611a5a8f4453",
         "0003-moss-symbols.patch": "c992d1d33fbbcbef86c66dc5861ea278f10d9d56bea181da24157790e8831a4d",
-        "0004-quiet.patch": "776c9ad5432f9d755c925f77f3a95fea3fedae1c48f9e9893515ed47221f6360"
+        "0004-quiet.patch": "776c9ad5432f9d755c925f77f3a95fea3fedae1c48f9e9893515ed47221f6360",
+        "0010-program-names-out.patch": "a0e53adc7d7c934c73867b662ec6a7320af895274b0e923f1d53399705b9ab50"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",
@@ -285,7 +291,8 @@
           "fonts/manifest.txt": "e825709cd46ff7abe213c141e981c0c11e098195a134951e95dada85eaea778a",
           "fonts/simplified-chinese-manifest.txt": "5e42723fe7148934bff0ddf28191e59cc41b021cf82c21803a5477031a24b7c1"
         }
-      }
+      },
+      "program": true
     },
     "filmcraft": {
       "repo": "storytold/filmcraft",
@@ -347,7 +354,8 @@
         "0017-layer-rows-and-page-shadow.patch",
         "0018-bar-lines.patch",
         "0019-brush-tip.patch",
-        "0020-photo-pdf-name.patch"
+        "0020-photo-pdf-name.patch",
+        "0021-program-names-out.patch"
       ],
       "patches": {
         "0001-the-page-keeps-the-documents.patch": "9c392f801b9aa3dd2ca39eddcd46f534df45ff791b641037d8f917858398f922",
@@ -361,8 +369,10 @@
         "0009-quiet-details.patch": "554f6c9510a6d0e4c7e080190c1413cc6e66617305b30be1322be22a674f3a0f",
         "0010-built-for-speed.patch": "87e956117135feadee9ed19ebd449249f71f0b10140e674c37157621a9451a48",
         "0011-brush-tip.patch": "53a073d4ea860b253594cf5a6dac6c44ceec4acea0d948800bba7f5982b685de",
-        "0012-editable-pdfs.patch": "16b2e2e89f6000e2d1484e6a67bb46c79c11ba3a609615eca19f5426ab59b5ff"
-      }
+        "0012-editable-pdfs.patch": "16b2e2e89f6000e2d1484e6a67bb46c79c11ba3a609615eca19f5426ab59b5ff",
+        "0020-program-names-out.patch": "3a5f9abf16177297bc9a463017b1201bf68f2075c297093ff8588a3c7421acdf"
+      },
+      "program": true
     }
   },
   "twoRevs": {

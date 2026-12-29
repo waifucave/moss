@@ -213,8 +213,7 @@ let photo: Photo | undefined;
 const photoOf = (a: HostPluginApi): Photo =>
   (photo ??= new Photo({
     files: filesOf(a),
-    downloads: a.downloads,
-    confirm: (text) => a.confirm(text),
+    program: (folder, name) => a.downloads.program(folder, name),
     // The files any panel holds (and files waiting for one): the program never works on those.
     held: () => (frames === undefined ? [] : heldBy(frames)),
     tmpRoot: join(tmpdir(), "creative-photo"),

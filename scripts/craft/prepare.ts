@@ -77,7 +77,7 @@ export interface Pins {
    *  opts out of the patches it doesn't use (`libsPatches`), so a patch need only apply at the revs that take it. */
   libs: PatchSet & { rev: string; revisions?: Record<string, string>; apply?: string[] };
   egui: { repo: string; rev: string };
-  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean | CraftFonts; i18n?: { repo: string; commit: string }; libsPatches?: string[]; libsLocked?: boolean }>;
+  editors: Record<string, PatchSet & { tag: string; commit: string; libsRev: string; eguiRev?: string; assets?: Assets; craftFonts?: boolean | CraftFonts; i18n?: { repo: string; commit: string }; libsPatches?: string[]; libsLocked?: boolean; /** MOSS ships its command-line program too (stage-cli.ts). */ program?: boolean }>;
   twoRevs: { rev: string; from: string };
 }
 

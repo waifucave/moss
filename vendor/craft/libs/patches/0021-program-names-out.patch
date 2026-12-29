@@ -1,0 +1,82 @@
+diff --git a/crates/control/src/agents/folders.rs b/crates/control/src/agents/folders.rs
+index 7d1c6a1..60e6032 100644
+--- a/crates/control/src/agents/folders.rs
++++ b/crates/control/src/agents/folders.rs
+@@ -1,7 +1,7 @@
+ //! The folder agents open and save files in when the person set none, and the tool that tells an
+ //! agent which folders it may use.
+ //!
+-//! Each app has its own default folder, `Documents/ArtCraft/Agents/<App>`, in the system's
++//! Each app has its own default folder, `Documents/MOSS/Agents/<App>`, in the system's
+ //! Documents folder on every desktop system, so people find what an agent made. The person's own
+ //! folder settings ([`AgentSettings::read_root`], [`AgentSettings::write_root`]) win; an empty one
+ //! falls back to the default folder ([`AgentSettings::folders`]).
+@@ -17,7 +17,7 @@ use serde_json::{Value, json};
+ use super::AgentSettings;
+ 
+ /// The folders under Documents that hold every app's default agent folder.
+-pub const DEFAULT_FOLDER_PARENTS: [&str; 2] = ["ArtCraft", "Agents"];
++pub const DEFAULT_FOLDER_PARENTS: [&str; 2] = ["MOSS", "Agents"];
+ 
+ /// Longest app name a default folder is made for; app names are short catalog names.
+ const MAX_APP_NAME: usize = 64;
+@@ -28,7 +28,7 @@ pub const FOLDERS_TOOL: &str = "agent_folders";
+ /// [`FOLDERS_TOOL`]'s description, for the app's tool list.
+ pub const FOLDERS_TOOL_DESCRIPTION: &str = "Where this app opens and saves files for agents. Put files the app should open in \
+      read_folder (or a folder below it) and find what it saves in write_folder. Both are usually the app's agent folder in \
+-     Documents/ArtCraft/Agents; the person may have set others. null means the app has no such folder now.";
++     Documents/MOSS/Agents; the person may have set others. null means the app has no such folder now.";
+ 
+ /// The folders an agent session may open from and save to, after the default is filled in.
+ #[derive(Clone, Debug, Default, PartialEq, Eq)]
+@@ -40,7 +40,7 @@ pub struct AgentFolders {
+     pub write: Option<PathBuf>,
+ }
+ 
+-/// The app's default agent folder, `Documents/ArtCraft/Agents/<app_name>`. `None` when the
++/// The app's default agent folder, `Documents/MOSS/Agents/<app_name>`. `None` when the
+ /// system names no Documents folder and no home folder, or when `app_name` isn't a plain name
+ /// (empty, too long, or with anything other than ASCII letters, digits, `-` and `_`), so a name
+ /// can't lead outside the Agents folder. Doesn't touch the disk.
+@@ -125,16 +125,16 @@ mod tests {
+         let home = abs(&["Users", "a"]);
+         assert_eq!(
+             default_folder_in(Some(docs.clone()), Some(home.clone()), "PhotoCraft"),
+-            Some(docs.join("ArtCraft").join("Agents").join("PhotoCraft"))
++            Some(docs.join("MOSS").join("Agents").join("PhotoCraft"))
+         );
+         assert_eq!(
+             default_folder_in(None, Some(home.clone()), "PhotoCraft"),
+-            Some(home.join("Documents").join("ArtCraft").join("Agents").join("PhotoCraft"))
++            Some(home.join("Documents").join("MOSS").join("Agents").join("PhotoCraft"))
+         );
+         // A relative Documents folder is no place to put files.
+         assert_eq!(
+             default_folder_in(Some(PathBuf::from("Docs")), Some(home.clone()), "PhotoCraft"),
+-            Some(home.join("Documents").join("ArtCraft").join("Agents").join("PhotoCraft"))
++            Some(home.join("Documents").join("MOSS").join("Agents").join("PhotoCraft"))
+         );
+         assert_eq!(default_folder_in(None, Some(PathBuf::from("rel")), "PhotoCraft"), None);
+         assert_eq!(default_folder_in(None, None, "PhotoCraft"), None);
+@@ -171,7 +171,7 @@ mod tests {
+     #[test]
+     fn empty_settings_use_one_default_folder() {
+         let dir = tempfile::tempdir().unwrap();
+-        let default = dir.path().join("ArtCraft").join("Agents").join("PhotoCraft");
++        let default = dir.path().join("MOSS").join("Agents").join("PhotoCraft");
+         let folders = AgentSettings::default().folders_with(Some(&default));
+         assert_eq!(folders, AgentFolders { read: Some(default.clone()), write: Some(default.clone()) });
+         assert!(default.is_dir());
+diff --git a/crates/control/src/agents/live.rs b/crates/control/src/agents/live.rs
+index 5df4f98..239ea0d 100644
+--- a/crates/control/src/agents/live.rs
++++ b/crates/control/src/agents/live.rs
+@@ -333,7 +333,7 @@ impl<W: Clone, H: Clone> Live<W, H> {
+             }
+             if (self.cfg.now)() >= deadline {
+                 return Err(format!(
+-                    "{app} didn't accept agents within {} s of starting. If it's still opening, try again in a moment; otherwise check that AI agents are on in ArtCraft Launcher › Settings › AI agents.",
++                    "{app} didn't accept agents within {} s of starting. If it's still opening, try again in a moment; otherwise check that AI agents are on in the launcher.",
+                     timeout.as_secs()
+                 ));
+             }

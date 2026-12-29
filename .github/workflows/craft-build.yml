@@ -76,13 +76,17 @@ jobs:
         id: targets
         env:
           TARGETS: ${{ inputs.targets || 'web,darwin-arm64,windows-x64,linux-x64,linux-arm64' }}
+          ALL_TARGETS: web,darwin-arm64,windows-x64,linux-x64,linux-arm64
         run: |
           set -euo pipefail
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const reader = process.env.EDITOR_ID === "figcraft" && process.env.TARGETS === "phone-design";
             const asked = reader ? [] : process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
-            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft", "photocraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
+            const program = require("./vendor/craft/pins.json").editors[process.env.EDITOR_ID].program === true;
+            // Unasked, every target the editor ships.
+            if (!program && process.env.TARGETS === process.env.ALL_TARGETS) asked.splice(0, asked.length, "web");
+            if (!program && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));
@@ -458,21 +462,15 @@ jobs:
           workspaces: .craft-work/${{ env.EDITOR_ID }} -> target
       - name: The command-line program
         working-directory: .craft-work/${{ env.EDITOR_ID }}
-        run: cargo build --release -p "$EDITOR_ID-cli"
+        env:
+          # A shipped program carries no symbol table.
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        # Photo's draws on the processor alone: MOSS never asks it for the graphics card, and the renderer is a large part of it.
+        run: cargo build --release -p "$EDITOR_ID-cli" ${{ env.EDITOR_ID == 'photocraft' && '--no-default-features' || '' }}
       - name: What MOSS ships of it
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
-          mkdir -p "$out"
-          exe=""; [ "${{ matrix.target }}" = windows-x64 ] && exe=".exe"
-          cp ".craft-work/$EDITOR_ID/target/release/$EDITOR_ID-cli$exe" "$out/"
-          for f in LICENSE-MIT LICENSE-APACHE NOTICE; do cp ".craft-work/$EDITOR_ID/$f" "$out/"; done
-          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL.txt" "$out/OFL-Carlito.txt"
-          cp ".craft-work/$EDITOR_ID/crates/ui-egui/moss-fonts/OFL-Inter.txt" "$out/OFL-inter.txt"
-          printf 'Based on GridCraft by the ArtCraft team.\nMOSS builds it from the pinned source with the changes listed in vendor/craft/README.md of github.com/waifucave/moss-craft.\n' > "$out/MOSS-NOTICE.txt"
-          printf 'Carlito and Inter are embedded under the SIL Open Font License 1.1 (OFL-Carlito.txt and OFL-inter.txt).\n' >> "$out/MOSS-NOTICE.txt"
-          ls -la "$out"
-          "$out/$EDITOR_ID-cli$exe" --help | head -5 || true
+        run: bun scripts/craft/stage-cli.ts --editor "$EDITOR_ID" --target "${{ matrix.target }}" --src ".craft-work/$EDITOR_ID" --out "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
+      - name: It does what MOSS's bots ask of it
+        run: bun scripts/craft/program-check.ts --editor "$EDITOR_ID" --dir "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
       - name: Names out
         run: bun scripts/craft/names.ts "$RUNNER_TEMP/out/craft-$EDITOR_ID-${{ matrix.target }}"
       - name: Every file's SHA-256 (for a build file's ci-artifact entry)
