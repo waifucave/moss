@@ -1,3 +1,4 @@
+import { t } from "./words";
 // The plain shell's (`moss -p`, the legacy chat loop) cards, ONE AT A TIME.
 //
 // Since agent SDK 0.0.40 a session can hold several open cards at once (two subagents running side by side,
@@ -64,7 +65,7 @@ export class ShellCardQueue {
     const active = this.active;
     if (active === undefined || active.callId !== callId) return;
     if (active.kind === "approval" && !this.answering) {
-      this.deps.emit(`\n${this.dimmed(`(${how ?? "answered elsewhere"})`)}\n`);
+      this.deps.emit(`\n${this.dimmed(`(${how ?? t("cli.card.elsewhere")})`)}\n`);
       this.finish(active);
       return;
     }
@@ -72,7 +73,7 @@ export class ShellCardQueue {
     // and the next card takes its place -- the user is told to press Enter.
     if (active.kind === "interactive" && !active.abort.signal.aborted) {
       active.abort.abort();
-      this.deps.emit(`\n${this.dimmed("(answered elsewhere — press Enter to continue)")}\n`);
+      this.deps.emit(`\n${this.dimmed(t("cli.card.elsewhereEnter"))}\n`);
     }
   }
 
@@ -137,11 +138,11 @@ export class ShellCardQueue {
  * anything else refuses (only silence allows). Every other card keeps `approve <tool>? <summary> [y/N] `.
  */
 export function approvalPromptLine(e: { toolName: string; summary: string; onTimeout?: string }, dim: (s: string) => string): string {
-  if (e.onTimeout === "allow") return `${e.toolName}: ${dim(e.summary)} [y = switch now, n = don't switch; no answer within a minute switches] `;
-  return `approve ${e.toolName}? ${dim(e.summary)} [y/N] `;
+  if (e.onTimeout === "allow") return `${e.toolName}: ${dim(e.summary)} ${t("cli.card.switch")} `;
+  return `${t("cli.card.approve", { tool: e.toolName })} ${dim(e.summary)} [y/N] `;
 }
 
 /** How a card on screen ended when no person answered it here: a default-allow card that ran out. */
 export function approvalResolvedHow(e: { approved?: boolean; by?: string }): string | undefined {
-  return e.approved === true && e.by === "timeout" ? "no answer in time — allowed" : undefined;
+  return e.approved === true && e.by === "timeout" ? t("cli.card.timedOut") : undefined;
 }

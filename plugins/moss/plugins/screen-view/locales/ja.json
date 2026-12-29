@@ -73,6 +73,11 @@
     "moss.screen-view.said.pictures": "毎秒{n}枚",
     "moss.screen-view.said.lan": "同じネットワーク",
     "moss.screen-view.said.direct": "直接接続",
-    "moss.screen-view.said.throughRelay": "中継経由"
+    "moss.screen-view.said.throughRelay": "中継経由",
+    "moss.screen-view.said.video": "動画での送信に戻りました。",
+    "moss.screen-view.said.pasteFiles": "2つの画面の間でファイルは貼り付けられません。",
+    "moss.screen-view.said.pastePictures": "中継接続中は画像を貼り付けられません。",
+    "moss.screen-view.said.pasteLarge": "8 MBを超えるため貼り付けませんでした。",
+    "moss.screen-view.said.pasteLargeRelay": "中継接続の上限の256 KBを超えるため貼り付けませんでした。"
   }
 }

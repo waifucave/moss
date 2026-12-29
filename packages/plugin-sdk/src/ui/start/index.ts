@@ -111,7 +111,7 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
     retrying = setTimeout(() => { cancel(); draw("failed", reason); }, 6000);
   } });
   function draw(next: Phase, reason?: string) {
-    if (phase === next) return;
+    if (phase === next && why === reason) return;
     phase = next;
     why = reason;
     host.dataset.phase = next;

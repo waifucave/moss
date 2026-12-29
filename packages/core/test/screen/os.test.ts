@@ -244,6 +244,30 @@ describe("a notice the helper sends while the watch goes on", () => {
     ]);
   });
 
+  test("what held before a viewer's control stream opened is said as it opens, the newest last; what is over by then is not", async () => {
+    const f = new FakeHelper(), transport = new FakeTransport();
+    let n = 0;
+    const h = new ScreenHost({ helper: { spawn: f.spawn }, transport, newId: () => `sc_${++n}`, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+    closers.push(() => h.close());
+    transport.onStream("screen.control", (s, meta, from) => h.attachControl(s, meta, from));
+    const [a, b] = ["a", "b"].map((c) => c.repeat(32)) as [string, string];
+    const texts = (c: ReturnType<FakeTransport["openFromViewer"]>) => c.lines().filter((l) => l.ev === "notice").map((l) => l.text);
+    await h.watch({ device: a, display: 1 });
+    f.event({ ev: "notice", text: "sent as still pictures" });
+    f.event({ ev: "notice", text: "locked" });
+    f.event({ ev: "notice", text: "that window takes no presses", brief: true });
+    const first = transport.openFromViewer("screen.control", { stream: "sc_1" }, a);
+    await until(() => texts(first).length >= 2);
+    expect(texts(first)).toEqual(["sent as still pictures", "locked"]);
+    f.event({ ev: "notice", text: "the view is back", brief: true, over: "locked" });
+    f.event({ ev: "notice", text: "it sends video again", brief: true, over: "sent as still pictures" });
+    await h.watch({ device: b, display: 1 });
+    const second = transport.openFromViewer("screen.control", { stream: "sc_2" }, b);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(texts(second)).toEqual([]);
+    expect(texts(first)).toEqual(["sent as still pictures", "locked", "the view is back", "sent as still pictures", "it sends video again"]);
+  });
+
   test("with no viewer nothing is written, and an empty, non-text or too long notice is dropped with one log line", async () => {
     const f = new FakeHelper();
     const h = new ScreenHost({ helper: { spawn: f.spawn }, transport: new FakeTransport(), helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
