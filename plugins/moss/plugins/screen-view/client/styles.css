@@ -113,13 +113,13 @@
   padding: 0;
 }
 
-/* As large as fits: the panel's width, or its height less the title, the relay's line where it stands and the bar, whichever ends first. */
+/* As large as fits: the panel's width, or its height less the title, the relay's line where it stands and the bar with two lines beside its buttons, whichever ends first. */
 .cl-screen__view {
   position: relative;
   box-sizing: border-box;
   flex: none;
   align-self: center;
-  width: min(100%, calc((100cqh - 100px - var(--cl-screen-line, 0px)) * var(--cl-screen-ratio)));
+  width: min(100%, calc((100cqh - 104px - var(--cl-screen-line, 0px)) * var(--cl-screen-ratio)));
   background: var(--moss-color-surface);
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);
