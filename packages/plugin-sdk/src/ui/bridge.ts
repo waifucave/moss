@@ -234,7 +234,8 @@ export type LayerMessage =
   /** A child frame's document loads again, from this fresh single-use URL (it must frame a layer installed after it
    *  was served). */
   | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true;
-    /** What stood there wasn't the part yet: the frame's height so far says nothing of its own. */ first?: true }
+    /** What stood there wasn't the part yet: the frame's height so far says nothing of its own. */ first?: true;
+    /** The page that stood there is gone: there is nothing to keep on the screen until the new one has drawn. */ gone?: true }
   /** The window's width class changed (`MountContext.window`), to every frame of the window. */
   | { type: "window"; narrow: boolean; opaque?: boolean; textFactor?: number }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */

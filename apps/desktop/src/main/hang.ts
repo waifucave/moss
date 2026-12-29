@@ -1,7 +1,7 @@
 // Ruling R9, the app's side: a hang restarts the app into safe mode, but only the core's own hang. Chromium sends every
 // frame's hang to its window, and Electron 45's `unresponsive` doesn't say which frame hung, so when a window goes
 // unresponsive the app pings each document in it (`hangVerdict`): a plugin layer that doesn't answer has its process
-// killed, and its parent shows the "stopped, reload" placeholder (the census finds it gone); a core root that doesn't
+// killed, and the census finds it gone (one of MOSS's own loads again, another's place says "stopped, reload"); a core root that doesn't
 // answer, for 15 s, restarts the app into safe mode. A window that stays unresponsive while its root answers (every
 // document answering: the GPU process or the compositor, or a hang that killing a layer didn't end) restarts it too,
 // after a longer window, 60 s, since that hang isn't any page's. The daemon's side (lane C) is the pair's heartbeat: the

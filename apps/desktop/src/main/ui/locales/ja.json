@@ -30,6 +30,7 @@
     "moss.core.notices.since": "{time}から",
     "moss.core.notices.side": "サイドチャットで",
     "moss.core.notices.untitled": "無題のセッション",
+    "moss.core.notices.work-lost": "{which}が停止しました。コピーからの復元が表示されない場合、保存していない変更は失われています。",
     "moss.core.root.empty-safe": "セーフモードでも表示するものがありません。",
     "moss.core.root.failed": "ウィンドウを表示できませんでした：{error}",
     "moss.core.root.stopped": "MOSSのウィンドウが応答しません。再読み込みで表示を再開します。",
