@@ -90,11 +90,12 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
   test("PowerShell reads what is written to it in other alphabets as written", async () => {
     const t = tools();
     const s = { id: "s1", folder: dir() };
-    let text = (await t.exec_command(s, { cmd: "Write-Output 'name?'; $n = [Console]::In.ReadLine(); Write-Output \"hello $n\"", yield_time_ms: 5_000 }, signal())).text;
+    let text = (await t.exec_command(s, { cmd: "Write-Output 'name?'; $n = [Console]::In.ReadLine(); Write-Output \"hello $n $($n.Length)\"", yield_time_ms: 5_000 }, signal())).text;
     const id = Number(/session ID (\d+)/.exec(text)?.[1]);
     text += (await t.write_stdin(s, { session_id: id, chars: `${WORDS}\n`, eof: true, yield_time_ms: 10_000 }, signal())).text;
     console.log(`powershell reads words: ${JSON.stringify(text)}`);
-    expect(text).toContain(`hello ${WORDS}`);
+    // The count too: letters read in another code page come back the same bytes but not the same letters.
+    expect(text).toContain(`hello ${WORDS} ${WORDS.length}`);
     await t.close("s1");
   }, 60_000);
 

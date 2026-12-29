@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitSafeDirectoryEnv, shellArgv, shellScriptArgv, winChildEnv, WIN_COMMAND_INLINE_MAX, writeCommandScript } from "../../src/fence/win-fenced";
+import { gitSafeDirectoryEnv, PS_UTF8, shellArgv, shellScriptArgv, winChildEnv, WIN_COMMAND_INLINE_MAX, writeCommandScript } from "../../src/fence/win-fenced";
 import { parseRegExact, readPersonEnv, readPersonEnvNow, regExactArgs } from "../../src/fence/win-tool-env";
 
 const temps: string[] = [];
@@ -27,7 +27,7 @@ describe("a long command goes to the shell as a script file", () => {
     const sh = writeCommandScript("bash", text, dir);
     expect(readFileSync(sh, "utf8")).toBe(text);
     const ps = writeCommandScript("powershell", "'é'", dir);
-    expect(readFileSync(ps, "utf8").startsWith("\uFEFF'é'\r\n")).toBe(true);
+    expect(readFileSync(ps, "utf8").startsWith(`\uFEFF${PS_UTF8}\r\n'é'\r\n`)).toBe(true);
     expect([sh.endsWith("command.sh"), ps.endsWith("command.ps1")]).toEqual([true, true]);
   });
 });
