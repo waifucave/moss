@@ -301,7 +301,7 @@ function commandOfInput(input: string): string {
 /** A command's first line, at most 200 characters, for the person's note. */
 function firstLine(command: string): string {
   const line = (command.split(/\r?\n/)[0] ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
-  return line.length > 200 ? line.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") : line;
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
 const newTaskId = (): string => `apr_${randomBytes(6).toString("hex")}`;

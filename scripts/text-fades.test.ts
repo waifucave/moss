@@ -45,3 +45,10 @@ for (const [name, folders] of Object.entries(surfaces)) {
     expect(found).toEqual([]);
   });
 }
+
+test("reduced motion keeps the stage credit and status fades tied to overflow", () => {
+  const room = readFileSync(resolve(import.meta.dir, "../plugins/alpha/client/room.tsx"), "utf8");
+  const reduced = room.slice(room.indexOf("@media (prefers-reduced-motion: reduce)")).split("`")[0]!;
+  expect(reduced).toMatch(/\.rm__credit\s*\{[^}]*cl-fade-below[^}]*scroll\(self block\) !important/);
+  expect(reduced).toMatch(/\.rm__say em\s*\{[^}]*cl-fade-end[^}]*scroll\(self inline\) !important/);
+});

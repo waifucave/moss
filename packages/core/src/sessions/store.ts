@@ -178,7 +178,7 @@ function isMessage(event: SessionEvent): boolean {
 }
 
 function capTitle(title: string): string {
-  return title.length <= SESSION_TITLE_MAX_CHARS ? title : title.slice(0, SESSION_TITLE_MAX_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+  return title.length <= SESSION_TITLE_MAX_CHARS ? title : `${title.slice(0, SESSION_TITLE_MAX_CHARS - 1)}…`;
 }
 
 /** Derives a fallback title from the first line of the session's first main-thread
@@ -187,7 +187,7 @@ function fallbackTitle(firstMessage: string | null): string | undefined {
   if (!firstMessage) return undefined;
   const line = (firstMessage.split("\n", 1)[0] ?? "").trim();
   if (!line) return undefined;
-  return line.length > 60 ? line.slice(0, 60).replace(/[\uD800-\uDBFF]$/, "") : line;
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
 }
 
 /** The ONE reading of the stored `approval_policy` column, shared by `meta()` (one session) and

@@ -17,7 +17,7 @@ export function useDropWhole(row: RefObject<HTMLElement | null>, cut: string, ke
         if (isCut) el.dataset.drop = "1";
       }
       if (sentence) {
-        const over = sentence.scrollWidth > sentence.clientWidth;
+        const over = sentence.scrollWidth > sentence.clientWidth + 1;
         sentence.toggleAttribute("data-overflowing", over);
         sentence.toggleAttribute("data-rtl", over && sentence.ownerDocument.defaultView?.getComputedStyle(sentence).direction === "rtl");
       }

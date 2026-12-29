@@ -84,7 +84,11 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 .rm:not([data-size="wide"]) .rm__status { margin-top: 0; font-size: 13px; }
 /* A narrow tab (800 px or less): the figure is a band across the top, the pane under it takes the width; her title and stats stay out. */
 .rm[data-size="narrow"] .rm__title { display: none; }
-@media (prefers-reduced-motion: reduce) { .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }
+  .rm .rm__credit { animation: cl-fade-below linear both !important; animation-timeline: scroll(self block) !important; }
+  .rm .rm__say em { animation: cl-fade-end linear both !important; animation-timeline: scroll(self inline) !important; }
+}
 `;
 
 const MOON = <MossIcon name="moon" size={14} />;

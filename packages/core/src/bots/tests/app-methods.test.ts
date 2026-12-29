@@ -11,7 +11,7 @@ import { SessionStore, type SessionRow } from "../../sessions/store";
 import { archiveMethods, HISTORY_EVENT_MAX_BYTES, HISTORY_PAGE_BYTES } from "../../sessions/archive-rpc";
 import { readLogRange } from "../../sessions/log-range";
 import { codingRoutineRun } from "../../contracts/approval-broker";
-import { ASKED_REPLY, botQuestions, questionTimeoutMs, tooManyOpenReply } from "../questions";
+import { answerText, ASKED_REPLY, botQuestions, questionTimeoutMs, tooManyOpenReply } from "../questions";
 import { MethodError } from "../rpc";
 import { planReadings, usagePlansMethods, type PlanReaders } from "../../usage/rpc";
 import type { PlanReading } from "../../usage/plan";
@@ -627,4 +627,10 @@ describe("usage.plans", () => {
     expect(before.parse(answer)).toEqual({ readings });
     expect(USAGE_METHODS.usagePlans.result.parse(before.parse(answer))).toEqual({ readings });
   });
+});
+
+test("a typed list is quoted as a choice only on a multi-select question", () => {
+  const answer = (multiSelect: boolean) => answerText({ questions: [{ ...question.questions[0]!, multiSelect }] }, { "Which one?": "Tea, Coffee" }, undefined, false);
+  expect(answer(false)).toContain("their own words: Tea, Coffee");
+  expect(answer(true)).toContain('chose "Tea", "Coffee"');
 });
