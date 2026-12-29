@@ -6051,14 +6051,22 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the level that holds a command to its folder (ask: the default one has no sandbox),
-     *  its one card naming Beta answered yes as MOSS signs it. */
+    /** Ask belongs to coding sessions. Keep the same holder, signed answers and disk checks. */
     const HELD_LEVEL = "ask";
+    let heldSession: string | undefined;
     const folderCall = async (command: string) => {
       await bothAt(HELD_LEVEL);
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
+      if (!heldSession) {
+        heldSession = await keyedCodeSession(c, "held-folder-session");
+        await c.request("session.setLevel", { id: heldSession, level: HELD_LEVEL });
+      }
+      const view = await c.request<{ session: { kind: string; level?: string } }>("session.get", { id: heldSession });
+      if (view.session.kind !== "coding" || view.session.level !== HELD_LEVEL) fail("the folder check needs a coding session at Ask");
+      const seen = fake!.requests.length;
+      await turn(c, heldSession, `ACCEPTANCE-CALL Bash ${JSON.stringify({ command, description: "work in the folder" })}`, 180_000, { answer: a.answer });
+      const r = fake!.requests.slice(seen).map((request) => request.toolResult).find((result): result is Seen => result !== undefined);
       return { r, cards: a.beta().length };
     };
     await step(COMPUTERS_FOLDER_STEP, async () => {
