@@ -42,7 +42,7 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
   const focus = async (doc: string, selector: string) => { await cdp.evaluate(doc, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); e.select?.(); })()`); };
   /** Whether the page saw the last key press as one made while a word was being converted: without that a check below proves nothing. */
   const watchKeys = (doc: string) => cdp.evaluate(doc, "(() => { window.__walkComposing = undefined; addEventListener('keydown', (e) => { window.__walkComposing = e.isComposing || e.keyCode === 229; }, { capture: true, once: true }); })()");
-  const sawComposing = async (doc: string) => { if ((await cdp.evaluate(doc, "window.__walkComposing").catch(() => undefined)) === false) fail("the driver's key didn't reach the page as one made during a conversion"); };
+  const sawComposing = async (doc: string) => { const saw = await cdp.evaluate(doc, "window.__walkComposing").catch(() => undefined); if (saw !== true) fail(`the driver's key didn't reach the page as one made during a conversion (${saw === false ? "it arrived as a plain key" : "no key arrived"})`); };
   const page = (name: string, ms?: number) => clickTree(cdp, `the sidebar's ${name}`, ".cl-sidebar__action", name, ms);
   const key = async (doc: string, name: "Enter" | "Escape" | "Backspace") => {
     const code = name === "Enter" ? 13 : name === "Escape" ? 27 : 8;
