@@ -1,5 +1,8 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.ComponentActivity
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.compose.foundation.layout.*
@@ -24,6 +27,10 @@ internal val LocalDestination = compositionLocalOf<Destination?> { null }
 // Gate only an empty shell. The app keeps its draft, cards and conversation during later reconnects.
 @Composable
 internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Composable () -> Unit) {
+    // The activity stays when the phone turns dark or light: the system bars' own marks follow here.
+    val window = LocalContext.current as? ComponentActivity
+    val mode = LocalConfiguration.current.uiMode
+    LaunchedEffect(window, mode) { window?.enableEdgeToEdge() }
     MossTheme(dark) {
         CompositionLocalProvider(LocalDestination provides destination) { StartCover(destination.app) {
             val host = destination.host
