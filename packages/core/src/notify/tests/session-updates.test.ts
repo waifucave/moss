@@ -75,6 +75,36 @@ const CODING: SessionSpec = { id: "s_code", kind: "coding", computer: "Studio", 
 const QUESTION = { type: "question_asked", callId: "q1", questions: [{ question: "Which folder?", header: "Folder", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] };
 
 describe("a coding session's pushes go to the MOSS Code phones", () => {
+  test("cards of two bots and a session keep their order and separate counts when stopped or answered", async () => {
+    const w = world();
+    w.open(CODING);
+    for (const bot of ["luna", "nova"]) w.open({ id: `b_${bot}`, kind: "bot", bot, computer: "Studio" });
+    const ids = ["b_luna", "s_code", "b_nova", "b_luna", "s_code", "b_nova"];
+    const results = ids.map((session) => w.approvals.request({
+      session, kind: "tool", origin: "user", computers: ["Studio"], effect: "delete", fields: {},
+      ...(session.startsWith("b_") ? { bot: session.slice(2) } : {}),
+    }));
+    await w.settle();
+    const counts = () => ids.slice(0, 3).map((id) => w.host.get(id)?.needsYou?.cards);
+    const cards = w.approvals.cards();
+    expect(cards.map((c) => c.session)).toEqual(ids);
+    expect(counts()).toEqual([2, 2, 2]);
+    const card = cards[3]!;
+    const answer = { optionId: card.options.find((o) => o.kind === "deny")!.id, hash: card.hash,
+      proof: { via: "sealed-frame" as const, frame: w.approvals.frameChannel(card.id)!, input: "click" as const, at: w.clock.now() } };
+    expect(await w.approvals.answer(card.id, answer, { role: "app" })).toBe("accepted");
+    expect(await w.approvals.answer(card.id, answer, { role: "app" })).toBe("already-answered");
+    await w.settle();
+    expect(counts()).toEqual([1, 2, 2]);
+    await w.host.stop("s_code");
+    await w.settle();
+    expect(counts()).toEqual([1, 0, 2]);
+    for (const id of ["b_luna", "b_nova"]) w.approvals.withdrawSession(id);
+    await w.settle();
+    expect(counts()).toEqual([0, 0, 0]);
+    expect((await Promise.all(results)).map((r) => r.by)).toEqual(["withdrawn", "cancelled", "withdrawn", "card", "cancelled", "withdrawn"]);
+  });
+
   test("a card raised for it, and then a question", async () => {
     const w = world();
     const d = w.open(CODING);

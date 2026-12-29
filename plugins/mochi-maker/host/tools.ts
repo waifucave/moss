@@ -78,4 +78,7 @@ export async function runTool(name: string, args: unknown, relay: PanelRelay): P
   }
 }
 
+/** A range in seconds is refused with what a range is. */
+export const OWN_WORDS = { mochi_export_movie: ["range"] } as const;
+
 export const READ_ONLY_TOOLS = ["mochi_status", "mochi_describe", "mochi_query", "mochi_history", "mochi_diff", "mochi_render", "mochi_sweep", "mochi_evaluate", "mochi_validate"] as const;

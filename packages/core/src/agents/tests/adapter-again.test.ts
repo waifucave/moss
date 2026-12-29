@@ -119,6 +119,30 @@ describe("the same rule elsewhere", () => {
     expect(await get(["right"], bytes.byteLength + 1)).toMatchObject({ came: `it is ${bytes.byteLength} bytes, not the ${bytes.byteLength + 1} its manifest pins`, asked: 1, waits: [] });
   });
 
+  test("a plugin's own archive whose connection breaks goes on where it ended; a server that only gives the whole file is taken from the beginning", async () => {
+    const bytes = new Uint8Array(90_000).map((_, i) => i % 251), cut = 30_000;
+    for (const parts of [true, false]) {
+      const ranges: (string | undefined)[] = [], seen: number[] = [], before: (number | undefined)[] = [];
+      const breaking = async (_url: string, init: RequestInit): Promise<Response> => {
+        const range = new Headers(init.headers).get("range") ?? undefined;
+        ranges.push(range);
+        const from = parts ? Number(/^bytes=(\d+)-$/.exec(range ?? "")?.[1] ?? 0) : 0;
+        // Each of the first two answers says its whole length and ends a third further on.
+        const end = ranges.length > 2 ? bytes.byteLength : from + cut;
+        return new Response(new ReadableStream({ start(c) { c.enqueue(bytes.slice(from, end)); c.close(); } }), {
+          status: from > 0 ? 206 : 200, headers: { "content-length": String(bytes.byteLength - from), ...(from > 0 ? { "content-range": `bytes ${from}-${bytes.byteLength - 1}/${bytes.byteLength}` } : {}) },
+        });
+      };
+      const dir = mkdtempSync(join(tmpdir(), "moss-again-"));
+      temps.push(dir);
+      const dest = join(dir, "a.part");
+      const { sha256 } = await streamDownload("https://dl.test/a.zip", { size: bytes.byteLength, dest, platform: breaking, progress: (n) => seen.push(n), again: { sleep: async () => { before.push(seen.at(-1)); } } });
+      expect([sha256, readFileSync(dest).equals(Buffer.from(bytes))]).toEqual([new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), true]);
+      expect(ranges).toEqual([undefined, `bytes=${cut}-`, `bytes=${parts ? cut * 2 : cut}-`]);
+      expect(before).toEqual([cut, parts ? cut * 2 : cut]);
+    }
+  });
+
   test("all tries and waits stay within the download's own time; a cancelled one ends in its wait; a place it may not reach is asked once", async () => {
     says.clear();
     says.set("/i.json", [502]);

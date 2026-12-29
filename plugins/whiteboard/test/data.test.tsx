@@ -1,5 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { fakeApi, fakeFiles, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { disk } from "../../creative/test/world";
@@ -8,6 +11,7 @@ import { csv, dataPage, fromTable, fromText, query, records, refreshed } from ".
 import { bytesOf, decode } from "../shared/files";
 import { runTool } from "../host/tools";
 import { readSource } from "../host/source";
+import { displayedError } from "../locales/words";
 
 afterEach(cleanup);
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -61,6 +65,54 @@ test("SQLite lists tables and reads a named table from a read-only copy without 
   await expect(runTool(ctx, "DataPageEdit", { path, data: { columns: ["A"], rows: [[1]] } })).rejects.toThrow("separate");
   expect(d.store.get(path)).toEqual(original);
   expect(() => readSource({ name: path, table: "not there" }, bytes)).toThrow("Choose a table");
+});
+
+test("a database that writes ahead to a file beside it is read as any other, and its bytes stay as they were", () => {
+  const folder = mkdtempSync(join(tmpdir(), "whiteboard-")), file = join(folder, "売上.sqlite");
+  const db = new Database(file);
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE sales(month TEXT, amount REAL); INSERT INTO sales VALUES ('1月', 10)");
+  db.close();
+  const bytes = new Uint8Array(readFileSync(file)), before = bytes.slice();
+  rmSync(folder, { recursive: true });
+  expect([bytes[18], bytes[19]]).toEqual([2, 2]);
+  expect(readSource({ name: "売上.sqlite" }, bytes)).toMatchObject({ rows: [["1月", 10]], source: { behind: true } });
+  expect(bytes).toEqual(before);
+});
+
+test("rows another program hasn't put in the database's own file yet are said to be missing, to the bot and on the page", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "whiteboard-")), file = join(folder, "sales.sqlite");
+  const db = new Database(file);
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE sales(month TEXT, amount REAL); INSERT INTO sales VALUES ('May', 10); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO sales VALUES ('June', 20)");
+  const d = disk({ "work/sales.sqlite": new Uint8Array(readFileSync(file)), "work/sales.sqlite-wal": new Uint8Array(readFileSync(file + "-wal")) });
+  db.close();
+  rmSync(folder, { recursive: true });
+  const ctx = { files: fakeFiles(d), current: async () => { throw new Error("no panel"); } };
+  const read = async () => ((await runTool(ctx, "DataPageRead", { path: "work/sales.sqlite" })).content[0] as { text: string }).text;
+  const said = await read();
+  expect(said).toContain("The newest rows may be missing");
+  expect(said).not.toContain("June");
+  await runTool(ctx, "DataPageEdit", { path, source: "work/sales.sqlite" });
+  const api = fakeApi({ pluginId: "whiteboard", files: fakeFiles(d) });
+  render(<TestLayer pluginId="whiteboard" runtime={runtimeWith({ api: () => api })}><DataEdit props={{ id: "data", extension: "datapage", path }} /></TestLayer>);
+  await act(() => settle());
+  expect(screen.getByRole("note").textContent).toContain("The newest rows may be missing");
+  // The program has closed: its file beside the database is gone, and nothing is missing.
+  d.store.delete("work/sales.sqlite-wal");
+  expect(await read()).not.toContain("may be missing");
+});
+
+test("a source of the wrong kind is said in plain words, for a bot and for the person", () => {
+  const said = (name: string, bytes: Uint8Array) => { try { readSource({ name }, bytes); return "read"; } catch (e) { return displayedError((e as Error).message); } };
+  // 月,金額 as Excel saves it in Japan.
+  expect(said("a.csv", new Uint8Array([0x8c, 0x8e, 0x2c, 0x8b, 0xe0, 0x8a, 0x7a, 0x0a, 0x31, 0x2c, 0x32]))).toBe("This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.");
+  expect(said("a.json", encode("{oops"))).toBe("This isn't valid JSON.");
+  expect(said("a.db", encode("not a database"))).toBe("This isn't a SQLite file.");
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE t(a TEXT)");
+  for (let i = 0; i < 500; i++) db.run("INSERT INTO t VALUES (?)", ["x".repeat(200)]);
+  const whole = db.serialize();
+  db.close();
+  expect(said("a.db", new Uint8Array(whole.subarray(0, 9000)))).toBe("This SQLite file can't be read. It may be damaged or cut short.");
 });
 
 test("a question becomes an offline page and its project source can be read again", async () => {

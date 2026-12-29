@@ -3,6 +3,7 @@
 // Each `tools/call` is handled inside the transport's `onmessage`, so the plugin API calls it makes act for the calling
 // session (the files it may read, and `ui.send`'s caller).
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
+import { given } from "../shared/args";
 import type { ToolDef, ToolResult } from "./tools";
 
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -32,11 +33,17 @@ export async function serveMcp(transport: McpServerTransport, o: { name: string;
         return;
       case "tools/call": {
         const name = typeof params.name === "string" ? params.name : "";
-        if (!o.tools.some((t) => t.name === name)) {
+        const tool = o.tools.find((t) => t.name === name);
+        if (tool === undefined) {
           reply(id, { error: { code: -32602, message: `unknown tool: ${name.slice(0, 64)}` } });
           return;
         }
-        void o.call(name, params.arguments ?? {}).then(
+        const got = given(name, tool.inputSchema, params.arguments);
+        if ("wrong" in got) {
+          reply(id, { result: { content: [{ type: "text", text: got.wrong }], isError: true } });
+          return;
+        }
+        void o.call(name, got.args).then(
           (result) => reply(id, { result }),
           (err: unknown) => reply(id, { result: { content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }], isError: true } }),
         );

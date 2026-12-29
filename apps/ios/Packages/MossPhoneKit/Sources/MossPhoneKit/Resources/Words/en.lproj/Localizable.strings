@@ -1234,6 +1234,7 @@
 "How many agents one bot, or one coding session with Many agents on, may have working at once." = "How many agents one bot, or one coding session with Many agents on, may have working at once.";
 "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20." = "How many helpers can work at once across all coding sessions started by bots on this environment. Each session can run up to 20.";
 "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it." = "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it.";
+"How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly." = "How the pages of the built-in browser reach the internet. Pages that are open take a change at once. Your local network is always reached directly.";
 "I have the code" = "I have the code";
 "I need the desktop app" = "I need the desktop app";
 "Icon" = "Icon";
@@ -1335,6 +1336,7 @@
 "Its agent is asked first what it still needs on %@. Nothing is copied before you say so." = "Its agent is asked first what it still needs on %1$@. Nothing is copied before you say so.";
 "Its agent is asked first what it still needs on %lld. Nothing is copied before you say so." = "Its agent is asked first what it still needs on %1$lld. Nothing is copied before you say so.";
 "Its agent is asked now what it needs." = "Its agent is asked now what it needs.";
+"Its pages may open what is on your network, like a router or a printer, and this environment at its network address." = "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.";
 "Its reaction: " = "Its reaction: ";
 "Its reaction: {0}" = "Its reaction: {0}";
 "Its reaction: %@" = "Its reaction: %1$@";
@@ -1413,6 +1415,7 @@
 "Licences" = "Licences";
 "Lift" = "Lift";
 "Light" = "Light";
+"Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none." = "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.";
 "Lilac" = "Lilac";
 "Lime" = "Lime";
 "Limit" = "Limit";
@@ -1464,6 +1467,7 @@
 "Local" = "Local";
 "Local model" = "Local model";
 "Local model download" = "Local model download";
+"Local network" = "Local network";
 "Local voice unavailable" = "Local voice unavailable";
 "Locked. Type its password as you would there." = "Locked. Type its password as you would there.";
 "Logs" = "Logs";
@@ -1482,6 +1486,7 @@
 "MOSS Code isn’t on this iPad" = "MOSS Code isn’t on this iPad";
 "MOSS Code isn’t on this phone" = "MOSS Code isn’t on this phone";
 "MOSS Code settings" = "MOSS Code settings";
+"MOSS can't use a proxy with a name and password. Type an address without them." = "MOSS can't use a proxy with a name and password. Type an address without them.";
 "MOSS couldn't clear this folder. Check the list with moss device folders." = "MOSS couldn't clear this folder. Check the list with moss device folders.";
 "MOSS couldn't read or save this chat. Check available space and folder access." = "MOSS couldn't read or save this chat. Check available space and folder access.";
 "MOSS couldn't send that again. Check the chat before continuing." = "MOSS couldn't send that again. Check the chat before continuing.";
@@ -1752,6 +1757,7 @@
 "No projects" = "No projects";
 "No provider connected yet" = "No provider connected yet";
 "No provider matches." = "No provider matches.";
+"No proxy" = "No proxy";
 "No readings available" = "No readings available";
 "No recorded changes" = "No recorded changes";
 "No relay" = "No relay";
@@ -2197,6 +2203,7 @@
 "Projects" = "Projects";
 "Provider" = "Provider";
 "Provides" = "Provides";
+"Proxy for MOSS's browser" = "Proxy for MOSS's browser";
 "Pull requests" = "Pull requests";
 "Purple" = "Purple";
 "Push and create draft" = "Push and create draft";
@@ -3082,6 +3089,7 @@
 "This session is too large to export on the phone." = "This session is too large to export on the phone.";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.";
 "This source couldn’t be read." = "This source couldn’t be read.";
+"This system's proxy" = "This system's proxy";
 "This tab can't be taken over right now." = "This tab can't be taken over right now.";
 "This tab can't be watched right now." = "This tab can't be watched right now.";
 "This text is too long to save here." = "This text is too long to save here.";
@@ -3140,6 +3148,7 @@
 "Type" = "Type";
 "Type / for commands" = "Type / for commands";
 "Type a folder or file, like ~/Private." = "Type a folder or file, like ~/Private.";
+"Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080." = "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080.";
 "Type in simulator" = "Type in simulator";
 "Type your answer" = "Type your answer";
 "Unassigned" = "Unassigned";
@@ -3489,11 +3498,13 @@
 "Your message has no room for this. Send it first." = "Your message has no room for this. Send it first.";
 "Your message wasn't sent. It is still here." = "Your message wasn't sent. It is still here.";
 "Your name in Documents" = "Your name in Documents";
+"Your own address" = "Your own address";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while.";
 "Your plan with {0} is used up for now. Try again later, or choose another model." = "Your plan with {0} is used up for now. Try again later, or choose another model.";
 "Your plan with %@ is used up for now. Try again later, or choose another model." = "Your plan with %1$@ is used up for now. Try again later, or choose another model.";
 "Your plan with %lld is used up for now. Try again later, or choose another model." = "Your plan with %1$lld is used up for now. Try again later, or choose another model.";
 "Your private chat was deleted: this phone was disconnected for more than a minute." = "Your private chat was deleted: this phone was disconnected for more than a minute.";
+"Your proxy's address" = "Your proxy's address";
 "Your reaction wasn't sent." = "Your reaction wasn't sent.";
 "Your reaction: " = "Your reaction: ";
 "Your reaction: {0}" = "Your reaction: {0}";
