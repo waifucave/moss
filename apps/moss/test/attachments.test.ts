@@ -1,11 +1,12 @@
 // What main keeps for the composer (main/attachments.ts): a chip removed or a composer gone gives its id back, the store never
-// refuses (its oldest goes), and a picture over 10 MB goes as a file with a plain line saying so.
+// refuses (its oldest goes), a picture the request can't carry goes as a file with a plain line saying so,
+// and pictures too large together still all go.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PICTURE_MAX_BYTES, PickedAttachments, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
-import { readDrop } from "../src/main/dropped";
+import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { PASTE_MAX_BYTES, readDrop } from "../src/main/dropped";
 import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-attach-"));
@@ -43,7 +44,7 @@ describe("the store of picked attachments", () => {
   test("a paste too large to read or stage, an empty picture and an unreadable kind each have a reason", async () => {
     const a = new PickedAttachments();
     const picture = (n: number) => new File([new Uint8Array(n)], "image.png", { type: "image/png" });
-    for (const f of [picture(0), picture(PICTURE_MAX_BYTES + 1), new File(["x"], "image.tiff", { type: "image/tiff" })]) {
+    for (const f of [picture(0), picture(PASTE_MAX_BYTES + 1), new File(["x"], "image.tiff", { type: "image/tiff" })]) {
       expect(await readDrop([f], () => "")).toMatchObject({ why: expect.stringMatching(/couldn't read|too large/) });
     }
     for (const n of [10, STAGE_IMAGE_MAX_BYTES + 1]) {
@@ -95,16 +96,52 @@ describe("the store of picked attachments", () => {
     expect(a.images.size).toBe(STORE_IMAGES_MAX);
   });
 
-  test("a picture over 10 MB goes as a file, with one plain line saying so; one at the bound is a picture", () => {
+  test("a picture the request can't carry goes as a file, with one plain line saying so; one at the bound is a picture", () => {
     const a = new PickedAttachments();
+    expect(PICTURE_MAX_BYTES).toBe(STAGE_IMAGE_MAX_BYTES);
     const big = join(dir, "big.png");
     writeFileSync(big, "");
     truncateSync(big, PICTURE_MAX_BYTES + 1);
-    expect(a.take(big)).toMatchObject({ kind: "file", name: "big.png", note: "“big.png” is over 10 MB, so it goes as a file, not as a picture." });
+    expect(a.take(big)).toMatchObject({ kind: "file", name: "big.png", note: "“big.png” is too large to go as a picture, so it goes as a file." });
     const edge = join(dir, "edge.png");
     writeFileSync(edge, "");
     truncateSync(edge, PICTURE_MAX_BYTES);
     expect(a.take(edge)?.kind).toBe("image");
+  });
+
+  test("photos that are too much together all still go: the largest that has a file goes as that file", () => {
+    const a = new PickedAttachments();
+    // Three ordinary phone photos: each fits one request, together they don't.
+    const ids = [3, 4, 2].map((mb, i) => {
+      const path = join(dir, `photo ${i}.png`);
+      writeFileSync(path, "");
+      truncateSync(path, mb * 1024 * 1024);
+      return a.take(path)!.id;
+    });
+    const images = ids.map((id) => a.images.get(id)!);
+    const sent = fitPictures(images, 10, () => undefined);
+    expect(sent?.images.map((i) => i.name)).toEqual(["photo 0.png", "photo 2.png"]);
+    expect(sent?.files).toEqual([{ name: "photo 1.png", path: join(dir, "photo 1.png") }]);
+    // Pictures that fit are sent as they are.
+    expect(fitPictures(images.slice(2), 10, () => undefined)).toEqual({ images: images.slice(2), files: [] });
+  });
+
+  test("pasted screenshots that are too much together, or one alone, are made smaller instead of refused", async () => {
+    const a = new PickedAttachments();
+    const shot = (n: number) => new File([new Uint8Array(n)], "image.png", { type: "image/png" });
+    const small = () => Buffer.from([255, 216, 255, 1]);
+    const items = await readDrop([shot(STAGE_IMAGE_MAX_BYTES + 1)], () => "");
+    if (!Array.isArray(items)) throw new Error(items.why);
+    const got = await a.takeDrop(items, async () => undefined, () => "preview", small);
+    if (!Array.isArray(got)) throw new Error(got.why);
+    expect(a.images.get(got[0]!.id)).toEqual({ name: "image.png", mediaType: "image/jpeg", data: small().toString("base64") });
+
+    const pasted = [4, 4].map((mb) => ({ name: "image.png", mediaType: "image/png" as const, data: Buffer.alloc(mb * 1024 * 1024).toString("base64") }));
+    const sent = fitPictures(pasted, 10, small);
+    expect(sent?.files).toEqual([]);
+    expect(sent?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
+    // Nothing left to try: said, not sent.
+    expect(fitPictures(pasted, 10, () => undefined)).toBeUndefined();
   });
 
   test("a path that isn't absolute is taken for nothing", () => {

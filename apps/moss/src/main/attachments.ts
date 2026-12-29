@@ -1,21 +1,29 @@
 // What the person picked or dropped for the composer, kept by main until it is sent, removed or its composer goes away (the window
 // holds only names and ids, never a path or bytes). Pure file reads: no Electron here, so it is tested on its own.
 //
-//  - A PNG, JPEG or WebP up to 10 MB goes as a picture; any other file, and a picture over 10 MB, goes as a file for the engine to
-//    carry (`user.send`'s `files`). A picture that falls to a file for its size comes back with a plain `note`.
+//  - A PNG, JPEG or WebP the engine's request can carry goes as a picture; any other file, and a larger picture, goes as a file for
+//    the engine to carry (`user.send`'s `files`). A picture that falls to a file for its size comes back with a plain `note`.
+//  - All of a message's pictures travel in one request (`fitPictures`): while together they don't fit, the largest goes as its file,
+//    and one that was pasted, which has none, is made smaller.
 //  - An id leaves when the window says so (`release`: a chip's x, or its composer going away), when a send takes it, or, as a floor
 //    that never refuses, when the store is over its bound: the OLDEST goes (the window's own bounds, 8 pictures and 10 files in a
 //    message, are lower than the store's, so a floor eviction only ever drops what the window already forgot).
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, extname, isAbsolute } from "node:path";
-import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
+import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
-import { PICTURE_MAX_BYTES, UNREADABLE, type Dropped } from "./dropped";
-export { PICTURE_MAX_BYTES } from "./dropped";
+import { UNREADABLE, type Dropped } from "./dropped";
+import { windowText } from "../shared/window-words";
 
-export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string };
+/** The most one picture may weigh: what the engine's door takes in one request. */
+export const PICTURE_MAX_BYTES = STAGE_IMAGE_MAX_BYTES;
+
+/** `path` is where it was picked from; a pasted one has none. It stays in main. */
+export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string };
 export type PickedFile = { name: string; path: string };
+/** A smaller JPEG of a picture, or undefined when none can be made. */
+export type Shrink = (bytes: Buffer) => Buffer | undefined;
 export interface Taken { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL). */ preview?: string }
 
 /** Enough for the current message and the next batch before the window releases the extras. */
@@ -37,9 +45,9 @@ export class PickedAttachments {
       let bytes: Buffer | undefined;
       try { bytes = readFileSync(path); } catch { bytes = undefined; }
       if (bytes !== undefined && bytes.length <= PICTURE_MAX_BYTES) {
-        return this.keepImage({ name, mediaType, data: bytes.toString("base64") });
+        return this.keepImage({ name, mediaType, data: bytes.toString("base64"), path });
       }
-      if (bytes !== undefined) note = `“${name}” is over 10 MB, so it goes as a file, not as a picture.`;
+      if (bytes !== undefined) note = windowText("moss.bots.attach.asFile", { name });
     }
     const id = randomUUID();
     this.files.set(id, { name, path });
@@ -54,7 +62,7 @@ export class PickedAttachments {
     return { id, name: image.name, kind: "image" };
   }
 
-  async takeDrop(items: readonly Dropped[], small: (path: string) => Promise<string | undefined>, thumbnail: (bytes: Buffer) => string | undefined): Promise<Taken[] | { why: string }> {
+  async takeDrop(items: readonly Dropped[], small: (path: string) => Promise<string | undefined>, thumbnail: (bytes: Buffer) => string | undefined, shrink: Shrink = () => undefined): Promise<Taken[] | { why: string }> {
     if (items.length > STORE_FILES_MAX) return { why: "Try attaching fewer files at once." };
     const got: Taken[] = [];
     const refuse = (why: string) => { this.release(got.map((t) => t.id)); return { why }; };
@@ -64,11 +72,15 @@ export class PickedAttachments {
         if (!taken) return refuse(UNREADABLE);
         got.push(taken);
       } else {
-        if (item.bytes.length > STAGE_IMAGE_MAX_BYTES) return refuse("This picture is too large to paste. Try a smaller picture.");
-        const bytes = Buffer.from(item.bytes);
+        let bytes: Buffer = Buffer.from(item.bytes), mediaType = item.mediaType;
+        if (bytes.length > PICTURE_MAX_BYTES) {
+          const smaller = shrink(bytes);
+          if (smaller === undefined || smaller.length > PICTURE_MAX_BYTES) return refuse("This picture is too large to paste. Try a smaller picture.");
+          bytes = smaller; mediaType = "image/jpeg";
+        }
         const preview = thumbnail(bytes);
         if (preview === undefined) return refuse("MOSS couldn't read this picture. Try another copy.");
-        got.push({ ...this.keepImage({ name: item.name, mediaType: item.mediaType, data: bytes.toString("base64") }), preview });
+        got.push({ ...this.keepImage({ name: item.name, mediaType, data: bytes.toString("base64") }), preview });
       }
     }
     return got;
@@ -89,4 +101,31 @@ export class PickedAttachments {
       this.files.delete(id);
     }
   }
+}
+
+/** One message's pictures made to fit the one request they travel in. While together they don't, the largest goes another way: one
+ *  with a file of its own as that file (the bot opens it, whole), a pasted one smaller. `room`: how many more files the message
+ *  takes. Undefined when they can't be made to fit. */
+export function fitPictures(images: readonly PickedImage[], room: number, shrink: Shrink): { images: PickedImage[]; files: PickedFile[] } | undefined {
+  const kept = [...images], files: PickedFile[] = [], made = new Set<PickedImage>();
+  while (kept.reduce((n, i) => n + i.data.length, 0) > STAGE_IMAGE_B64_MAX_LENGTH) {
+    let at = -1;
+    kept.forEach((image, i) => {
+      const can = image.path !== undefined ? files.length < room : !made.has(image);
+      if (can && (at < 0 || image.data.length > kept[at]!.data.length)) at = i;
+    });
+    const big = kept[at];
+    if (big === undefined) return undefined;
+    if (big.path !== undefined) {
+      kept.splice(at, 1);
+      files.push({ name: big.name, path: big.path });
+      continue;
+    }
+    const smaller = shrink(Buffer.from(big.data, "base64"));
+    if (smaller === undefined) return undefined;
+    const next: PickedImage = { name: big.name, mediaType: "image/jpeg", data: smaller.toString("base64") };
+    made.add(next);
+    kept[at] = next;
+  }
+  return { images: kept, files };
 }
