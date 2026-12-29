@@ -153,13 +153,15 @@ export class KeptThere {
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
     const lost = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
-    // An answer that was lost is asked for once more: it may be done.
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) return this.ask(computer, "session.act", act); throw err; })
+    const flown = (err: unknown): boolean => (err as ContractError).detail?.["lostInFlight"] === true;
+    // An answer that was lost is asked for once more: it may be done. (Where the second try never leaves, the first one's mark stands.)
+    let gone = false;
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) { gone = flown(err); return this.ask(computer, "session.act", act); } throw err; })
       .catch((err: unknown) => {
         if (!lost(err)) throw err;
         const away = awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) });
         // Lost with the call in flight: it may be done there, and whoever says what happened has to know.
-        throw (err as ContractError).detail?.["lostInFlight"] === true ? new ContractError(away.code, away.message, { ...away.detail, lostInFlight: true }) : away;
+        throw gone || flown(err) ? new ContractError(away.code, away.message, { ...away.detail, lostInFlight: true }) : away;
       });
   }
 

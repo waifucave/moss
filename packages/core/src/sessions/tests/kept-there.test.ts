@@ -85,6 +85,13 @@ test("a change carried there whose link drops mid-call may have been done, by th
   }
 });
 
+test("a call asked for once more keeps that the first try had gone out, though the second never left", async () => {
+  let tries = 0;
+  const p = part(async () => { throw new ContractError("computer_offline", "Laptop can't be reached now.", tries++ === 0 ? { lostInFlight: true } : undefined); });
+  const err = await p.act("Laptop", { method: "session.setModel", params: { id: "c_there" }, once: "a".repeat(24) } as never).catch((e: unknown) => e);
+  expect([tries, (err as ContractError).detail?.["lostInFlight"]]).toEqual([2, true]);
+});
+
 test("an answer lost in flight stays marked as one that may have been done", async () => {
   const lost = async () => { throw new ContractError("computer_offline", "Laptop can't be reached now.", { lostInFlight: true }); };
   const err = await part(lost).act("Laptop", { method: "session.setModel", params: { id: "c_there" } }).catch((e: unknown) => e);

@@ -36,7 +36,8 @@ test("one card of a connector, where it was last missed", async () => {
 
 test("runs nobody asked for leave one card, not one each, and none while the person's own card waits", async () => {
   const w = world();
-  expect(["run_1", "run_2", "run_3"].map((s) => w.cards.missed(s, "notes", "api"))).toEqual([true, false, false]);
+  // (The card is in the conversation the runs report to, so each may say it is shown.)
+  expect(["run_1", "run_2", "run_3"].map((s) => w.cards.missed(s, "notes", "api"))).toEqual([true, true, true]);
   expect(w.shown()).toEqual(["b_alpha"]);
   const asked = world();
   asked.cards.missed("s1", "notes", "api");

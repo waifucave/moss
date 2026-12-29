@@ -43,9 +43,10 @@ describe("the one door", () => {
 
   test("a read that environment failed at stands as its answer, and none of what it threw is MOSS's to repeat", async () => {
     const host = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
-    const { press } = setup(() => actHere({ host, method: () => async () => { throw toMethodError(new Error("EACCES: permission denied, open '/x/y'")); }, self: () => ({ name: "Laptop", level: "ask" }) },
-      { method: "projects.get", params: { id: FAR } }, "laptop0000000000000a"));
-    const err = await press("projects.get", { id: FAR }).then(() => "answered from here", (e: unknown) => e);
+    const there = { others: () => ["Laptop"], linked: () => true, settled: async () => {}, acts: () => undefined, act: () => actHere({ host, method: () => async () => { throw toMethodError(new Error("EACCES: permission denied, open '/x/y'")); }, self: () => ({ name: "Laptop", level: "ask" }) },
+      { method: "projects.get", params: { id: FAR } }, "laptop0000000000000a") };
+    const door = new OneDoor({ projectAt: () => "Laptop", phoneMay: () => true, there: () => there as never });
+    const err = await door.through("projects.get", { id: FAR }, APP, () => "here").then(() => "answered from here", (e: unknown) => e);
     expect(refusalOf(err)).toBeUndefined();
     expect((err as MethodError).message).toContain("EACCES");
   });
