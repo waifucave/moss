@@ -30,5 +30,24 @@ final class CodeStartHuntTests: XCTestCase {
         XCTAssertEqual(m.folders, [])
         XCTAssertEqual(m.folder, "")
     }
+
+    func testUnsavedInstructionsStandWhenTheFileChangedElsewhere() {
+        let place = "test\nshop\nchanged"
+        defer { UnsavedInstructions.forget(place) }
+        UnsavedInstructions.wrote(place, file: "Old.", draft: "Mine.")
+        var opened = UnsavedInstructions.open(place, file: "Old.")
+        XCTAssertEqual(opened.draft, "Mine.")
+        XCTAssertFalse(opened.changed)
+        opened = UnsavedInstructions.open(place, file: "Theirs.")
+        XCTAssertEqual(opened.draft, "Mine.")
+        XCTAssertTrue(opened.changed)
+        // Written on and left again, it is still said.
+        UnsavedInstructions.wrote(place, file: "Theirs.", draft: "Mine, longer.")
+        XCTAssertTrue(UnsavedInstructions.open(place, file: "Theirs.").changed)
+        // The file itself, taken back: nothing waits.
+        UnsavedInstructions.wrote(place, file: "Theirs.", draft: "Theirs.")
+        XCTAssertEqual(UnsavedInstructions.open(place, file: "Theirs.").draft, "Theirs.")
+        XCTAssertFalse(UnsavedInstructions.open(place, file: "Theirs.").changed)
+    }
 }
 
