@@ -10,7 +10,7 @@ import { windowText } from "../window-text";
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { addedLine, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
+import { addedLine, lineGap, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
 import type { MenuPreferences } from "../../shared/view";
@@ -698,8 +698,8 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
   const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
   return <>
     <Row label={windowText("moss.bots.named.librarySpace", { size: sizeOf(space.bytes), on: space.on })}>{null}</Row>
-    {space.away === true ? <p className="cl-settings__note">{space.on} {windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
-    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })} {windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
+    {space.away === true ? <p className="cl-settings__note">{space.on}{lineGap()}{windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })}{lineGap()}{windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
   </>;
 }
 

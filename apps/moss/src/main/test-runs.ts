@@ -1451,7 +1451,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       throw new Error("Missing " + ${JSON.stringify(selector)});
     })()`;
     return [
-      { name: `${only}-search`, go: { bot: "fern", panel: false, strip: false }, run: search("garden") },
+      { name: `${only}-search`, go: { bot: "fern", panel: false, strip: false }, run: search("morning") },
       { name: `${only}-search-none`, go: { bot: "fern", panel: false, strip: false }, run: search("zeppelin") },
       { name: `${only}-key`, go: { page: "settings", section: "keys", strip: false }, run: shown("[data-key-row^='moss/model-anthropic']") },
       { name: `${only}-library`, go: { page: "settings", section: "library", strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
