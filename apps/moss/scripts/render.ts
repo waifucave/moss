@@ -11,7 +11,7 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
 import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -29,7 +29,7 @@ const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesda
 const ANSWERS = ["The spinach and the leftover rice. I'd start Monday with a stir-fry that uses both.", "Done: a lentil curry on Tuesday, and the leftovers make Wednesday's lunch too.", "A chickpea wrap takes ten minutes and uses what's already open.", "About $64 with the pantry staples you already have.", "Chicken thighs instead: the same protein for about $9 less.", "The list is ready, grouped by shop aisle, with quantities for two."];
 const longText = (i: number): string => (i % 2 === 0 ? ASKS : ANSWERS)[Math.floor(i / 2) % 6]!;
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
+const twice = process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss", "file-source"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
 if (out === undefined || out === "") {
   console.error("usage: bun run scripts/render.ts <out dir>");
   process.exit(2);
@@ -115,7 +115,7 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, ...watchExample, ...starts, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese || process.env.MOSS_RENDER_SCENES === "browser-settings-ja" || process.env.MOSS_RENDER_SCENES === "warnings-ja" || process.env.MOSS_RENDER_SCENES === "local-files-ja" ? { language: "ja" } : {}), noCards: !!watchExample || !!starts || japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, ...watchExample, ...starts, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), ...(japanese || ["update-words-ja", "browser-settings-ja", "warnings-ja", "local-files-ja"].includes(process.env.MOSS_RENDER_SCENES ?? "") ? { language: "ja" } : {}), noCards: !!watchExample || !!starts || japanese || basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("connector") ? { connector: { ...connectorAnswer({ set: true }), plugins: [...connectorAnswer({ set: true }).plugins, ...connectorAnswer({ pluginId: "mcp-billing", title: "Billing", server: "billing", unmarked: true }).plugins] } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
     ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
     ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
@@ -433,6 +433,16 @@ if (sentFiles) {
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
   engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
 }
+// A page a bot sent, opened from the conversation in a tab.
+if (process.env.MOSS_RENDER_SCENES === "file-source") {
+  const page = join(home, "Weekend.html");
+  writeFileSync(page, `<!doctype html>\n<meta name="color-scheme" content="light dark">\n<title>Weekend</title>\n<style>\n  body { font: 16px/1.6 system-ui; margin: 9%; }\n  hr { opacity: .25; }\n</style>\n<h1>Weekend</h1>\n<hr>\n<h3>Saturday</h3>\n<p>Walk along the harbour, then lunch at the market.</p>\n<h3>Sunday</h3>\n<p>Take the ferry to the island.</p>\n`);
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+  engine.setTalk("maple", []);
+  engine.say("maple", { type: "user_message", text: "Can you make a page of the weekend?", clientName: "MOSS" });
+  engine.say("maple", { type: "reply_files", caption: "Here it is.", files: [{ n: 1, name: "Weekend.html", kind: "file", state: "ok" }] });
+  engine.files.set(1, { path: page });
+}
 if (process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar-tabs")) {
   const { drawnView } = await import("./drawn-view");
   const names = ["North Bay", "The old lighthouse", "Ferry landing", "Across the harbour", "Pine woods", "Market square", "Western headland", "The coastal path", "Salt marshes", "Sunset at the cove"];
@@ -468,6 +478,10 @@ if (process.env.MOSS_RENDER_SCENES === "photo-row") {
   }
 }
 const dir = resolve(out);
+if (process.env.MOSS_RENDER_SCENES?.startsWith("update-words")) {
+  const { updatePages } = await import("./update-pages");
+  await updatePages(join(dir, "pages"), process.env.MOSS_RENDER_SCENES === "update-words-ja" ? "ja" : "en");
+}
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });
 pid = child.pid;
 const code = await new Promise<number | null>((r) => {

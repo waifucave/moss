@@ -326,6 +326,11 @@ button.cl-tab--start[data-selected] {
   cursor: pointer;
 }
 
+/* Without a cross after it (the one tab of a session's own window) the name ends as far from the tab's end as its picture is from the start. */
+.cl-tab__main:last-child {
+  padding-right: var(--moss-control-tab-padding);
+}
+
 .cl-tab__main > svg {
   flex: none;
   width: var(--moss-icon-size-small);

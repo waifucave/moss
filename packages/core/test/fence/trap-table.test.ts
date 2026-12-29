@@ -125,7 +125,7 @@ describe.skipIf(onLinux === false)("the live rows' needs", () => {
 
 describe.skipIf(!linuxBwrap)("on the real sandbox: the held names against rename(2), a moved-aside folder, open_by_handle_at and setitimer", () => {
   /** A repo-less work folder: `work/proj/.envrc` is held and missing, `work/proj/.cfg/hook` is held and there (its folder `.cfg` above it). */
-  function world() {
+  async function world() {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-trap-")));
     roots.push(home);
     for (const d of ["work/proj/.cfg", "tmp", ".moss"]) mkdirSync(join(home, d), { recursive: true });
@@ -141,6 +141,7 @@ describe.skipIf(!linuxBwrap)("on the real sandbox: the held names against rename
       },
     }) as MossFence;
     const spawner = fencedSpawner({ fence, sandboxMode: "names" });
+    await spawner.look!();
     if (inCI) expect(spawner.available).toBe(true);
     const py = (body: string) => `python3 - <<'MOSS_PY'\nimport os,errno,signal,time,sys\ndef t(label,f):\n    try:\n        f(); print(label,'OK')\n    except OSError as e:\n        print(label,'ERR',errno.errorcode.get(e.errno,e.errno))\n${body}\nMOSS_PY`;
     const run = (command: string) => spawner.run({ command, cwd: join(home, "work", "proj"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: 60_000, who: { caller: { kind: "session", sessionId: "c1", sessionKind: "coding" } } });
@@ -149,7 +150,7 @@ describe.skipIf(!linuxBwrap)("on the real sandbox: the held names against rename
   const refusedWord = /(EACCES|EPERM|EROFS)/;
 
   test("os.rename (the rename(2) call itself) of a written file onto a held name that is not there is refused, and a rename elsewhere in the folder works", async () => {
-    const w = world();
+    const w = await world();
     expect(w.available).toBe(true);
     const out = text(await w.run(w.py(`open('staged','w').write('x')\nt('plain',lambda: os.rename('staged','plain.txt'))\nopen('staged','w').write('x')\nt('held-rename',lambda: os.rename('staged','${w.missing}'))\nt('held-link',lambda: os.link('staged','${w.missing}'))\nt('held-symlink',lambda: os.symlink('staged','${w.missing}'))`)));
     expect(out).toContain("plain OK");
@@ -160,7 +161,7 @@ describe.skipIf(!linuxBwrap)("on the real sandbox: the held names against rename
   }, 120_000);
 
   test("a folder above a held file moved aside, then anything put at the old place: the move itself and every attempt that follows is recorded, and none lands a file at the held name", async () => {
-    const w = world();
+    const w = await world();
     expect(w.available).toBe(true);
     const old = join(w.home, "work", "proj", ".cfg");
     const out = text(await w.run(w.py(`
@@ -188,7 +189,7 @@ print('hook-now', open('.cfg/hook').read() if os.path.exists('.cfg/hook') else '
   }, 120_000);
 
   test("open_by_handle_at is refused with EPERM in a user and mount namespace the command made itself (the kernel's version is printed)", async () => {
-    const w = world();
+    const w = await world();
     expect(w.available).toBe(true);
     const nbh = process.arch === "arm64" ? 264 : 303, obh = process.arch === "arm64" ? 265 : 304;
     const script = `
@@ -212,7 +213,7 @@ print('open_by_handle_at', r, errno.errorcode.get(ctypes.get_errno(),0) if r<0 e
   }, 120_000);
 
   test("a command that sets an interval timer runs normally (setitimer was trapped as if it were rename)", async () => {
-    const w = world();
+    const w = await world();
     expect(w.available).toBe(true);
     const out = text(await w.run(w.py(`got=[]\nsignal.signal(signal.SIGALRM, lambda *a: got.append(1))\nsignal.setitimer(signal.ITIMER_REAL, 0.02)\ntime.sleep(0.2)\nprint('ticks', len(got))`)));
     expect(out).toMatch(/ticks [1-9]/);

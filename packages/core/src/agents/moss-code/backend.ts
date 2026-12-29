@@ -392,12 +392,12 @@ export class MossCodeBackend implements AgentBackend {
     this.#selections = deps.selections ?? new UserSelections();
   }
 
-  #sandboxReady(): boolean { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
+  async #sandboxReady(): Promise<boolean> { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
 
   async detect(): Promise<AgentDetection> {
     // Part of the daemon, at the SDK's version; its sandbox is the embedded runtime's, which every in-process session
     // runs in, and which only macOS has for now.
-    if (this.#deps.openHere?.() !== true && !this.#sandboxReady()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
+    if (this.#deps.openHere?.() !== true && !(await this.#sandboxReady())) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
     return { installed: true, version: SDK_VERSION, identityOk: true, versionOk: true, sandboxed: true };
   }
 
@@ -480,7 +480,7 @@ export class MossCodeBackend implements AgentBackend {
       // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
       const idle = state !== "prompting" && state !== "cancelling" && state !== "stopped";
       // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
-      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: this.#sandboxReady() }) : undefined;
+      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: opensAt(level) || await this.#sandboxReady() }) : undefined;
       if (missing !== undefined) return { stopReason: "error", text: missing, said: missing };
       let away = false;
       if (idle && own !== undefined && !isLocal()) {
@@ -619,7 +619,8 @@ export class MossCodeBackend implements AgentBackend {
     const to = this.#moved(asked.model, asked.effort);
     const { effort: _was, ...others } = asked;
     const spec: AcpStartSpec = to === undefined ? asked : { ...others, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
-    const missing = sandboxMissing(MOSS_CODE_ID, { open: spec.chat === undefined && opensAt(spec.level), ready: this.#sandboxReady(), always: spec.chat !== undefined });
+    const open = spec.chat === undefined && opensAt(spec.level);
+    const missing = sandboxMissing(MOSS_CODE_ID, { open, ready: open || await this.#sandboxReady(), always: spec.chat !== undefined });
     if (missing !== undefined) throw new ContractError("not_installed", missing);
     const bridge = spec.inProcessBridge;
     if (!bridge) throw new ContractError("refused", "MOSS's coding agent needs its in-process bridge");

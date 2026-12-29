@@ -302,8 +302,10 @@ export interface InstallGateDeps {
   /** Whether the app may install this version without being asked: false for a while after an install of it that came to nothing
    *  (`InstallAttempts`). The person's own press always may. */
   mayTry?(version: string): boolean;
-  /** An install of this version starts now. */
-  began?(version: string): void;
+  /** An install of this version starts now. False: it couldn't be noted, and then the app installs only when the person asked. */
+  began?(version: string): boolean;
+  /** It was called off before anything stopped. */
+  withdrawn?(): void;
   /** Whether no engine runs (nothing answers, its process has ended): then no work of its can be cut off, and the update may be the one that mends
    *  an engine which doesn't start. Asked only after it couldn't be asked for a while. */
   engineDown?(): Promise<boolean>;
@@ -328,6 +330,7 @@ export class InstallGate {
   /** Said once, not every minute. */
   #saidUsed = false;
   #saidFailed = false;
+  #saidUnnoted = false;
   /** How often in a row the engine gave no answer. */
   #unanswered = 0;
 
@@ -450,14 +453,29 @@ export class InstallGate {
             this.#stands({ kind: "ready" });
             return this.d.log("updater: the person kept the app open; the update waits");
           }
+          // They may have thought about it for a while: an engine that came up meanwhile is asked as ever.
+          status = await ask();
+          if (stale()) return;
+          if (status === undefined && await this.d.engineDown?.().catch(() => false) !== true) return;
+          if (stale()) return;
         }
-        this.d.log("updater: no engine runs, so nothing can be cut off");
-        await this.#install(true, false);
-        return;
+        if (status === undefined) {
+          if (!this.#noted()) return;
+          this.d.log("updater: no engine runs, so nothing can be cut off");
+          await this.#install(true, false);
+          return;
+        }
+        this.#unanswered = 0;
       }
       if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
+      // Noted before the engine is asked: once it makes ready it takes no new turn for a while.
+      if (!this.#noted()) return;
       const at = await this.d.apply().catch(() => undefined);
-      if (stale()) return;
+      if (stale()) {
+        if (!this.#installing) this.d.withdrawn?.();
+        return;
+      }
+      if (at !== "now") this.d.withdrawn?.();
       if (at !== "now") return this.d.log(`updater: the daemon isn't ready for the restart yet (${at ?? "no answer"})`);
       await this.#install(true);
     } finally {
@@ -466,11 +484,20 @@ export class InstallGate {
     }
   }
 
+  /** Notes the install that starts now; false when it can't be noted and nobody asked for it. */
+  #noted(): boolean {
+    if (this.d.began?.(this.#ready!) !== false || this.#pressed) return true;
+    if (!this.#saidUnnoted) this.d.log("updater: the try can't be noted; nothing installs by itself until it can");
+    this.#saidUnnoted = true;
+    return false;
+  }
+
   /** The user's Quit, after `pair.quit` stopped the pair: installs (without starting the app again) and owns the exit.
    *  False when there is nothing to install, and the caller exits as usual. */
   async quitting(): Promise<boolean> {
     if (this.#stopped || this.#ready === undefined || this.#installing || this.d.mayTry?.(this.#ready) === false) return false;
     this.d.log(`updater: installing ${this.#ready} at the user's Quit`);
+    this.d.began?.(this.#ready);
     await this.#install(false, false);
     return true;
   }
@@ -480,10 +507,10 @@ export class InstallGate {
     if (tellDaemon && !(await this.d.exiting())) {
       // The daemon wasn't idle by the time the app said it was leaving (or didn't answer): stay, and ask again later.
       this.#installing = false;
+      this.d.withdrawn?.();
       this.d.log(`updater: the daemon refused the update's exit; ${this.#ready} waits for the next idle moment`);
       return;
     }
-    this.d.began?.(this.#ready!);
     this.stop();
     this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);

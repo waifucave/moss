@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.client.EngineClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -193,7 +194,19 @@ class HostSettingsTest {
         host.removePrivate(host.rules[0])
         assertEquals(listOf("~/Documents/taxes.pdf", "~/Journal"), host.rules.map { it.place })
         assertFalse(host.addPrivate("Journal"))
-        assertEquals("Type a folder or file, like ~/Private.", host.notes["reads.add"])
+        // The engine's own words for it.
+        assertEquals("Type a folder or file, like ~/Private", host.notes["reads.add"])
+    }
+
+    @Test fun aPrivateFolderThatNeverReachedTheEnvironmentIsNotCalledWronglyTyped() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val lost = object : EngineClient by fake {
+            override suspend fun <T> host(request: HostRequest<T>): T = if (request.method == "reads.deny") throw IllegalStateException("not reached") else fake.host(request)
+        }
+        val model = SettingsModel(lost, "1.0 (1)", PhoneApp.moss)
+        model.load(); model.host.refresh()
+        assertFalse(model.host.addPrivate("~/Journal"))
+        assertEquals("Private files wasn't changed. Try again.", model.host.notes["reads.add"])
     }
 
     @Test fun aSavedSecretAndAProvidersFirstKeyAreSentOnceAndKeptNowhereHere() = runTest {

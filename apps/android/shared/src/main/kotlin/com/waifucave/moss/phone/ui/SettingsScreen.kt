@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.asComputer
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
@@ -290,9 +291,9 @@ fun SettingsScreen(
                         Text(phoneText("Add an environment"), style = MossType.body, color = c.text)
                     }
                 }
-                model.hostError?.let { err ->
+                model.hostError?.takeUnless { model.unpairFailed }?.let { err ->
                     FadingText(
-                        err,
+                        phoneText(err),
                         MossType.footnote,
                         c.secondary,
                         maxLines = 2,
@@ -498,8 +499,9 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     val removedID = model.computer?.id
                     scope.launch {
-                        model.unpair()
-                        val next = model.computer
+                        if (!model.unpair(removedID)) return@launch
+                        // (Where the next one can't be asked for, the list still says which it is.)
+                        val next = model.computer ?: model.hosts.firstOrNull { it.isActive }?.asComputer()
                         if (next != null) {
                             onHostChanged?.invoke(next, removedID)
                         } else {
@@ -511,6 +513,16 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { model.confirmingUnpair = false }) { Text(phoneText("Cancel"), color = c.text) }
             },
+            containerColor = c.card,
+        )
+    }
+
+    if (model.unpairFailed) model.hostError?.let { why ->
+        AlertDialog(
+            onDismissRequest = { model.unpairFailureRead() },
+            title = { Text(phoneText("Unpair")) },
+            text = { Text(phoneText(why)) },
+            confirmButton = { TextButton(onClick = { model.unpairFailureRead() }) { Text("OK", color = c.text) } },
             containerColor = c.card,
         )
     }
@@ -704,7 +716,7 @@ private fun KeyField(model: SettingsModel, entry: SettingsEntry) {
             if (replacing) press(phoneText("Cancel"), quiet = true) { replacing = false; unfit = false }
         }
     }
-    if (unfit) Text(UNFIT_KEY, style = MossType.footnote, color = c.secondary)
+    if (unfit) Text(phoneText(UNFIT_KEY), style = MossType.footnote, color = c.secondary)
 }
 
 @Composable
@@ -961,7 +973,7 @@ internal fun SettingEntryRow(
             Text(hereLine, style = MossType.footnote, color = c.secondary)
         }
         if (errorText != null) {
-            FadingText(errorText, MossType.footnote, c.secondary, maxLines = 2)
+            FadingText(phoneText(errorText), MossType.footnote, c.secondary, maxLines = 2)
         }
     }
 }

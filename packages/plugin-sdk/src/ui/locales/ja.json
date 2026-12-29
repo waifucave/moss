@@ -178,7 +178,7 @@
     "moss.kit.setup.reach": "{name}に接続できません",
     "moss.kit.setup.here": "この環境",
     "moss.kit.setup.starting": "起動中です",
-    "moss.kit.setup.failed": "{product}が起動していません。終了してから開き直してください。",
+    "moss.kit.setup.failed": "{product}が起動していません。終了してから開き直してください。それでも起動しないときは、moss.waifucave.comから最新版をインストールしてください。データはそのまま残ります。",
     "moss.kit.setup.waiting": "もう少し時間がかかります。",
     "moss.kit.setup.retry": "再試行",
     "moss.kit.setup.change": "環境を切り替える",

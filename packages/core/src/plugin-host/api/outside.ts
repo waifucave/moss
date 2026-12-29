@@ -45,7 +45,8 @@ import type { HostProcess } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { PluginRecord } from "../../contracts/plugin-registry";
 import { parseDownloadProgram, type PluginDownloads } from "../../plugin-downloads";
-import { spawnPlan } from "../../agents/process/spawn-plan";
+import { cmdReadsPath } from "../../agents/process/spawn-plan";
+import { programPlan } from "../../agents/program-path";
 import type { PluginServers } from "./outside-servers";
 import type { PluginSpawns } from "./outside-spawns";
 import type { ApiHandlers } from "./router";
@@ -403,11 +404,12 @@ export function outsideApi(o: {
       let timedOut = false;
       const held = typeof closeAfter === "string";
       // A `.cmd` or `.bat` (an npm bin's shim) runs through `cmd.exe` with each part quoted, as every other program MOSS starts does.
-      let plan: ReturnType<typeof spawnPlan>;
+      let plan: ReturnType<typeof programPlan>;
       try {
-        plan = spawnPlan(at, argv as string[]);
+        plan = programPlan(at, argv as string[], env);
       } catch (err) {
-        throw new ContractError("invalid", `outside.run can't pass ${program} those arguments: ${err instanceof Error ? err.message : String(err)}`);
+        const why = err instanceof Error ? err.message : String(err);
+        throw new ContractError("invalid", cmdReadsPath(at) ? `outside.run can't start ${program} from where it is: ${why}` : `outside.run can't pass ${program} those arguments: ${why}`);
       }
       const child = Bun.spawn([plan.file, ...plan.args], {
         windowsVerbatimArguments: plan.verbatim,

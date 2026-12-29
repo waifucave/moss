@@ -920,11 +920,6 @@ export function icaclsDeleteDenyArgs(path: string, sid: string): readonly string
   return ["icacls", path, "/deny", `*${sid}:(D)`];
 }
 
-/** `icacls <path> /remove:d *<sid>`: undo a deny `sandbox remove` put there. */
-export function icaclsRemoveDenyArgs(path: string, sid: string): readonly string[] {
-  return ["icacls", path, "/remove:d", `*${sid}`];
-}
-
 /** `powershell New-Item`: create a folder, parents included, succeeding when it already exists. cmd's
  *  `mkdir` is avoided: under `Bun.spawn` its `/c` quoting breaks on spaced paths ("The filename, directory
  *  name, or volume label syntax is incorrect"); the encoded script keeps every path inert. */

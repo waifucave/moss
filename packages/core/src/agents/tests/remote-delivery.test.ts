@@ -327,8 +327,10 @@ describe("a stop or an interrupt to an environment that is off is given up after
     await Bun.sleep(500);
     // Nothing went by itself: the agent is still there.
     expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
-    await p.a.manager.stop(r.sessionId, { bot: "alpha" });
+    // It reads as stopped here already, but this call is the one that stops it there.
+    expect(await p.a.manager.stop(r.sessionId, { bot: "alpha" })).toEqual({ hadEnded: false });
     await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
+    expect(await p.a.manager.stop(r.sessionId, { bot: "alpha" })).toEqual({ hadEnded: true });
   });
 
   test("an earlier MOSS's owed stops are dropped at the start, never sent", async () => {

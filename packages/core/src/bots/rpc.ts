@@ -77,7 +77,7 @@ export interface SessionsMethodsDeps {
   updateGate?: UpdateGateLike;
   /** `session.setModel` for a background agent or a coding session (lane K's `AgentManager.setModel`); without it the
    *  new model is recorded in the session's view and its driver reads it at the next turn. */
-  setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
+  setAgentModel?(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
   setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
@@ -803,8 +803,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.kind === "bot") throw new ContractError("refused", "a bot's model is its user layer (bot.setUserLayer), which its conversation and side threads follow");
       if (v.kind === "side-thread") throw new ContractError("refused", "a side thread runs on its bot's model");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
-      await deps.setAgentModel?.(id, model, effort);
-      host.update(id, { model, effort: effort ?? null });
+      const set = await deps.setAgentModel?.(id, model, effort);
+      host.update(id, { model, effort: set?.noEffort === true ? null : effort ?? null });
       return { ok: true as const };
     }),
 

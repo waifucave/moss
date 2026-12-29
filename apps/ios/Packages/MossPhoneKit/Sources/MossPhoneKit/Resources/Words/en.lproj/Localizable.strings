@@ -191,6 +191,7 @@
 "Allow once" = "Allow once";
 "Allow the camera in Settings to scan the code, or paste it below." = "Allow the camera in Settings to scan the code, or paste it below.";
 "Allow the camera in Settings to scan the code." = "Allow the camera in Settings to scan the code.";
+"Allow the camera in Settings to take a picture." = "Allow the camera in Settings to take a picture.";
 "Allowed" = "Allowed";
 "Allow…" = "Allow…";
 "Already answered on another device." = "Already answered on another device.";
@@ -512,6 +513,7 @@
 "Choose another bot" = "Choose another bot";
 "Choose another session" = "Choose another session";
 "Choose date" = "Choose date";
+"Choose how much effort to use" = "Choose how much effort to use";
 "Choose icon" = "Choose icon";
 "Choose image" = "Choose image";
 "Choose local video" = "Choose local video";
@@ -629,6 +631,8 @@
 "Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
 "Control" = "Control";
+"Control is allowed on that Mac now." = "Control is allowed on that Mac now.";
+"Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works." = "Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works.";
 "Controls when MOSS asks for your approval before running commands." = "Controls when MOSS asks for your approval before running commands.";
 "Conversation" = "Conversation";
 "Conversation header" = "Conversation header";
@@ -639,6 +643,7 @@
 "Copied." = "Copied.";
 "Copy" = "Copy";
 "Copy ID" = "Copy ID";
+"Copy and paste work only inside that environment." = "Copy and paste work only inside that environment.";
 "Copy answer" = "Copy answer";
 "Copy branch" = "Copy branch";
 "Copy code" = "Copy code";
@@ -659,6 +664,7 @@
 "Couldn't load choices." = "Couldn't load choices.";
 "Couldn't read them. Try again." = "Couldn't read them. Try again.";
 "Couldn't read this routine." = "Couldn't read this routine.";
+"Couldn't remove this environment. Try again." = "Couldn't remove this environment. Try again.";
 "Couldn't send the request." = "Couldn't send the request.";
 "Couldn't send the task to the new session" = "Couldn't send the task to the new session";
 "Couldn't start a session" = "Couldn't start a session";
@@ -1039,6 +1045,7 @@
 "File: %lld, %lld" = "File: %1$lld, %2$lld";
 "Files" = "Files";
 "Files and pictures" = "Files and pictures";
+"Files aren't copied between the two screens." = "Files aren't copied between the two screens.";
 "Files can't be added here." = "Files can't be added here.";
 "Files in your working folders will stay." = "Files in your working folders will stay.";
 "Fill in {0} first: the steps on {1}'s page say where it comes from." = "Fill in {0} first: the steps on {1}'s page say where it comes from.";
@@ -1323,6 +1330,7 @@
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
 "It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";
+"It was allowed there." = "It was allowed there.";
 "It wasn't deleted. Try again." = "It wasn't deleted. Try again.";
 "It wasn't removed. Try again." = "It wasn't removed. Try again.";
 "It wasn't saved. Try again." = "It wasn't saved. Try again.";
@@ -1611,6 +1619,7 @@
 "Move right" = "Move right";
 "Move session" = "Move session";
 "Move to " = "Move to ";
+"Move to another environment" = "Move to another environment";
 "Move to project" = "Move to project";
 "Move to top level" = "Move to top level";
 "Move to {0}" = "Move to {0}";
@@ -1705,6 +1714,7 @@
 "No answer came yet: this save may still wait for yours. Your changes are still here." = "No answer came yet: this save may still wait for yours. Your changes are still here.";
 "No answer to copy." = "No answer to copy.";
 "No app can open this file." = "No app can open this file.";
+"No app on this phone takes pictures." = "No app on this phone takes pictures.";
 "No apps yet" = "No apps yet";
 "No archived sessions" = "No archived sessions";
 "No background tasks" = "No background tasks";
@@ -1828,6 +1838,8 @@
 "Not available in this build yet" = "Not available in this build yet";
 "Not configured" = "Not configured";
 "Not connected" = "Not connected";
+"Not copied: that is more than 256 KB, the most through a relay." = "Not copied: that is more than 256 KB, the most through a relay.";
+"Not copied: that is more than 8 MB." = "Not copied: that is more than 8 MB.";
 "Not delivered" = "Not delivered";
 "Not moved." = "Not moved.";
 "Not now" = "Not now";
@@ -2151,6 +2163,7 @@
 "Picture: %lld, from %@" = "Picture: %1$lld, from %2$@";
 "Picture: %lld, from %lld" = "Picture: %1$lld, from %2$lld";
 "Pictures" = "Pictures";
+"Pictures aren't copied while the connection goes through a relay." = "Pictures aren't copied while the connection goes through a relay.";
 "Pictures only: this phone can't play the video" = "Pictures only: this phone can't play the video";
 "Pieces" = "Pieces";
 "Pill" = "Pill";
@@ -2167,6 +2180,7 @@
 "Plain" = "Plain";
 "Plan" = "Plan";
 "Plan approved" = "Plan approved";
+"Plan before making changes" = "Plan before making changes";
 "Plan usage" = "Plan usage";
 "Plan usage, " = "Plan usage, ";
 "Plans" = "Plans";
@@ -2516,8 +2530,10 @@
 "Section" = "Section";
 "Section order" = "Section order";
 "Sections" = "Sections";
+"See agents and their work" = "See agents and their work";
 "See and use an environment’s screen from here." = "See and use an environment’s screen from here.";
 "See apps while this Mac is locked" = "See apps while this Mac is locked";
+"See what fills the context" = "See what fills the context";
 "Seen" = "Seen";
 "Sees only what you send it" = "Sees only what you send it";
 "Select" = "Select";
@@ -2725,6 +2741,7 @@
 "Star" = "Star";
 "Start" = "Start";
 "Start " = "Start ";
+"Start a new conversation" = "Start a new conversation";
 "Start a session first, then open the file again." = "Start a session first, then open the file again.";
 "Start and send" = "Start and send";
 "Start from" = "Start from";
@@ -2926,6 +2943,7 @@
 "The environment didn’t confirm the save. Your changes are still here." = "The environment didn’t confirm the save. Your changes are still here.";
 "The environment didn’t confirm the start. Check Projects before trying again." = "The environment didn’t confirm the start. Check Projects before trying again.";
 "The environment doesn’t go to sleep until you archive this session or turn this off." = "The environment doesn’t go to sleep until you archive this session or turn this off.";
+"The environment in use changed, so nothing was removed." = "The environment in use changed, so nothing was removed.";
 "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first." = "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first.";
 "The file didn’t download." = "The file didn’t download.";
 "The files in this chat are as they are now, with what was changed after this message." = "The files in this chat are as they are now, with what was changed after this message.";
@@ -3081,6 +3099,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model.";
 "This page couldn't load." = "This page couldn't load.";
+"This part couldn't be added to your message. Try again." = "This part couldn't be added to your message. Try again.";
 "This part couldn't be read. Choose it again." = "This part couldn't be read. Choose it again.";
 "This phone" = "This phone";
 "This phone can now see {0} and answer cards from it." = "This phone can now see {0} and answer cards from it.";
@@ -3181,6 +3200,7 @@
 "Two of its boxes are one and the same." = "Two of its boxes are one and the same.";
 "Type" = "Type";
 "Type / for commands" = "Type / for commands";
+"Type a folder or file, like ~/Private" = "Type a folder or file, like ~/Private";
 "Type a folder or file, like ~/Private." = "Type a folder or file, like ~/Private.";
 "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080." = "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080.";
 "Type in simulator" = "Type in simulator";
@@ -3413,6 +3433,8 @@
 "What the bot does" = "What the bot does";
 "What the page says.txt" = "What the page says.txt";
 "What this session changed in its folder" = "What this session changed in its folder";
+"What you copied isn't here yet. If macOS asks about it on that screen, allow it." = "What you copied isn't here yet. If macOS asks about it on that screen, allow it.";
+"What you copied there couldn't be put on this environment's clipboard." = "What you copied there couldn't be put on this environment's clipboard.";
 "What you copied there couldn't be put on this phone's clipboard." = "What you copied there couldn't be put on this phone's clipboard.";
 "What you write is sent when the connection is back." = "What you write is sent when the connection is back.";
 "What your bots and agents make shows here" = "What your bots and agents make shows here";
@@ -3575,6 +3597,7 @@
 "change %lld%lld" = "change %1$lld%2$lld";
 "chat" = "chat";
 "chats and " = "chats and ";
+"control isn't offered on this desktop" = "control isn't offered on this desktop";
 "current commit" = "current commit";
 "day" = "day";
 "done" = "done";
@@ -3600,10 +3623,16 @@
 "in {0} minutes" = "in {0} minutes";
 "in %@ minutes" = "in %1$@ minutes";
 "in %lld minutes" = "in %1$lld minutes";
+"install libopenh264-6 for smooth video" = "install libopenh264-6 for smooth video";
+"install libopenh264-7 for smooth video" = "install libopenh264-7 for smooth video";
+"install libopenh264-8 for smooth video" = "install libopenh264-8 for smooth video";
+"install openh264 for smooth video" = "install openh264 for smooth video";
+"install your system's openh264 package for smooth video" = "install your system's openh264 package for smooth video";
 "just now" = "just now";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$@. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$lld. Connect it there: MOSS, Settings, Plugins.";
+"macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." = "macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it.";
 "model" = "model";
 "n0's public relays" = "n0's public relays";
 "needs-you" = "needs-you";
@@ -3636,8 +3665,15 @@
 "start %lld%lld" = "start %1$lld%2$lld";
 "starting" = "starting";
 "teal" = "teal";
+"that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" = "that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here";
+"the H.264 video encoder could not start, so the screen is sent as still pictures" = "the H.264 video encoder could not start, so the screen is sent as still pictures";
 "the bot" = "the bot";
+"the display changed size and the video encoder could not follow it, so the screen is sent as still pictures" = "the display changed size and the video encoder could not follow it, so the screen is sent as still pictures";
+"the new name" = "the new name";
+"the view is back" = "the view is back";
+"this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
 "this environment" = "this environment";
+"this environment is locked or showing a Windows security prompt; the view comes back when it closes" = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
 "ticked" = "ticked";
 "to queue" = "to queue";
 "tomorrow at {0}" = "tomorrow at {0}";
@@ -3650,7 +3686,9 @@
 "use %lld%@, whatever it is given" = "use %1$lld%2$@, whatever it is given";
 "use %lld%lld, whatever it is given" = "use %1$lld%2$lld, whatever it is given";
 "waiting" = "waiting";
+"waiting for someone at the environment to allow it" = "waiting for someone at the environment to allow it";
 "was stopped" = "was stopped";
+"what it should do" = "what it should do";
 "y · {0} to {1}" = "y · {0} to {1}";
 "y · %@ to %@" = "y · %1$@ to %2$@";
 "y · %@ to %lld" = "y · %1$@ to %2$lld";
@@ -3658,6 +3696,7 @@
 "y · %lld to %lld" = "y · %1$lld to %2$lld";
 "yellow" = "yellow";
 "your environment" = "your environment";
+"your question" = "your question";
 "{0} (Offline)" = "{0} (Offline)";
 "%@ (Offline)" = "%1$@ (Offline)";
 "%lld (Offline)" = "%1$lld (Offline)";
@@ -3727,6 +3766,12 @@
 "%@ can't be reached. Whether it has the %lld is known when it is back." = "%1$@ can't be reached. Whether it has the %2$lld is known when it is back.";
 "%lld can't be reached. Whether it has the %@ is known when it is back." = "%1$lld can't be reached. Whether it has the %2$@ is known when it is back.";
 "%lld can't be reached. Whether it has the %lld is known when it is back." = "%1$lld can't be reached. Whether it has the %2$lld is known when it is back.";
+"{0} can't copy its conversation, so a new session can't go on from here." = "{0} can't copy its conversation, so a new session can't go on from here.";
+"%@ can't copy its conversation, so a new session can't go on from here." = "%1$@ can't copy its conversation, so a new session can't go on from here.";
+"%lld can't copy its conversation, so a new session can't go on from here." = "%1$lld can't copy its conversation, so a new session can't go on from here.";
+"{0} can't hold a side chat yet." = "{0} can't hold a side chat yet.";
+"%@ can't hold a side chat yet." = "%1$@ can't hold a side chat yet.";
+"%lld can't hold a side chat yet." = "%1$lld can't hold a side chat yet.";
 "{0} can’t be reached now. You can answer once it is back." = "{0} can’t be reached now. You can answer once it is back.";
 "%@ can’t be reached now. You can answer once it is back." = "%1$@ can’t be reached now. You can answer once it is back.";
 "%lld can’t be reached now. You can answer once it is back." = "%1$lld can’t be reached now. You can answer once it is back.";
@@ -3757,6 +3802,9 @@
 "{0} didn't answer. Check that it is running, then try again." = "{0} didn't answer. Check that it is running, then try again.";
 "%@ didn't answer. Check that it is running, then try again." = "%1$@ didn't answer. Check that it is running, then try again.";
 "%lld didn't answer. Check that it is running, then try again." = "%1$lld didn't answer. Check that it is running, then try again.";
+"{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0} doesn't say which of its tools only read, so all of them start at Ask.";
+"%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@ doesn't say which of its tools only read, so all of them start at Ask.";
+"%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lld doesn't say which of its tools only read, so all of them start at Ask.";
 "{0} earlier steps" = "{0} earlier steps";
 "%@ earlier steps" = "%1$@ earlier steps";
 "%lld earlier steps" = "%1$lld earlier steps";
@@ -4085,6 +4133,9 @@
 "{0} unseen" = "{0} unseen";
 "%@ unseen" = "%1$@ unseen";
 "%lld unseen" = "%1$lld unseen";
+"{0} wasn't changed. Try again." = "{0} wasn't changed. Try again.";
+"%@ wasn't changed. Try again." = "%1$@ wasn't changed. Try again.";
+"%lld wasn't changed. Try again." = "%1$lld wasn't changed. Try again.";
 "{0} working" = "{0} working";
 "%@ working" = "%1$@ working";
 "%lld working" = "%1$lld working";

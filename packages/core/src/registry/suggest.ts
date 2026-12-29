@@ -56,6 +56,8 @@ export interface SuggestDeps {
   /** Tells the conversation, so that it goes on with what it was doing. */
   tell?(session: string, text: string): void;
   now?(): number;
+  /** What a plugin that is added and on still waits for, in words; the person is shown its sign-in in this session. */
+  waiting?(session: string, plugin: string): string | undefined;
   /** Takes a plugin away again that a proposal brought and the person refused. */
   remove(id: string): Promise<void>;
   watch(fn: (change: RegistryChange) => void): Unsubscribe;
@@ -245,6 +247,8 @@ export class Suggestions {
     if (find.source.from === "set-up") return this.#proposeSetUp(session, find.key, find.name, why, turn.own === true ? now : undefined);
     const there = find.source.from === "wrap" ? plugins.find((p) => p.id === addedAs(plugins, find.key)) : plugins.find((p) => p.id === (find.source as { id: string }).id);
     if (there !== undefined) {
+      const waits = RUNNING_STATES.has(there.state) ? this.#o.waiting?.(session, there.id) : undefined;
+      if (waits !== undefined) return { text: `${there.id} is added already. ${waits}`, isError: false };
       return { text: there.state === "found" ? `${there.id} is there already and waits for the user's OK on the Plugins page.`
         : there.state === "refused" ? `The user said no to ${there.id} before. They can allow it on the Plugins page.`
         : there.state === "off" ? `${there.id} is added already, but switched off: the user can switch it on on the Plugins page.`

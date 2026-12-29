@@ -191,6 +191,7 @@
 "Allow once" = "今回のみ許可";
 "Allow the camera in Settings to scan the code, or paste it below." = "設定でカメラを許可してコードを読み取るか、下に貼り付けてください。";
 "Allow the camera in Settings to scan the code." = "設定でカメラを許可してコードを読み取ってください。";
+"Allow the camera in Settings to take a picture." = "写真を撮るには、設定でカメラを許可してください。";
 "Allowed" = "許可済み";
 "Allow…" = "許可…";
 "Already answered on another device." = "他のデバイスで回答済みです。";
@@ -512,6 +513,7 @@
 "Choose another bot" = "別のボットを選択";
 "Choose another session" = "別のセッションを選択";
 "Choose date" = "日付を選択";
+"Choose how much effort to use" = "どのくらい深く考えるかを選択";
 "Choose icon" = "アイコンを選択";
 "Choose image" = "画像を選択";
 "Choose local video" = "端末の動画を選択";
@@ -629,6 +631,8 @@
 "Continue only if you opened the code in your own environment." = "自分の環境で表示したコードの場合のみ続けてください。";
 "Continue without asking" = "確認せずに続ける";
 "Control" = "Control";
+"Control is allowed on that Mac now." = "そのMacで操作が許可されました。";
+"Control isn't allowed on that Mac yet. In MOSS's Settings there, under Devices, press Allow… beside Screen viewing. Viewing works." = "そのMacでは操作がまだ許可されていません。そのMacのMOSSの設定で「デバイス」を開き、「画面共有」の横の「許可…」を押してください。表示はできます。";
 "Controls when MOSS asks for your approval before running commands." = "コマンドを実行する前にMOSSが承認を求めるタイミングを設定します。";
 "Conversation" = "会話";
 "Conversation header" = "会話のヘッダー";
@@ -639,6 +643,7 @@
 "Copied." = "コピーしました。";
 "Copy" = "コピー";
 "Copy ID" = "IDをコピー";
+"Copy and paste work only inside that environment." = "コピーと貼り付けはその環境の中でのみ使えます。";
 "Copy answer" = "回答をコピー";
 "Copy branch" = "ブランチをコピー";
 "Copy code" = "コードをコピー";
@@ -659,6 +664,7 @@
 "Couldn't load choices." = "選択肢を読み込めませんでした。";
 "Couldn't read them. Try again." = "読み込めませんでした。もう一度お試しください。";
 "Couldn't read this routine." = "このルーチンを読み込めませんでした。";
+"Couldn't remove this environment. Try again." = "この環境を削除できませんでした。もう一度お試しください。";
 "Couldn't send the request." = "リクエストを送信できませんでした。";
 "Couldn't send the task to the new session" = "新しいセッションにタスクを送信できませんでした";
 "Couldn't start a session" = "セッションを開始できませんでした";
@@ -1039,6 +1045,7 @@
 "File: %lld, %lld" = "ファイル：%1$lld、%2$lld";
 "Files" = "ファイル";
 "Files and pictures" = "ファイルと画像";
+"Files aren't copied between the two screens." = "2つの画面の間でファイルはコピーされません。";
 "Files can't be added here." = "ここにはファイルを追加できません。";
 "Files in your working folders will stay." = "作業フォルダ内のファイルは残ります。";
 "Fill in {0} first: the steps on {1}'s page say where it comes from." = "先に{0}を入力してください。取得方法は{1}のページの手順にあります。";
@@ -1323,6 +1330,7 @@
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
 "It waits for a connection that isn't paid by the amount." = "従量制ではない接続になるまで待っています。";
+"It was allowed there." = "その環境で許可されました。";
 "It wasn't deleted. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't removed. Try again." = "削除できませんでした。もう一度お試しください。";
 "It wasn't saved. Try again." = "保存できませんでした。もう一度お試しください。";
@@ -1611,6 +1619,7 @@
 "Move right" = "右に移動";
 "Move session" = "セッションを移動";
 "Move to " = "移動先：";
+"Move to another environment" = "別の環境に移動";
 "Move to project" = "プロジェクトに移動";
 "Move to top level" = "最上位に移動";
 "Move to {0}" = "{0}に移動";
@@ -1705,6 +1714,7 @@
 "No answer came yet: this save may still wait for yours. Your changes are still here." = "まだ回答がありません。この保存はあなたの回答を待っている可能性があります。変更内容はここに残っています。";
 "No answer to copy." = "コピーできる回答はありません。";
 "No app can open this file." = "このファイルを開けるアプリがありません。";
+"No app on this phone takes pictures." = "この端末には写真を撮れるアプリがありません。";
 "No apps yet" = "アプリはまだありません";
 "No archived sessions" = "アーカイブ済みセッションはありません";
 "No background tasks" = "バックグラウンドタスクはありません";
@@ -1828,6 +1838,8 @@
 "Not available in this build yet" = "このバージョンではまだ使えません";
 "Not configured" = "未設定";
 "Not connected" = "未接続";
+"Not copied: that is more than 256 KB, the most through a relay." = "中継接続の上限の256 KBを超えるためコピーしませんでした。";
+"Not copied: that is more than 8 MB." = "8 MBを超えるためコピーしませんでした。";
 "Not delivered" = "未配信";
 "Not moved." = "移動しませんでした。";
 "Not now" = "今はしない";
@@ -2151,6 +2163,7 @@
 "Picture: %lld, from %@" = "画像：%1$lld（送信元：%2$@）";
 "Picture: %lld, from %lld" = "画像：%1$lld（送信元：%2$lld）";
 "Pictures" = "画像";
+"Pictures aren't copied while the connection goes through a relay." = "中継接続中は画像をコピーできません。";
 "Pictures only: this phone can't play the video" = "この端末では動画を再生できないため静止画のみです";
 "Pieces" = "ピース数";
 "Pill" = "カプセル";
@@ -2167,6 +2180,7 @@
 "Plain" = "シンプル";
 "Plan" = "計画";
 "Plan approved" = "計画を承認しました";
+"Plan before making changes" = "変更の前に計画を立てる";
 "Plan usage" = "プランの使用状況";
 "Plan usage, " = "プランの使用状況、";
 "Plans" = "プラン";
@@ -2516,8 +2530,10 @@
 "Section" = "セクション";
 "Section order" = "セクションの順序";
 "Sections" = "セクション";
+"See agents and their work" = "エージェントとその作業を見る";
 "See and use an environment’s screen from here." = "ここから環境の画面を表示して操作できます。";
 "See apps while this Mac is locked" = "このMacのロック中もアプリを表示";
+"See what fills the context" = "コンテキストの内訳を見る";
 "Seen" = "確認済み";
 "Sees only what you send it" = "送信した内容だけを読み取ります";
 "Select" = "選択";
@@ -2725,6 +2741,7 @@
 "Star" = "星";
 "Start" = "開始";
 "Start " = "開始：";
+"Start a new conversation" = "新しい会話を始める";
 "Start a session first, then open the file again." = "先にセッションを開始してからファイルを開き直してください。";
 "Start and send" = "開始して送信";
 "Start from" = "開始位置";
@@ -2926,6 +2943,7 @@
 "The environment didn’t confirm the save. Your changes are still here." = "保存を確認できませんでした。変更内容はここに残っています。";
 "The environment didn’t confirm the start. Check Projects before trying again." = "環境から開始の確認が届きませんでした。再度試す前にプロジェクトを確認してください。";
 "The environment doesn’t go to sleep until you archive this session or turn this off." = "セッションをアーカイブするかこの設定をオフにするまで、環境はスリープしません。";
+"The environment in use changed, so nothing was removed." = "使用中の環境が変わったため、何も削除していません。";
 "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first." = "起動中にボットを実行する環境です。「デバイス」で変更できます。先にカードで確認します。";
 "The file didn’t download." = "ファイルをダウンロードできませんでした。";
 "The files in this chat are as they are now, with what was changed after this message." = "このチャットのファイルには、このメッセージ以降の変更も含まれます。";
@@ -3081,6 +3099,7 @@
 "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model." = "このモデルには30日間のデータ保持が必要ですが、組織で許可されていません。データ保持が不要なClaude Opus 5.5を選んでください。";
 "This model needs data sharing with Anthropic, which isn't on for your Google Cloud project. Claude Opus 5.5 works without it: choose it as the model." = "このモデルにはAnthropicとのデータ共有が必要ですが、Google Cloudのプロジェクトで有効になっていません。データ共有が不要なClaude Opus 5.5を選んでください。";
 "This page couldn't load." = "ページを読み込めませんでした。";
+"This part couldn't be added to your message. Try again." = "この部分をメッセージに追加できませんでした。もう一度お試しください。";
 "This part couldn't be read. Choose it again." = "この部分を読み取れませんでした。もう一度選んでください。";
 "This phone" = "このスマートフォン";
 "This phone can now see {0} and answer cards from it." = "このスマートフォンで{0}を確認し、カードに回答できます。";
@@ -3181,6 +3200,7 @@
 "Two of its boxes are one and the same." = "重複したチェックボックスがあります。";
 "Type" = "種類";
 "Type / for commands" = "/ でコマンドを表示";
+"Type a folder or file, like ~/Private" = "~/Privateのようにフォルダやファイルを入力してください";
 "Type a folder or file, like ~/Private." = "~/Privateのようにフォルダやファイルを入力してください。";
 "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080." = "プロキシのアドレスを入力してください。例：http://192.168.1.5:3128、socks5://proxy.example:1080。";
 "Type in simulator" = "シミュレータに入力";
@@ -3413,6 +3433,8 @@
 "What the bot does" = "ボットの役割";
 "What the page says.txt" = "ページの内容.txt";
 "What this session changed in its folder" = "このセッションがフォルダ内で変更した内容";
+"What you copied isn't here yet. If macOS asks about it on that screen, allow it." = "コピーした内容はまだ届いていません。その画面でmacOSに確認されたら、許可してください。";
+"What you copied there couldn't be put on this environment's clipboard." = "コピーした内容をこの環境のクリップボードに入れられませんでした。";
 "What you copied there couldn't be put on this phone's clipboard." = "コピーした内容をこの端末のクリップボードに保存できませんでした。";
 "What you write is sent when the connection is back." = "書いたメッセージは、接続が戻ったら送信します。";
 "What your bots and agents make shows here" = "ボットやエージェントの作成物がここに表示されます";
@@ -3575,6 +3597,7 @@
 "change %lld%lld" = "%1$lld%2$lldを変更";
 "chat" = "チャット";
 "chats and " = "チャットや";
+"control isn't offered on this desktop" = "このデスクトップでは操作はできません。";
 "current commit" = "現在のコミット";
 "day" = "日";
 "done" = "完了";
@@ -3600,10 +3623,16 @@
 "in {0} minutes" = "{0}分後";
 "in %@ minutes" = "%1$@分後";
 "in %lld minutes" = "%1$lld分後";
+"install libopenh264-6 for smooth video" = "libopenh264-6をインストールすると映像が滑らかになります。";
+"install libopenh264-7 for smooth video" = "libopenh264-7をインストールすると映像が滑らかになります。";
+"install libopenh264-8 for smooth video" = "libopenh264-8をインストールすると映像が滑らかになります。";
+"install openh264 for smooth video" = "openh264をインストールすると映像が滑らかになります。";
+"install your system's openh264 package for smooth video" = "お使いのシステムのopenh264パッケージをインストールすると映像が滑らかになります。";
 "just now" = "たった今";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "{0}でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "%1$@でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "%1$lldでmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
+"macOS doesn't let MOSS Screen read the clipboard there. System Settings there, Privacy & Security, allows it." = "そのMacではMOSS Screenがクリップボードを読み取れません。そのMacのシステム設定の「プライバシーとセキュリティ」で許可できます。";
 "model" = "モデル";
 "n0's public relays" = "n0の公開中継";
 "needs-you" = "確認待ち";
@@ -3636,8 +3665,15 @@
 "start %lld%lld" = "%1$lld%2$lldを開始";
 "starting" = "開始中";
 "teal" = "青緑";
+"that window runs as an administrator, or it is a Windows security screen, so it can't be controlled from here" = "管理者として実行中のウィンドウか、Windowsのセキュリティ画面のため、ここからは操作できません。";
+"the H.264 video encoder could not start, so the screen is sent as still pictures" = "H.264動画エンコーダーを開始できなかったため、画面を静止画で送っています。";
 "the bot" = "ボット";
+"the display changed size and the video encoder could not follow it, so the screen is sent as still pictures" = "ディスプレイのサイズが変わり、動画エンコーダーが対応できなかったため、画面を静止画で送っています。";
+"the new name" = "新しい名前";
+"the view is back" = "映像が戻りました。";
+"this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "このWindows（Nエディション）にはH.264動画エンコーダーがありません。Media Feature Packを入れると映像が滑らかになります。";
 "this environment" = "この環境";
+"this environment is locked or showing a Windows security prompt; the view comes back when it closes" = "この環境はロック中か、Windowsのセキュリティ画面を表示しています。閉じると映像が戻ります。";
 "ticked" = "選択済み";
 "to queue" = "でキューに追加";
 "tomorrow at {0}" = "明日{0}";
@@ -3650,7 +3686,9 @@
 "use %lld%@, whatever it is given" = "渡される内容にかかわらず%1$lld%2$@を使う";
 "use %lld%lld, whatever it is given" = "渡される内容にかかわらず%1$lld%2$lldを使う";
 "waiting" = "待機中";
+"waiting for someone at the environment to allow it" = "その環境で許可されるのを待っています。";
 "was stopped" = "停止しました";
+"what it should do" = "してほしいこと";
 "y · {0} to {1}" = "y・{0}～{1}";
 "y · %@ to %@" = "y・%1$@～%2$@";
 "y · %@ to %lld" = "y・%1$@～%2$lld";
@@ -3658,6 +3696,7 @@
 "y · %lld to %lld" = "y・%1$lld～%2$lld";
 "yellow" = "黄";
 "your environment" = "自分の環境";
+"your question" = "質問";
 "{0} (Offline)" = "{0}（オフライン）";
 "%@ (Offline)" = "%1$@（オフライン）";
 "%lld (Offline)" = "%1$lld（オフライン）";
@@ -3727,6 +3766,12 @@
 "%@ can't be reached. Whether it has the %lld is known when it is back." = "%1$@に接続できません。再接続すると%2$lldが移動したか確認できます。";
 "%lld can't be reached. Whether it has the %@ is known when it is back." = "%1$lldに接続できません。再接続すると%2$@が移動したか確認できます。";
 "%lld can't be reached. Whether it has the %lld is known when it is back." = "%1$lldに接続できません。再接続すると%2$lldが移動したか確認できます。";
+"{0} can't copy its conversation, so a new session can't go on from here." = "{0}は会話をコピーできないため、ここから新しいセッションで続けることはできません。";
+"%@ can't copy its conversation, so a new session can't go on from here." = "%1$@は会話をコピーできないため、ここから新しいセッションで続けることはできません。";
+"%lld can't copy its conversation, so a new session can't go on from here." = "%1$lldは会話をコピーできないため、ここから新しいセッションで続けることはできません。";
+"{0} can't hold a side chat yet." = "{0}はまだサイドチャットに対応していません。";
+"%@ can't hold a side chat yet." = "%1$@はまだサイドチャットに対応していません。";
+"%lld can't hold a side chat yet." = "%1$lldはまだサイドチャットに対応していません。";
 "{0} can’t be reached now. You can answer once it is back." = "現在{0}に接続できません。再接続すると回答できます。";
 "%@ can’t be reached now. You can answer once it is back." = "現在%1$@に接続できません。再接続すると回答できます。";
 "%lld can’t be reached now. You can answer once it is back." = "現在%1$lldに接続できません。再接続すると回答できます。";
@@ -3757,6 +3802,9 @@
 "{0} didn't answer. Check that it is running, then try again." = "{0}から応答がありません。起動しているか確認して、もう一度お試しください。";
 "%@ didn't answer. Check that it is running, then try again." = "%1$@から応答がありません。起動しているか確認して、もう一度お試しください。";
 "%lld didn't answer. Check that it is running, then try again." = "%1$lldから応答がありません。起動しているか確認して、もう一度お試しください。";
+"{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0}はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
+"%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
+"%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lldはどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
 "{0} earlier steps" = "前の{0}ステップ";
 "%@ earlier steps" = "前の%1$@ステップ";
 "%lld earlier steps" = "前の%1$lldステップ";
@@ -4085,6 +4133,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} wasn't changed. Try again." = "{0}を変更できませんでした。もう一度お試しください。";
+"%@ wasn't changed. Try again." = "%1$@を変更できませんでした。もう一度お試しください。";
+"%lld wasn't changed. Try again." = "%1$lldを変更できませんでした。もう一度お試しください。";
 "{0} working" = "作業中{0}件";
 "%@ working" = "作業中%1$@件";
 "%lld working" = "作業中%1$lld件";
