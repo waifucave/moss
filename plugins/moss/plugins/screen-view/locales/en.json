@@ -73,6 +73,27 @@
     "moss.screen-view.said.pictures": "{n} pictures a second",
     "moss.screen-view.said.lan": "Same network",
     "moss.screen-view.said.direct": "Direct",
-    "moss.screen-view.said.throughRelay": "Through a relay"
+    "moss.screen-view.said.throughRelay": "Through a relay",
+    "moss.screen-view.work.using": "{name} is using {computer}",
+    "moss.screen-view.work.here": "{name} is using your computer",
+    "moss.screen-view.work.browser": "{name} is using a browser",
+    "moss.screen-view.work.you": "You have control of {computer}",
+    "moss.screen-view.work.youHere": "You have control of your computer",
+    "moss.screen-view.work.youBrowser": "You have control of the browser",
+    "moss.screen-view.work.by": "Your {device} has control of {computer}",
+    "moss.screen-view.work.byHere": "Your {device} has control of your computer",
+    "moss.screen-view.work.byBrowser": "Your {device} has control of the browser",
+    "moss.screen-view.work.other": "Another of your devices has control of {computer}",
+    "moss.screen-view.work.otherHere": "Another of your devices has control of your computer",
+    "moss.screen-view.work.otherBrowser": "Another of your devices has control of the browser",
+    "moss.screen-view.work.open": "{words}. Open its screen",
+    "moss.screen-view.work.screenOf": "{name}'s screen",
+    "moss.screen-view.work.app": "Using {app}",
+    "moss.screen-view.work.waits": "{name} waits until you give it back",
+    "moss.screen-view.work.giveBack": "Give back",
+    "moss.screen-view.work.notTaken": "The screen can't be taken over right now",
+    "moss.screen-view.work.close": "Close",
+    "moss.screen-view.work.agent": "The agent",
+    "moss.screen-view.work.android": "Android phone"
   }
 }

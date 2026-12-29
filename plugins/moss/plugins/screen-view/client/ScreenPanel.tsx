@@ -14,7 +14,7 @@ export function ScreenPanel({ props, hooks }: ScreenEntryProps & { hooks?: Parti
     if (core === undefined || streams === undefined) return undefined;
     return {
       computers: async () => (await api.computers?.list?.() ?? []) as Environment[],
-      start: (computer, display, h) => startSession({ core, streams, ...(api.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, display, h),
+      start: (computer, display, h, main) => startSession({ core, streams, ...(api.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, display, h, main),
     };
   }, [api, core]);
   return <ScreenView sources={sources} header={props?.header ?? null} {...(props?.onShown !== undefined ? { onShown: props.onShown } : {})} floating={props?.floating === true} {...(props?.pick !== undefined ? { pick: props.pick } : {})} {...(hooks !== undefined ? { hooks } : {})} />;
