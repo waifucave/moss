@@ -43,6 +43,8 @@ import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.Handed
 import com.waifucave.moss.phone.vm.HandedReader
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -141,6 +143,30 @@ class HandedTest {
         m.takeIn(Handed("", listOf(other("gone/notes.txt"))), reader, ConversationModel.TakenIn())
         assertEquals("That file couldn't be read.", m.errorText)
         assertTrue(m.stagedFiles.isEmpty())
+    }
+
+    @Test fun aPickedFileStandsInTheBoxWhileItGoesAndItsCrossStopsIt() = runTest {
+        val c = FakeEngineClient(Scenario.quiet)
+        val m = box(c); m.loadComposer()
+        m.draft = "Look"
+        for (stop in listOf(false, true)) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); c.uploadGate = gate
+            val going = launch { m.stageFile("walk-$stop.mp4", 4) { "walk".toByteArray() } }
+            runCurrent()
+            assertEquals(listOf("walk-$stop.mp4"), m.coming.map { it.name })
+            assertFalse("nothing is sent without it", m.canSend)
+            if (stop) m.stopComing(m.coming.single())
+            gate.complete(Unit); going.join()
+            assertTrue(m.coming.isEmpty())
+        }
+        assertEquals(listOf("walk-false.mp4"), m.stagedFiles.map { it.name })
+    }
+
+    @Test fun anEmptyFileIsSaidToBeEmpty() = runTest {
+        val m = box(FakeEngineClient(Scenario.quiet)); m.loadComposer()
+        m.stageFile("empty.txt", 0) { ByteArray(0) }
+        assertEquals("That file is empty.", m.errorText)
+        assertTrue(m.stagedFiles.isEmpty() && m.coming.isEmpty())
     }
 
     @Test fun sharedWordsAreNoCommand() {

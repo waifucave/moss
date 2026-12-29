@@ -1241,64 +1241,93 @@ public final class ConversationModel {
     func pickPicture(_ load: () async -> Data?) async {
         picking += 1
         defer { picking -= 1 }
-        guard let data = await load() else { errorText = "That picture couldn't be added."; return }
-        await stagePicture(data)
+        await onItsWay(phoneText("Picture")) {
+            guard let data = await load() else { errorText = "That picture couldn't be added."; return nil }
+            return await stagePicture(data)
+        }
+    }
+    /// A file picked on this phone.
+    func pickFile(at url: URL) async {
+        picking += 1
+        defer { picking -= 1 }
+        await onItsWay(url.lastPathComponent) { await stageFile(at: url) }
+    }
+    /// Those picked here that are still on their way to the environment: each stands in the box as a file from another app does, with a cross.
+    private(set) var uploading: [IncomingFile] = []
+    /// What `add` puts into the box, unless its cross was pressed while it went.
+    private func onItsWay(_ name: String, _ add: () async -> String?) async {
+        let file = IncomingFile(named: name)
+        uploading.append(file)
+        let path = await add()
+        let wanted = uploading.contains(file)
+        uploading.removeAll { $0 == file }
+        guard !wanted, let path else { return }
+        dropCopy(path); stagedFiles.removeAll { $0.path == path }; staged.removeAll { $0.path == path }
     }
 
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
-    public func stagePicture(_ data: Data) async {
+    @discardableResult
+    public func stagePicture(_ data: Data) async -> String? {
         do {
             let p = try PicturePrep.prepare(data)
-            await stage(p.data, thumbnail: p.thumbnail)
+            return await stage(p.data, thumbnail: p.thumbnail)
         } catch PicturePrep.Refusal.tooLarge {
             errorText = "That picture is too large to send."
         } catch {
             errorText = "That picture couldn't be added."
         }
+        return nil
     }
-    public func stage(_ data: Data, thumbnail: Data) async {
+    @discardableResult
+    public func stage(_ data: Data, thumbnail: Data) async -> String? {
         do {
             let image = StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)
             keepCopy(data, named: "Picture.jpg", of: image.path)
             staged.append(image)
+            return image.path
         }
-        catch { errorText = "That picture couldn't be added." }
+        catch { errorText = "That picture couldn't be added."; return nil }
     }
     /// A picked file: refused with a plain line when it is over the limit, before any of it is read or sent.
-    public func stageFile(name: String, size: Int64, data: @autoclosure () -> Data?) async {
+    @discardableResult
+    public func stageFile(name: String, size: Int64, data: @autoclosure () -> Data?) async -> String? {
         if let limit = offers?.fileLimit, size > limit {
             errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
-            return
+            return nil
         }
         let most = offers?.maxFiles ?? StagingLimits.maxFilesPerMessage
-        if stagedFiles.count >= most { errorText = "A message can carry \(most) files."; return }
-        guard let d = data() else { errorText = "That file couldn't be read."; return }
+        if stagedFiles.count >= most { errorText = "A message can carry \(most) files."; return nil }
+        guard let d = data() else { errorText = "That file couldn't be read."; return nil }
+        if d.isEmpty { errorText = "That file is empty."; return nil }
         if let limit = offers?.fileLimit, Int64(d.count) > limit {
             errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
-            return
+            return nil
         }
         do {
             let file = try await client.stageFile(session: sessionID, name: name, data: d)
             keepCopy(d, named: name, of: file.path)
             stagedFiles.append(file); errorText = nil
+            return file.path
         }
         catch let e as FileTooLarge { errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: e.limit, countStyle: .file))." }
         catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
         catch { errorText = "That file couldn't be added." }
+        return nil
     }
     /// A file on this phone. Its size is asked first: over the limit it is refused before a byte is read.
-    func stageFile(at url: URL) async {
+    @discardableResult
+    func stageFile(at url: URL) async -> String? {
         picking += 1
         defer { picking -= 1 }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let limit = offers?.fileLimit ?? StagingLimits.maxFileBytes
         if let known = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-            await stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
+            return await stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
         } else {
             // The size isn't known: read with a running count and stop one byte past the limit, never the whole file.
             let data = Self.read(url, upTo: limit)
-            await stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
+            return await stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
         }
     }
 
@@ -1367,6 +1396,7 @@ public final class ConversationModel {
     /// The cross on one that is still coming.
     func stopComing(_ file: IncomingFile, doors: PhoneDoors = .shared) {
         coming.removeAll { $0 == file }
+        uploading.removeAll { $0 == file }
         doors.stop(file)
     }
     /// They go to another box.

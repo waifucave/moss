@@ -2317,6 +2317,7 @@
   "That didn’t work. Try again.": "うまくいきませんでした。もう一度お試しください。",
   "That environment is busy": "環境が混み合っています",
   "That environment isn't paired with this phone any more.": "この環境はこのスマートフォンとのペアリングを解除しました。",
+  "That file is empty.": "このファイルは空です。",
   "That file couldn't be added.": "ファイルを追加できませんでした。",
   "That file couldn't be read.": "ファイルを読み込めませんでした。",
   "That folder can't be used. Choose a folder outside the MOSS directory on your environment.": "このフォルダは使用できません。環境のMOSSディレクトリの外にあるフォルダを選んでください。",

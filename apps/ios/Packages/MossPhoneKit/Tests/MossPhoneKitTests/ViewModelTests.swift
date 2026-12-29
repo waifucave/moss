@@ -910,6 +910,36 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(said[kCGImagePropertyOrientation] as? Int ?? 1, 1)
     }
 
+    /// A picked file stands in the box while it goes to the environment, and its cross takes it out again. An empty one is said to be empty.
+    func testAPickedFileIsShownOnItsWayAndItsCrossStopsIt() async throws {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.loadComposer()
+        m.draft = "Look"
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for stop in [false, true] {
+            let url = folder.appending(path: "walk-\(stop).mp4")
+            try Data("walk".utf8).write(to: url)
+            await c.holdUpload()
+            let going = Task { await m.pickFile(at: url) }
+            await c.uploadIsOnItsWay()
+            XCTAssertEqual(m.uploading.map(\.name), [url.lastPathComponent])
+            XCTAssertFalse(m.canSend, "nothing is sent without it")
+            if stop { m.stopComing(m.uploading[0]) }
+            await c.letUploadGo()
+            await going.value
+            XCTAssertTrue(m.uploading.isEmpty)
+        }
+        XCTAssertEqual(m.stagedFiles.map(\.name), ["walk-false.mp4"])
+        let empty = folder.appending(path: "empty.txt")
+        try Data().write(to: empty)
+        await m.pickFile(at: empty)
+        XCTAssertEqual(m.errorText, "That file is empty.")
+        XCTAssertEqual(m.stagedFiles.count, 1)
+    }
+
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
         let size = CGSize(width: 3136, height: 1000)
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
