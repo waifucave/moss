@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 /// What a person types in MOSS and saves, in fields no other test writes in, with the ordinary mishaps: nothing typed, the app left and
@@ -12,6 +13,27 @@ final class TypedPlacesUITests: XCTestCase {
         app.launchArguments = extra + ["-stillMotion"]
         app.launch()
         return app
+    }
+    /// The screen, small, in the workflow's log (`IW @@BEGIN`, `IW @@D`, `IW @@END`).
+    private func picture(_ name: String) {
+        let shot = XCUIScreen.main.screenshot(), width: CGFloat = 482, image = shot.image
+        guard image.size.width > 0 else { return }
+        let size = CGSize(width: width, height: (image.size.height * width / image.size.width).rounded())
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.6) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        let file = "moss-typed-\(name).jpg"
+        print("IW @@BEGIN test \(file) \(data.count) \(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())")
+        var rest = Substring(data.base64EncodedString())
+        while !rest.isEmpty { print("IW @@D \(rest.prefix(300))"); rest = rest.dropFirst(300) }
+        print("IW @@END \(file)")
+    }
+    /// A sheet of two heights goes down one of them at a swipe.
+    private func swipeAway(_ app: XCUIApplication, _ title: String, while there: XCUIElement) {
+        for _ in 0..<3 where there.exists {
+            let bar = app.navigationBars[title]
+            if bar.exists { bar.swipeDown(velocity: .fast) }
+            _ = there.waitForNonExistence(timeout: 3)
+        }
     }
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func leaveAndReturn(_ app: XCUIApplication) {
@@ -32,10 +54,11 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
         XCTAssertTrue(app.staticTexts[empty].waitForExistence(timeout: 5), "an empty Save says why nothing happened")
+        picture("key-empty-save")
         let field = app.secureTextFields["private-entry-field"]
         field.tap(); field.typeText("made-up-key")
         save.tap()
-        XCTAssertTrue(app.navigationBars["Add a provider"].waitForExistence(timeout: 10), "a taken key closes its page")
+        XCTAssertTrue(app.navigationBars["Keys and sign-ins"].waitForExistence(timeout: 10), "a taken key closes its page")
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(row.waitForNonExistence(timeout: 10), "and the provider has its key")
     }
@@ -92,15 +115,17 @@ final class TypedPlacesUITests: XCTestCase {
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
             name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (name.value as? String ?? "").utf16.count) + words)
         }
+        // The title bar's Done: the keyboard has a key of that name too, which only takes the name.
+        let done = app.navigationBars["Customize"].buttons["Done"]
         retype("")
-        app.buttons["Done"].firstMatch.tap()
+        done.tap()
         XCTAssertTrue(app.staticTexts["Use 1 to 80 characters."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Customize"].exists, "the page stays for another name")
         retype("さくら 🌸")
         leaveAndReturn(app)
         XCTAssertEqual(name.value as? String, "さくら 🌸", "what is typed is there after the app was left")
-        app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Customize"].waitForNonExistence(timeout: 15))
+        done.tap()
+        XCTAssertTrue(app.navigationBars["Customize"].waitForNonExistence(timeout: 15), "said on the page: \(element(app, "look-error").exists ? element(app, "look-error").label : "nothing")")
         XCTAssertEqual(element(app, "bot-top-name").label, "さくら 🌸")
     }
 
@@ -118,6 +143,27 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 10), "Done asks about what isn't saved")
         save.tap()
         XCTAssertTrue(words.waitForNonExistence(timeout: 15))
+    }
+
+    /// The same line in Japanese, dark, at the largest letters: whole, and the button still to be pressed.
+    func testTheEmptySaveLineStandsWholeInJapaneseAtTheLargestLetters() {
+        let app = launch(["-screen", "settings", "-scenario", "quiet", "-dark", "-moss.phone.language", "ja",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        func go(_ element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 30))
+            for _ in 0..<10 where !element.isHittable { app.swipeUp() }
+            element.tap()
+        }
+        go(element(app, "settings-tab-keys"))
+        go(element(app, "settings-add-provider"))
+        go(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-provider-moss/model-groq'")).firstMatch)
+        let save = element(app, "settings-key-save")
+        go(save)
+        let line = app.staticTexts["先に8,192文字以内で貼り付けてください。"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !line.isHittable { app.swipeUp() }
+        XCTAssertLessThanOrEqual(line.frame.maxX, app.frame.maxX)
+        picture("key-empty-save-ja-largest-dark")
     }
 
     /// The environment says why it won't turn a plugin on; the plugin's page says the same.
@@ -144,8 +190,9 @@ final class TypedPlacesUITests: XCTestCase {
         name.tap(); name.typeText("Cook")
         app.buttons["Create"].tap()
         XCTAssertFalse(app.buttons["Cancel"].firstMatch.isEnabled)
-        app.navigationBars["New bot"].swipeDown(velocity: .fast)
-        XCTAssertFalse(name.waitForNonExistence(timeout: 5))
+        swipeAway(app, "New bot", while: name)
+        XCTAssertTrue(name.exists)
+        picture("new-bot-being-made")
     }
 
     /// A long name in two scripts, and the form swiped away while the keyboard is up.
@@ -154,8 +201,8 @@ final class TypedPlacesUITests: XCTestCase {
         let name = app.textFields["Name"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         name.tap(); name.typeText("A very long name for a bot that goes on and on and on, 長い名前のボット 🤖🤖🤖")
-        app.navigationBars["New bot"].swipeDown(velocity: .fast)
-        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+        swipeAway(app, "New bot", while: name)
+        XCTAssertFalse(name.exists)
         XCTAssertEqual(app.state, .runningForeground)
     }
 }
