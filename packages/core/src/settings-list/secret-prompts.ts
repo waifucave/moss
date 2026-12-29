@@ -12,29 +12,32 @@ export const used = (name: string) => ({ owner: { kind: "device" as const }, nam
 
 export const SavedSecretValue = z.object({ value: z.string().min(1).max(8192), purpose: z.string().max(500) });
 
+/** How a card for a secret ended: its value kept, nothing entered, or entered and not kept. */
+export type PromptEnd = "saved" | "nothing" | "not-saved";
+
 interface Entry {
   prompt: SecretPrompt;
   granted(): boolean;
-  finish(saved: boolean): void;
+  finish(end: PromptEnd): void;
 }
 
-// The waiting tool only receives a boolean. Neither the event stream nor the pending map holds entered text.
+// The waiting tool only hears how it ended. Neither the event stream nor the pending map holds entered text.
 export class SecretPrompts {
   readonly pending = new Map<string, Entry>();
   constructor(readonly store: SecretStore, readonly changed: () => void) {}
 
-  async ask(bot: string, name: string, purpose: string, granted: () => boolean, signal?: AbortSignal): Promise<boolean> {
-    if (!isConversationKey(ref(name).name)) return false;
+  async ask(bot: string, name: string, purpose: string, granted: () => boolean, signal?: AbortSignal): Promise<PromptEnd> {
+    if (!isConversationKey(ref(name).name)) return "not-saved";
     const replacing = (await this.store.get(ref(name))) !== null;
-    if (signal?.aborted || !granted()) return false;
+    if (signal?.aborted || !granted()) return "nothing";
     const request = randomUUID();
     return new Promise(resolve => {
-      const finish = (saved: boolean) => {
+      const finish = (end: PromptEnd) => {
         signal?.removeEventListener("abort", cancel);
-        resolve(saved);
+        resolve(end);
       };
       const cancel = () => {
-        if (this.pending.delete(request)) { finish(false); this.changed(); }
+        if (this.pending.delete(request)) { finish("nothing"); this.changed(); }
       };
       this.pending.set(request, { prompt: { request, bot, name, purpose, replacing }, granted, finish });
       signal?.addEventListener("abort", cancel, { once: true });
@@ -109,7 +112,7 @@ export class SecretPrompts {
             changed();
           }
         } catch { /* No storage error, including its cause, crosses the RPC boundary. */ }
-        finally { e.finish(saved); this.changed(); }
+        finally { e.finish(saved ? "saved" : value === null ? "nothing" : "not-saved"); this.changed(); }
         return { saved };
       }),
     };

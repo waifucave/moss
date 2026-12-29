@@ -96,6 +96,42 @@ test("secure entry is for an app or a still-paired phone, and closes on cancella
   expect(prompts.pending.size).toBe(1);
   await expect(methods["secret.pending"]!({}, { caller: { kind: "user", client: "android", device: "old" } })).rejects.toThrow();
   stop.abort();
-  expect(await waiting).toBe(false);
+  expect(await waiting).toBe("nothing");
   expect(prompts.pending.size).toBe(0);
+});
+
+/** The tool over a store of its own: what fails there is the test's choice. */
+function mishaps() {
+  const store = new MemorySecretStore(), prompts = new SecretPrompts(store, () => {}), methods = prompts.methods(() => true);
+  const app = { caller: { kind: "user", client: "app" } } as const;
+  const failing = new Set<string>(), set = store.set.bind(store);
+  store.set = async (ref, ...rest) => { if ([...failing].some((f) => ref.name.startsWith(f))) throw new Error("the store is full"); return set(ref, ...rest); };
+  const asked: string[] = [];
+  const deps: SettingsTools & { bot: string } = {
+    home: "/nowhere", session: "s_alpha", bot: "alpha", origin: () => "user", granted: () => true, step: async () => ({}), routines: () => undefined,
+    list: { list: async () => [], choices: async () => [], set: async () => { throw new Error("no list"); } },
+    request: async (card) => { asked.push(JSON.stringify(card)); return true; }, dispatch: async () => ({ state: "signed-in" }),
+  };
+  let runs = 0;
+  const tool = secretsTool(deps, { prompts, computer: "Studio", blocked: () => [], command: async () => { runs++; return { kind: "exited", code: 0, stdout: "done", stderr: "", shell: "sh" }; }, fetch: async () => new Response("ok") });
+  const call = async (input: Record<string, unknown>) => { const r = await tool.run(input); return { text: r.text, isError: r.isError === true }; };
+  const enter = async (name: string, value: string | null) => {
+    const said = call({ action: "request", name, purpose: "Read the calendar" });
+    await until(() => prompts.pending.size > 0);
+    await methods["secret.submit"]!({ request: [...prompts.pending.keys()][0]!, value }, app);
+    return said;
+  };
+  return { store, set, prompts, methods, app, failing, deps, asked, call, enter, get runs() { return runs; } };
+}
+const until = async (ready: () => boolean) => { for (let i = 0; i < 200 && !ready(); i++) await Bun.sleep(1); };
+
+test("a secret the person entered that couldn't be saved is not told as nothing entered", async () => {
+  const m = mishaps();
+  expect((await m.enter("calendar", null)).text).toBe("The person entered nothing for calendar. Nothing was saved.");
+  m.failing.add("chat-secret:");
+  const said = await m.enter("calendar", "test-value-1");
+  expect(said.isError).toBe(true);
+  expect(said.text).toContain("couldn't be saved");
+  expect(said.text).not.toContain("entered nothing");
+  expect(said.text).not.toContain("test-value-1");
 });
