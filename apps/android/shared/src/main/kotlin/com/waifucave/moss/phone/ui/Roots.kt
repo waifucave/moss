@@ -120,6 +120,12 @@ internal fun <T : Any> finishBack(stack: MutableList<T>, start: List<T>) {
     if (start.size > 1 && stack.size == start.size && stack.indices.all { stack[it] === start[it] }) stack.removeAt(stack.lastIndex)
 }
 
+/** A screen's own way back, only while that screen is still the one in front: a second press can arrive before it is gone (a busy phone
+ *  hands both over at once), and must not take the screen under it too, or the first one, which would leave the app nothing to draw. */
+internal fun <T : Any> MutableList<T>.leave(screen: T) {
+    if (size > 1 && last() === screen) removeAt(lastIndex)
+}
+
 /**
  * A plain back stack with the system's predictive back: while the person drags back, the screen in front shrinks and slides
  * with the finger and the one under it shows; letting go goes back, cancelling restores it.
@@ -409,7 +415,7 @@ fun MossApp(
                                     if (stack.last() is MossDest.Conversation) stack.removeAt(stack.lastIndex)
                                     stack.add(MossDest.Conversation(bot, target))
                                 }
-                                if (dest == MossDest.Search) BotSearch(bots, { pick(it, null) }, ::pick) { stack.removeAt(stack.lastIndex) }
+                                if (dest == MossDest.Search) BotSearch(bots, { pick(it, null) }, ::pick) { stack.leave(dest) }
                                 else if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading { bots.load() } }
                                 } else BotsScreen(bots, cards, computerName,
@@ -472,23 +478,23 @@ fun MossApp(
                                     }
                                 }
                             }
-                            is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
+                            is MossDest.Browser -> TabWatchScreen(dest.model) { stack.leave(dest) }
                             is MossDest.Preferences -> SettingsScreen(
                                 model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss, dest.bot, bots::savedLook) },
                                 appName = "MOSS", only = if (dest.look) "look" else null, bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
-                                onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) })
+                                onUnpaired = {}, onBack = { stack.leave(dest) })
                             MossDest.Settings -> SettingsScreen(
                                 model = settings,
                                 appName = "MOSS",
                                 cards = cards,
                                 onUnpaired = { applyHostChange(null, hostID, keepSettings = false) },
-                                onBack = { reopenSettings = false; stack.removeAt(stack.lastIndex) },
+                                onBack = { reopenSettings = false; stack.leave(dest) },
                                 onScreen = { stack.add(MossDest.Screen) },
                                 onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                 sampleCode = sample?.pairCode,
                             )
-                            is MossDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, cards = cards, plugin = dest.place.plugin)
-                            MossDest.Screen -> ScreenFlow(client, computerName) { stack.removeAt(stack.lastIndex) }
+                            is MossDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS", onUnpaired = {}, onBack = { stack.leave(dest) }, cards = cards, plugin = dest.place.plugin)
+                            MossDest.Screen -> ScreenFlow(client, computerName) { stack.leave(dest) }
                         }
                     }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
@@ -912,14 +918,14 @@ fun MossCodeApp(
                                             }
                                         }
                                     }
-                                    CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
-                                    is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
+                                    CodeDest.Notices -> NoticesScreen(notices) { stack.leave(dest) }
+                                    is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.leave(dest) }
                                     CodeDest.NeedsYou -> CompositionLocalProvider(LocalOpenCardSession provides { id ->
                                         val row = sessions.sessions.firstOrNull { it.id == id }
-                                        if (row != null) { stack.removeAt(stack.lastIndex); selectOnBar(stack, row) }
+                                        if (row != null) { stack.leave(dest); selectOnBar(stack, row) }
                                         row != null
                                     }) {
-                                        NeedsYouScreen(cards, owners::of) { stack.removeAt(stack.lastIndex) }
+                                        NeedsYouScreen(cards, owners::of) { stack.leave(dest) }
                                     }
                                     CodeDest.Settings -> SettingsScreen(
                                         model = settings,
@@ -929,13 +935,13 @@ fun MossCodeApp(
                                             bar.forgetAll()
                                             applyHostChange(null, hostID, keepSettings = false)
                                         },
-                                        onBack = { reopenSettings = false; stack.removeAt(stack.lastIndex) },
+                                        onBack = { reopenSettings = false; stack.leave(dest) },
                                         onScreen = { stack.add(CodeDest.Screen) },
                                         onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                         sampleCode = sample?.pairCode,
                                     )
-                                    is CodeDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS Code", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, settingsFollowed = dest.place.there == null, cards = cards, plugin = dest.place.plugin)
-                                    CodeDest.Screen -> ScreenFlow(client, computerName) { stack.removeAt(stack.lastIndex) }
+                                    is CodeDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS Code", onUnpaired = {}, onBack = { stack.leave(dest) }, settingsFollowed = dest.place.there == null, cards = cards, plugin = dest.place.plugin)
+                                    CodeDest.Screen -> ScreenFlow(client, computerName) { stack.leave(dest) }
                                     CodeDest.NewProject -> projectStart?.let { start ->
                                         ProjectStartScreen(start, sessions) { row ->
                                             if (stack.lastOrNull() == CodeDest.NewProject) {
