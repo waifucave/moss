@@ -1,7 +1,7 @@
 // Claude on Google Cloud (`moss/model-vertex-anthropic`): the key, the project and the place it runs in, for conversations, helper jobs, prices and the
 // lists. One row stands for a model wherever it runs; the catalog package says which places serve it and what a place costs (`vertexClaudeLocations`,
 // `vertexClaudeModelForLocation`, read from Google's cards and price list on 2026-12-27). Bedrock's twin is `bedrock.ts`.
-import { VERTEX_CLAUDE_PROVIDER_ID, vertexClaudeModelForLocation, vertexClaudeRefusal, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { pricingAt, VERTEX_CLAUDE_PROVIDER_ID, vertexClaudeModelForLocation, vertexClaudeRefusal, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { rateWords } from "./price-words";
 
 export const CLAUDE_ON_GOOGLE = VERTEX_CLAUDE_PROVIDER_ID;
@@ -69,7 +69,7 @@ const unavailable = new WeakMap<WinterModelDescriptor, string>();
 export const googleRefusal = (row: WinterModelDescriptor): string | undefined => unavailable.get(row);
 
 export function claudeOnGooglePrice(row: WinterModelDescriptor): string | undefined {
-  const p = row.pricing?.value;
+  const p = row.pricing?.value && pricingAt(row.pricing.value);
   return row.providerId === CLAUDE_ON_GOOGLE && p ? rateWords(p.inputPerMTokUsd, p.outputPerMTokUsd) : undefined;
 }
 
