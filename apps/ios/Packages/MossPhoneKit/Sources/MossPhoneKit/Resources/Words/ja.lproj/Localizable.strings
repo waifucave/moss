@@ -1642,6 +1642,7 @@
 "Newest first" = "新しい順";
 "Next" = "次へ";
 "Next Bot" = "次のボット";
+"Next bot" = "次のボット";
 "Next entries" = "次の項目";
 "Next question" = "次の質問";
 "Next run · " = "次回の実行・";
@@ -2109,6 +2110,7 @@
 "Preview: %lld" = "プレビュー：%1$lld";
 "Previous" = "前へ";
 "Previous Bot" = "前のボット";
+"Previous bot" = "前のボット";
 "Previous question" = "前の質問";
 "Previous tab" = "前のタブ";
 "Previous version" = "前のバージョン";

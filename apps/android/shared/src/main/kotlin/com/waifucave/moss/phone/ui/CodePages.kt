@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -85,7 +86,14 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
                     BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
                         textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(codeAccent()), maxLines = 5,
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.onPreviewKeyEvent { event ->
+                            val k = event.nativeKeyEvent
+                            val does = BoxKey.of(k, PhoneKeys.attached(k), box.value.composition != null, working = false) ?: return@onPreviewKeyEvent false
+                            if (k.action != android.view.KeyEvent.ACTION_DOWN || k.repeatCount != 0) return@onPreviewKeyEvent true
+                            if (does == BoxKey.line) { dictation.off(); box.value = box.value.let { v -> androidx.compose.ui.text.input.TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, "\n"), androidx.compose.ui.text.TextRange(v.selection.min + 1)) } }
+                            else if (model.prompt.isNotBlank() && !starting && !pending && model.canStart) { dictation.off(); start() }
+                            true
+                        }.testTag("new-prompt"))
                 }
             // As much room at the start as the microphone has at the end: the resting words stay in the middle.
             }, plus = { Spacer(Modifier.width(if (editing || model.prompt.isNotEmpty()) 10.dp else 44.dp)) }, trailing = {

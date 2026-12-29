@@ -1131,6 +1131,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             }
         }
     }
+    if (sessions != null && !side) SessionKeys(session, model) { action = it }
     val height = if (largeText()) Modifier.heightIn(min = sessionHeaderHeight()).padding(vertical = 6.dp)
         else Modifier.height(sessionHeaderHeight())
     Row(modifier.fillMaxWidth().background(c.background.copy(alpha = .95f)).testTag("session-top").then(height)
@@ -1816,4 +1817,17 @@ internal fun LinkedSession(session: ConversationModel?, cards: CardsModel, onBac
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         ZoomsFiles { ConversationScreen(session, cards, onBack = onBack) }
     }
+}
+
+/** The panels of the session on the screen, each by its key: the iPad's, with Ctrl and Shift. */
+@Composable
+private fun SessionKeys(session: SessionRow, model: ConversationModel, act: (CodeAction) -> Unit) {
+    val features = model.engine.code.controls.collectAsState().value.features
+    fun page(to: CodePage, letter: Char, offered: Boolean = true) = PhoneKey(phoneText(to.title), android.view.KeyEvent.KEYCODE_A + (letter - 'a'), PhoneKeys.CTRL_SHIFT, if (offered) ({ model.page = to }) else null)
+    Shortcuts(phoneText("Panels"), listOf(
+        page(CodePage.Overview, 'o', !session.chat), page(CodePage.Files, 'f'),
+        PhoneKey(phoneText("Changes"), android.view.KeyEvent.KEYCODE_D, PhoneKeys.CTRL_SHIFT, if (session.chat) null else ({ act(CodeAction.Changes) })),
+        page(CodePage.Tasks, 'b', !session.chat), page(CodePage.Terminal, 't', model.terminalOffered), page(CodePage.Browser, 'w', features.isNotEmpty()),
+        page(CodePage.Simulator, 's', !session.chat && "simulator" in features), page(CodePage.Options, 'c', features.isNotEmpty()),
+        page(CodePage.Plugins, 'p', "plugins" in features), page(CodePage.Connectors, 'k', "plugins" in features)))
 }

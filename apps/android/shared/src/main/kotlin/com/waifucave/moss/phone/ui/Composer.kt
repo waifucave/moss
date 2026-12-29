@@ -161,14 +161,16 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = (if (twoRow) MossType.body else MossType.chat).copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onPreviewKeyEvent { event ->
-                    // A hardware keyboard on a tablet. Plain Return and composing text stay with the editor.
+                    // An attached keyboard: Return sends, with Shift it is a line, Escape stops. The keys on the screen stay with the editor.
                     val k = event.nativeKeyEvent
-                    if ((k.keyCode != android.view.KeyEvent.KEYCODE_ENTER && k.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) ||
-                        !(k.isCtrlPressed || k.isMetaPressed) || k.isAltPressed || box.value.composition != null) return@onPreviewKeyEvent false
-                    val queue = k.isShiftPressed
+                    val does = BoxKey.of(k, PhoneKeys.attached(k), box.value.composition != null, model.isRunning) ?: return@onPreviewKeyEvent false
+                    if (k.action != android.view.KeyEvent.ACTION_DOWN || k.repeatCount != 0) return@onPreviewKeyEvent true
                     val working = model.isRunning && model.box != null
-                    if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0 && !pickerOpen &&
-                        model.canSend && (!twoRow || !model.isRunning || working) && (!queue || working)) send(queue)
+                    when (does) {
+                        BoxKey.stop -> scope.launch { model.stop() }
+                        BoxKey.line -> { dictation.off(); box.value = box.value.let { v -> androidx.compose.ui.text.input.TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, "\n"), androidx.compose.ui.text.TextRange(v.selection.min + 1)) } }
+                        BoxKey.send, BoxKey.queue -> if (!pickerOpen && model.canSend && (!twoRow || !model.isRunning || working) && (does == BoxKey.send || working)) send(does == BoxKey.queue)
+                    }
                     true
                 }.onFocusChanged {
                     focused = it.isFocused

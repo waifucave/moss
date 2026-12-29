@@ -75,8 +75,11 @@ the start page offers it again; the environment deletes it after a minute withou
 
 ## Sharing and the icon's shortcuts
 
-On a hardware keyboard in either composer, Ctrl+Enter sends and Enter adds a line. While a coding agent takes
-messages during a turn, Ctrl+Shift+Enter queues the message for the end of the turn. The Meta key works in place of Ctrl.
+On an attached keyboard Return sends in either composer, Shift+Return adds a line and Escape stops the turn; the keys on the screen keep their
+Return as a line. Ctrl+Return sends too. While a coding agent takes messages during a turn, Ctrl+Shift+Return queues the message for the end of
+the turn. The other shortcuts are the iPad's with Ctrl for Command (`PhoneKeys`; Meta works in place of Ctrl): in MOSS Code Ctrl+N, T, comma, F or
+K, [ and ], Tab, W and 1 to 4 for the sessions and their tabs, Ctrl+Shift with a letter for the session's panels, and a question's letters answer it.
+The system lists them with Meta+/.
 Photos takes multiple pictures and, where the conversation accepts files, videos. A picture or file can go without a caption.
 
 "Share" in any app offers MOSS and MOSS Code (`DoorActivity`, SEND and SEND_MULTIPLE). What is shared goes into the message box of the

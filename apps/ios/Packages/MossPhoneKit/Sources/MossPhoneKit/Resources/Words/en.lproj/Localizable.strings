@@ -1642,6 +1642,7 @@
 "Newest first" = "Newest first";
 "Next" = "Next";
 "Next Bot" = "Next Bot";
+"Next bot" = "Next bot";
 "Next entries" = "Next entries";
 "Next question" = "Next question";
 "Next run · " = "Next run · ";
@@ -2109,6 +2110,7 @@
 "Preview: %lld" = "Preview: %1$lld";
 "Previous" = "Previous";
 "Previous Bot" = "Previous Bot";
+"Previous bot" = "Previous bot";
 "Previous question" = "Previous question";
 "Previous tab" = "Previous tab";
 "Previous version" = "Previous version";

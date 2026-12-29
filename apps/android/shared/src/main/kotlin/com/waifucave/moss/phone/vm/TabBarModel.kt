@@ -173,6 +173,14 @@ class TabBarModel(
     fun isOnBar(id: String): Boolean = barRows.any { it.id == id }
     val isFull: Boolean get() = barRows.size >= MAX_ITEMS
 
+    /** The tab before (-1) or after (1) the one on the screen, round the bar. */
+    fun besideShown(step: Int): SessionRow? {
+        val rows = barRows
+        if (rows.isEmpty()) return null
+        val at = rows.indexOfFirst { it.id == shownID }
+        return if (at < 0) (if (step > 0) rows.first() else rows.last()) else rows[(at + step + rows.size) % rows.size]
+    }
+
     // Editing (the first edit makes the bar the person's own)
 
     private fun visibleIds(): List<String> = barRows.map { it.id }
