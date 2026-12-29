@@ -72,6 +72,11 @@ test("one that is older than its file isn't offered, and goes; the file it was m
   expect(await find(q, { file })).toBeNull();
   a.t.files.set(file, { held: "v1", at: 0 });
   expect(await find(q, { file })).toBeNull();
+  // The same in the tab it was made in.
+  await save(q, 2, "mine", { file, was: "v1", tab: "s/t" });
+  q.close();
+  a.t.files.set(file, { held: "v2", at: 1_000_001 });
+  expect(await find(a.panel(), { tab: "s/t" })).toBeNull();
 });
 
 test("a copy another panel is working on isn't offered; the same tab gets its own", async () => {

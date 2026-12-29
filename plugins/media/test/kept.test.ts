@@ -24,6 +24,29 @@ test("the page stops with a cut in it: its tab has the project back by itself, u
   expect(x.ctl.view.kept).toBeUndefined();
 });
 
+test("a copy was made, the project changes again and is saved in the same panel: it is saved, the copy is gone, and a change after that is one", async () => {
+  const w = await world({ [EDIT]: original, "home/S/work/clip.png": png }, { tab: "s1/t" });
+  await w.tool("MediaOpen", { path: EDIT });
+  const cut = () => w.tool("MediaExecute", { command: "sequence.addEdit", params: {} });
+  await cut();
+  await w.rest();
+  const copied = w.film.revision;
+  await cut();
+  expect(await w.ctl.save()).toMatchObject({ saved: true });
+  expect([w.ctl.view.dirty, w.ctl.view.kept, w.editor.dirty, clipsIn(w.fs.store.get(EDIT)!)]).toEqual([false, undefined, false, 3]);
+  // Undone to what the copy held: that isn't what the file holds.
+  w.film.revision = copied;
+  w.film.dirty = true;
+  await w.editor.refresh();
+  expect(w.ctl.view.dirty).toBe(true);
+  w.film.dirty = false;
+  await w.editor.refresh();
+  w.ctl.dispose();
+  const x = await world({}, { of: w, tab: "s1/t" });
+  await Bun.sleep(50);
+  expect(x.ctl.view.name).toBeUndefined();
+});
+
 test("a clip opened from MOSS's folders, in a project with no file yet, is read again; one from the person's own picker is named as missing", async () => {
   const CLIP = "home/S/Holiday.mp4", w = await world({ [CLIP]: png }, { tab: "s1/t", sequenceFrom: CLIP });
   await w.tool("MediaOpen", { path: CLIP });

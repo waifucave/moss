@@ -1,6 +1,6 @@
 // Unsaved work in Vector and Design has its copy (plugins/office/client/kept.ts): the real controller, editors and host half over the fake page APIs.
 import { afterEach, describe, expect, test } from "bun:test";
-import { contentOf, live, svgFile, textOf, world, zipFile } from "./world";
+import { contentOf, type FakeFig, live, svgFile, textOf, world, zipFile } from "./world";
 
 afterEach(() => { for (const c of live.splice(0)) c.dispose(); });
 const until = async (is: () => boolean) => { for (let i = 0; i < 300 && !is(); i++) await Bun.sleep(10); expect(is()).toBe(true); };
@@ -26,6 +26,26 @@ for (const [id, ext, make] of [["vectorcraft", "svg", svgFile], ["figcraft", "fi
       expect(contentOf(w.fs.store.get(A)!)).toBe("first+edit");
       expect(x.ctl.view.copied).toBeUndefined();
     }
+  });
+
+  if (id === "figcraft") test("a copy was made, the design changes again and is saved in the same panel, by the button and by the person's own key: it is saved and the copy is gone", async () => {
+    const w = await world(id, { [A]: a0 }, { tab: "s1/t" });
+    await w.tool("CreativeOpen", { path: A, app: id });
+    const change = async (text: string) => { w.craft.edit(text); await w.editor.refresh(); expect(w.ctl.view.dirty).toBe(true); };
+    await change("+one");
+    await w.rest();
+    await change("+two");
+    expect(await w.ctl.save()).toMatchObject({ saved: true });
+    expect([contentOf(w.fs.store.get(A)!), w.ctl.view.dirty, w.ctl.view.copied, w.craft.shown!.dirty]).toEqual(["first+one+two", false, undefined, false]);
+    await change("+three");
+    await w.rest();
+    (w.craft as FakeFig).pressSave();
+    await until(() => !w.ctl.view.dirty);
+    expect([contentOf(w.fs.store.get(A)!), w.ctl.view.copied, w.craft.shown!.dirty]).toEqual(["first+one+two+three", undefined, false]);
+    w.ctl.dispose();
+    const x = await world(id, {}, { of: w, tab: "s1/t" });
+    await Bun.sleep(50);
+    expect(x.ctl.view.name).toBeUndefined();
   });
 
   test("opened in another tab, the file asks: Discard leaves it as it is and asks no more", async () => {

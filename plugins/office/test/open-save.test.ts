@@ -742,6 +742,20 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(y.ctl.view.name).toBeUndefined();
     });
 
+    test("a copy was made, the document changes again and is saved in the same panel: it is saved and the copy is gone", async () => {
+      const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      await w.rest();
+      w.craft.edit("+more");
+      expect(await w.ctl.save()).toMatchObject({ saved: true });
+      expect([textOf(w.fs.store.get(A)), w.ctl.view.dirty, w.ctl.view.kept, w.craft.shown.dirty]).toEqual(["A-original+edit+more", false, undefined, false]);
+      w.ctl.dispose();
+      const x = await world(appId, {}, { of: w, tab: "s1/t" });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(x.ctl.view.name).toBeUndefined();
+    });
+
     test("the same file opened in another tab asks first: a bot waits, Keep has the edit, and a file changed since is not written over", async () => {
       const w = await world(appId, { [A]: a0 }, { tab: "s1/t" });
       await w.tool("OfficeOpen", { path: A, app: appId });
