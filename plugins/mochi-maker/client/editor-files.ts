@@ -239,11 +239,12 @@ export class MossDesktop implements DesktopApi {
 
   // ---- saving ------------------------------------------------------------------------------------------------------
 
-  /** Writes one file inside a grant; a large one goes to the host half through the channel. */
-  private async writeFile(path: string, given: Uint8Array): Promise<void> {
+  /** Writes one file inside a grant; a large one goes to the host half through the channel. So does a `whole` one: there a file is the old
+   *  one or the whole new one, while the files API's own `write` empties a file before it fills it. */
+  private async writeFile(path: string, given: Uint8Array, whole = false): Promise<void> {
     // The editor runs in a frame of its own, whose arrays are not this page's kind: the files API and the channel take only those.
     const bytes = given instanceof Uint8Array ? given : new Uint8Array(given as ArrayLike<number>);
-    if (bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
+    if (!whole && bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
     await this.o.channel.request("writeFile", { path }, { bytes, timeoutMs: WRITE_MS });
   }
 
@@ -295,7 +296,7 @@ export class MossDesktop implements DesktopApi {
     const present = await this.existing(token);
     for (const [p, bytes] of files) {
       // An asset's name is its content's hash: one the folder already has is the same file.
-      if (p.startsWith("assets/") && present.get(p) !== bytes.length) await this.writeFile(`${token}/${p}`, bytes);
+      if (p.startsWith("assets/") && present.get(p) !== bytes.length) await this.writeFile(`${token}/${p}`, bytes, true);
     }
     const keep = new Set(files.map(([p]) => p));
     const seen = this.seen.get(token) ?? new Set<string>();
@@ -306,17 +307,17 @@ export class MossDesktop implements DesktopApi {
     const told = (p: string): boolean => !p.startsWith("assets/") && isOwnFile(p);
     const journal = await journalOf(texts, gone.filter(told), async (p) => (present.has(p) ? this.readOne(`${token}/${p}`, present.get(p)!) : null));
     if (journal === undefined) {
-      for (const [p, bytes] of texts) await this.writeFile(`${token}/${p}`, bytes);
+      for (const [p, bytes] of texts) await this.writeFile(`${token}/${p}`, bytes, true);
       for (const p of gone) await this.o.files.remove(`${token}/${p}`);
     } else if (journal.changes.length > 0) {
       const at = `${token}/${JOURNAL}`;
-      await this.writeFile(at, journal.bytes);
+      await this.writeFile(at, journal.bytes, true);
       // From here on the save is made: whatever stops it, this folder's next save or opening goes on from the record.
       this.cut.set(token, { id: await hashOf(journal.bytes) });
       try {
         for (const c of journal.changes) {
           if (c.text === null) await this.o.files.remove(`${token}/${c.path}`);
-          else await this.writeFile(`${token}/${c.path}`, new TextEncoder().encode(c.text));
+          else await this.writeFile(`${token}/${c.path}`, new TextEncoder().encode(c.text), true);
         }
       } catch (err) {
         throw new Error(kitText("moss.kit.mochi.unfinished", { why: err instanceof Error ? err.message : String(err) }));

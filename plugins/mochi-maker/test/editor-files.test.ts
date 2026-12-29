@@ -13,7 +13,7 @@ import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFile
 let files: FakeFiles;
 let hub: Hub;
 let desktop: MossDesktop;
-let requests: { method: string; size: number }[];
+let requests: { method: string; size: number; path?: string }[];
 let channel: ReturnType<typeof channelFor>["channel"];
 
 function make(limit = Infinity): void {
@@ -86,12 +86,12 @@ describe("saving a project", () => {
     // Written in place, in the folder that was picked.
     expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe('{"v":2}');
     expect(text(files.tree.get("grant:g1/meshes/b.json"))).toBe("new mesh");
-    expect(files.writes.every((p) => p.startsWith("grant:g1/"))).toBe(true);
+    expect(requests.filter((r) => r.method === "writeFile" && !r.path?.startsWith("grant:g1/"))).toEqual([]);
     // The project file the new save no longer has is gone; the person's other file is left alone.
     expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
     expect(text(files.tree.get("grant:g1/notes.txt"))).toBe("mine");
     // An asset the folder already has (its name is its content's hash) is not written again.
-    expect(files.writes.some((p) => p.includes("assets/"))).toBe(false);
+    expect(requests.filter((r) => r.method === "writeFile" && r.path?.includes("assets/"))).toEqual([]);
     expect(files.pickedFolderWriting).toEqual([false]);
   });
 
@@ -125,6 +125,7 @@ describe("saving a project", () => {
     for (const bad of ["../x.json", "notes.txt", "/abs.json", "meshes/../x.json", "assets/evil.png", "meshes/deep/a.json", "run.sh"]) {
       await expect(desktop.saveProject(null, "x", [["mochi-project.json", bytes("{}")], [bad, bytes("x")]], "k")).rejects.toThrow(/is not a file of a Mochi Maker project/);
     }
+    expect(requests).toEqual([]);
     expect(files.writes).toEqual([]);
     expect(files.removes).toEqual([]);
     expect(files.pickedFolderWriting).toEqual([]);
@@ -137,7 +138,8 @@ describe("saving a project", () => {
     const saved = await desktop.saveProject(null, "New", [["mochi-project.json", bytes("{}")]], "k");
     expect(saved).toEqual({ dir: "Fresh", name: "Fresh" });
     expect(files.pickedFolderWriting).toEqual([true, true]);
-    expect(files.writes).toEqual(["grant:g9/.mochi-save.json", "grant:g9/mochi-project.json"]);
+    expect(requests.filter((r) => r.method === "writeFile").map((r) => r.path)).toEqual(["grant:g9/.mochi-save.json", "grant:g9/mochi-project.json"]);
+    expect([...files.tree.keys()].filter((p) => p.startsWith("grant:g9/"))).toEqual(["grant:g9/mochi-project.json"]);
   });
 
   test("a 5 MB project file is saved through the channel, whole, by the host half, inside the grant", async () => {
@@ -145,7 +147,7 @@ describe("saving a project", () => {
     await desktop.openProject();
     const name = `assets/sha256-${"c".repeat(64)}.png`;
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], [name, big]], "k");
-    const sent = requests.find((r) => r.method === "writeFile")!;
+    const sent = requests.find((r) => r.method === "writeFile" && r.path?.endsWith(name))!;
     expect(sent.size).toBeGreaterThanOrEqual(big.length);
     const written = files.tree.get(`grant:g1/${name}`)!;
     expect(written.length).toBe(big.length);
@@ -270,7 +272,7 @@ describe("the folder asked for before the work", () => {
     expect(await desktop.saveProject(dir, "Untitled", [["mochi-project.json", bytes("{}")]], "k")).toEqual({ dir: "New", name: "New" });
     const out = await desktop.pickFolder("export");
     expect(await desktop.exportToFolder([["a.moc3", bytes("x")]], out!)).toEqual({ dir: "Out" });
-    expect(files.writes).toContain("grant:g6/mochi-project.json");
+    expect(files.tree.has("grant:g6/mochi-project.json")).toBe(true);
     expect(files.writes).toContain("grant:g7/a.moc3");
     expect(files.pickedFolderWriting.slice(asked)).toEqual([true, true]);
     expect(await desktop.pickFolder("project")).toBeNull();
@@ -333,7 +335,7 @@ describe("Mochi Maker's save journal", () => {
   test("MOSS's own save, stopped after any step: the project is the old one or the whole new one, and the next save leaves no record", async () => {
     const next: [string, string][] = [["mochi-project.json", '{"v":2}'], ["parameters.json", "[1]"], ["meshes/c.json", "third"], [assetName("a"), "png-a"], [assetName("b"), "png-b"]];
     const start = new Map(files.tree);
-    const { write, remove } = files;
+    const { write, remove } = files, { request } = channel;
     let steps = 0;
     for (let stop = 0; ; stop++) {
       files.tree.clear();
@@ -343,10 +345,13 @@ describe("Mochi Maker's save journal", () => {
       await opened();
       let left = stop;
       const step = () => { if (left-- <= 0) throw new Error("the power went"); };
-      files.write = async (...a) => { step(); return write.apply(files, a); };
+      // The files API's own write empties a file first: stopped there, half of it is left.
+      files.write = async (path, data, o) => { try { step(); } catch (e) { await write.call(files, path, data.slice(0, 1) as Uint8Array, o); throw e; } return write.call(files, path, data, o); };
+      channel.request = (async (...a: Parameters<typeof request>) => { if (a[0] === "writeFile") step(); return request.apply(channel, a); }) as typeof request;
       files.remove = async (...a) => { step(); return remove.apply(files, a); };
       const done = await desktop.saveProject("Hana", "Hana", next.map(([p, t]) => [p, bytes(t)]), "k").then(() => true, () => false);
       Object.assign(files, { write, remove });
+      channel.request = request;
       if (done) { steps = stop; break; }
       files.picks.folder.push({ token: "grant:g1", name: "Hana" });
       desktop = new MossDesktop({ files, channel });
