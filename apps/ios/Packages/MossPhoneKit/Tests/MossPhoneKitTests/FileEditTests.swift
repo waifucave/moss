@@ -64,6 +64,26 @@ final class FileEditTests: XCTestCase {
         XCTAssertTrue(back)
     }
 
+    func testARefusalIsSaidInTheEnvironmentsOwnWordsAndTheChangeStays() async throws {
+        let why = "Laptop doesn't let another environment do this at its level"
+        let client = FakeEngineClient(scenario: .work)
+        let edit = try await opened(client)
+        edit.text = "mine"
+        await client.refuseSaves(why)
+        let refused = await edit.save()
+        XCTAssertFalse(refused)
+        XCTAssertEqual(edit.refused, why)
+        XCTAssertFalse(edit.failed)
+        XCTAssertTrue(edit.dirty && edit.maySave)
+        XCTAssertEqual(edit.text, "mine")
+        let before = try await there(client)
+        XCTAssertEqual(before, "let delay = 4")
+        await client.refuseSaves(nil)
+        let saved = await edit.save()
+        XCTAssertTrue(saved)
+        XCTAssertNil(edit.refused)
+    }
+
     func testAnUntouchedFileFollowsItsEnvironmentAndAChangedOneIsLeftAlone() async throws {
         let client = FakeEngineClient(scenario: .work)
         let edit = try await opened(client)

@@ -50,6 +50,8 @@ final class FileEdit: Identifiable {
     private(set) var saving = false
     /// The last save, or the look at the new version, wasn't confirmed.
     private(set) var failed = false
+    /// Why the environment didn't take the last save, in its own words.
+    private(set) var refused: String?
     /// The file on the environment isn't the one that was opened: the person chooses.
     var clash: Clash?
     enum Clash: Equatable { case changed, gone }
@@ -78,13 +80,13 @@ final class FileEdit: Identifiable {
     var kept: Data { words.data(saved) }
 
     /// What isn't saved is given up.
-    func drop() { text = saved; dirty = false; clash = nil; failed = false; version += 1 }
+    func drop() { text = saved; dirty = false; clash = nil; failed = false; refused = nil; version += 1 }
 
     /// Saves the words as they are now; what is typed meanwhile stays unsaved. `replace`: over whatever is there, by the person's own choice.
     @discardableResult
     func save(replace: Bool = false) async -> Bool {
         guard !saving, !tooLarge else { return false }
-        saving = true; failed = false; clash = nil
+        saving = true; failed = false; refused = nil; clash = nil
         defer { saving = false }
         let going = text
         do {
@@ -95,14 +97,14 @@ final class FileEdit: Identifiable {
             case .changed: clash = .changed
             case .gone: clash = .gone
             }
-        } catch { failed = true }
+        } catch let said as EnvironmentRefused { refused = said.words } catch { failed = true }
         return false
     }
 
     /// The environment's version in place of the person's.
     func reload() async {
         guard !saving else { return }
-        saving = true; failed = false; clash = nil
+        saving = true; failed = false; refused = nil; clash = nil
         defer { saving = false }
         do {
             let (data, stamp) = try await client.wholeFile(session: session, path: path, most: Self.most)

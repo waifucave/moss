@@ -15,9 +15,10 @@ struct FileEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if edit.failed { note(phoneText("The environment didn’t confirm the save. Your changes are still here.")) }
+                if let why = edit.refused { note(phoneText(Sealed.visible(why))) }
                 if edit.tooLarge { note(phoneText("This file is too large to save from here.")) }
                 if edit.hidden { note(phoneText("Has hidden characters")) }
-                if edit.dirty, !edit.failed, !edit.tooLarge { note(phoneText("Unsaved changes")) }
+                if edit.dirty, !edit.failed, edit.refused == nil, !edit.tooLarge { note(phoneText("Unsaved changes")) }
             }
             CodeEditor(edit: edit, language: (edit.path as NSString).pathExtension, theme: appearance?.theme ?? "theme", name: appearance?.name)
                 .id(edit.version)

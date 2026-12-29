@@ -889,6 +889,11 @@ final class ClientTests: XCTestCase {
         conn.answers["session.saveFile"] = #"{"saved":false,"why":"gone"}"#
         let gone = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: FileStamp(size: 2, modified: 5))
         XCTAssertEqual(gone, .gone)
+        conn.hostRefusal = .rpc(code: -32001, words: "Laptop doesn't let another environment do this at its level", dataJSON: nil)
+        do {
+            _ = try await c.saveFile(session: "c1", path: "a.txt", data: Data(), was: nil)
+            XCTFail("it was refused")
+        } catch let refused as EnvironmentRefused { XCTAssertEqual(refused.words, "Laptop doesn't let another environment do this at its level") }
     }
 
     /// A page pointed at, and shown as a phone's, on the environment it is on.
