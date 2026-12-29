@@ -250,7 +250,7 @@ export class PushDO extends DurableObject<Env> {
       rows.map(async ({ target, id }): Promise<SendOutcome> => {
         try {
           const sealed = input.sealed?.[id.slice(prefix.length)];
-          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now);
+          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now, () => this.isTarget(id, target));
           return target.kind === "apns"
             ? await sendApns(apnsConfig(this.env), target, input.badge, now, sealed)
             : await sendWebPush(vapidConfig(this.env), target, payload, {
@@ -268,7 +268,7 @@ export class PushDO extends DurableObject<Env> {
     outcomes.forEach((outcome, i) => {
       const row = rows[i]!;
       // A token may have rotated while the gateway was answering.
-      if (this.sql.exec<{ data: string }>("SELECT data FROM targets WHERE id = ?", row.id).toArray()[0]?.data !== JSON.stringify(row.target)) return;
+      if (!this.isTarget(row.id, row.target)) return;
       // Written only when something changes: a success after failures, a failure, a removal.
       if (outcome.ok) {
         result.sent += 1;
@@ -282,6 +282,11 @@ export class PushDO extends DurableObject<Env> {
       }
     });
     return { ok: true, ...result };
+  }
+
+  /** Whether `id`'s target is still this one: not removed, and its token not another since. */
+  private isTarget(id: string, target: Target): boolean {
+    return this.sql.exec<{ data: string }>("SELECT data FROM targets WHERE id = ?", id).toArray()[0]?.data === JSON.stringify(target);
   }
 
   private rows(): { id: string; target: Target; added: number; failures: number }[] {
