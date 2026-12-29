@@ -3244,10 +3244,12 @@ export class DurableSessionHost implements SessionHost {
     for (const [k, v] of hosted.deliveryIds) replay.deliveryIds.set(k, v);
     for (const [k, q] of hosted.questions) replay.questions.set(k, q);
     let appended = 0;
+    /** The drive took only the first of them (it is full): the log holds those, so the session does too, and the sync asks for the rest again. */
+    let refused: { why: unknown } | undefined;
     for (const r of records) {
       if (r.seq < target.length) continue;
       const copy = copied(r, opts.late, opts.from);
-      target.append(copy, { durable: copy.type !== "driver" });
+      try { target.append(copy, { durable: copy.type !== "driver" }); } catch (why) { refused = { why }; break; }
       // A late record the runner appended (this computer's own set aside, come back): known as held, once read.
       if (hosted.late !== undefined) holdLate(hosted.late, copy);
       indexReport(hosted, copy);
@@ -3258,7 +3260,10 @@ export class DurableSessionHost implements SessionHost {
       hosted.view = { ...hosted.view, updatedAt: copy.ts };
       appended++;
     }
-    if (appended === 0) return;
+    if (appended === 0) {
+      if (refused !== undefined) throw refused.why;
+      return;
+    }
     hosted.queue = replay.queue;
     hosted.pending = replay.pending;
     for (const [k, v] of replay.clientIds) hosted.clientIds.set(k, v);
@@ -3278,6 +3283,7 @@ export class DurableSessionHost implements SessionHost {
     this.#emitView(hosted);
     // It works on over there: what sessions here owe it can go.
     if (!isEnded(hosted.view.status)) this.#settleTo(hosted.meta.id);
+    if (refused !== undefined) throw refused.why;
   }
 
   // -- a session handed to another computer (agents/moves.ts) ------------------------------------------------------------
