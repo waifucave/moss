@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { fakeCore, playSessionScene, runtimeWith, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { fakeCore, playSessionScene, runtimeWith, settle, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { BlockView } from "../client/Block";
 import { CanvasBar, CanvasStart, type ShellRoute } from "../client/entry";
 import { overlaps } from "../client/layout";
@@ -273,6 +273,25 @@ describe("a block, pressed", () => {
     fireEvent.keyDown(block("s_a")!, { key: "Escape" });
     fireEvent.click(head("s_a"));
     await waitFor(() => expect(h.histories.filter((s) => s === "s_a").length).toBe(3));
+  });
+
+  test("a reply typed in it is there when the block is opened again, and one that was sent isn't, even sent as the block closed", async () => {
+    let release!: () => void;
+    mount({ playedTo: 1_000, send: () => new Promise<void>((r) => { release = r; }) });
+    await waitFor(() => expect(block("s_a")).not.toBeNull());
+    const box = () => within(block("s_a")!).getByRole("textbox", { name: "Message Fix the login flow" }) as HTMLTextAreaElement;
+    const away = () => fireEvent.pointerDown(document.querySelector(".cv-viewport")!, { button: 0, pointerId: 1 });
+    fireEvent.click(head("s_a"));
+    fireEvent.change(box(), { target: { value: "ログアウトも確認してください" } });
+    away();
+    expect(block("s_a")!.hasAttribute("data-open")).toBe(false);
+    fireEvent.click(head("s_a"));
+    expect(box().value).toBe("ログアウトも確認してください");
+    press(box(), { key: "Enter" });
+    away();
+    await act(async () => { release(); await settle(); });
+    fireEvent.click(head("s_a"));
+    expect(box().value).toBe("");
   });
 
   test("its composer sends as the person, once per press: Enter or Send, never a held key's repeat, a page's own event, or a press while one is on its way", async () => {
