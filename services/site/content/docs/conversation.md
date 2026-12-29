@@ -23,7 +23,7 @@ Type in the box that says *Message* and the bot's name, and press Return.
 
 ## Your message interrupts
 
-A message from you stops what the bot is doing at once: its answer in progress is cancelled, a tool it was running is stopped and marked as interrupted, and a card waiting for that step is withdrawn. Then it reads your message. Work it has running in the background, such as a dev server or a routine, carries on.
+A message from you stops what the bot is doing at once: its answer in progress is cancelled, a tool it was running is stopped and marked as interrupted, and a card waiting for that step is withdrawn. A card that asks to run a command or use an app stays until you [answer it](/docs/approvals/). Then it reads your message. Work it has running in the background, such as a dev server or a routine, carries on.
 
 While it works, the **Stop** button stops it without a message.
 
