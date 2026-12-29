@@ -292,11 +292,13 @@ describe("a long path", () => {
     // A POSIX path is cut as before.
     expect(shortenPath("/Users/me/Projects/some-very-long-client-name/another-long-folder/yet-another-folder/deep/a.md")).toBe("/Users/me/…(4 folders)/deep/a.md");
   });
-  test("\"asked as\" keeps the original characters when it is cut", () => {
+  test("\"asked as\" marks what it leaves out when it is cut", () => {
     const long = `~/${"d".repeat(120)}/config`;
     const s = summarize(card("Edit", { file_path: long, old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" } }), "Alpha", HOME)!;
     expect(s.asked).toBe(long.slice(0, 80));
     expect(s.asked!.length).toBe(80);
+    expect(askHtml(s)).toContain("(49 more characters)");
+    expect(s.rest).toBe(true);
   });
 });
 
@@ -388,4 +390,37 @@ describe("a paired environment's sealed tool card", () => {
     expect(s).toMatchObject({ who: "Alpha", verb: "read a file on Beta", target: "home/Beta/file" });
     expect(previewHtml(s)).toBe("");
   });
+});
+
+test("a long browser act says it is shortened and keeps the full act behind the disclosure", () => {
+  const act = (code: string) => summarize({ kind: "tool", fields: {
+    what: { type: "code", code: "Browser: click and type on example.test" },
+    command: { type: "code", code },
+  } })!;
+  const prefix = 'Type "a" into the field "'.padEnd(110, "x");
+  expect(act(prefix).shortened).toBe(false);
+  for (const suffix of [" first", " second"]) {
+    const s = act(prefix + suffix);
+    expect(s.shortened).toBe(true);
+    expect(previewHtml(s)).toContain("Shortened here.");
+    expect(previewHtml(s, "ja")).toContain("ここでは省略しています");
+    const html = ownCardPage({ cardId: "example", token: "", origin: "user", issuedAt: 0, expiresAt: null, options: [], summary: s,
+      fields: { command: { type: "code", code: prefix + suffix } } });
+    const details = html.indexOf('<details class="all">');
+    expect(details).toBeGreaterThan(html.indexOf("Shortened here."));
+    expect(html.slice(details, html.indexOf("</details>", details))).toContain(suffix);
+    expect(s.rest).toBe(true);
+  }
+});
+
+test("a long requested path counts missing characters without splitting a pair", () => {
+  const file_path = "a".repeat(79) + "🌿more";
+  const s = summarize({ kind: "tool", fields: {
+    what: { type: "text", text: "Read" }, paths: { type: "code", code: "/notes" },
+    detail: { type: "code", code: JSON.stringify({ file_path }) },
+  } })!;
+  expect(s.asked).toBe("a".repeat(79));
+  expect(askHtml(s)).toContain("(5 more characters)");
+  expect(askHtml(s, "ja")).toContain("ほか5文字");
+  expect(s.shortened).toBe(true);
 });
