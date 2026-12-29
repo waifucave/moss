@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
 import { TEXT_FACTORS, TEXT_SIZE_KEY, TEXT_SIZE_PLUGIN, type TextSize } from "../src/main/text-size";
+import { placeWindow } from "./real-window";
 
 type Doc = { session: string; url: string };
 interface Tools {
@@ -57,15 +58,10 @@ export async function textSizeScene(t: Tools): Promise<void> {
   const problems: string[] = [];
   const main = async (): Promise<{ w: number; h: number; s: number }> => t.page("({ w: innerWidth, h: innerHeight, s: devicePixelRatio })");
   const resize = async (w: number, h: number, size: TextSize): Promise<void> => {
-    const done = spawnSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
-    set frontmost to true
-    set position of window 1 to {${AT.x}, ${AT.y}}
-    set size of window 1 to {${w}, ${h}}
-    return (position of window 1) & (size of window 1)
-  end tell`], { encoding: "utf8", timeout: 30_000 });
+    const done = await placeWindow({ ...AT, w, h });
     const factor = TEXT_FACTORS[size];
     await t.until(`the window ${w} wide at ${size}`, 15_000, async () => { const m = await main(); return Math.abs(m.w - w / factor) <= 2 && Math.abs(m.s - 2 * factor) < 0.01 ? true : undefined; }).catch(async (e: unknown) => {
-      t.say(`the window's place: ${(done.stdout + done.stderr).trim()}; its page ${JSON.stringify(await main())}`);
+      t.say(`the window's place: ${done}; its page ${JSON.stringify(await main())}`);
       throw e;
     });
     t.say(`text-size: ${size}, the window ${w} x ${h}, its page ${JSON.stringify(await main())}`);

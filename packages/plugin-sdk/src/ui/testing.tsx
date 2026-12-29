@@ -518,6 +518,20 @@ function detach(layer: Layer): void {
   if (i >= 0) layers.splice(i, 1);
 }
 
+/** The look a card's page is made in here, and told of when it changes, as the app does it: a framed page can't read the window's own. */
+const darkNow = () => (typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : undefined);
+const lookNow = (): "dark" | "light" => (darkNow()?.matches === true ? "dark" : "light");
+const HEAR_THE_LOOK = `addEventListener("message", (e) => { const look = e.data && e.data.mossTestLook; if (look === "dark" || look === "light") document.documentElement.setAttribute("data-scheme", look); });`;
+const testPage = (input: Parameters<typeof sealedPage>[0], body: string, extraClass: string, script: true, extra: string): string => sealedPage(input, body, extraClass, script, `${extra}\n${HEAR_THE_LOOK}`);
+let telling = false;
+function tellFramesTheLook(): void {
+  if (telling) return;
+  telling = true;
+  darkNow()?.addEventListener?.("change", () => {
+    for (const f of document.querySelectorAll<HTMLIFrameElement>("iframe[data-moss-sealed]")) f.contentWindow?.postMessage({ mossTestLook: lookNow() }, "*");
+  });
+}
+
 const OS = (os: string | undefined): MountContext["os"] => (os === "windows" || os === "linux" ? os : "macos");
 
 /** Sets up the SDK's runtime on a fake bridge answering from `runtime`. `TestLayer` does this for its children; a gallery
@@ -673,7 +687,8 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (runtime.sealedText !== undefined && given === undefined && element.startsWith("field:")) return "";
       const text = given ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
-      const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
+      const input = { cardId, token: "test", scheme: lookNow(), ...(tokens !== undefined ? { tokens } : {}) };
+      tellFramesTheLook();
       // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.
       const about = runtime.approvals?.cards().find((c) => c.id === cardId);
       if (element === "field:summary" && about?.access !== undefined) {
@@ -681,25 +696,25 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
         const icon = runtime.sealedIcon?.(cardId);
         const reach = runtime.sealedText?.(cardId, "say:always");
         const said = accessCardOf({ access: about.access, ...(icon === "browser" ? { accessRow: "opensky:browser-extension" } : {}), ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
-        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
+        return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
       }
       // A command stands in its own box in code's colours, as the app's preview of one does.
       if (element === "field:preview" && text !== "" && runtime.sealedText?.(cardId, "field:command")?.startsWith(text) === true) {
-        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}<div class="codeblock">${shellLinesHtml(text.split("\n"))}</div>`, "seal-preview", true, SIZE_SCRIPT))}`;
+        return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `${CUT_LOOK}<div class="codeblock">${shellLinesHtml(text.split("\n"))}</div>`, "seal-preview", true, SIZE_SCRIPT))}`;
       }
       // The question and the line for "Always allow", in the app's own type for each.
-      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
-      if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
+      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
+      if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
       // Labelled rows ("The device: Laptop", one to a line) stand in two columns, and a device's add card draws its words with the device's name and
       // kind in the one frame of its sentence.
       const rowsOf = (said: string | undefined) => { const lines = (said ?? "").split("\n").map((l) => /^([^:]+): (.+)$/.exec(l)); return lines.every((l) => l !== null) ? lines.map((l) => ({ label: l![1]!, value: l![2]! })) : undefined; };
       const pair = element === "field:what" && about?.subject === "device-add" ? pairCardOf({ what: { type: "text", text }, detail: { type: "rows", rows: rowsOf(runtime.sealedText?.(cardId, "field:detail")) ?? [] } }) : undefined;
-      if (pair !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${PAIR_WORDS_CSS}</style>${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`, "seal-what", true, SIZE_SCRIPT))}`;
+      if (pair !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `<style>${PAIR_WORDS_CSS}</style>${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`, "seal-what", true, SIZE_SCRIPT))}`;
       const rows = element === "field:detail" || element === "field:source" ? rowsOf(text) : undefined;
-      if (rows !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${ROWS_STYLE}<dl class="rows">${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd>`).join("")}</dl>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      if (rows !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `${ROWS_STYLE}<dl class="rows">${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd>`).join("")}</dl>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // More than one sentence stands as the list the engine gives.
-      if (element === "field:detail" && text.includes("\n")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<ul class="list">${text.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`, "seal-detail", true, SIZE_SCRIPT))}`;
-      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      if (element === "field:detail" && text.includes("\n")) return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `<ul class="list">${text.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`, "seal-detail", true, SIZE_SCRIPT))}`;
+      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
       const options = runtime.approvals?.cards().find((c) => c.id === cardId)?.options ?? [];
@@ -711,7 +726,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (label === undefined) return "";
       const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), ...(look === "check" || look === "cross" || look === "open" ? { glyph: cardMarks[look] } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
-      return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
+      return `data:text/html;charset=utf-8,${encodeURIComponent(testPage(input, button, `seal-${kind}`, true, size))}`;
     },
     onMessage(listener) { listeners.add(listener); return () => void listeners.delete(listener); },
   };

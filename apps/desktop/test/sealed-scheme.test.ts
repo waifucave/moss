@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { fieldPage, SEALED_BARS, SEALED_LOOK_NOW } from "../src/main/sealed-pages";
 import { cardPageScheme, SEALED_SCHEME_CHANNEL, isCardFrame, schemeOf, tellCardPages, type SchemeFrame } from "../src/main/sealed-scheme";
 
 const frame = (url: string, sent: string[], throws = false): SchemeFrame => ({ url, send: (c, s) => { if (throws) throw new Error("gone"); sent.push(`${url} ${c} ${s}`); } });
@@ -67,6 +68,17 @@ describe("a card page never waits for the scheme", () => {
     expect(main).toContain("tellCardPages([{ url: f.url");
     expect(main).not.toContain("SEALED_SCHEME_ASK");
   });
+  test("a page is made in the look the app draws in at that moment, so it draws right before it is told anything", () => {
+    const made = () => fieldPage({ cardId: "c1", token: "t", field: "title", value: { type: "text", text: "Allow?" } });
+    const born = () => /^<html [^>]*?data-scheme="([a-z]+)"/m.exec(made())?.[1];
+    expect(born()).toBeUndefined();
+    const bars = SEALED_BARS.on;
+    try {
+      // With the thin scroll bars' mark beside it and without.
+      for (const on of [true, false]) for (const look of ["dark", "light"] as const) { SEALED_BARS.on = on; SEALED_LOOK_NOW.read = () => look; expect(born()).toBe(look); }
+    } finally { delete SEALED_LOOK_NOW.read; SEALED_BARS.on = bars; }
+    expect(readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8")).toContain("SEALED_LOOK_NOW.read = () => schemeOf(nativeTheme.shouldUseDarkColors);");
+  });
   test("a card pending while the theme changes is told on the change, and one whose frame loads later is told on load", () => {
     const sent: string[] = [];
     const early = frame("moss-sealed://card/c1/button:approve?token=a", sent);
@@ -90,6 +102,14 @@ describe("every colour variable the card pages' dark rule sets has a light value
   });
   test("a switch back to light needs no reset: data-scheme=light matches no dark rule", () => {
     expect(css).not.toContain(':root[data-scheme="light"] { --seal');
-    expect(css).toContain(':root[data-scheme="light"] { color-scheme: light }');
+  });
+  test("a frame and its page's root declare one colour scheme, the same in either look (where they differ Chromium lays an opaque ground behind the page); the look is the body's", () => {
+    const sdk = readFileSync(new URL("../../../packages/plugin-sdk/src/ui/index.tsx", import.meta.url), "utf8");
+    const frame = /const style: CSSProperties = \{ border: "none", display: "block", colorScheme: "([a-z ]+)" \}/.exec(sdk)?.[1];
+    expect(frame).toBe("light");
+    expect(/^\s*color-scheme: ([a-z ]+);/m.exec(base)?.[1]).toBe(frame);
+    // No rule of a framed page changes the root's own scheme: only the body's, and the root of the app's own card, which is a window of its own.
+    const roots = [...css.matchAll(/([^{}\n]+)\{ color-scheme: [a-z ]+ \}/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim()));
+    expect(roots.sort()).toEqual([".seal-own:not([data-scheme])", '.seal-own[data-scheme="dark"]', ":root:not([data-scheme]) body", ':root[data-scheme="dark"] body']);
   });
 });

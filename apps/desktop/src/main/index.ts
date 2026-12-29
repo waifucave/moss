@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
-import { isCardFrame, tellCardPages } from "./sealed-scheme";
+import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
@@ -71,7 +71,7 @@ import { OWN_ELEMENT, SealedFrames } from "./sealed";
 import type { PressRef } from "./press-bound";
 import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
-import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
+import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible, SEALED_LOOK_NOW } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
@@ -680,6 +680,8 @@ async function ready(): Promise<void> {
   const iconsUnserved = new Set<string>();
   // What the user handed plugins' pages (`files.pick*`): tokens, served back at `/_g/` and told to the core.
   const fileGrants = new FileGrants();
+  // A card page is made in the look the app draws in then, before it is told anything (sealed-scheme.ts).
+  SEALED_LOOK_NOW.read = () => schemeOf(nativeTheme.shouldUseDarkColors);
   installUiSession(ui, runtime, dirs, log, {
     grants: fileGrants,
     unguardedLayers: new Set(unguarded), pluginDataDir: join(home, "plugin-data"),

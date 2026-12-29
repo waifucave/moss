@@ -12,6 +12,7 @@ import type { MossClient } from "../../../scripts/acceptance/client";
 import { mcpAppFixture } from "../../../scripts/acceptance/mcp-app-fixture";
 import { sendInWindow } from "../../../scripts/acceptance/mcp-apps-step";
 import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
+import { placeWindow } from "./real-window";
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -138,12 +139,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
           log += new TextDecoder().decode(chunk.value);
         }
       }
-      const placed = spawnSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
-        set frontmost to true
-        set position of window 1 to {0, 33}
-        set size of window 1 to {1512, 949}
-      end tell`], { timeout: 30_000 });
-      if (placed.status !== 0) throw new Error("couldn't size the window");
+      await placeWindow({ x: 0, y: 33, w: 1512, h: 949 });
       await sleep(1_500);
     };
     const photograph = async (name: string): Promise<void> => {

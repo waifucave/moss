@@ -2526,7 +2526,8 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const cut = !absent && (short || guessed || (cap !== undefined && box.height !== undefined && box.height > cap));
   useEffect(() => { onCut?.(cut); }, [cut]); // eslint-disable-line react-hooks/exhaustive-deps
   if (absent || src === undefined) return null;
-  const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };
+  // The same word as the page's root has, in either look (sealed-look.ts): a frame and a page that differ get an opaque ground between them.
+  const style: CSSProperties = { border: "none", display: "block", colorScheme: "light" };
   if (kind === "field") {
     style.width = "100%";
     style.height = box.height === undefined ? 0 : whole(cap === undefined ? box.height : Math.min(box.height, cap));
