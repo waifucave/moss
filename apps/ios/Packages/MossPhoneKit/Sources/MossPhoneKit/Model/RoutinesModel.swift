@@ -210,9 +210,11 @@ public final class RoutineEditModel: Identifiable {
         case .written: .written(line)
         }
     }
+    /// The name as one line: at the largest letters its field wraps, and Return starts another.
+    private var called: String { name.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces) }
     public var patch: RoutinePatch {
         var p = RoutinePatch()
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = called
         if !typed.isEmpty, typed != routine.name { p.name = typed }
         if let had = routine.schedule, schedule.spec != had, schedule != RoutineSchedule(had) { p.schedule = schedule.spec }
         if thread != routine.thread { p.thread = thread }
@@ -240,7 +242,7 @@ public final class RoutineEditModel: Identifiable {
         guard canSave else { return false }
         saving = true; why = nil; defer { saving = false }
         if isNew {
-            let called = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let called = called
             // One start: a time, or a trigger with what was filled in, which may be nothing.
             var whole = RoutinePatch(name: called, instructions: instructions.trimmingCharacters(in: .whitespacesAndNewlines), thread: thread)
             if let trigger { whole.trigger = .init(type: trigger.type, fields: Dictionary(trigger.form.map { ($0.key, filled($0.key)) }) { a, _ in a }.filter { !$0.value.isEmpty }) }
