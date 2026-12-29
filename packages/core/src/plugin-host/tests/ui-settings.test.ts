@@ -1,8 +1,8 @@
 // The user's UI choices: read, changed, checked, and told to the app.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync as makeTemp, rmSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync as makeTemp, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { uiSettingsFile, uiSettingsMethods } from "../ui-settings";
 
 const temps: string[] = [];
@@ -38,5 +38,18 @@ describe("ui.settings and ui.set", () => {
     expect(await m["ui.set"]!({ patch: { overrides: { css: "" } } }, APP)).toEqual({ applied: true });
     expect(await m["ui.set"]!({ patch: { overrides: { tokens: {} } } }, APP)).toEqual({ applied: true });
     expect(((await m["ui.settings"]!({}, APP)) as { overrides?: unknown }).overrides).toEqual({ css: "", tokens: {} });
+  });
+
+  test("one choice this version can't read takes none of the others with it, and stays in the file through a change", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-b2-uiset-")), file = uiSettingsFile(home);
+    const m = uiSettingsMethods({ home });
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ picks: [], lists: [], language: "ja", appearance: "dark", codeTheme: "aurora", later: { a: 1 } }));
+    expect(await m["ui.settings"]!({}, APP)).toEqual({ picks: [], lists: [], language: "ja", appearance: "dark" });
+    await m["ui.set"]!({ patch: { textSize: "large" } }, APP);
+    expect(await m["ui.settings"]!({}, APP)).toEqual({ picks: [], lists: [], language: "ja", appearance: "dark", textSize: "large" });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ language: "ja", codeTheme: "aurora", later: { a: 1 }, textSize: "large" });
+    await m["ui.set"]!({ patch: { codeTheme: "warm" } }, APP);
+    expect(JSON.parse(readFileSync(file, "utf8")).codeTheme).toBe("warm");
   });
 });

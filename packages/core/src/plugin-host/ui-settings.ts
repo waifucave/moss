@@ -22,25 +22,36 @@ export function uiSettingsFile(home: string): string {
   return join(home, "settings", "ui.json");
 }
 
+/** The file's text; a change not yet on disk is read from its queued text (`file-writes.ts`). */
+function uiText(home: string): string | Uint8Array | undefined {
+  const file = uiSettingsFile(home), queued = queuedText(file);
+  if (queued !== undefined) return queued.text;
+  try { return readFileSync(file, "utf8"); } catch { return undefined; }
+}
+
 export function readUiSettings(home: string): UiSettings {
+  return parseUiSettings(uiText(home));
+}
+
+/** The file's document as it stands, or nothing of it. */
+function uiDocument(text: string | Uint8Array | undefined): Record<string, unknown> {
   try {
-    // A change not yet on disk is read from its queued text (`file-writes.ts`).
-    const queued = queuedText(uiSettingsFile(home));
-    const text = queued === undefined ? readFileSync(uiSettingsFile(home), "utf8") : queued.text;
-    return parseUiSettings(text);
+    const v: unknown = text === undefined ? undefined : JSON.parse(typeof text === "string" ? text : Buffer.from(text).toString("utf8"));
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
-    return EMPTY;
+    return {};
   }
 }
 
+/** Every choice of its own: one this version can't read (a newer one's, a slip by hand) counts as not made, and takes none of the others with it. */
 function parseUiSettings(text: string | Uint8Array | undefined): UiSettings {
-  try {
-    if (text === undefined) return EMPTY;
-    const parsed = UiSettings.safeParse(JSON.parse(typeof text === "string" ? text : Buffer.from(text).toString("utf8")));
-    return parsed.success ? parsed.data : EMPTY;
-  } catch {
-    return EMPTY;
+  const read: Record<string, unknown> = { ...EMPTY };
+  const document = uiDocument(text);
+  for (const [key, field] of Object.entries(UiSettings.shape)) {
+    const value = document[key] === undefined ? undefined : field.safeParse(document[key]);
+    if (value?.success === true && value.data !== undefined) read[key] = value.data;
   }
+  return read as UiSettings;
 }
 
 export function uiSettingsMethods(o: { home: string; emit?: (event: { type: string; [key: string]: unknown }) => void }): Record<string, MethodHandler> {
@@ -77,7 +88,9 @@ export function uiSettingsMethods(o: { home: string; emit?: (event: { type: stri
       // Written off the main thread, through a temporary file and a rename (`file-writes.ts`); read from its text until
       // it lands. The change applies at once; the call answers once it is on disk, or with the write's error (the change
       // is kept and tried again).
-      const written = queueFileWrite(file, `${JSON.stringify(next, null, 2)}\n`, {
+      // What this version can't read stays in the file for the one that can.
+      const kept = uiDocument(uiText(o.home));
+      const written = queueFileWrite(file, `${JSON.stringify({ ...kept, ...next }, null, 2)}\n`, {
         tmp: (p) => `${p}.tmp-${process.pid}-${randomUUID()}`, mode: 0o600, dirMode: 0o700, what: "UI settings",
       });
       latest = next;
