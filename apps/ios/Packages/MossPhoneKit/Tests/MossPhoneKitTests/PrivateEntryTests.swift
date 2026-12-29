@@ -67,18 +67,23 @@ final class PrivateEntryTests: XCTestCase {
     }
 
     /// SwiftUI takes the field down while it changes its own views: what asks for the first responder then goes up through views that are half gone, and iOS
-    /// ends the app (a key saved on an iPhone, 29 December). The field is emptied and nothing else is asked of it; its keyboard goes with it.
-    func testAFieldThatIsTakenDownIsEmptiedAndNotAskedForItsKeyboard() {
+    /// ends the app (a key saved on an iPhone, 29 December). Nothing is asked of the field until that is over; then it is emptied.
+    func testAFieldThatIsTakenDownIsAskedNothingAndEmptiedOnceItIsGone() async {
         final class Watched: UITextField {
             var asked = 0
             override func resignFirstResponder() -> Bool { asked += 1; return super.resignFirstResponder() }
             override var isFirstResponder: Bool { asked += 1; return super.isFirstResponder }
         }
         let field = Watched()
-        field.text = UUID().uuidString
-        field.asked = 0
-        PrivateEntryField.dismantleUIView(field, coordinator: ())
-        XCTAssertTrue(field.text?.isEmpty != false)
-        XCTAssertEqual(field.asked, 0)
+        let input = PrivateInput()
+        input.field = field
+        for takeDown in [{ PrivateEntryField.dismantleUIView(field, coordinator: ()) }, { input.forget() }] {
+            field.text = UUID().uuidString
+            field.asked = 0
+            takeDown()
+            XCTAssertEqual(field.asked, 0)
+            for _ in 0..<100 where field.text?.isEmpty == false { await Task.yield() }
+            XCTAssertTrue(field.text?.isEmpty != false)
+        }
     }
 }
