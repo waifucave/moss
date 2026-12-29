@@ -629,7 +629,8 @@ export class AgentDriver implements SessionDriver {
     return await session.steer(prompt).catch((): SteerOutcome => "unclear");
   }
 
-  async setModel(model: string, effort?: string): Promise<void> {
+  /** `noEffort`: the model has no efforts, so the one kept from the model before went with it. */
+  async setModel(model: string, effort?: string): Promise<{ noEffort: true } | void> {
     if (!this.#session) {
       this.#pendingModel = { model, ...(effort === undefined ? {} : { effort }) };
       return;
@@ -637,6 +638,7 @@ export class AgentDriver implements SessionDriver {
     const session = this.#session;
     const before = session.configOptions?.().find((o) => o.category === "model")?.currentValue;
     await session.setConfig("model", model);
+    if (before !== undefined && before !== model && session.takesEffort?.() === false) return { noEffort: true };
     if (effort === undefined) return;
     try {
       await session.setConfig("effort", effort);
