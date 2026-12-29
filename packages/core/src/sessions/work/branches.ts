@@ -38,8 +38,8 @@ const stateOf = async (dir: string): Promise<string | undefined> => {
   return r === undefined || r.cut ? undefined : r.out;
 };
 
-/** What a repository keeps while a step of more than one commit is under way: git switches to nothing then, not to a new branch either. */
-const UNDER_WAY = ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "MERGE_HEAD"];
+/** What a repository keeps while a step of more than one commit is under way: git switches to nothing then, not to a new branch either. (While bisecting it does.) */
+const UNDER_WAY = ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "MERGE_HEAD"];
 
 /** Switches `dir` to `branch`, or makes it from where the folder is. Resolves with the branch it is on. */
 export async function switchBranch(dir: string, branch: string, create = false): Promise<{ branch: string }> {
@@ -73,10 +73,12 @@ export async function switchBranch(dir: string, branch: string, create = false):
   if (!done.ok) {
     // A program the repository runs after a switch may fail or never end: git has switched by then.
     if ((await repoOf(dir))?.branch === branch) return { branch };
-    if (before === undefined || await stateOf(dir) !== before) {
+    const why = switchRefusal(done.err, branch);
+    // (Where the folder couldn't be read before, only a reason git doesn't know leaves it open what it did.)
+    if (before === undefined ? why === unknown(branch) : await stateOf(dir) !== before) {
       throw refuse(`git stopped on the way to ${branch}: the folder is still ${repo.branch === undefined ? "where it was" : `on ${repo.branch}`}, and files of ${branch} may be among its changes. git stash -u there puts all changes aside, where nothing is lost.`);
     }
-    throw refuse(switchRefusal(done.err, branch));
+    throw refuse(why);
   }
   return { branch };
 }

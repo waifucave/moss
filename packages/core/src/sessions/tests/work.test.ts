@@ -248,6 +248,10 @@ describe("switching a branch", () => {
     expect(() => git(dir, "rebase", "main")).toThrow();
     for (const create of [false, true]) await expect(switchBranch(dir, create ? "new" : "main", create)).rejects.toThrow("Another git step is under way in this folder. Nothing changed. Finish it first.");
     git(dir, "rebase", "--abort");
+    // Bisecting stands on a commit too, and git switches from there.
+    git(dir, "bisect", "start", "-q", "next", "main");
+    expect(await switchBranch(dir, "main")).toEqual({ branch: "main" });
+    git(dir, "bisect", "reset", "next");
     for (const hold of [() => git(dir, "worktree", "add", "-q", "--detach", join(temp("beside"), "one")), () => { writeFileSync(join(dir, "a.txt"), "put aside\n"); git(dir, "stash"); }, () => git(dir, "update-ref", "refs/pull/1/head", "HEAD")]) {
       git(dir, "switch", "-q", "--detach");
       commit(dir, "a.txt", `${Math.random()}\n`, "alone");
