@@ -278,7 +278,7 @@ describe("exports into the project's folder", () => {
   test("a movie's range is the whole motion or its work area; seconds are refused, never dropped for the whole motion", async () => {
     await openPanel(hub, "s1", a);
     const seconds = await callTool(hub, "mochi_export_movie", { motion: "idle", range: [1, 3] }, "s1");
-    expect([seconds.isError, textOf(seconds)]).toEqual([true, expect.stringContaining("range is scene (the whole motion) or workArea; it can't be given in seconds. Nothing was exported.")]);
+    expect([seconds.isError, textOf(seconds)]).toEqual([true, "Nothing was done. mochi_export_movie: `range` must be one of scene, workArea, not [1,3]."]);
     expect(a.calls.filter((c) => c.method === "exportMovie")).toEqual([]);
     await callTool(hub, "mochi_export_movie", { motion: "idle", range: "workArea" }, "s1");
     expect(a.calls.find((c) => c.method === "exportMovie")?.args[0]).toEqual({ motion: "idle", range: "workArea" });

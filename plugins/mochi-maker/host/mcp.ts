@@ -1,6 +1,7 @@
 // A small MCP server on the plugin SDK's in-process transport (`HostModule.mcp`): JSON-RPC 2.0 with `initialize`,
 // `ping`, `tools/list` and `tools/call`. A tool's own failure is a result with `isError`; only a malformed request, an
 // unknown method or an unknown tool gets a JSON-RPC error.
+import { given } from "../../office/shared/args";
 import type { ToolDef, ToolResult } from "./tools";
 
 /** The SDK's `McpServerTransport`, as this server uses it. */
@@ -39,11 +40,17 @@ export async function serveMcp(transport: McpServerTransport, o: { name: string;
         return;
       case "tools/call": {
         const name = typeof params.name === "string" ? params.name : "";
-        if (!o.tools.some((t) => t.name === name)) {
+        const tool = o.tools.find((t) => t.name === name);
+        if (tool === undefined) {
           reply(id, { error: { code: -32602, message: `unknown tool: ${name.slice(0, 64)}` } });
           return;
         }
-        void o.call(name, params.arguments ?? {}).then(
+        const got = given(name, tool.inputSchema, params.arguments);
+        if ("wrong" in got) {
+          reply(id, { result: { content: [{ type: "text", text: got.wrong }], isError: true } });
+          return;
+        }
+        void o.call(name, got.args).then(
           (result) => reply(id, { result }),
           (err: unknown) => reply(id, { result: { content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }], isError: true } }),
         );
