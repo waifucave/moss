@@ -33,8 +33,10 @@ final class CodeRestUITests: XCTestCase {
         let menu = app.buttons["session-more"].firstMatch
         XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
         menu.tap()
-        let line = app.buttons[panel].firstMatch
-        XCTAssertTrue(line.wait(for: \.isHittable, toEqual: true, timeout: 10), panel)
+        // (It may stand further down in the menu: a tap brings it up first.)
+        let line = app.descendants(matching: .any)["session-menu"].firstMatch.buttons[panel].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), panel)
+        Thread.sleep(forTimeInterval: 0.8)
         line.tap()
     }
     private func shows(_ words: String, _ why: String) {
@@ -236,6 +238,8 @@ final class CodeRestUITests: XCTestCase {
         let save = app.buttons["code-routine-save"].firstMatch
         XCTAssertTrue(save.isEnabled, "the folder and the agent are chosen already")
         save.tap()
-        XCTAssertTrue(app.staticTexts["Morning look"].firstMatch.waitForExistence(timeout: 10), "it is in the list")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning look'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "it is in the list")
+        XCTAssertTrue(row.label.contains("Mon"), row.label)
     }
 }

@@ -153,6 +153,7 @@ private struct ScheduleEditor: View {
                 agent
                 if let problem = form.problem { Text(problem).accessibilityIdentifier("code-routine-problem") }
             }
+            .scrollDismissesKeyboard(.immediately)
             .disabled(form.saving)
             .navigationTitle(form.original == nil ? phoneText("New routine") : phoneText("Edit routine")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -185,12 +186,12 @@ private struct ScheduleEditor: View {
         Section("When") {
             Picker("Runs", selection: Binding(get: { form.every }, set: { form.choose($0) })) {
                 ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
-            }.accessibilityIdentifier("code-routine-every")
+            }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-every")
             if form.every == .week {
                 Picker("Day", selection: Binding(get: { form.day }, set: { form.on($0) })) {
                     // From Monday on; the engine counts from Sunday.
                     ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(verbatim: Self.days[$0]).tag($0) }
-                }.accessibilityIdentifier("code-routine-day")
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-day")
             }
             switch form.every {
             case .hour: EmptyView()
@@ -218,7 +219,7 @@ private struct ScheduleEditor: View {
             if form.original == nil, form.environments.count > 1 {
                 Picker("Environment", selection: Binding(get: { form.draft.computer }, set: { name in Task { await form.move(to: name) } })) {
                     ForEach(form.environments, id: \.self) { Text(verbatim: $0).tag($0) }
-                }.accessibilityIdentifier("code-routine-environment")
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-environment")
             } else { LabeledContent("Environment", value: Sealed.visible(form.draft.computer)) }
             if !form.folders.isEmpty {
                 Menu("Used before") {
@@ -244,7 +245,7 @@ private struct ScheduleEditor: View {
                     ForEach(agents) { Text($0.name).tag($0.id) }
                     // One that isn't offered there now still says its name.
                     if !agents.contains(where: { $0.id == form.draft.backend }) { Text(Sealed.visible(form.draft.backend)).tag(form.draft.backend) }
-                }.accessibilityIdentifier("code-routine-agent")
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-agent")
                 models
             } else { ProgressView() }
         }
@@ -255,7 +256,7 @@ private struct ScheduleEditor: View {
             Picker("Model", selection: Binding(get: { group?.base.id ?? form.draft.model }, set: { form.choose(model: $0) })) {
                 ForEach(groups) { Text($0.row).tag($0.base.id) }
                 if group == nil { Text(Sealed.visible(form.draft.model)).tag(form.draft.model) }
-            }.accessibilityIdentifier("code-routine-model")
+            }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-model")
         }
         if let group, group.hasModes {
             Picker("Speed", selection: Binding(get: { form.draft.model }, set: { form.choose(model: $0) })) {
@@ -267,5 +268,13 @@ private struct ScheduleEditor: View {
                 .modifier(SessionChoiceStyle(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-effort")
         }
         if form.options?.known == false { Text("This agent shows its models once the session starts.").font(.footnote).foregroundStyle(Theme.subtle) }
+    }
+}
+
+/// At the accessibility sizes a choice has a page of its own, where its name stands whole.
+private struct WholeChoice: ViewModifier {
+    let large: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
     }
 }
