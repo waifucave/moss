@@ -39,8 +39,16 @@ computers. "Live check" means only a person with two machines can show it.
 - The main environment is handed on from any member with one card there (`main.set`); the chosen one asks nothing more. An older MOSS shows
   its own card, as before.
 - An older MOSS in the group keeps its own pairs and links, and is told nothing of the statements (the hello's `one-group-1`).
+- A removed device comes back with a new key only. With its old one it is refused before any words, whichever side shows the code. A phone makes a new key for
+  each pairing. A computer that hears of its removal signs out of the account, notes that a new key is due (`devices/new-key.json`) and starts again for it by
+  itself once nothing runs on it; the next start makes the key and carries over what is kept under the id (`devices/new-key.ts`). A pairing begun before
+  that says so in both apps and in `moss device pair`. One that left by itself keeps its key.
+- A removal is heard over the links, and by a signed-in environment from the account too (`syncAccountDevices`: every device removed with the account, a phone
+  as well): at its start before the links let anybody in, where the account answers within half a second (`ACCOUNT_FIRST_MS`), and at each sync. An environment
+  that isn't signed in, or has no internet, hears it over its links alone. The accounts service is not deployed yet.
 - Needs nothing new from a service: with the handshake deployed the bots' lease follows, without it the group stands on the links alone.
-- Proven: `devices/tests/belong.test.ts`, `links/tests/one-group.test.ts` (with and without a handshake), `devices/tests/main-methods.test.ts`.
+- Proven: `devices/tests/belong.test.ts`, `links/tests/one-group.test.ts` (with and without a handshake), `devices/tests/main-methods.test.ts`,
+  `devices/tests/new-key.test.ts`, `links/tests/removed-on-account.test.ts`, a whole engine that is removed and starts again in `test/daemon-two-engines-pairing.test.ts`.
 
 ## Relays (§8.3)
 - Exists now: the choice (`device.relay.get` / `device.relay.set`, `settings.links.relay`, the sidecar restarts on the new relay),
