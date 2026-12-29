@@ -409,6 +409,18 @@ describe("pairing", () => {
     expect(older.registry.get(host.key.id)).toBeUndefined();
   });
 
+  test("a kind that isn't the one the joiner signed is refused before any words, whichever way it was changed", async () => {
+    for (const [is, says] of [["phone", "desktop"], [undefined, "phone"]] as const) {
+      const net = new MemoryNetwork();
+      const host = await device(net, "Studio");
+      const joiner = await device(net, "Other", { ...(is ? { kind: is } : {}), rewriteHello: (d) => { d.kind = says; } });
+      const view = await host.pairing.begin();
+      expect(isContractError(await joiner.pairing.join(view.qr!).catch((e: unknown) => e), "refused")).toBe(true);
+      expect(host.pairing.get(view.pairingId)?.status).toBe("failed");
+      expect([host.registry.get(joiner.key.id), joiner.registry.get(host.key.id)]).toEqual([undefined, undefined]);
+    }
+  });
+
   test("a code with the wrong secret is refused, and the pairing is spent", async () => {
     const net = new MemoryNetwork();
     const rendezvous = new MemoryRendezvous();
