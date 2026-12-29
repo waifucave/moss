@@ -311,6 +311,8 @@ export class AcpAgentSession implements AgentSession {
   #import?: OutsideHistory;
   #stopping = false;
   #exited = false;
+  /** Its link is closed: it was stopped, or its program ended. */
+  readonly #gone = new AbortController();
   #lastProgress: number;
   #preamble: string | undefined;
   /** Updates a load or replaying resume sent, dropped (S5 edit 8). */
@@ -346,6 +348,7 @@ export class AcpAgentSession implements AgentSession {
       onNotification: (method, params) => {
         if (method === "session/update") this.#onUpdate(params);
       },
+      onClose: () => this.#gone.abort(),
     });
     this.#proc.onData((chunk) => this.#peer.feed(chunk));
     void this.#proc.exited.then(() => {
@@ -1079,11 +1082,11 @@ export class AcpAgentSession implements AgentSession {
 
   /** Waits on `ask` as on a permission's card: the turn's end ends it, and the watchdog doesn't count it. */
   async #asked<T>(ask: (signal: AbortSignal | undefined) => Promise<T>, over: T): Promise<T> {
-    const signal = this.#turn?.abort.signal;
-    if (this.#replaying || signal?.aborted === true) return over;
+    const signal = this.#turn?.abort.signal ?? this.#gone.signal;
+    if (this.#replaying || signal.aborted) return over;
     this.#asking++;
     try {
-      const gone = new Promise<T>((resolve) => signal?.addEventListener("abort", () => resolve(over), { once: true }));
+      const gone = new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(over), { once: true }));
       return await Promise.race([ask(signal).catch(() => over), gone]);
     } finally {
       this.#asking--;
@@ -1131,6 +1134,8 @@ export class AcpAgentSession implements AgentSession {
       const no = options.find((o) => o.kind === "reject_once");
       return picked !== undefined ? { outcome: "selected", optionId: picked.optionId } : no !== undefined ? { outcome: "selected", optionId: no.optionId } : { outcome: "cancelled" };
     }
+    // Asked with no turn running (its own work in the background goes on after its answer): a card all the same, for as long as its program runs.
+    if (turn === undefined && this.#state !== "starting") return this.#judged(record, ask, undefined, this.#gone.signal, true);
     return this.#judged(record, ask, turn, turn?.abort.signal, false);
   }
 

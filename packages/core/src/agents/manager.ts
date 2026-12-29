@@ -2804,7 +2804,7 @@ export class AgentManager {
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
-    session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
+    session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, childSignal));
     const asks = session as Partial<Pick<AcpAgentSession, "onQuestion" | "onPage">>;
     asks.onQuestion?.((form, signal) => this.#question(e, form, signal));
     asks.onPage?.((page, signal) => this.#page(e, page, signal));
