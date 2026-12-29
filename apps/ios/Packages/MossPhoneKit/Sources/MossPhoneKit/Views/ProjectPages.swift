@@ -156,7 +156,7 @@ struct ProjectHome: View {
                 }
             }
             Section("Message all active sessions") {
-                TextField("Message", text: $draft, axis: .vertical).lineLimit(2...8)
+                TextField("Message", text: $draft, axis: .vertical).lineLimit(2...8).accessibilityIdentifier("project-message")
                     .disabled(busy).onChange(of: draft) { _, now in sendingID = UUID().uuidString; sessions.unsent[keptPlace] = now.isEmpty ? nil : now }
                     .onAppear { if draft.isEmpty { draft = sessions.unsent[keptPlace] ?? "" } }
                 Button("Send to all sessions") {

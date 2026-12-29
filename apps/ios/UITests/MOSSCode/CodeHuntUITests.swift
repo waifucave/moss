@@ -105,10 +105,13 @@ final class CodeHuntUITests: XCTestCase {
     }
 
     func testASideQuestionWaitsAfterItsSheetIsClosed() {
-        launch(["-screen", "session", "-open", "c1", "-scenario", "sideChats"])
+        launch(["-screen", "session", "-open", "c2", "-scenario", "branches"])
+        XCTAssertTrue(app.descendants(matching: .any)["session-title"].firstMatch.waitForExistence(timeout: 30))
         func openSideChats() {
-            press("session-more")
-            press("Side chats")
+            app.buttons["session-more"].tap()
+            let entry = app.buttons["Side chats"].firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 20))
+            entry.tap()
         }
         let field = app.descendants(matching: .any)["side-ask-field"].firstMatch
         openSideChats()
@@ -150,8 +153,8 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertTrue(name.waitForNonExistence(timeout: 10))
 
         app.segmentedControls.buttons["Sessions"].firstMatch.tap()
-        let message = app.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND placeholderValue == %@",
-            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue, "Message")).firstMatch
+        // By its own name: the start box, off to the side, says "Message" too.
+        let message = app.descendants(matching: .any)["project-message"].firstMatch
         for _ in 0..<4 where !message.isHittable { app.swipeUp() }
         type("Stop after the tests.", in: message)
         bar.buttons.firstMatch.tap()
