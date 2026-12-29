@@ -316,9 +316,11 @@ export class AccountDO extends DurableObject<Env> {
     if (active >= LIMITS.maxDevices) return { status: 409, error: "full" };
     const rows = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM devices").one().n;
     if (rows >= LIMITS.maxRows) {
-      // Makes room by cutting the longest-revoked device down to its id; there is always one, since the active ones are fewer.
-      this.sql.exec("INSERT OR REPLACE INTO revoked_ids (id, revoked_at) SELECT id, revoked_at FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at, id LIMIT 1");
-      this.sql.exec("DELETE FROM devices WHERE id = (SELECT id FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at, id LIMIT 1)");
+      // Makes room by cutting the longest-revoked device down to its id, as its 30 days would: there is always one,
+      // since the active ones are fewer, and its key stays refused.
+      const oldest = this.sql.exec<{ id: string; revoked_at: number }>("SELECT id, revoked_at FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at LIMIT 1").one();
+      this.sql.exec("INSERT OR REPLACE INTO revoked_ids (id, revoked_at) VALUES (?, ?)", oldest.id, oldest.revoked_at);
+      this.sql.exec("DELETE FROM devices WHERE id = ?", oldest.id);
     }
     this.sql.exec(
       "INSERT INTO devices (id, public_key, box_key, name, kind, os, added_at, revoked_at, last_t) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",

@@ -26,7 +26,8 @@ function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequ
           db.close();
           resolve(request.result);
         };
-        tx.onerror = () => {
+        // A failed request, or a write the browser gives up at its end (no room left), which has no failing request.
+        tx.onerror = tx.onabort = () => {
           db.close();
           reject(tx.error ?? new Error("IndexedDB failed"));
         };

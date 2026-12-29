@@ -44,7 +44,9 @@ export async function sessionOf(accessToken: string, env: AuthEnv, fetcher: type
   } catch {
     return { unavailable: true };
   }
+  // An answer that names no user isn't the project's: nobody is signed out by it.
+  if (user === null || typeof user !== "object" || typeof user.id !== "string") return { unavailable: true };
   // An anonymous Supabase sign-in is not a waifucave account.
-  if (typeof user.id !== "string" || !ACCOUNT_RE.test(user.id) || user.is_anonymous === true) return { refused: true };
+  if (!ACCOUNT_RE.test(user.id) || user.is_anonymous === true) return { refused: true };
   return { account: user.id };
 }

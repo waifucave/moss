@@ -25,7 +25,7 @@ MOSS Code comes with a plugin for each of these agents. You install the agent it
 | Claude Code | Your `claude`, through a small adapter MOSS downloads once (below) |
 | Codex | Your `codex`, through a small adapter MOSS downloads once |
 | Gemini CLI | `gemini --acp` |
-| Antigravity CLI | `agy acp` |
+| Antigravity CLI | `agy acp --disable-telemetry` |
 | Cursor | `cursor-agent acp` |
 | Copilot | `copilot --acp` |
 | Devin | `devin acp`, and `devin acp --cloud` for Devin in the cloud |
@@ -200,7 +200,7 @@ Any agent that speaks ACP can be added with a plugin: a folder with a `moss.json
 {
   "manifest": 1,
   "name": "OpenCode",
-  "description": "OpenCode CLI (`opencode acp`) as an agent bots can delegate to.",
+  "description": "OpenCode for your coding sessions, and for work your bots hand on.",
   "engines": { "moss": "^1.0.0" },
   "contributes": {
     "agentBackends": [

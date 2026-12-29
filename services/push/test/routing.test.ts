@@ -3,9 +3,10 @@
 // them; browsers get every push; Android's FCM is a target kind that is refused as not configured until it has credentials.
 
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { sendApns, type ApnsConfig } from "../src/apns";
+import { sendFcm } from "../src/fcm";
 import { apnsToken, call, device, fakeLog, subscriptions, uniqueAccount } from "./helpers";
 import { CODE_TOKEN_PREFIX, type FakeLogEntry } from "./fake-log";
 
@@ -162,6 +163,30 @@ describe("Android (FCM)", () => {
     const before = await length();
     expect(await (await call(computer.token, "POST", "/v1/notify", { badge: 1 })).json()).toEqual({ sent: 0, removed: 0, failed: 0 });
     expect(await since(before)).toEqual([]);
+  });
+
+  it("a send that Google refuses for its access token is made once more with a new one", async () => {
+    const keys = (await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const der = (await crypto.subtle.exportKey("pkcs8", keys.privateKey)) as ArrayBuffer;
+    const account = { project_id: "made-up-app", client_email: "made-up@example.invalid", private_key: btoa(String.fromCharCode(...new Uint8Array(der))) };
+    let minted = 0;
+    const sends: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: `access-${++minted}`, expires_in: 3600 });
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      sends.push(auth);
+      // Google took the first access token back before its hour was up.
+      return auth === "Bearer access-1" ? Response.json({ error: { code: 401, status: "UNAUTHENTICATED" } }, { status: 401 }) : Response.json({ name: "ok" });
+    });
+    try {
+      const blob = { kid: "d".repeat(22), nonce: "e".repeat(16), ciphertext: "f".repeat(128) };
+      const outcome = await sendFcm({ ...env, FCM_SERVICE_ACCOUNT: JSON.stringify(account) }, { app: "code", token: fcmToken }, blob, Date.now());
+      expect(sends).toEqual(["Bearer access-1", "Bearer access-2"]);
+      expect(outcome.ok).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is still checked for its shape before it is refused for its credentials: a malformed one is a bad target", async () => {

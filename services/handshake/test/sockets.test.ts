@@ -2,8 +2,9 @@ import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vitest";
 
-import { CLOSE, HandshakeError, type ServiceFrame } from "../client";
-import { box, Frames, rawSocket, registeredPair, sleep, worker } from "./helpers";
+import { CLOSE, HandshakeClient, HandshakeError, type ServiceFrame, type SocketLike } from "../client";
+import handshake from "../src/index";
+import { box, connect, Frames, ORIGIN, rawSocket, registeredPair, sleep, worker } from "./helpers";
 
 const isHello = (f: ServiceFrame) => f.t === "hello";
 const isPresence = (online: boolean) => (f: ServiceFrame) => f.t === "presence" && f.online === online;
@@ -23,6 +24,17 @@ describe("tickets", () => {
     expect(forged.status).toBe(401);
     const plain = await worker(new Request(ticket.url.replace(/^ws/, "http")));
     expect(plain.status).toBe(426);
+  });
+});
+
+describe("the service's own address", () => {
+  test("typed with a slash at its end, a ticket's URL still opens the socket", async () => {
+    const { pair, a } = await registeredPair();
+    const typed = new HandshakeClient({ origin: ORIGIN, fetch: (request) => handshake.fetch(request, { ...env, HANDSHAKE_ORIGIN: "https://handshake.test/" }), connect });
+    const ticket = await typed.pair(pair, a).ticket();
+    expect(ticket.url).toMatch(/^wss:\/\/handshake\.test\/v1\/socket\?ticket=/);
+    const { frames } = await rawSocket(ticket.url);
+    expect(await frames.until(isHello)).toMatchObject({ t: "hello", scope: "pair" });
   });
 });
 
@@ -127,6 +139,27 @@ describe("the client's socket", () => {
     expect(opens).toBeGreaterThanOrEqual(2);
     await c.pair(pair, b).end();
     expect(await frames.closed()).toBe(CLOSE.ended);
+    socket.stop();
+  });
+
+  test("ScopeSocket opens a new socket when the one it has goes silent", async () => {
+    const { pair, a, c } = await registeredPair();
+    // The first socket opens and then nothing comes back on it, not even a pong, and no close: a connection that died on the way.
+    const silent: SocketLike = { readyState: 1, send: () => undefined, close: () => undefined, addEventListener: () => undefined };
+    let dials = 0;
+    const flaky = new HandshakeClient({ origin: ORIGIN, fetch: c.fetch, connect: async (url) => (++dials === 1 ? silent : connect(url)) });
+    const frames = new Frames();
+    const closes: [number, boolean][] = [];
+    const socket = flaky
+      .pair(pair, a)
+      .socket({ onFrame: frames.onFrame, onClose: (code, final) => closes.push([code, final]) }, { pingMs: 20, minBackoffMs: 20, maxBackoffMs: 50 })
+      .start();
+    await frames.until(isHello);
+    expect(dials).toBe(2);
+    expect(closes).toEqual([[CLOSE.stale, false]]);
+    // The one that answers its pings stays.
+    await sleep(200);
+    expect(dials).toBe(2);
     socket.stop();
   });
 

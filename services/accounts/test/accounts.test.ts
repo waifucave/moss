@@ -176,6 +176,26 @@ describe("devices", () => {
     expect(((await created.json()) as { device: { publicKey: string } }).device.publicKey).toBe(device.publicKey);
   });
 
+  test("a signature that isn't 64 bytes of base64url is a bad request on every signed call", async () => {
+    const session = await signIn();
+    const device = await newDevice();
+    expect((await register(session, device)).status).toBe(201);
+    // 86 characters, but the last one carries bits no 64 bytes end in.
+    const sig = `${"A".repeat(85)}B`;
+    const t = Date.now() + 1;
+    const bodies: [string, Record<string, unknown>][] = [
+      ["/v1/devices", { ...(await registration(session, device, { t })), sig }],
+      ["/v1/tokens", { aud: AUDIENCE, dev: device.id, t, sig }],
+      ["/v1/devices/leave", { dev: device.id, t, sig }],
+      ["/v1/account/delete", { dev: device.id, t, sig }],
+    ];
+    for (const [path, body] of bodies) {
+      const response = await call("POST", path, { session, body });
+      expect([path, response.status, await response.json()]).toEqual([path, 400, { error: "bad_request" }]);
+    }
+    expect((await mintFor(session, device)).status).toBe(200);
+  });
+
   test("an account's devices are its own", async () => {
     const a = await signIn();
     const b = await signIn();
@@ -261,6 +281,29 @@ describe("devices", () => {
     expect(await removedOf(session)).toEqual([fillers[0]]);
     expect(listed).toEqual(expect.arrayContaining([...fillers.slice(1), devices[0]!.id, devices[1]!.id]));
   }, 60_000);
+
+  test("a revoked device whose row went to make room still can't register again", async () => {
+    const session = await signIn();
+    const device = await newDevice();
+    expect((await register(session, device)).status).toBe(201);
+    expect((await call("DELETE", `/v1/devices/${device.id}`, { session })).status).toBe(204);
+    // The account's rows are full of devices revoked later than this one, so its row is the next to go.
+    const later = Date.now() + 1000;
+    await runInDurableObject(env.ACCOUNTS.getByName(session.account), async (_o: AccountDO, state) => {
+      for (let i = 1; i < LIMITS.maxRows; i++) {
+        state.storage.sql.exec(
+          "INSERT INTO devices (id, public_key, box_key, name, kind, os, added_at, revoked_at, last_t) VALUES (?, 'k', 'b', 'old', 'desktop', NULL, 1, ?, 1)",
+          `filler${String(i).padStart(26, "a")}`,
+          later + i,
+        );
+      }
+    });
+    expect((await register(session, await newDevice())).status).toBe(201);
+    expect((await listOf(session)).map((d) => d.id)).not.toContain(device.id);
+    const again = await register(session, device);
+    expect(again.status).toBe(403);
+    expect(await again.json()).toEqual({ error: "revoked" });
+  });
 });
 
 describe("removing a device that never was on the list", () => {
