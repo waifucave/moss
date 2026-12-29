@@ -99,6 +99,9 @@ export const LIMITS = {
   revokedRowKeepMs: 30 * 24 * 3600_000,
   /** Revoked ids kept per account; past it the oldest is forgotten first. */
   maxRevokedIds: 1024,
+  /** Removed ids kept of devices that never were on the list (phones, computers paired without the account), counted by themselves; past it the oldest is
+   *  forgotten first, so the newest always fits and none of the ids above goes for one. */
+  maxRemovedUnlisted: 1024,
   /** How long a revoke's answer waits for the other services to confirm it. */
   revokeAnswerMs: 2_000,
   /** When a service that didn't confirm a revoke is told again: past the call's own time limit, then as a deletion's steps are. */

@@ -29,6 +29,9 @@ import {
   worker,
 } from "./helpers";
 
+/** The removed ids the account's list answers with. */
+const removedOf = async (session: Awaited<ReturnType<typeof signIn>>) =>
+  ((await (await call("GET", "/v1/devices", { session })).json()) as { removed: string[] }).removed;
 const listOf = async (session: Awaited<ReturnType<typeof signIn>>, via?: Via) =>
   ((await (await call("GET", "/v1/devices", { session, ...(via ? { via } : {}) })).json()) as { devices: Record<string, unknown>[] }).devices;
 
@@ -179,7 +182,10 @@ describe("devices", () => {
     const device = await newDevice();
     await register(a, device);
     expect(await listOf(b)).toEqual([]);
-    expect((await call("DELETE", `/v1/devices/${device.id}`, { session: b })).status).toBe(404);
+    // Another account's removal of it is that account's own word: it changes nothing here.
+    expect((await call("DELETE", `/v1/devices/${device.id}`, { session: b })).status).toBe(204);
+    expect(await removedOf(a)).toEqual([]);
+    expect((await mintFor(a, device)).status).toBe(200);
     expect((await mintFor(b, device)).status).toBe(403);
     expect((await listOf(a))[0]!.revokedAt).toBeUndefined();
   });
@@ -198,10 +204,9 @@ describe("devices", () => {
     const revoked = listed.find((d) => d.id === device.id)!;
     expect(revoked.revokedAt as number).toBeGreaterThanOrEqual(before);
     expect(listed.find((d) => d.id === kept.id)!.revokedAt).toBeUndefined();
-    // Again changes nothing; an unknown device is 404, and a malformed id isn't a route.
+    // Again changes nothing; a malformed id isn't a route.
     expect((await call("DELETE", `/v1/devices/${device.id}`, { session })).status).toBe(204);
     expect((await listOf(session)).find((d) => d.id === device.id)!.revokedAt).toBe(revoked.revokedAt);
-    expect((await call("DELETE", `/v1/devices/${(await newDevice()).id}`, { session })).status).toBe(404);
     expect((await call("DELETE", "/v1/devices/NOT_AN_ID", { session })).status).toBe(404);
 
     const again = await register(session, device);
@@ -252,8 +257,63 @@ describe("devices", () => {
     expect(listed).toHaveLength(LIMITS.maxRows);
     expect(listed).toContain(fresh.id);
     expect(listed).not.toContain(fillers[0]);
+    // Its id is kept, and answered with the removed ones.
+    expect(await removedOf(session)).toEqual([fillers[0]]);
     expect(listed).toEqual(expect.arrayContaining([...fillers.slice(1), devices[0]!.id, devices[1]!.id]));
   }, 60_000);
+});
+
+describe("removing a device that never was on the list", () => {
+  test("it is written down, named to the account's other devices and can't register", async () => {
+    const session = await signIn(), other = await signIn();
+    const studio = await newDevice(), phone = await newDevice();
+    await register(session, studio);
+    expect(await removedOf(session)).toEqual([]);
+    expect((await call("DELETE", `/v1/devices/${phone.id}`, { session })).status).toBe(204);
+    expect(await removedOf(session)).toEqual([phone.id]);
+    // Again changes nothing; the devices are what they were, and so is another account.
+    expect((await call("DELETE", `/v1/devices/${phone.id}`, { session })).status).toBe(204);
+    expect(await removedOf(session)).toEqual([phone.id]);
+    expect((await listOf(session)).map((d) => d.id)).toEqual([studio.id]);
+    expect(await removedOf(other)).toEqual([]);
+    const refused = await register(session, phone, { name: "phone", kind: "phone", os: "" });
+    expect([refused.status, await refused.json()]).toEqual([403, { error: "revoked" }]);
+    expect((await mintFor(session, studio)).status).toBe(200);
+  });
+
+  test("only a signed-in session of the account can remove one", async () => {
+    const session = await signIn();
+    const phone = await newDevice();
+    expect((await call("DELETE", `/v1/devices/${phone.id}`, {})).status).toBe(401);
+    expect(await removedOf(session)).toEqual([]);
+  });
+
+  test("a full list forgets the oldest of its kind, so a new removal always fits and no listed device's id goes for one", async () => {
+    const session = await signIn();
+    const laptop = await newDevice(), phone = await newDevice();
+    await register(session, laptop);
+    expect((await call("DELETE", `/v1/devices/${laptop.id}`, { session })).status).toBe(204);
+    const old = await runInDurableObject(env.ACCOUNTS.getByName(session.account), async (_o: AccountDO, state) => {
+      // The laptop's row was cut to its id a while ago, and as many ids as fit were removed after it.
+      state.storage.sql.exec("DELETE FROM devices WHERE id = ?", laptop.id);
+      state.storage.sql.exec("INSERT INTO revoked_ids (id, revoked_at) VALUES (?, 1)", laptop.id);
+      const ids = Array.from({ length: LIMITS.maxRemovedUnlisted }, (_, i) => `other${String(i).padStart(27, "a")}`);
+      ids.forEach((id, i) => state.storage.sql.exec("INSERT INTO removed_unlisted (id, removed_at) VALUES (?, ?)", id, 10 + i));
+      state.storage.sql.exec("INSERT INTO revoke_calls (device, service, account, tries, next) VALUES (?, 'push', ?, 3, ?)", ids[0]!, session.account, Date.now() + 3600_000);
+      return ids;
+    });
+    expect((await call("DELETE", `/v1/devices/${phone.id}`, { session })).status).toBe(204);
+    const removed = await removedOf(session);
+    expect(removed).toHaveLength(LIMITS.maxRemovedUnlisted + 1);
+    expect(removed[0]).toBe(phone.id);
+    expect(removed).toContain(laptop.id);
+    expect(removed).toContain(old[1]);
+    expect(removed).not.toContain(old[0]);
+    // Nothing is left to tell of the one that was forgotten.
+    expect(await runInDurableObject(env.ACCOUNTS.getByName(session.account), (_o: AccountDO, state) =>
+      state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM revoke_calls WHERE device = ?", old[0]!).one().n)).toBe(0);
+    expect((await register(session, laptop)).status).toBe(403);
+  });
 });
 
 describe("tokens", () => {

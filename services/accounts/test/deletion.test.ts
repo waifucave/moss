@@ -291,6 +291,8 @@ describe("a revoked device's row", () => {
     }));
     expect(kept).toEqual({ row: 0, id: 1 });
     expect((await listed()).map((d) => d.id)).not.toContain(laptop.id);
+    // The answer still names its id, so a computer that was away longer than the row was kept hears of the removal too.
+    expect(((await (await call("GET", "/v1/devices", { session })).json()) as { removed: string[] }).removed).toEqual([laptop.id]);
     // Its name, keys, kind and system are gone; its key still can't come back.
     expect((await register(session, laptop)).status).toBe(403);
     expect((await mintFor(session, laptop)).status).toBe(403);
