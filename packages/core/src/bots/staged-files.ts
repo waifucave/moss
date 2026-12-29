@@ -134,19 +134,30 @@ function fitBytes(s: string, max: number): string {
   return out + ext;
 }
 
+/** A joiner means something only between two letters of a name. One at an end or beside a dot or a space is dropped, and so is one inside
+ *  the ending: a name ends in what it reads as, whatever is judged or opened by that. */
+function heldJoiners(s: string): string {
+  const out = s.replace(/(?<![^.\s])[\u200c\u200d]+|[\u200c\u200d]+(?![^.\s])/gu, "");
+  const dot = out.lastIndexOf(".");
+  if (dot < 0) return out;
+  const ending = out.slice(dot).replace(/[\u200c\u200d]/g, "");
+  return /^\.[A-Za-z0-9_-]+$/.test(ending) ? out.slice(0, dot) + ending : out;
+}
+
 /** One safe file name from whatever the phone called the file: normalised, with no control, format or bidi characters (the two
  *  joiners stay: emoji and several scripts are written with them), no path
  *  separator or character a file system refuses, no leading dot (never hidden, never `.` or `..`), no trailing dot or space, no
  *  Windows device name, and at most `NAME_MAX_BYTES` bytes of UTF-8 with its extension kept. Never empty. */
 export function cleanFileName(raw: string): string {
   let s = raw.normalize("NFC").toWellFormed();
-  s = s.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "");
+  s = heldJoiners(s.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ""));
   s = s.replace(/[/\\:*?"<>|]+/g, "_");
   s = s.replace(/^[.\s]+/u, "").replace(/[.\s]+$/u, "");
   if (s === "") return "file";
   const dot = s.indexOf(".");
-  if (RESERVED_STEM.test(dot === -1 ? s : s.slice(0, dot))) s = `_${s}`;
-  s = fitBytes(s, NAME_MAX_BYTES).replace(/[.\s]+$/u, "");
+  if (RESERVED_STEM.test((dot === -1 ? s : s.slice(0, dot)).replace(/[\u200c\u200d]/g, ""))) s = `_${s}`;
+  // (A cut can leave a joiner at an end.)
+  s = heldJoiners(fitBytes(s, NAME_MAX_BYTES)).replace(/[.\s]+$/u, "");
   return s === "" ? "file" : s;
 }
 
