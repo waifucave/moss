@@ -175,7 +175,8 @@ export class SessionRecordSync {
             if (n === 0) continue;
             const last = o.host.history(v.id, { afterSeq: n - 2, limit: 1 })[0];
             heads[stream] = { seq: n - 1, epoch: last?.epoch ?? 0 };
-          } catch (e) { this.#heldUp(v.id, e); }
+            this.#heldUpLast.delete(v.id);
+          } catch (e) { this.#heldUp(v.id, v.id, e); }
         }
         return heads;
       },
@@ -335,19 +336,25 @@ export class SessionRecordSync {
 
   /** One session of a catch-up: what fails for it is said, and the others go on. A link that went ends the catch-up. */
   async #one(peer: string, id: string, run: () => Promise<number>): Promise<number> {
-    try { return await run(); } catch (e) {
+    const from = `${id}\u0000${peer}`;
+    try {
+      const taken = await run();
+      this.#heldUpLast.delete(from);
+      return taken;
+    } catch (e) {
       if (!this.#up.has(peer) || !this.#isComputer(peer)) throw e;
-      this.#heldUp(id, e);
+      this.#heldUp(from, id, e);
       return 0;
     }
   }
 
   readonly #heldUpLast = new Map<string, string>();
-  /** A session that doesn't sync now, said again only when why changes. */
-  #heldUp(id: string, e: unknown): void {
+  /** A session that doesn't sync now, said again only when why changes, or once it had worked again. `at`: the session's own reading here, or its
+   *  catch-up from one peer. */
+  #heldUp(at: string, id: string, e: unknown): void {
     const why = errText(e);
-    if (this.#heldUpLast.get(id) === why) return;
-    this.#heldUpLast.set(id, why);
+    if (this.#heldUpLast.get(at) === why) return;
+    this.#heldUpLast.set(at, why);
     this.#log(`session ${id} isn't kept alike now: ${why}; the others are`);
   }
 
