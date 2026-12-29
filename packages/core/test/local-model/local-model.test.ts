@@ -404,19 +404,6 @@ describe("the local model on this computer", () => {
     expect((await ask()).status).toBe(200);
   }, 60_000);
 
-  test("whether it has room to answer now follows the memory that is free; one that runs has it already", async () => {
-    let free = 1;
-    const f = fakeLocalModel({ freeGb: () => free });
-    expect(f.service.hasRoom()).toBe(false);
-    await f.service.apply();
-    expect([f.service.state().state, f.service.hasRoom()]).toEqual(["ready", false]);
-    free = 4;
-    expect(f.service.hasRoom()).toBe(true);
-    await fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) }).then((r) => r.text());
-    free = 1;
-    expect(f.service.hasRoom()).toBe(true);
-  });
-
   test("a computer with too little memory: never offered, and the reason in plain words", async () => {
     const f = fakeLocalModel({ totalGb: 4 });
     await f.service.apply();

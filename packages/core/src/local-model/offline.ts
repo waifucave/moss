@@ -31,8 +31,6 @@ export interface OfflineDeps {
   setting(): WhenOffline;
   /** Whether the local model can answer now: without it nothing is asked. */
   canAnswer(): boolean;
-  /** Whether there is memory for it now. While there isn't, what it would answer waits: it would only fail. */
-  hasRoom?(): boolean;
   /** Shows the card in a session's chat; `answered`: true for Allow, false for Wait, undefined when it ended otherwise. */
   ask(session: string, answered: (allow: boolean | undefined) => void): string | undefined;
   withdraw(card: string): void;
@@ -100,7 +98,7 @@ export class Offline {
     const held = this.#held.get(session), at = this.#outage;
     if (held === undefined) return undefined;
     const allowed = at !== undefined && this.#allowed(at);
-    if (held.routine === true && at !== undefined && (this.#his(at) || (this.#d.canAnswer() && this.#d.setting() === "ask" && at.answer === undefined))) {
+    if (held.routine === true && at !== undefined && (allowed || (this.#d.canAnswer() && this.#d.setting() === "ask" && at.answer === undefined))) {
       this.#wrote.add(session);
       this.#held.delete(session);
     }
@@ -119,11 +117,6 @@ export class Offline {
   }
 
   #allowed(at: Outage): boolean {
-    return this.#his(at) && this.#d.hasRoom?.() !== false;
-  }
-
-  /** Whether he lets the local model answer. */
-  #his(at: Outage): boolean {
     const now = this.#d.setting();
     return this.#d.canAnswer() && (now === "always" || (now === "ask" && at.answer === "local"));
   }

@@ -156,9 +156,6 @@ export class LocalModelService {
     return { state: !this.#o.enabled() ? "off" : this.#engine !== undefined ? "ready" : "coming", ...named };
   }
 
-  /** Whether there is memory for it now: one that runs has its own. */
-  hasRoom(): boolean { return this.#refusal() === undefined; }
-
   /** Where its files stand; undefined where this build or this computer has no use for them. One that runs from an app here is here. */
   files(): ModelFilesState | undefined {
     if (this.state().state === "unavailable") return undefined;

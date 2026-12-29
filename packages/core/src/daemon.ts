@@ -4097,7 +4097,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setting: () => whenOfflineFrom(settings),
     routines: () => internetForRoutines.local(),
     canAnswer: () => localModel() !== undefined,
-    hasRoom: () => localModels.hasRoom(),
     ask: (session, answered) => offlineParts?.broker?.raiseHeld(noInternetCard(session, offlineParts.side()?.host.get(session)?.bot, localModel()?.name), (d) => answered(d.by === "card" ? d.allowed : undefined)),
     withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
     resume: () => offlineParts?.side()?.host.resume(),
@@ -4126,7 +4125,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   const routineEndpoint = (bot: string): string | undefined => endpointOfModel(offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
-    local: () => localModel() !== undefined && localModels.hasRoom() && routinesOfflineFrom(settings) === "local",
+    local: () => localModel() !== undefined && routinesOfflineFrom(settings) === "local",
     none: (bot) => offline.none(routineEndpoint(bot)),
   };
   // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
