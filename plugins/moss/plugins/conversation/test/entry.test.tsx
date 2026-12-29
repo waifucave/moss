@@ -1,4 +1,5 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
+import failureCodes from "../../../../../packages/plugin-sdk/src/ui/failure-codes.json" with { type: "json" };
 import { GATHER } from "../client/live-output";
 import { bridgeCalls, card, deviceView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOTE_GRACE_MS } from "../client/card-notes";
@@ -33,6 +34,18 @@ describe("project", () => {
     expect(project(round("retry_still_failed")).items[0]).not.toHaveProperty("retry");
     const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
     expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
+  });
+  test("in MOSS Code a failed turn keeps Try again whatever its code, except where the same message can only fail again; a bot's keeps its own few", () => {
+    const round = (code: string | undefined) => [ev("turn_started"), ev("agent_error", { ...(code === undefined ? {} : { code }), message: "why" }), ev("turn_completed", { stopReason: "error" })];
+    const offers = (code: string | undefined, coding: boolean) => {
+      const note = project(round(code), { coding }).items.at(-1) as { retry?: true; shorten?: true };
+      return note.shorten ? "shorten" : note.retry ? "again" : "none";
+    };
+    const helpless = { context_overflow: "shorten", malformed_request: "shorten", image_limit: "none", history_still_invalid: "none", retry_still_failed: "none" } as Record<string, string>;
+    const codes = Object.keys(failureCodes.codes);
+    expect(codes).toContain("rate_limit");
+    for (const code of [undefined, "a_later_code", ...codes]) expect([code, offers(code, true)]).toEqual([code, helpless[code ?? ""] ?? "again"]);
+    for (const code of ["rate_limit", "auth", "bad_request", "unknown_error"]) expect([code, offers(code, false)]).toEqual([code, "none"]);
   });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);
