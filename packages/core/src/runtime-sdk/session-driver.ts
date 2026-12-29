@@ -479,6 +479,8 @@ export interface MossLegDeps {
   planBridge?: { onExitPlanMode(req: BridgedApprovalRequest): Promise<PermissionResult> };
   /** WS-26: the connector permissions, threaded straight into `CanUseToolDeps.connectors` (live reads). */
   connectors?: ConnectorPermissionSource;
+  /** What a plugin says of a call of its own tool, for a session's card. */
+  pluginSays?: (sessionId: string, toolName: string, input: Record<string, unknown>) => ReturnType<NonNullable<import("./approval-bridge").CanUseToolDeps["pluginSays"]>>;
   /** WS-27: the URL-mode elicitation broker `elicitation.respond` answers into. Absent: no
    *  `onElicitation` is set, and the SDK declines every elicitation deterministically. */
   elicitations?: ElicitationBroker;
@@ -970,6 +972,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // controller-wired plan bridge (see `MossLegDeps.planBridge`'s own doc comment).
       ...(deps.planBridge === undefined ? {} : { planBridge: deps.planBridge }),
       ...(deps.connectors === undefined ? {} : { connectors: deps.connectors }),
+      ...(deps.pluginSays === undefined ? {} : { pluginSays: (toolName: string, input: Record<string, unknown>) => deps.pluginSays!(sessionId, toolName, input) }),
     });
     // WS-27: an MCP server's URL-mode elicitation — a card, like a connector prompt (`url-elicitation.ts`).
     const elicitations = deps.elicitations;

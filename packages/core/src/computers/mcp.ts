@@ -30,7 +30,7 @@ import { attachFirst } from "../tree/attach-first";
 //   tools carry no `computer` field, so their schemas never change when it attaches elsewhere.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { copyFile, lstat, rename, unlink } from "node:fs/promises";
-import { lstatSync, realpathSync } from "node:fs";
+import { constants, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join as joinPath, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
@@ -54,6 +54,10 @@ export interface McpToolDef {
   name: string;
   description?: string;
   inputSchema: { type: "object"; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown };
+  /** A `host` server's tool: the tool of the same server that says what a call would do (`moss/cardLine`), and the input fields that hold the session's
+   *  files (`moss/inputFiles`); from a local listing only (`runtime-sdk/turn-loop/plugin-extras.ts`). */
+  cardLine?: string;
+  inputFiles?: readonly string[];
   /** MCP Apps (`mcp-apps/`): the tool's `_meta.ui` as the engine keeps it, from a local listing only (a remote computer's
    *  listing carries none): the page it names (`ui://`, checked) and who may call it. */
   ui?: ToolUi;
@@ -171,6 +175,53 @@ export function savedFileName(callId: string, i: number, c: McpContent): string 
   const dot = base.lastIndexOf(".");
   base = safe(dot > 0 ? base.slice(0, dot) : base, 60);
   return `${prefix}${base ? `-${base}` : ""}${ext}`;
+}
+
+/** Pictures that are shown to the model and already saved: the savers below leave them as they are. */
+const shownOnly = new WeakSet<object>();
+
+/** A handed file its tool marked `moss/output` (a `host` server's alone: the caller's to hold to), moved into the session's outputs folder. The engine names it
+ *  and picks a free name there, so nothing is written over and no path comes from the plugin. A picture is shown to the model too, as `preview` makes it
+ *  small; the file stays whole. Any other item is returned as it is. */
+export async function keepOutputFiles(result: McpResult, dir: { real: string; tree?: string }, callId: string, preview: (path: string) => Promise<string | undefined>): Promise<McpResult> {
+  const marked = (c: McpContent): boolean => handed.has(c) && (c as { _meta?: Record<string, unknown> })._meta?.["moss/output"] === true;
+  if (!(result.content ?? []).some(marked)) return result;
+  const out: McpContent[] = [];
+  let i = 0;
+  for (const c of result.content) {
+    if (!marked(c)) {
+      out.push(c);
+      continue;
+    }
+    const link = handed.get(c)!;
+    const name = savedFileName(callId, i++, c), dot = name.lastIndexOf(".");
+    try {
+      let saved: string | undefined;
+      for (let n = 1; saved === undefined; n++) {
+        const next = n === 1 ? name : `${name.slice(0, dot)}-${n}${name.slice(dot)}`;
+        const dest = joinPath(dir.real, next);
+        try {
+          checkRoomToCopy(link.size, dir.real);
+          await copyFile(link.path, dest, constants.COPYFILE_EXCL);
+          saved = next;
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== "EEXIST" || n > 200) throw e;
+        }
+      }
+      const real = joinPath(dir.real, saved);
+      const small = /\.(png|jpe?g|webp|gif)$/i.test(saved) ? await preview(real) : undefined;
+      if (small !== undefined) {
+        const picture = { type: "image", data: small, mimeType: "image/jpeg" } as McpContent;
+        shownOnly.add(picture);
+        out.push(picture);
+      }
+      out.push({ type: "text", text: `Saved a file to ${dir.tree === undefined ? real : `${dir.tree.replace(/\/+$/, "")}/${saved}`}` });
+    } catch (e) {
+      out.push(notSaved(e instanceof NoRoomToCopy ? e.message : moveFailure(e)));
+    }
+    await unlink(link.path).catch(() => {});
+  }
+  return { ...result, content: out };
 }
 
 /** The text that stands for a file link that was not taken. */
@@ -368,7 +419,7 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
   // `inlineImages`: each picture also stays in the result as the picture (the model sees it, as a tool run with no node shows it),
   // within `INLINE_IMAGES_MAX_CHARS` in all.
   let inlineLeft = inlineImages ? INLINE_IMAGES_MAX_CHARS : 0;
-  const files = (result.content ?? []).filter((c) => c.type === "image" || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
+  const files = (result.content ?? []).filter((c) => (c.type === "image" && !shownOnly.has(c)) || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
     && ((c as { resource: { blob?: unknown; text?: unknown } }).resource.blob !== undefined || (c as { resource: { blob?: unknown; text?: unknown } }).resource.text !== undefined)));
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
   // a MOSS home outside the user's home): a result of text alone never needs it.
@@ -417,6 +468,10 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
     // A `file:` link nothing checked never goes on to the model.
     if (isFileLink(c)) {
       out.push(notSaved("this environment didn't take it from a plugin's own host half"));
+      continue;
+    }
+    if (shownOnly.has(c)) {
+      out.push(c);
       continue;
     }
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }

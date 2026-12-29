@@ -62,7 +62,12 @@ export interface RuleStore {
 
 /** A request as MOSS's own requesters build it: B's request, plus whether its paths are unresolved (made on a
  *  computer other than the session's, so not real paths). */
+export interface CardRows { first: boolean; ask(signal?: AbortSignal): Promise<readonly { field: string; label: string; text: string }[]> }
+
 export interface MossApprovalRequest extends ApprovalRequest {
+  /** More rows for this request's card, asked for only when a card is about to be raised (a plugin's sentence about its own tool's call). `first`: asked
+   *  before anything is decided, so that the reviewer reads them too (files that leave this environment). No answer: the card comes without them. */
+  says?: CardRows;
   pathsUnresolved?: boolean;
   /** The card waits for the person however its turn started: no 10-minute deny (rule 6). Its requester closes it when
    *  what it asks about is gone (the cloud cards: approvals/cloud-cards.ts, the controller's ruling on #290). */
@@ -282,11 +287,14 @@ export class MossApprovalBroker implements ApprovalBroker {
     const wished = withWish(asked);
     const req = wished.session !== undefined && this.#isPrivate?.(wished.session) === true ? { ...wished, computersOnly: { thisOnly: true as const } } : wished;
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
+    if ((req as MossApprovalRequest).says?.first === true) await addRows(req as MossApprovalRequest, opts.signal);
     const auto = await this.#decide(req);
     if (this.#closed) return { allowed: false, by: "cancelled" };
     if (auto) return auto;
     // Stopped while the reviewer judged it: no card is raised, so none is left open (#267's review item 3).
     if (opts.signal?.aborted) return { allowed: false, by: "cancelled" };
+    await addRows(req as MossApprovalRequest, opts.signal);
+    if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     return whileCardWaits(() => this.#showCard(req, opts.signal, opts.onCard, opts.held === true));
   }
 
@@ -823,6 +831,21 @@ function ruleFieldOf(req: ApprovalRequest): { type: "rows"; rows: { label: strin
     { label: "bot", value: req.bot ?? "" },
     { label: "computers", value: req.computers.join("\n") },
   ] };
+}
+
+/** Puts a request's further rows on it, once, each as its own field standing open on the card. */
+async function addRows(req: MossApprovalRequest, signal: AbortSignal | undefined): Promise<void> {
+  const says = req.says;
+  if (says === undefined) return;
+  delete req.says;
+  const rows = await says.ask(signal).catch(() => []);
+  if (rows.length === 0) return;
+  req.fields = { ...req.fields, ...Object.fromEntries(rows.map((r) => [r.field, { type: "text" as const, text: r.text }])) };
+  req.words = {
+    ...req.words,
+    labels: { ...req.words?.labels, ...Object.fromEntries(rows.map((r) => [r.field, r.label])) },
+    acts: [...(req.words?.acts ?? []), ...rows.map((r) => r.field)],
+  };
 }
 
 /** The requester's fields without a `rule`: that field is the core's alone (the reach of an "always"), whether or not this card offers one. */
