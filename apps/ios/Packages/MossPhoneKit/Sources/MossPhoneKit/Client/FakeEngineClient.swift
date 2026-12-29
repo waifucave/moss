@@ -1141,6 +1141,9 @@ public actor FakeEngineClient: EngineClient {
     /// The check of a routine's changed trigger doesn't end while this is on.
     private var checksHeld = ProcessInfo.processInfo.arguments.contains("-slowCheck")
     public func holdChecks(_ on: Bool) { checksHeld = on }
+    /// Tests: the environment takes its time over every call of its own pages (a slow link).
+    private var hostHeld = false
+    public func holdHost(_ on: Bool) { hostHeld = on }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -2617,6 +2620,7 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()
         if request.method == "command.list" {
             let list = #"{"commands":[{"name":"tests.run"},{"name":"review.diff","args":{"type":"object","properties":{"range":{"type":"string"}},"required":["range"]}}]}"#

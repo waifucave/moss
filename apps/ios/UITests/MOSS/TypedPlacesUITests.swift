@@ -1,0 +1,133 @@
+import XCTest
+
+/// What a person types in MOSS and saves, in fields no other test writes in, with the ordinary mishaps: nothing typed, the app left and
+/// taken up again, the phone turned. All on the sample data.
+@MainActor
+final class TypedPlacesUITests: XCTestCase {
+    private let bundle = "com.waifucave.moss.ios"
+    private let empty = "Paste it first, up to 8,192 characters."
+
+    private func launch(_ extra: [String]) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        app.launchArguments = extra + ["-stillMotion"]
+        app.launch()
+        return app
+    }
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    private func leaveAndReturn(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        _ = app.wait(for: .runningBackground, timeout: 10)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    }
+
+    func testSaveWithNoKeyTypedSaysSoAndATypedOneIsTaken() {
+        let app = launch(["-screen", "settings", "-scenario", "quiet"])
+        HostSettingsChecks.open(app, "settings-tab-keys", "Keys and sign-ins")
+        HostSettingsChecks.open(app, "settings-add-provider", "Add a provider")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-provider-moss/model-groq'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let save = element(app, "settings-key-save")
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        XCTAssertTrue(app.staticTexts[empty].waitForExistence(timeout: 5), "an empty Save says why nothing happened")
+        let field = app.secureTextFields["private-entry-field"]
+        field.tap(); field.typeText("made-up-key")
+        save.tap()
+        XCTAssertTrue(app.navigationBars["Add a provider"].waitForExistence(timeout: 10), "a taken key closes its page")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "and the provider has its key")
+    }
+
+    func testASecretKeepsWhatWasTypedWhenTheAppIsLeftAndTheSecretItselfIsAskedFor() {
+        let app = launch(["-screen", "settings", "-scenario", "quiet"])
+        HostSettingsChecks.open(app, "settings-tab-keys", "Keys and sign-ins")
+        HostSettingsChecks.open(app, "settings-add-secret", "Add a secret")
+        let name = app.textFields["settings-secret-name"], purpose = app.textFields["settings-secret-purpose"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap(); name.typeText("train")
+        purpose.tap(); purpose.typeText("Book the 9:40 🚆 予約")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        leaveAndReturn(app)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertEqual(name.value as? String, "train")
+        XCTAssertEqual(purpose.value as? String, "Book the 9:40 🚆 予約")
+        let save = element(app, "settings-secret-save")
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(app.staticTexts[empty].waitForExistence(timeout: 5), "an empty Save says why nothing happened")
+        let field = app.secureTextFields["private-entry-field"]
+        field.tap(); field.typeText("made-up-value")
+        save.tap()
+        XCTAssertTrue(element(app, "settings-secret-train").waitForExistence(timeout: 10), "it is listed")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// A reply's number field takes a decimal point and keeps it.
+    func testANumberWithADecimalPointStaysAsTyped() {
+        let app = launch(["-screen", "conversation", "-scenario", "visualReply", "-scrollTo", "v4"])
+        let bill = app.textFields.matching(NSPredicate(format: "label == %@", "Bill")).firstMatch
+        XCTAssertTrue(bill.waitForExistence(timeout: 30))
+        bill.tap()
+        bill.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        // One key at a time, as a finger does: the field is drawn again between them.
+        for key in ["1", "0", "0", ".", "0", "5"] { bill.typeText(key) }
+        XCTAssertEqual(bill.value as? String, "100.05")
+    }
+
+    func testTheBotsNameTakesJapaneseAndEmojiAndAnEmptiedOneIsRefusedInWords() {
+        let app = launch(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha"])
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 40))
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 15))
+        face.tap()
+        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 10))
+        let name = app.textFields["look-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        func retype(_ words: String) {
+            name.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+            name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (name.value as? String ?? "").utf16.count) + words)
+        }
+        retype("")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Use 1 to 80 characters."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Customize"].exists, "the page stays for another name")
+        retype("さくら 🌸")
+        leaveAndReturn(app)
+        XCTAssertEqual(name.value as? String, "さくら 🌸", "what is typed is there after the app was left")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Customize"].waitForNonExistence(timeout: 15))
+        XCTAssertEqual(element(app, "bot-top-name").label, "さくら 🌸")
+    }
+
+    func testInstructionsNotSavedYetAreAskedAboutAndKept() {
+        let app = launch(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "bot", "-botTab", "instructions"])
+        let words = element(app, "bot-instructions")
+        XCTAssertTrue(words.waitForExistence(timeout: 40))
+        words.tap()
+        words.typeText("Water the plants. 水やり 🪴")
+        let typed = words.value as? String ?? ""
+        leaveAndReturn(app)
+        XCTAssertEqual(words.value as? String, typed)
+        app.buttons["Done"].firstMatch.tap()
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "Done asks about what isn't saved")
+        save.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 15))
+    }
+
+    /// A long name in two scripts, and the form swiped away while the keyboard is up.
+    func testTheNewBotFormIsSwipedAwayWithTheKeyboardUp() {
+        let app = launch(["-screen", "home", "-scenario", "quiet", "-newBot"])
+        let name = app.textFields["Name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        name.tap(); name.typeText("A very long name for a bot that goes on and on and on, 長い名前のボット 🤖🤖🤖")
+        app.navigationBars["New bot"].swipeDown(velocity: .fast)
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+}
