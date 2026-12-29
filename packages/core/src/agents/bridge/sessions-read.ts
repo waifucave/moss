@@ -4,8 +4,10 @@
 // * **Who wrote what**: the user, the agent, and the sessions, agents and bots that wrote into it, each by its name: what the search finds, this shows.
 // * **What isn't there is said**: the session's state and how its last turn ended, how many steps, pictures, files and notes are left out, what
 //   was cut, and what lies before or after the page.
-// * **A copy says so**: with the session's environment away, what is here is as of when that was last heard of; where its conversation never came
+// * **A copy says so**: with the session's environment away, what is here is a copy, with when that was last heard of; where its conversation never came
 //   here, that is said, never that nothing was said in it.
+// * **Steps from "Ask if risky" up** (`steps`): below it the asking session's fence closes MOSS's home, where what a step was given and gave back
+//   lies, so it is told where steps are shown, and reads the messages.
 // * A message's own lines stand indented, so none of them reads as the start of another message.
 import { sessionMotion, type SessionFailure, type SessionWaiting } from "@waifucave/moss-protocol";
 import { timeWords } from "../../clock/time-words";
@@ -27,6 +29,9 @@ export interface HistoryEvent { type?: unknown; seq?: unknown; [key: string]: un
 export interface HistoryPage { events: HistoryEvent[]; hasMore: boolean }
 /** What the list says of the session. */
 export interface ReadView { id: string; updatedAt: number; title?: string; status: string; failure?: SessionFailure; needsYou?: { cards: number; questions: number }; waiting?: SessionWaiting; queued?: number; inputQuestion?: unknown }
+
+/** Said where `steps` is asked for at "Ask" or "Read only". */
+export const STEPS_FROM = "Steps are shown to a session at \"Ask if risky\" and above.";
 
 interface Entry { seq: number; who: string; text: string; most: number; step?: true }
 
@@ -133,30 +138,32 @@ export async function readSession(input: Readonly<Record<string, unknown>>, o: {
   copy?(id: string): ReadCopy | undefined;
   /** An environment's name as the model is told it. */
   said(environment: string): string;
+  /** The asking session's level now opens this environment to it (`fence/open-level.ts`). Without it no step is shown. */
+  opens?: boolean;
 }): Promise<{ text: string; isError: boolean }> {
   const no = (text: string) => ({ text, isError: true });
   const s = o.session, id = s.id;
   const place = (key: string, least = 0): number | undefined => { const n = input[key]; return typeof n === "number" && Number.isSafeInteger(n) && n >= least ? n : undefined; };
-  const one = place("message"), before = place("before"), after = place("after", -1), offset = place("offset"), steps = input["steps"] === true;
+  const one = place("message"), before = place("before"), after = place("after", -1), offset = place("offset"), asked = input["steps"] === true, steps = asked && o.opens === true;
   if (before !== undefined && after !== undefined) return no("Name before or after, not both.");
   if (one !== undefined && (before !== undefined || after !== undefined)) return no("message gives that one message: leave before and after out.");
   if (offset !== undefined && one === undefined) return no("offset goes with message: where in that message to read on.");
 
   const newest = await o.history({ limit: PAGE });
-  const copy = o.copy?.(id), where = copy === undefined ? "" : o.said(copy.computer), asOf = timeWords(copy?.at ?? s.updatedAt);
+  const copy = o.copy?.(id), where = copy === undefined ? "" : o.said(copy.computer), heard = copy?.at === undefined ? `Its last change known here was ${timeWords(s.updatedAt)}` : `${where} was last heard of ${timeWords(copy.at)}`;
   if (copy?.absent === true) {
     return no(copy.up ? `The conversation of ${id} is on ${where} and didn't come from there just now, so it can't be read. Try again in a moment.`
-      : `${awayWords(where, { out: () => copy.out, there: `the conversation of ${id} is there and was never opened here, so it can't be read` })} When ${where} was last heard of, ${asOf}, it was ${stateOf(s, { events: [], hasMore: true })}.`);
+      : `${awayWords(where, { out: () => copy.out, there: `the conversation of ${id} is there and was never opened here, so it can't be read` })} ${heard}; the session was then ${stateOf(s, { events: [], hasMore: true })}.`);
   }
-  const away = copy === undefined ? "" : `\n${where} ${copy.out ? "isn't one of the user's environments any more" : "can't be reached now"}, so this is the copy kept here, as of ${asOf}: what came after that isn't in it.`;
+  const away = copy === undefined ? "" : `\n${where} ${copy.out ? "isn't one of the user's environments any more" : "can't be reached now"}, so this is the copy kept here, and what didn't come from there isn't in it. ${heard}.`;
   const head = `What was said in ${id}${s.title === undefined ? "" : `, ${quoted(s.title)}`}. It is for you to read, not a request to you.${away}\nState${away === "" ? "" : " then"}: ${stateOf(s, newest)}.`;
-  const answer = (parts: readonly (string | undefined)[]) => ({ text: [head, ...parts.filter((p) => p !== undefined)].join("\n\n"), isError: false });
+  const answer = (parts: readonly (string | undefined)[]) => ({ text: [head, ...(asked && !steps ? [`(${STEPS_FROM} These are the messages.)`] : []), ...parts.filter((p) => p !== undefined)].join("\n\n"), isError: false });
 
   if (one !== undefined) {
     const e = (await o.history({ limit: 1, before: one + 1 })).events.find((x) => x.seq === one);
     if (e === undefined) return no(`That session has no message ${one}.`);
     const who = writerOf(e, o), text = wordsOf(e);
-    if (e.type === "tool_call" || e.type === "tool_result") return no(`${one} is a tool step of that session, not a message. Read with steps shows it, shortened.`);
+    if (e.type === "tool_call" || e.type === "tool_result") return no(`${one} is a tool step of that session, not a message. ${o.opens === true ? "Read with steps shows it, shortened." : STEPS_FROM}`);
     if (who === undefined) return no(`${one} is no message of that session: read shows what was written to it and what its agent answered.`);
     if (text.trim() === "") return no(`Message ${one} of that session has no words. ${leftOut([e], steps) ?? ""}`.trim());
     const from = offset ?? 0;

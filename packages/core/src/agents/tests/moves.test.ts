@@ -2169,11 +2169,11 @@ describe("every coding session on every environment", () => {
     await waitFor(() => w.host.get(id) !== undefined && w.host.get(shut) !== undefined, "both listed");
     const read = (session: string) => sessionsCall({ do: "read", session }, { self: "s_studios", readOnly: false, copy: (x) => w.kept.copy(x), ask: async (call, params) => { const r = await w.press(call, params); if (typeof r === "string") throw new Error(r); return r; } });
     const linked = await read(id);
-    expect([linked.isError, linked.text.includes("Begun."), linked.text.includes("as of")]).toEqual([false, true, false]);
+    expect([linked.isError, linked.text.includes("Begun."), linked.text.includes("copy kept here")]).toEqual([false, true, false]);
     w.p.net.partition(STUDIO, LAPTOP);
     await waitFor(() => !w.p.net.endpoint(STUDIO).links().some((l) => l.up), "the link down");
     const copy = await read(id);
-    expect([copy.isError, copy.text]).toEqual([false, expect.stringMatching(/Laptop can't be reached now, so this is the copy kept here, as of \d{4}-/)]);
+    expect([copy.isError, copy.text]).toEqual([false, expect.stringMatching(/Laptop can't be reached now, so this is the copy kept here, .* Its last change known here was \d{4}-/)]);
     expect(copy.text).toContain("Begun.");
     const never = await read(shut);
     expect([never.isError, never.text]).toEqual([true, expect.stringContaining("Laptop can't be reached now")]);
@@ -2181,7 +2181,7 @@ describe("every coding session on every environment", () => {
     await back(w);
     await waitFor(() => w.host.get(shut)?.listed === undefined, "the one opened meanwhile");
     const now = await read(shut);
-    expect([now.isError, now.text.includes("Never opened"), now.text.includes("as of")]).toEqual([false, true, false]);
+    expect([now.isError, now.text.includes("Never opened"), now.text.includes("copy kept here")]).toEqual([false, true, false]);
   });
 
   test("a side chat of one that is only listed is opened from here, runs beside it there, and is talked to from here", async () => {

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { SESSIONS, sessionsCall } from "../bridge/sessions";
 import { timeWords } from "../../clock/time-words";
 import { EARLIER_SHOWN_BASE } from "../../sessions/earlier-shown";
+import { STEPS_FROM } from "../bridge/sessions-read";
 import type { ReadCopy } from "../../sessions/kept-there";
 
 type Event = { type: string; seq: number; [key: string]: unknown };
@@ -13,10 +14,10 @@ const gave = (seq: number, call: number, output: string, more: object = {}): Eve
 const ended = (seq: number, stopReason = "end_turn"): Event => ({ type: "turn_completed", seq, stopReason });
 
 /** A read of `events`, given in pages as `session.history` gives them. */
-async function read(events: Event[], input: object = {}, view: object = {}, copy?: ReadCopy) {
+async function read(events: Event[], input: object = {}, view: object = {}, copy?: ReadCopy, opens = true) {
   const asked: Record<string, unknown>[] = [];
   const r = await sessionsCall({ do: "read", session: "s_two", ...input }, {
-    self: "s_me", readOnly: true, copy: () => copy,
+    self: "s_me", readOnly: true, opens, copy: () => copy,
     ask: async (call, p) => {
       if (call === "session.list") return { sessions: [{ id: "s_two", kind: "coding", status: "idle", title: "Login", updatedAt: 0, ...view }, { id: "s_me", kind: "coding", status: "prompting", updatedAt: 0 }, { id: "s_lead", kind: "coding", status: "idle", title: "Shop", updatedAt: 0 }] };
       asked.push(p);
@@ -44,17 +45,17 @@ test("the header says how the session stands and how its last turn ended", async
   for (const input of [{ before: 2 }, { after: 0 }, { message: 1 }]) expect(await state(done, {}, input)).toBe("not working; its last turn finished.");
 });
 
-test("with its environment away: a copy says as of when it is; a conversation that never came here can't be read, and why is said", async () => {
+test("with its environment away: a copy is said to be one, with when that environment was last heard of; a conversation that never came here can't be read, and why is said", async () => {
   const at = 1_700_000_000_000, off = { computer: "Laptop", up: false, out: false, at }, events = [user(1, "Go"), agent(2, "Done."), ended(3)];
   const copy = await read(events, {}, {}, off);
-  expect([copy.isError, copy.text]).toEqual([false, expect.stringContaining(`Laptop can't be reached now, so this is the copy kept here, as of ${timeWords(at)}: what came after that isn't in it.\nState then: not working; its last turn finished.`)]);
+  expect([copy.isError, copy.text]).toEqual([false, expect.stringContaining(`Laptop can't be reached now, so this is the copy kept here, and what didn't come from there isn't in it. Laptop was last heard of ${timeWords(at)}.\nState then: not working; its last turn finished.`)]);
   expect((await read(events, {}, {}, { ...off, out: true })).text).toContain("Laptop isn't one of the user's environments any more, so this is the copy kept here");
   for (const input of [{}, { before: 9 }, { after: 0 }, { message: 1 }]) {
     const never = await read([], input, { status: "prompting" }, { ...off, absent: true });
-    expect([never.isError, never.text]).toEqual([true, `Laptop can't be reached now, and the conversation of s_two is there and was never opened here, so it can't be read. Try again when it is back. When Laptop was last heard of, ${timeWords(at)}, it was working.`]);
+    expect([never.isError, never.text]).toEqual([true, `Laptop can't be reached now, and the conversation of s_two is there and was never opened here, so it can't be read. Try again when it is back. Laptop was last heard of ${timeWords(at)}; the session was then working.`]);
   }
   expect(await read([], {}, {}, { computer: "Laptop", up: true, out: false, absent: true })).toMatchObject({ isError: true, text: expect.stringContaining("didn't come from there just now") });
-  expect((await read(events)).text).not.toContain("as of");
+  expect((await read(events)).text).not.toContain("copy kept here");
 });
 
 test("what other sessions, agents and bots wrote into it is shown, each named as what it is, and read by its number as search gives it", async () => {
@@ -88,6 +89,16 @@ test("steps: the tool calls and what they gave, shortened, in the same room as a
   expect(page).toMatch(/read again with before \d+\.\)$/);
   // A step isn't a message: its number says so.
   expect(await read(events, { message: 2 })).toMatchObject({ isError: true, text: expect.stringContaining("is a tool step") });
+});
+
+test("steps where the session's level doesn't open this environment: it is told where they are shown, and reads the messages as without them", async () => {
+  const events = [user(1, "Test it"), tool(2, "Bash", { command: "npm test" }), gave(3, 2, "seven failed"), agent(4, "It fails.")];
+  const said = `(${STEPS_FROM} These are the messages.)`, held = await read(events, { steps: true }, {}, undefined, false), plain = await read(events, {}, {}, undefined, false);
+  expect([held.isError, held.text.replace(`${said}\n\n`, "")]).toEqual([false, plain.text]);
+  expect(held.text).toContain(said);
+  for (const words of ["npm test", "seven failed"]) expect(held.text).not.toContain(words);
+  expect(held.text).toEndWith("(1 tool step not shown.)");
+  expect(await read(events, { message: 2, steps: true }, {}, undefined, false)).toMatchObject({ isError: true, text: expect.stringContaining(STEPS_FROM) });
 });
 
 test("a message longer than one answer is read on from an offset, to its end and with nothing lost", async () => {

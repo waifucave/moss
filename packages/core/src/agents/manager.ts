@@ -3927,7 +3927,7 @@ export class AgentManager {
           const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
             ? await sessionsCall(c.input, {
               environments: this.#o.environments ?? PLAIN_ENVIRONMENTS,
-              self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params), copy: (session) => this.#o.sessionCopy?.(session),
+              self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params), opens: opensAt(this.#levelOf(e), this.#o.opensOn?.()), copy: (session) => this.#o.sessionCopy?.(session),
               ...(e.bot !== undefined && !this.#o.host.personWrote(e.id) ? { looksOnly: true } : {}),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
               ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => {

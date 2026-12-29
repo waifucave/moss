@@ -42,7 +42,7 @@ export const SESSIONS: BridgeToolDef = {
   name: "Sessions",
   description: [
     "Start a new session (a nested session of its own, to run something separately from this conversation, in parallel), or look into the user's coding sessions, on every environment of theirs: `list` them (`archived` for the ones in the archive), `read` what was said in one, `search` all of them by words;",
-    `\`read\` begins with the newest: its last ${READ_MAX} messages at most, in the order they were written, each with its number and who wrote it (the user, the agent, or another session, agent or bot), after the session's state and how its last turn ended. \`before\` a number goes back, \`after\` one goes on. A message is cut at ${MESSAGE_MAX} characters and an answer ends at ${ANSWER_MAX}; \`message\` gives one whole, and \`offset\` the next part of one longer than that. Tool calls, thinking, pictures, files, notes and agents' reports are left out and counted; \`steps\` shows the tool calls too, what they were given and gave back shortened. Where the session's environment can't be reached, it says as of when the copy here is, or that there is none.`,
+    `\`read\` begins with the newest: its last ${READ_MAX} messages at most, in the order they were written, each with its number and who wrote it (the user, the agent, or another session, agent or bot), after the session's state and how its last turn ended. \`before\` a number goes back, \`after\` one goes on. A message is cut at ${MESSAGE_MAX} characters and an answer ends at ${ANSWER_MAX}; \`message\` gives one whole, and \`offset\` the next part of one longer than that. Tool calls, thinking, pictures, files, notes and agents' reports are left out and counted; \`steps\` shows the tool calls too, what they were given and gave back shortened, while you are at "Ask if risky" or above. Where the session's environment can't be reached, it says that this is a copy and when that environment was last heard of, or that there is none.`,
     "`rename`, `pin`, `unpin`, `group` (a label; an empty one takes it off), `archive` or `unarchive` one, or set its `model` and effort.",
     "`watch` one that works, whoever started it: you get one message when it is done, so don't wait or ask meanwhile; `unwatch` ends that. One you started yourself tells you anyway.",
     "`start` a session of its own for a `task` that stands apart from yours: it begins at once, the user sees it under yours in their list, and its answer comes back to you when it is done. Write the task whole: it knows nothing of this conversation.",
@@ -62,7 +62,7 @@ export const SESSIONS: BridgeToolDef = {
       after: { type: "number", description: "For read: only what came after this message number, the oldest of it; -1 begins at the first message." },
       message: { type: "number", description: "For read: this one message, whole." },
       offset: { type: "number", description: `For read with message: the character to read on from, in one longer than ${ANSWER_MAX}.` },
-      steps: { type: "boolean", description: `For read: the tool calls too, shortened; a page then has at most ${READ_STEPS_MAX} messages and steps.` },
+      steps: { type: "boolean", description: `For read: the tool calls too, shortened, at "Ask if risky" and above; a page then has at most ${READ_STEPS_MAX} messages and steps.` },
       task: { type: "string", description: `For start and propose: the whole task, as its first message. For MOSS’s own agent: ${PICTURE_LINE}` },
       folder: { type: "string", description: "For start and propose: the folder it works in, by its whole path, or home/<environment>/… on another environment. Yours when left out." },
       worktree: { type: "boolean", description: "For start and propose: in a git worktree of its own, so its changes stay apart from yours." },
@@ -106,6 +106,8 @@ export async function sessionsCall(raw: unknown, o: {
   self: string;
   /** The session is at read only. */
   readOnly: boolean;
+  /** The session's level now opens this environment to it (`fence/open-level.ts`): `read` shows it another session's steps. */
+  opens?: boolean;
   /** A bot started the session, and the person hasn't written into it: it looks into the others, and no more. */
   looksOnly?: boolean;
   /** One of `SESSIONS_CALLS`, done as the person's own call. */
@@ -180,7 +182,7 @@ export async function sessionsCall(raw: unknown, o: {
     if (doing === "read") {
       return await readSession(input, {
         self: o.self, session: s, titleOf: (x) => all.find((v) => v.id === x)?.title,
-        said: (c) => (o.environments ?? PLAIN_ENVIRONMENTS).said(c), ...(o.copy === undefined ? {} : { copy: o.copy }),
+        opens: o.opens === true, said: (c) => (o.environments ?? PLAIN_ENVIRONMENTS).said(c), ...(o.copy === undefined ? {} : { copy: o.copy }),
         history: async (p) => await o.ask("session.history", { id, ...p }) as HistoryPage,
       });
     }

@@ -83,7 +83,7 @@ export interface ReadCopy {
   out: boolean;
   /** Its conversation never came here: nothing of it can be read. Absent: a copy of it is here. */
   absent?: true;
-  /** When that environment was last heard of, where that is known: what the copy is as of. */
+  /** When that environment was last heard of, where that is known. (The conversation may have come from there before that.) */
   at?: number;
 }
 

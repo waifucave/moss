@@ -2,6 +2,7 @@
 // the person's alone isn't among them.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { NOT_BEFORE_THE_PERSON, SESSIONS, SESSIONS_CALLS, sessionsCall, type SessionBegin, type SessionsCall } from "../bridge/sessions";
+import { STEPS_FROM } from "../bridge/sessions-read";
 import { brakeRefusal, EXCHANGE_DEPTH_LIMIT, ExchangeDepths } from "../../sessions/exchange-depth";
 import { World } from "./world";
 
@@ -130,6 +131,16 @@ test("a session that reads one whose environment is away is told so, and never t
   const read = async (session: string) => { const r = await w.manager.bridgeHandlers().call(sessionId, { callId: "c1", tool: SESSIONS.name, input: { do: "read", session } }); return [r.isError, (r.content[0] as { text: string }).text]; };
   expect(await read("s_two")).toEqual([true, expect.stringContaining("Laptop can't be reached now")]);
   expect(await read("s_me")).toEqual([false, expect.stringContaining("Nothing was said in it yet.")]);
+});
+
+test("read with steps goes by the session's level at that call: shown at ask if risky, accept edits and fully automatic, not at ask and read only", async () => {
+  const w = world = new World({ sessionCalls: async (call) => (call === "session.list" ? { sessions: VIEWS } : { events: [SAID[0], { type: "tool_call", seq: 4, callId: "c", name: "Bash", argsJson: '{"command":"npm test"}' }, SAID[2]], hasMore: false }) });
+  const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1" });
+  for (const [level, shown] of [["automatic", true], ["ask", false], ["ask-risky", true], ["read-only", false], ["accept-edits", true]] as const) {
+    w.changeLevel(level);
+    const r = await w.manager.bridgeHandlers().call(sessionId, { callId: "c1", tool: SESSIONS.name, input: { do: "read", session: "s_two", steps: true } }), { text } = r.content[0] as { text: string };
+    expect([level, r.isError, text.includes("npm test"), text.includes(STEPS_FROM), text.includes("Make the login shorter")]).toEqual([level, false, shown, !shown, true]);
+  }
 });
 
 test("watch: a message when another session is done; its own, one at rest and one unknown are refused, at read only it may", async () => {
