@@ -94,7 +94,8 @@ export class PluginData {
     const whole: number[] = [];
     for (const t of older) if ((await stat(join(keyDir, String(t), "meta.json")).catch(() => null)) !== null) whole.push(t);
     const stay = new Set(whole.slice(0, KEEP - 1));
-    for (const t of older) if (!stay.has(t)) await rm(join(keyDir, String(t)), { recursive: true, force: true });
+    // The new copy is whole by now: one of the old that can't go (a file of it held open) costs it nothing, and goes with the next.
+    for (const t of older) if (!stay.has(t)) await rm(join(keyDir, String(t)), { recursive: true, force: true }).catch(() => {});
     return meta;
   }
 

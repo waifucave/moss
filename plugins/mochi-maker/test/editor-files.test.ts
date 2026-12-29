@@ -5,7 +5,7 @@ import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import jaTable from "../../../packages/plugin-sdk/src/ui/locales/ja.json" with { type: "json" };
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
@@ -378,6 +378,20 @@ describe("recent projects, autosave and recovery", () => {
 
   test("an autosave key that is not a plain key is refused", async () => {
     await expect(desktop.autosave("../escape", "x", null, [["mochi-project.json", bytes("{}")]])).rejects.toThrow(/auto-save key/);
+  });
+
+  test("an old copy that can't be removed costs the new one nothing", async () => {
+    for (let i = 0; i < 5; i++) await desktop.autosave("p5", "Hana", null, [["mochi-project.json", bytes(String(i))]]);
+    const dir = join(hub.dataFolder, "autosave", "p5"), kept = () => readdirSync(dir).map(Number).sort((a, b) => a - b), first = join(dir, String(kept()[0]), "project");
+    chmodSync(first, 0o500);
+    try {
+      await desktop.autosave("p5", "Hana", null, [["mochi-project.json", bytes("newest")]]);
+      const [m] = await desktop.recovery();
+      expect(text((await desktop.readAutosave("p5", m!.time))[0]![1])).toBe("newest");
+      if (process.platform !== "win32" && process.getuid?.() !== 0) expect(kept()).toHaveLength(6);
+    } finally { chmodSync(first, 0o700); }
+    await desktop.autosave("p5", "Hana", null, [["mochi-project.json", bytes("next")]]);
+    expect(kept()).toHaveLength(5);
   });
 
   test("a copy larger than one message goes in pieces and comes back whole; one that lost a file on the way is not kept", async () => {
