@@ -132,6 +132,6 @@ describe("what the in-process agents say on Linux when the sandbox can't run", (
     const d = notAvailableHere("moss", undefined, { ok: false, missing: true });
     expect(d.installed).toBe(false);
     if (process.platform === "linux") expect(d.reason).toMatch(/bubblewrap/);
-    else expect(d.reason).toMatch(/macOS-only for now|isn't set up on this computer yet/);
+    else expect(d.reason).toMatch(/macOS-only for now|isn't set up on this environment yet/);
   });
 });
