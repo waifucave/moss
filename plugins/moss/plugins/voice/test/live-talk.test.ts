@@ -41,3 +41,63 @@ test("it opens with the talk, closes while the microphone is off, and is all gon
   expect([w.on, w.calls]).toEqual([[true, false], []]);
   live.close();
 });
+
+/** A talk's part with a host half that can go: while it is gone no stream opens and no call answers. */
+function part() {
+  const w = { open: 0, sinks: [] as PcmSink[], turns: [] as string[], on: [] as boolean[], asked: 0, gone: false, /** The next piece isn't taken. */ broken: false, talk: undefined as unknown, writers: 0 };
+  const api = {
+    turns: { take: async (name: string) => { w.turns.push(name); return { done: () => { w.turns.splice(w.turns.indexOf(name), 1); }, lost: new Promise(() => {}) }; } },
+    streams: {
+      accept: () => () => undefined,
+      open: async () => { if (w.gone) throw new Error("no host half accepts it"); w.writers++; return { getWriter: () => ({ write: async () => { if (w.broken) { w.broken = false; throw new Error("the reader went"); } if (w.gone) throw new Error("the reader went"); }, close: async () => undefined }) }; },
+    },
+    host: { call: async (name: string) => { if (name === "talkNow") w.asked++; if (w.gone) throw new Error("the plugin crashed"); return w.talk; } },
+  } as unknown as PluginApi;
+  const live = liveTalk({
+    api, audio: () => { throw new Error("nothing is played here"); }, source: () => async (sink) => { w.sinks.push(sink); w.open++; return { stop: () => { w.open--; } }; },
+    cues: { frames: () => undefined, cut: () => undefined } as never, on: (o) => w.on.push(o), changed: () => undefined,
+  });
+  return Object.assign(w, { live, speak: () => { w.sinks.at(-1)!.chunk(new Uint8Array(100)); } });
+}
+const ON = { talk: "talk_1", session: "s_1", phase: "listening" };
+
+test("the plugin's host half went, and with it the talk: the microphone closes by itself", async () => {
+  const w = part();
+  w.live.tell(ON);
+  await until(() => w.open === 1);
+  w.speak();
+  await until(() => w.writers === 1);
+  w.gone = true;
+  w.speak();
+  await until(() => w.open === 0);
+  expect([w.turns, w.on]).toEqual([[], [true, false]]);
+  w.live.close();
+});
+
+test("a host half started anew knows of no talk: the microphone closes; one that only lost the stream goes on being heard", async () => {
+  for (const goes of [false, true]) {
+    const w = part();
+    w.live.tell(ON);
+    await until(() => w.open === 1);
+    w.speak();
+    await until(() => w.writers === 1);
+    w.broken = true;
+    w.talk = goes ? ON : null;
+    w.speak();
+    await until(() => w.asked === 1);
+    await Bun.sleep(10);
+    expect(w.open).toBe(goes ? 1 : 0);
+    if (goes) { w.speak(); await until(() => w.writers === 2); }
+    w.live.close();
+    await until(() => w.open === 0);
+  }
+});
+
+test("a host half that says no talk is on ends the one this part still has", async () => {
+  const w = part();
+  w.live.tell({ ...ON, muted: true });
+  expect(w.on).toEqual([true]);
+  w.live.tell({ none: true });
+  expect(w.on).toEqual([true, false]);
+  w.live.close();
+});

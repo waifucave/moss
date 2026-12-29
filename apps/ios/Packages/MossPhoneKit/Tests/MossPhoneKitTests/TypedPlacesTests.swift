@@ -1,0 +1,133 @@
+import XCTest
+@testable import MossPhoneKit
+
+/// What a person types and saves, with the ordinary mishaps: a second press, a lost connection, a slow one, and another language.
+@MainActor
+final class TypedPlacesTests: XCTestCase {
+    private let bot = SampleData.bots.first { $0.id == "alpha" }!
+
+    private func settings() async -> (FakeEngineClient, SettingsModel) {
+        let client = FakeEngineClient(scenario: .quiet)
+        let model = SettingsModel(client: client, app: .moss, version: "1.0 (1)")
+        await model.load()
+        await model.host.refresh()
+        return (client, model)
+    }
+    private func japanese() {
+        let before = PhoneWords.current.choice
+        addTeardownBlock { @MainActor in PhoneWords.current.choose(before) }
+        PhoneWords.current.choose("ja")
+    }
+
+    // MARK: Private files
+
+    func testAddPressedTwiceKeepsThePlaceAndSaysNothingAgainstIt() async {
+        let (client, model) = await settings()
+        let host = model.host
+        await client.holdHost(true)
+        let first = Task { await host.addPrivate("~/Journal") }
+        while !host.busy.contains("reads.add") { await Task.yield() }
+        let second = await host.addPrivate("~/Journal")
+        XCTAssertFalse(second, "one is on its way already")
+        await client.holdHost(false)
+        let kept = await first.value
+        XCTAssertTrue(kept)
+        XCTAssertTrue(host.rules.contains { $0.rule.contains("Journal") })
+        XCTAssertNil(host.notes["reads.add"], "nothing was wrong with what was typed")
+    }
+
+    func testAPlaceThatCouldNotBeSentIsNotBlamedOnWhatWasTyped() async {
+        let (client, model) = await settings()
+        await client.setFail(FakeEngineClient.Failure("lost"))
+        let kept = await model.host.addPrivate("~/Journal")
+        XCTAssertFalse(kept)
+        XCTAssertEqual(model.host.notes["reads.add"], "Private files may not have been changed. Look before you try again.")
+        let again = await model.host.addPrivate("Journal")
+        XCTAssertFalse(again)
+        XCTAssertEqual(model.host.notes["reads.add"], "Type a folder or file, like ~/Private.", "a place the environment can't take is still said as that")
+    }
+
+    /// A lost link, or a time out, has no words of its own: the row says it plainly.
+    func testASettingThatCouldNotBeSentSaysSoInPlainWords() async throws {
+        let (client, model) = await settings()
+        let units = try XCTUnwrap(model.entry(id: "plugin:weather.units"))
+        await client.setFail(FakeEngineClient.Failure("The operation couldn’t be completed. (error 5.)"))
+        await model.choose(units, value: .text("imperial"))
+        XCTAssertEqual(model.error(for: units), "That may not have been saved. Look before you try again.")
+    }
+
+    // MARK: Japanese
+
+    func testTheLinesUnderSettingsRowsAreSaidInJapanese() async throws {
+        let (client, model) = await settings()
+        japanese()
+        let weather = try XCTUnwrap(model.host.plugins.first { $0.id == "weather" })
+        await client.setFail(FakeEngineClient.Failure("lost"))
+        await model.host.setPlugin(weather, enabled: false)
+        XCTAssertEqual(model.host.notes["plugin:weather"], "Weatherを変更できていない可能性があります。結果を確認してから、もう一度お試しください。")
+        await model.host.remove(weather)
+        XCTAssertEqual(model.host.notes["remove:weather"], "カードで確認してください。")
+        PhoneWords.current.choose("en")
+        await model.cardSettled()
+        XCTAssertNil(model.host.notes["remove:weather"], "an answered card takes its line away, also after the language changed")
+    }
+
+    func testACardsOwnLinesAreSaidInJapanese() {
+        japanese()
+        XCTAssertEqual(CardNote.refused("No.").text, "環境がその回答を受け付けませんでした：No.")
+    }
+
+    /// The environment says it in English alone, with the field's and the plugin's names in it.
+    func testWhyAPluginCantBeTurnedOnIsSaidInJapanese() async throws {
+        let model = SettingsModel(client: FakeEngineClient(scenario: .connectToken), app: .moss, version: "1.0 (1)")
+        await model.load()
+        await model.host.refresh()
+        japanese()
+        let github = try XCTUnwrap(model.host.plugins.first { $0.id == "moss/github" })
+        await model.host.setPlugin(github, enabled: true)
+        XCTAssertEqual(model.host.notes["plugin:moss/github"], "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
+    }
+
+    // MARK: Routines
+
+    /// At the largest letters the name wraps, and Return starts a new line in it.
+    func testARoutinesNameStaysOneLine() async {
+        let m = RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet))
+        await m.load()
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        e.name = "Morning\nmail\n"
+        XCTAssertEqual(e.patch.name, "Morning mail")
+    }
+
+    func testARoutineAnOlderMossWontTakeSaysToUpdateIt() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = RoutinesModel(bot: bot, client: fake)
+        await m.load()
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        e.name = "Tide"
+        await fake.setHostPagesOffered(false)
+        let kept = await e.save()
+        XCTAssertFalse(kept)
+        XCTAssertEqual(e.why, "Update MOSS on this environment to change this here.")
+    }
+
+    /// Save, then Cancel while the slow link still carries it: what came of it is not dropped.
+    func testAChangeThatFailsAfterTheFormIsClosedIsSaidAtItsRoutine() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = RoutinesModel(bot: bot, client: fake)
+        await m.load()
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        e.name = "Tide"
+        await fake.holdHost(true)
+        let saving = Task { await e.save() }
+        while !e.saving { await Task.yield() }
+        e.close()
+        await fake.setFail(FakeEngineClient.Failure("lost"))
+        await fake.holdHost(false)
+        _ = await saving.value
+        XCTAssertEqual(m.notes[m.routines![0].id], "That may not have been saved. Pull down to see how it stands.")
+    }
+}

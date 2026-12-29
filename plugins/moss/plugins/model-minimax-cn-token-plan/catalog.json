@@ -138,7 +138,9 @@
         }
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
@@ -249,7 +251,9 @@
         }
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "deprecated",
       "canonicalModelId": "minimax-m2.7-highspeed",
@@ -362,7 +366,9 @@
         }
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "canonicalModelId": "minimax-m3",
@@ -482,7 +488,9 @@
         }
       },
       "unsupportedParameters": [
-        "function_call"
+        "function_call",
+        "tool_choice.any",
+        "tool_choice.tool"
       ],
       "status": "candidate",
       "canonicalModelId": "minimax-m3.1-flash",

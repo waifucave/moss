@@ -9,6 +9,7 @@ import { AskCard, pressFor, type Asking } from "./ask";
 import { CHANNEL_NAME, channelAdapter, type ChannelLike, type HostEvents } from "./channel";
 import { bootEditor, domFrameHost, scriptInFrame, type BootedEditor, type EditorEntry } from "./editor-frame";
 import { MossDesktop, type FilesLike } from "./editor-files";
+import { NO_BUILD } from "../shared/protocol";
 import type { PanelChannel } from "./channel";
 import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
@@ -73,14 +74,16 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
           },
         });
         // The host half reads the editor's page (its build comes with MOSS) and says where its files are and which to load.
-        const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 60_000 });
+        const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 60_000 }).catch((err: unknown) => {
+          throw err instanceof Error && err.message.startsWith(NO_BUILD) ? new Error(viewText("moss.kit.editor.missingEditor", { app: "Mochi Maker" })) : err;
+        });
         if (stopped || holder.current === null) return;
         booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame), panelHost);
         if (stopped) { booted.stop(); return; }
         setPage(holder.current?.querySelector("iframe")?.contentDocument ?? undefined);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
           if (stopped) return;
-          if (waited >= BOOT_MS) throw new Error("The editor did not start.");
+          if (waited >= BOOT_MS) throw new Error(viewText("moss.kit.mochi.noStart"));
           await sleep(100);
         }
         setStatus({ state: "ready" });

@@ -162,7 +162,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "contextWindow": {
         "value": 1000000,
@@ -244,7 +247,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "contextWindow": {
         "value": 1000000,
@@ -1309,7 +1315,9 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3-coder-next",
       "modelFamily": "qwen",
@@ -1412,7 +1420,9 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3-coder-plus",
       "modelFamily": "qwen",
@@ -1517,7 +1527,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.5-122b-a10b",
       "modelFamily": "qwen",
@@ -1622,7 +1635,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.5-397b-a17b",
       "modelFamily": "qwen",
@@ -1713,7 +1729,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.5-plus",
       "modelFamily": "qwen",
@@ -1818,7 +1837,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-27b",
       "modelFamily": "qwen",
@@ -1923,7 +1945,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-35b-a3b",
       "modelFamily": "qwen",
@@ -2044,7 +2069,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-flash",
       "modelFamily": "qwen",
@@ -2158,7 +2186,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-19T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.6-plus",
       "modelFamily": "qwen",
@@ -2290,7 +2321,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.7-flash",
       "modelFamily": "qwen",
@@ -2402,7 +2436,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
@@ -2537,7 +2574,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.7-plus",
       "modelFamily": "qwen",
@@ -2639,7 +2679,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "qwen3.8-2.4t-a95b",
       "modelFamily": "qwen",
@@ -2759,7 +2802,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
@@ -2886,7 +2932,10 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,
@@ -3056,7 +3105,10 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 128000,
@@ -3185,7 +3237,10 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "maxOutputTokens": {
         "value": 131072,

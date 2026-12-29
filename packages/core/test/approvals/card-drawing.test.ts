@@ -307,7 +307,7 @@ describe("a card in two lines: a short question, and who wants what", () => {
   });
   test("every question our own settings card asks has a short one, a sentence and a yes that is an act", () => {
     const asks = Object.values(ACTION_ASKS).flatMap((a) => typeof a === "function" ? [{}, { pinned: true }, { order: 1 }, { text: null }, { note: "x" }, { enabled: true }, { permission: "allow" }, { permission: "deny" }, { muted: true }, { on: true }].map((p) => a(p)) : a === "reads" || a === "engine" ? [] : [a]);
-    for (const title of new Set([...asks, "Change this setting?", "Remove this key?", "Raise the approval level?", "Connect this browser?", "Always allow this app?", "Remove this read restriction?", "Delete this saved secret?", "Use this saved secret?"])) {
+    for (const title of new Set([...asks, "Change this setting?", "Remove this key?", "Raise the approval level?", "Connect this browser?", "Let this bot reach your local network?", "Change the proxy of the built-in browser?", "Always allow this app?", "Remove this read restriction?", "Delete this saved secret?", "Use this saved secret?"])) {
       const { words, yes } = changeSaid(title);
       expect([title, words.title]).toEqual([title, expect.stringMatching(/^\p{Lu}\S*( \S+){1,4}\?$/u)]);
       expect([title, yes]).toEqual([title, expect.stringMatching(/^(Make|Change|Archive|Bring back|Pin|Unpin|Sign out|Run|Remove|Turn on|Turn off|Stop|Allow|Never allow|Ask first|Start|Add|Take back|Renew|Show|Rename|Mute|Keep them out|Raise|Connect|Delete|Use)$/)]);

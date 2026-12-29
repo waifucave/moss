@@ -165,7 +165,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "hy3",
       "modelFamily": "hunyuan",
@@ -261,9 +264,19 @@
           "medium",
           "high"
         ],
-        "continuation": "none"
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/132252 and https://cloud.tencent.com/document/product/1823/135872 (read 2026-12-29): in a tool call keep the reasoning_content of the first answer and send it back with the tool result",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T16:00:00Z"
+        }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "hy4",
       "modelFamily": "hunyuan",
@@ -359,9 +372,19 @@
           "medium",
           "high"
         ],
-        "continuation": "none"
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/132252 and https://cloud.tencent.com/document/product/1823/135872 (read 2026-12-29): in a tool call keep the reasoning_content of the first answer and send it back with the tool result",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T16:00:00Z"
+        }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "hy4-flash",
       "modelFamily": "hunyuan",
@@ -469,7 +492,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T12:31:56.381Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "hy4-preview",
       "modelFamily": "hunyuan",

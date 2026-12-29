@@ -5,6 +5,8 @@
 // developer's machine; in CI it runs on all four OSes (on Linux with unprivileged user namespaces allowed for
 // Chromium's sandbox, as the app's tests).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createServer } from "node:http";
+import { connect, createServer as createNetServer, type AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -289,6 +291,76 @@ describe.skipIf(!RUN)("the headless shell, for real", () => {
     await browser.command("t1", { kind: "close" });
     await waitFor("t1's close", () => events.find((e) => e.kind === "closed" && e.id === "t1" && e.by === "user"));
     expect((await browser.list()).map((t) => t.id)).not.toContain("t1");
+  }, T);
+});
+
+describe.skipIf(!RUN)("a proxy that changes under an open page, for real", () => {
+  test("a form or an order on its way is sent once: answered, it says so; never answered, it fails after a while; the page's next request goes the new way", async () => {
+    // The shop is a public name, which the filter's dial and the proxy both join to this server: nothing leaves this machine.
+    const PUBLIC = "93.184.216.34";
+    const posts: string[] = [], direct: string[] = [], proxied: string[] = [];
+    const shop = createServer((req, res) => {
+      if (req.method === "POST") {
+        posts.push(req.url!);
+        req.resume();
+        if (req.url !== "/hang") setTimeout(() => res.end("paid"), 2_000);
+        return;
+      }
+      res.setHeader("content-type", "text/html");
+      res.end("<title>Shop</title><p>SHOP</p>");
+    });
+    const listen = (s: { listen(port: number, host: string, then: () => void): unknown; address(): unknown }) => new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as AddressInfo).port)));
+    const port = await listen(shop);
+    const proxy = createNetServer((c) => {
+      c.on("error", () => undefined);
+      c.once("data", (d: Buffer) => {
+        proxied.push(/^CONNECT (\S+)/.exec(d.toString("latin1"))?.[1] ?? "");
+        const up = connect(port, "127.0.0.1", () => { c.write("HTTP/1.1 200 Connection established\r\n\r\n"); up.pipe(c); c.pipe(up); });
+        up.on("error", () => c.destroy());
+        c.on("close", () => up.destroy());
+      });
+    });
+    const proxyPort = await listen(proxy);
+    const network = new NetworkFilter({
+      lookup: async (host) => (host === "shop.test" ? [PUBLIC] : []),
+      dial: (p, ip) => { if (ip !== PUBLIC) return connect(p, ip); direct.push(`${ip}:${p}`); return connect(port, "127.0.0.1"); },
+    });
+    const events: AppTabEvent[] = [];
+    const browser = new HeadlessBrowser({ dir: SHARED_DIR(), computer: "Server", network, report: (e) => events.push(...e), policyFor: (owner) => policyFor(owner), writeWaitMs: 4_000 });
+    const until = async (what: string, ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(50); if (!ok()) throw new Error(`timed out waiting for ${what}`); };
+    const evaluate = async (expression: string): Promise<unknown> => ((await browser.command("order", { kind: "cdp", method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true } })) as { result: { value?: unknown } }).result.value;
+    const through = { proxy: { mode: "explicit" as const, url: `http://127.0.0.1:${proxyPort}` }, lanBots: [] };
+    const run = async (path: string) => {
+      await browser.configure(through);
+      await evaluate(`fetch("/warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
+      posts.length = 0;
+      await evaluate(`fetch("${path}", { method: "POST", body: "order=1" }).then((r) => r.text(), () => "failed").then((t) => { window.said = t; }); window.said = ""`);
+      await until("the order at the shop", () => posts.length > 0);
+      const t0 = Date.now(), [was, asked] = [direct.length, proxied.length];
+      await browser.configure({ proxy: { mode: "off" }, lanBots: [] });
+      const said = await evaluate(`new Promise((r) => { const t = Date.now(), look = () => (window.said !== "" || Date.now() - t > 12000 ? r(window.said) : setTimeout(look, 50)); look(); })`);
+      const took = Date.now() - t0;
+      await Bun.sleep(1_500);
+      const next = await evaluate(`fetch("/next", { cache: "no-store" }).then((r) => r.status, () => "failed")`);
+      return { said, sent: [...posts], next, direct: direct.length > was, stillProxied: proxied.length - asked, inTime: took < 8_000 };
+    };
+    try {
+      await browser.configure(through);
+      await browser.open({ id: "order", owner: { kind: "bot", bot: "buyer" }, url: `http://shop.test:${port}/`, place: "headless" });
+      await until("the shop's page", () => events.some((e) => e.kind === "changed" && e.tab.title === "Shop" && !e.tab.loading));
+      const seen = { answered: await run("/pay"), never: await run("/hang") };
+      console.log(`a proxy that changes under an order, ${process.platform}: ${JSON.stringify(seen)}`);
+      expect(seen).toEqual({
+        answered: { said: "paid", sent: ["/pay"], next: 200, direct: true, stillProxied: 0, inTime: true },
+        never: { said: "failed", sent: ["/hang"], next: 200, direct: true, stillProxied: 0, inTime: true },
+      });
+    } finally {
+      await browser.shutdown();
+      await network.close();
+      shop.closeAllConnections();
+      shop.close();
+      proxy.close();
+    }
   }, T);
 });
 
