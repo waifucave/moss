@@ -99,7 +99,7 @@ export async function usageOf(argv: readonly string[], autostart: string): Promi
     case "plugin": return argv[1] === "claude" ? CLAUDE_PLUGIN_USAGE : (await import("./moss-plugin-cli")).PLUGIN_USAGE;
     case "quarantine": return usageOfCore(QUARANTINE_USAGE);
     case "routines": return ROUTINES_USAGE;
-    case "server": return (await import("./server-install")).SERVER_USAGE;
+    case "server": return usageOfCore((await import("./server-install")).SERVER_USAGE);
     case "session": case "bot": case "account": return (await import("./delete-cli")).DELETE_USAGE;
     case "settings": return (await import("./settings-list-cli")).SETTINGS_USAGE;
     case "trust": return TRUST_USAGE;

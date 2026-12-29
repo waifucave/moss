@@ -3372,7 +3372,7 @@ if (import.meta.main) {
     try {
       parsed = parseServerArgs(process.argv.slice(3));
     } catch {
-      console.error(SERVER_USAGE);
+      console.error(usageOfCore(SERVER_USAGE));
       process.exit(2);
     }
     if (/[\\/]bun(\.exe)?$/.test(process.execPath)) {

@@ -23,9 +23,9 @@ import { syncDir, syncFile } from "./durable";
 import { serverPluginBun, type PluginBunResult } from "./plugin-bun-install";
 import { badBinary, oldBinary } from "./self-update";
 import { serverPluginsDir, type PluginsResult } from "./plugins-install";
-import { t, usage } from "./words";
+import { t, usageOfCore } from "./words";
 
-export const SERVER_USAGE = usage("moss-core server install [--channel latest|beta] | server uninstall");
+export const SERVER_USAGE = "usage: moss-core server install [--channel latest|beta] | server uninstall";
 
 /**
  * What server install says when the account logs on (Windows) with a profile other than this process's home: a
@@ -56,13 +56,13 @@ export function insideApp(bin: string): boolean {
 export function parseServerArgs(argv: readonly string[]): { action: "install"; channel: InstallChannel } | { action: "uninstall" } {
   const [action, ...rest] = argv;
   if (action === "uninstall" && rest.length === 0) return { action };
-  if (action !== "install") throw new Error(SERVER_USAGE);
+  if (action !== "install") throw new Error(usageOfCore(SERVER_USAGE));
   let channel: InstallChannel = "latest";
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     const v = a === "--channel" ? rest[++i] : a.startsWith("--channel=") ? a.slice("--channel=".length) : undefined;
     if (v === "latest" || v === "beta") channel = v;
-    else throw new Error(SERVER_USAGE);
+    else throw new Error(usageOfCore(SERVER_USAGE));
   }
   return { action, channel };
 }

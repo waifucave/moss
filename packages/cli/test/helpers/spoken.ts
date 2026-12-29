@@ -10,6 +10,7 @@ import { quarantineDoctorLines, recordPutAway, restorePutAway } from "../../../c
 import { sdkHomeDoctorLines } from "../../../core/src/migration/sdk-home-doctor";
 import en from "../../src/locales/en.json" with { type: "json" };
 import { engineWords } from "../../src/engine-words";
+import { usageOfCore } from "../../src/words";
 import { runSettings } from "../../src/settings-list-cli";
 import { formatAgentsSnapshot, emptyAgentsState, applySessionList, runAgentVerb } from "../../src/agents-cli";
 import { runCodeCommand } from "../../src/code-cli";
@@ -101,7 +102,7 @@ await tell("mcp", (say) => {
   say(renderMcpPermissionsOutcome({ ok: true, kind: "set", via: "local", server: "notes", tool: "add", permission: "ask", reset: false }));
 });
 await tell("migrate", (say) => runMigrateProjectCommand({ argv: ["/nowhere/at/all"], cwd: "/", home: "/nowhere/home", log: say, error: say, confirm: async () => false }));
-await tell("server", (say) => { say(profileNote("/a", "/b") ?? ""); say(SERVER_USAGE); });
+await tell("server", (say) => { say(profileNote("/a", "/b") ?? ""); say(usageOfCore(SERVER_USAGE)); });
 // The erase question as text only: nothing here runs an erase. (engine-words.test.ts holds these sentences against the engine's.)
 await tell("erase", (say) => {
   for (const l of [en.strings["cli.core.erase.ask"].replace("{path}", "/home/x/.moss"), "It doesn't remove:", ...ERASE_KEEPS.map((k) => `  - ${k}`), "Type ERASE to erase, anything else to stop:", "Nothing was erased."]) say(engineWords(l));
