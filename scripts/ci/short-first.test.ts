@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { planForOwn, readWorkflow } from "./plan";
+import { planForFiles, planForOwn, readWorkflow } from "./plan";
 import { AFTER_ANOTHER, elapsed, judge, partsOf, readTypical, report, sensitiveParts, SHORT_MINUTES, typicalOf, type Job } from "./short-first";
 
 const done = (name: string, conclusion = "success"): Job => ({ name, conclusion, status: "completed" });
@@ -56,8 +56,38 @@ describe("the two parts of an own run", () => {
 });
 
 describe("same checks, different start order", () => {
-  const { jobs } = readWorkflow() as unknown as { jobs: Record<string, { needs?: string | string[]; steps?: { run: string }[]; [k: string]: unknown }> };
-  const twins = { typecheck: "typecheck-at-once", "workspaces-pr": "workspaces-at-once", "core-linux-own": "core-linux-at-once", scripts: "scripts-at-once" };
+  const { jobs } = readWorkflow() as unknown as { jobs: Record<string, { needs?: string | string[]; steps?: { run: string; if?: string }[]; [k: string]: unknown }> };
+  const twins = { "typecheck-own": "typecheck", "workspaces-pr": "workspaces-at-once", "core-linux-own": "core-linux-at-once", "scripts-own": "scripts" };
+  test("full runs start the long jobs beside the Linux checks. Both gates still require them", () => {
+    for (const event of ["workflow_dispatch", "merge_group"] as const) {
+      const full = planForFiles(undefined, event);
+      const selected = new Set(full.jobs.map((j) => j.id));
+      for (const id of ["machine", "macos", "acceptance", "typecheck", "scripts"]) {
+        expect(selected.has(id), id).toBe(true);
+        expect([jobs[id]!.needs ?? []].flat().filter((n) => selected.has(n)), id).toEqual(["changes"]);
+        for (const gate of ["gate", "lane-gate"]) expect(jobs[gate]!.needs).toContain(id);
+      }
+      for (const name of ["typecheck", "scripts · linux"]) expect(full.names.filter((n) => n === name)).toHaveLength(1);
+      expect(full.checks).toBeLessThanOrEqual(180);
+    }
+  });
+  test("the dedicated Linux x64 workspace check owns that suite once, in either start order", () => {
+    const command = "scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test";
+    const step = jobs.machine!.steps!.find((s) => s.run === command);
+    expect(step?.if).toBe("env.WORKSPACES == 'true' && runner.os == 'Linux' && (matrix.target != 'linux-x64' || needs.changes.outputs.workspaceslinux != 'true')");
+    for (const atOnce of [false, true]) {
+      const p = planForOwn(["apps/desktop/src/main/index.ts"], { force: ["workspaces", "app"], atOnce });
+      expect(p.own.outputs.workspaceslinux).toBe(true);
+      expect(p.own.areas.workspaces).toBe(true);
+      expect(p.jobs.find((j) => j.id === "machine")?.checks).toBe(3);
+      const id = atOnce ? "workspaces-at-once" : "workspaces-pr";
+      expect(p.jobs.filter((j) => j.id.startsWith("workspaces")).map((j) => j.id)).toEqual([id]);
+      expect(jobs[id]!.steps!.filter((s) => s.run === command)).toHaveLength(1);
+      for (const gate of ["gate", "lane-gate"]) expect(jobs[gate]!.needs).toContain(id);
+    }
+    expect(planForOwn(undefined).own.outputs.workspaceslinux).toBe(false);
+  });
+
   test("the four jobs share all their steps and limits, stay in both gates and hold up no Mac", () => {
     for (const [id, twin] of Object.entries(twins)) {
       const { if: before, ...plain } = jobs[id]!;

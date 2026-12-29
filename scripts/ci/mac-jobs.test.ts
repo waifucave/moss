@@ -67,7 +67,7 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     expect(macs(gallery)).toEqual([["parity-mac", 1]]);
     const scoped = planForFiles([CI]);
     expect(job(gallery, "core-linux-own")!.checks).toBe(job(scoped, "core-linux")!.checks);
-    for (const id of LINUX) expect([id, job(gallery, id)!.checks]).toEqual([id, job(scoped, id)!.checks]);
+    for (const id of LINUX) expect([id, job(gallery, ["typecheck", "scripts"].includes(id) ? id + "-own" : id)!.checks]).toEqual([id, job(scoped, id)!.checks]);
     expect([gallery.windows, gallery.own.left.length]).toEqual([scoped.windows - 23, 2]);
     const installers = own([CI], edited('what: "dmg, zip"', 'what: "dmg and zip"'));
     expect(macs(installers)).toEqual([["installers", 1], ["parity-mac", 1]]);
