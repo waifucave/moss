@@ -150,6 +150,8 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The 
     // 3. A session's pending card (only a plugin with approvals.all may place it) is drawn by the copy island.
     if (ctx.inspectTurn === undefined) return fail("this run has no inspected turn");
     let looked = false;
+    // At its ordinary level a coding session writes without asking; at "Ask always" its write raises a card.
+    await rpc.request("session.setLevel", { id: asking, level: "ask" });
     await ctx.inspectTurn(asking, "ACCEPTANCE-WRITE: write the file", 200_000, async () => {
     const card = (await rpc.request<{ cards: { id: string; kind: string; session?: string }[] }>("card.list")).cards.find((c) => c.kind === "tool" && c.session === asking);
     if (card === undefined || looked) return;
@@ -205,6 +207,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string, /** The 
     // 5. The press on the copy's own sealed buttons answers the card.
     if (!/hidden while a card is pending/.test(surfaceLines(coverRef).at(-1) ?? "")) fail(`the cover was not hidden when the copy island's card was pressed: ${surfaceLines(coverRef).slice(-2).join(" | ")}`);
     });
+    await rpc.request("session.setLevel", { id: asking, level: null });
     // The turn's end pressed it where it was drawn, on the copy (`inspectTurn` presses each card as a person does).
     if (!looked || fixtureCard === undefined) fail("the session's turn raised no card for the copy island");
     if (!ctx.appLog().includes(`sealed: answer accepted for ${fixtureCard}`)) fail("the card on the copy island was not answered by a press");
