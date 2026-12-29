@@ -179,9 +179,9 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
 
   const viewer = controlling ? shown?.view.viewer : undefined;
   // What comes and goes while a screen is watched lies over the picture's lower edge, as on the phones: the picture and the buttons stay where they are.
-  // The relay's line is known from the start and stays for the whole session, so it stands above the picture and covers none of it.
+  // What stays covers none of it: the relay's line, known from the start, stands above the picture, and that the screen is locked stands in the numbers'
+  // place beside the buttons (a lock screen has its password field at that very edge).
   const notices = shown && state ? <div className="cl-screen__notices">
-    {state.session !== undefined && state.phase === "live" ? <p role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</p> : null}
     {state.notice !== undefined ? <p role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
   </div> : null;
   const title = <span className="cl-screen__title">{shown !== undefined ? windowText("moss.screen-view.named.screenOf", { computer: shown.computer }) : windowText("moss.screen-view.ui.screen")}</span>;
@@ -269,7 +269,8 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             />
           </div>
           <div className="cl-screen__bar" data-screen-bar>
-            {state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : windowText("moss.screen-view.named.watching", { computer: shown.computer })}</span> : (
+            {state.session !== undefined && state.phase === "live" ? <span className="cl-screen__numbers" role="status" data-screen-session={state.session}>{sessionLine(state.session, controlling)}</span>
+              : state.phase === "ended" || numbers === undefined ? <span role="status">{state.phase === "ended" ? "" : windowText("moss.screen-view.named.watching", { computer: shown.computer })}</span> : (
               <span className="cl-screen__numbers" data-screen-numbers data-fps={numbers.fps.toFixed(1)} data-delay={numbers.delayMs} data-limit={numbers.limit}>
                 <span>{numbersLine(numbers)}</span>
                 {limitLine(numbers) !== undefined && !state.relayed ? <span className="cl-screen__limit">{limitLine(numbers)}</span> : null}

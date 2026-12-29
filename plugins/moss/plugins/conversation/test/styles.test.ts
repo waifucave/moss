@@ -387,3 +387,10 @@ test("a permission card's rim lies around its 480, with 16 under its answers", (
   expect(said(`${whole} .cl-conv-approval__card`)).toEqual({ "margin-inline": "-1px", "padding-bottom": "16px" });
   expect(said(`${whole} .cl-conv-approval__body`)).toEqual({ gap: "11px", "margin-top": "1px" });
 });
+
+test("a table in an answer keeps its words whole and scrolls when it needs more; a path or an address in it may break", () => {
+  const decl = (selector: string, name: string) => parseCss(base).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).find((d) => d.property === name)?.value;
+  expect(decl(".cl-conv-md table", "overflow-wrap")).toBe("break-word");
+  expect(decl(".cl-conv-md table :is(code, a)", "overflow-wrap")).toBe("anywhere");
+  expect(decl(".cl-conv-md__table", "overflow-x")).toBe("auto");
+});

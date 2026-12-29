@@ -40,7 +40,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Opening hours for the 
 body { margin: 0; font: 16px/1.5 system-ui; color: #1f2a26; background: #f6f4ee } header { padding: 28px; background: #d8e4dc; border-bottom: 1px solid #b9c9bf } h1 { margin: 0; font-size: 28px }
 main { padding: 24px 28px; max-width: 640px } table { width: 100%; border-collapse: collapse } td { padding: 8px 0; border-bottom: 1px solid #d7d3c6 } button { font: inherit; padding: 8px 16px; border: 1px solid #56786a; border-radius: 6px; background: #fff }</style>
 <header><h1>The reading room</h1>Opening hours, spring</header><main><p>The room is open on five days. The long table can be booked for a morning.</p>
-<table><tr><td>Monday<td>10 to 18<tr><td>Wednesday<td>10 to 20<tr><td>Saturday<td>9 to 14</table><p><button>Book the long table</button></p></main>`;
+<table><tr><td>Monday<td>10 to 18<tr><td>Wednesday<td>10 to 20<tr><td>Saturday<td>9 to 14</table><p><button onclick="document.title='Booked '+(++window.times)">Book the long table</button></p></main><script>window.times=0</script>`;
 
 export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyKey: string; fake: { url: string; close(): void } }): Promise<void> {
   const { cdp, rpc } = ctx, problems: string[] = [], userHome = join(ctx.root, "user");
@@ -227,6 +227,25 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       await closeOwn();
       await open();
     }
+    // The size changes while a web page is looked at, as from Settings: it fills its place again at once, and its button takes a press where it is drawn.
+    await step("a page while the size changes", async () => {
+      await threeTabs();
+      for (const [n, to] of (["large", "small", "default"] as const).entries()) {
+        await setSize(to);
+        await sleep(1_000);
+        await shoot("live", away, ["light"]);
+        const all = await cdp.documents();
+        const tab = all.find((d) => d.url === `http://127.0.0.1:${site.port}/`), drawn = all.find((d) => d.url.endsWith("viewport.html"));
+        if (tab === undefined || drawn === undefined) throw new Error(`no page to press (${all.map((d) => d.url.slice(0, 60)).join(" ")})`);
+        const at = (await cdp.centerOf(tab.session, "button"))!;
+        say(`the page at ${to}: ${J(await cdp.evaluate(tab.session, "({ w: innerWidth, h: innerHeight })"))}, its view ${J(await cdp.evaluate(drawn.session, "({ w: innerWidth, h: innerHeight, s: devicePixelRatio })"))}`);
+        await cdp.click(drawn.session, at.x, at.y);
+        await until(`the press at ${to}`, 10_000, async () => (await cdp.evaluate(tab.session, "document.title") === `Booked ${n + 1}` ? true : undefined));
+        say(`the page's button took a press at ${to}`);
+      }
+    });
+    await step("the panel closed", closePanel);
+    await setSize("large");
     // The size changes with the panel closed that showed a web page: nothing of it comes back over the window.
     await setSize("default");
     await sleep(1_000);

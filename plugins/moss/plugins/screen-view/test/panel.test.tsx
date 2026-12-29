@@ -230,10 +230,10 @@ describe("the screen panel", () => {
     expect(note?.closest("[data-screen-view] .cl-screen__notices")).not.toBeNull();
   });
 
-  test("the lock notice comes and goes over the same picture, with the controls still beside it", async () => {
+  test("that the screen is locked is said beside the buttons and covers nothing of it, where its password field may be; picture and buttons stay", async () => {
     const r = rig();
     const view = await watching(r);
-    const box = view.container.querySelector("[data-screen-view]")!;
+    const box = view.container.querySelector("[data-screen-view]")!, bar = view.container.querySelector("[data-screen-bar]")!;
     const canvas = box.querySelector("canvas");
     const stop = view.container.querySelector("[data-screen-stop]");
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
@@ -241,7 +241,8 @@ describe("the screen panel", () => {
     for (const locked of [true, false]) {
       await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "stats", path: "direct", fps: 1, kbps: 1, maxKbps: 1, locked })))); });
       await sleep();
-      expect(box.querySelector("[data-screen-session]")?.getAttribute("data-screen-session")).toBe(locked ? "locked" : undefined);
+      expect(bar.querySelector("[data-screen-session]")?.getAttribute("data-screen-session")).toBe(locked ? "locked" : undefined);
+      expect(box.querySelector("[data-screen-session]")).toBeNull();
       expect(view.container.querySelector("[data-screen-view] canvas")).toBe(canvas);
       expect(view.container.querySelector("[data-screen-bar] [data-screen-stop]")).toBe(stop);
     }
