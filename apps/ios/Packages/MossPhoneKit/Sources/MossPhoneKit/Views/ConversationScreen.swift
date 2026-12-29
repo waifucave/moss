@@ -1349,6 +1349,7 @@ struct ReplyFilesRow: View {
                             }.clipShape(BubbleRim.shape).bubbleRim()
                                 .zoomSource(ZoomedFile.place(f.n, in: message.rowID), radius: ChatRhythm.radius)
                                 .overlay { if coming == nil, img != nil, ZoomedFile.kind(f) == .film { PlaySign() } }
+                                .overlay(alignment: .topTrailing) { if !shut, coming == nil, !kept.here.contains(key), onOpen != nil { DownloadSign() } }
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                             if let title = f.title { Text(verbatim: title).font(.body) }
                             if let caption = f.caption { Text(verbatim: caption).font(.footnote).foregroundStyle(Theme.subtle) }

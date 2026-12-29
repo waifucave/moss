@@ -13,6 +13,7 @@ import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
 export * from "./strings";
+export { errorWords, saidBy, saidWords } from "./said-words";
 export { windowBackdrops } from "./window-material";
 
 /** Where a part is, as the runtime tells it: the tab (its bot), the surface, the session's kind, the OS, the window's

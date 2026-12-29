@@ -1923,7 +1923,7 @@ export function pluginOkTicks(node: () => object | undefined, log: (line: string
     try {
       ticks.installed(id);
     } catch (err) {
-      log(`[parts] ${id}'s MCP servers couldn't be ticked on this computer: ${err instanceof Error ? err.message : String(err)}`);
+      log(`[parts] ${id}'s MCP servers couldn't be ticked on this environment: ${err instanceof Error ? err.message : String(err)}`);
     }
     return true;
   };

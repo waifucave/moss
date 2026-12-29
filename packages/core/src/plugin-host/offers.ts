@@ -1,5 +1,6 @@
 import { SimulatorHandlers } from "@waifucave/moss-plugin-sdk";
 import { grantsInForce, RUNNING_STATES, type PluginRegistry, type Contribution, type RegisteredPoint } from "../contracts/plugin-registry";
+import { entryIdOf } from "../registry/entry-id";
 import type { OneAtATime } from "../registry/active-one";
 
 type Registry = Pick<PluginRegistry, "entries"> & Partial<Pick<PluginRegistry, "get" | "chosen">>;
@@ -37,7 +38,7 @@ export function serviceChoice(registry: Registry, name: string): OneAtATime | un
   const fillers = entries.filter(c => eligible(registry, key, c));
   if (!fillers.length) return;
   const chosen = registry.chosen?.(name);
-  const active = fillers.find(c => chosen && c.pluginId === chosen.pluginId && c.entryId === chosen.entryId)
+  const active = fillers.find(c => chosen && c.pluginId === chosen.pluginId && entryIdOf(c) === chosen.entryId)
     ?? fillers.find(c => registry.get?.(c.pluginId)?.source === "bundled") ?? fillers[0]!;
   return { point: { name, shape: "list", active: true, declaredBy: "core", spot: false },
     title: services[key], fillers, active, ...(chosen ? { chosen } : {}) };

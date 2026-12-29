@@ -76,7 +76,7 @@ function driverOn(c: TestComputer, o: { shell: ShellMode; attachments?: Attachme
     tree: {
       shell: o.shell, ...(o.attachments === undefined ? {} : { attachments: o.attachments }),
       directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
-      tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc) },
+      tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), transferFiles: (input, rc) => n.tools.transferFiles(input, rc), checkFolder: (f, rc) => n.tools.checkFolder(f, rc), files: (rc) => n.tools.files(rc) },
       deviceOf: (name) => n.registry.get(name)?.device, nameOfDevice: (device) => n.registry.byDevice(device)?.name,
       toTreePath: (computer, real) => n.tree.toTreePath(computer, real),
       toDiskPath: (computer, real) => n.tree.toDiskPath(computer, real),
@@ -777,7 +777,7 @@ test("a by-folder bot's calls into another environment's folder go through the d
   }
 }, 60_000);
 
-test("a shell or file call that names an environment in a field is refused, in either mode, and says what to do; a script's patch runs only on this environment", async () => {
+test("a shell or file call that names an environment in a field is refused, in either mode, and says what to do; a script's patch runs where the session is attached", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await threeComputers();
   const attached = driverOn(alpha, { shell: "attached" }), byFolder = driverOn(alpha, { shell: "by-folder", sessionId: "b_folder" });
@@ -792,7 +792,13 @@ test("a shell or file call that names an environment in a field is refused, in e
     expect((await s.call("apply_patch", { patch: "p" })).kind).toBe("local");
     await s.tool("attach_environment", { environment_id: "Beta" });
     expect(await s.call("Bash", { command: "cat proj/who", computer: "Beta" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("You are attached to Beta already.") });
-    expect(await s.call("apply_patch", { patch: "p" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("apply_patch works only on Alpha") });
+    // A script's patch goes where the session is attached: all of it there, or none.
+    const patch = (...lines: string[]) => s.call("apply_patch", { patch: ["*** Begin Patch", ...lines, "*** End Patch"].join("\n") });
+    expect(await patch("*** Update File: proj/who", "@@", "-Beta", "+patched", "*** Add File: proj/new.txt", "+made")).toEqual({ kind: "ran", isError: false, text: "Success. Updated the following files:\nM proj/who\nA proj/new.txt" });
+    expect(readFileSync(join(beta.home, "proj", "who"), "utf8")).toBe("patched\n");
+    expect(await patch("*** Add File: proj/other.txt", "+x", "*** Update File: proj/who", "@@", "-Beta", "+again")).toMatchObject({ kind: "ran", isError: true, text: expect.stringContaining("Nothing was changed.") });
+    expect(await patch("*** Add File: home/Gamma/proj/x.txt", "+x")).toMatchObject({ kind: "ran", isError: true });
+    expect([existsSync(join(beta.home, "proj", "other.txt")), existsSync(join(alpha.home, "proj", "new.txt"))]).toEqual([false, false]);
     expect(ran).toEqual({ Alpha: [], Beta: [], Gamma: [] });
     for (const c of [alpha, beta]) expect(existsSync(join(c.home, "no.txt"))).toBe(false);
   } finally {

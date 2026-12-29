@@ -7,6 +7,7 @@
 //   tree.stat (+ `noFollow`*, echoed), tree.read (+ `noFollow`*, echoed), tree.write (+ `executable`*), tree.list, tree.remove, tree.move, tree.glob,
 //   tree.grep (+ `ignoreCase`*), tree.mkdir* (+ `exact`), tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
 //   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
+//   tree 1.5: tree.patch (several files, all or none),
 //   tree.grant, tree.ungrant, tree.renew (a background job's grant kept past the 15-minute cap, `mount-grants.ts`),
 //   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
@@ -57,6 +58,7 @@ export const TREE_PEER_PARAMS = {
   "tree.list": M.treeList.params,
   "tree.remove": M.treeRemove.params,
   "tree.move": M.treeMove.params,
+  "tree.patch": M.treePatch.params,
   "tree.writeAt": M.treeWriteAt.params,
   "tree.create": M.treeCreate.params,
   "tree.setattr": M.treeSetattr.params,
@@ -81,7 +83,7 @@ export const TREE_PEER_PARAMS = {
 /** Bulk calls one computer runs here at once, and how many more may wait. */
 export const BULK_PER_DEVICE = 4;
 const BULK_QUEUE = 32;
-const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.writeAt", "tree.walk", "tree.glob", "tree.grep"]);
+const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.patch", "tree.writeAt", "tree.walk", "tree.glob", "tree.grep"]);
 /** The longest base64 text one write may carry. */
 const WRITE_BASE64_MAX = Math.ceil(TREE_IO_MAX / 3) * 4;
 
@@ -235,6 +237,7 @@ export class TreeService {
           // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
           ...(p.grant === undefined || method === "tree.ungrant" || method === "tree.renew" ? {} : { grant: p.grant }),
         };
+        if (opts.holder.settling !== undefined) await opts.holder.settling;
         const delay = opts.answerDelay?.() ?? 0;
         const t0 = Date.now();
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
@@ -321,6 +324,7 @@ export class TreeService {
       settled(call, p.from);
       return { ok: true };
     });
+    serve("tree.patch", (p, call) => h.patch(p.changes, call));
     // Tree 1.2, for a mount (`mount.ts`).
     serve("tree.writeAt", async (p, call) => {
       if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {

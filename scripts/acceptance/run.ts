@@ -3360,7 +3360,7 @@ async function main(): Promise<void> {
       const elsewhere = await install({ from: "folder", path: writeElsewhere(src, here) }, { on: false });
       const off = await until(`${elsewhere.id} off with why`, 30_000, async () => { const p = await stateOf(elsewhere.id); return p?.state === "off" ? p : undefined; }).catch((err: unknown) => { wrong.push(why(err)); return undefined; });
       if (off !== undefined) {
-        if (!(off.reason ?? "").includes("Not for this computer")) wrong.push(`${elsewhere.id} is off, but its reason is ${JSON.stringify(off.reason)}`);
+        if (!(off.reason ?? "").includes("Not for this environment")) wrong.push(`${elsewhere.id} is off, but its reason is ${JSON.stringify(off.reason)}`);
         else done.push(`1.21 platforms without ${here}: installed behind its card, off ("${(off.reason ?? "").slice(0, 80)}")`);
       }
 

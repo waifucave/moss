@@ -267,7 +267,11 @@
 "Apps" = "アプリ";
 "Apricot" = "アプリコット";
 "Archive" = "アーカイブ";
+"Archive {0}?" = "{0}をアーカイブしますか？";
+"Archive %@?" = "%1$@をアーカイブしますか？";
+"Archive %lld?" = "%1$lldをアーカイブしますか？";
 "Archived" = "アーカイブ済み";
+"Archived bots" = "アーカイブ済みのボット";
 "Armed" = "準備完了";
 "Arrow" = "矢印";
 "Ask" = "確認";
@@ -393,6 +397,7 @@
 "Breathing" = "呼吸";
 "Bright" = "明るい";
 "Bring back" = "復元";
+"Bring it back with its conversation, memory and routines in Settings." = "「設定」から会話やメモリ、ルーチンと一緒に元に戻せます。";
 "Brown" = "茶";
 "Browse" = "参照";
 "Browse folders" = "フォルダを参照";
@@ -1977,7 +1982,7 @@
 "Open project" = "プロジェクトを開く";
 "Open session" = "セッションを開く";
 "Open tabs" = "開いているタブ";
-"Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "そのアカウントを開き、「キー」「鍵を追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。";
+"Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "そのアカウントを開き、「キー」「キーを追加」「JSON」の順に選びます。ファイルの中身をすべて、「キーとログイン」でこのプロバイダーのキーとして貼り付けてください。";
 "Open the browser" = "ブラウザを開く";
 "Open the conversation this message came from" = "このメッセージの元の会話を開く";
 "Open the copy" = "コピーを開く";
@@ -3112,6 +3117,7 @@
 "This replaces the listed files and removes new ones. The conversation and commits stay." = "一覧のファイルを置き換え、新しいファイルを削除します。会話とコミットは残ります。";
 "This save waits for your answer." = "この保存はあなたの回答を待っています。";
 "This screen can't be watched right now." = "現在、この画面を表示できません。";
+"This session is archived. Restore it first." = "このセッションはアーカイブ済みです。先に「復元」を選んでください。";
 "This session is too large to export on the phone." = "大きすぎるためスマートフォンではセッションを書き出せません。";
 "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to." = "このセッションは確認なしでコマンドを実行し、ファイルを変更します。すべてのフォルダ、ネットワーク、ログイン中のツールを使えます。";
 "This session’s agent takes no pictures or files." = "このセッションのエージェントは画像やファイルを受け取りません。";
@@ -3297,6 +3303,9 @@
 "Use this folder" = "このフォルダを使う";
 "Use this model" = "このモデルを使う";
 "Use up to 120 characters." = "120文字以内で入力してください。";
+"Use “{0}”" = "「{0}」を使う";
+"Use “%@”" = "「%1$@」を使う";
+"Use “%lld”" = "「%1$lld」を使う";
 "Used before" = "以前使ったフォルダ";
 "Uses less reasoning for quick, straightforward tasks." = "簡単な作業向けに、考える時間を短くします。";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "難しい作業のために最も深く考えます。時間と費用が増えることがあります。";

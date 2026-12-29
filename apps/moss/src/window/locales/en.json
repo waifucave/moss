@@ -101,6 +101,7 @@
     "moss.bots.setTypeToReplace": "Set; type to replace",
     "moss.bots.notSet": "Not set",
     "moss.bots.set": "Set",
+    "moss.bots.typeAnother": "Type another",
     "moss.bots.startsThingsByItself": "Starts things by itself",
     "moss.bots.whatItDid": "What it did",
     "moss.bots.hasnTDoneAnythingByItselfYet": "hasn't done anything by itself yet.",
@@ -469,6 +470,19 @@
     "moss.bots.release.packages": "MOSS needs an update (release {needs}). Update it with apt or dnf, as you installed it, then open it again.",
     "moss.bots.release.place": "MOSS needs an update (release {needs}) and can't install it from where it is. Move MOSS to the Applications folder and open it there.",
     "moss.bots.release.room": "MOSS needs an update (release {needs}), and the disk is full. Make some room; it tries again by itself.",
+    "moss.bots.release.notes": "MOSS needs an update (release {needs}), but can't write in its folder {folder} ({why}). Once it can, it tries again by itself.",
+    "moss.bots.release.back": "The engine needs MOSS {needs}. You went back from {from}, so it isn't installed by itself.",
+    "moss.bots.release.engine": "MOSS {needs} couldn't put its engine in place. It tries again by itself; if the disk is full, make some room.",
+    "moss.bots.release.engine-stuck": "MOSS {needs} couldn't put its engine in place. Quit MOSS and MOSS Code, then open MOSS again; if the disk is full, make some room first.",
+    "moss.bots.release.engineCommand": " If this stays, quit both, run this in a terminal, then open MOSS again: {command}",
+    "moss.bots.release.titleEngine": "The switch didn't work",
+    "moss.bots.release.offered": "MOSS {version} is ready. You went back from {from}, so it isn't installed by itself.",
+    "moss.bots.release.unsaved": "MOSS {version} installs once your edits are saved, and MOSS opens again.",
+    "moss.bots.release.install": "Install",
+    "moss.bots.release.titleNeeded": "MOSS needs an update",
+    "moss.bots.release.titleUpdating": "Updating MOSS",
+    "moss.bots.release.titleNewer": "A newer MOSS is ready",
+    "moss.bots.release.titleSwitching": "Switching MOSS",
     "moss.bots.release.command": " To go on with this copy, quit MOSS and MOSS Code, then run this in a terminal: {command}",
     "moss.bots.release.replies": {
       "one": "{count} reply",
@@ -992,6 +1006,7 @@
     "moss.bots.failure.shortenFailed": "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",
     "moss.bots.failure.sendAgainFailed": "MOSS couldn't send that again. Check the chat before continuing.",
     "moss.bots.failure.lost": "MOSS lost the connection. Check the chat before continuing.",
-    "moss.bots.failure.unknown": "Something went wrong."
+    "moss.bots.failure.unknown": "Something went wrong.",
+    "moss.bots.model.notSignedIn": "(not signed in)"
   }
 }

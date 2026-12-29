@@ -181,6 +181,11 @@ interface Lane {
   waiting: Map<string, NotifierUpdate>;
   /** The `clear` calls to make before them, by whom they are about. */
   clears: Map<string, CaughtUp>;
+  /** Updates another desktop notifier failed to show: each is tried here once, after the ones waiting. */
+  handoffs?: NotifierUpdate[];
+  /** The user caught up with what the running call is about. */
+  answered?: boolean;
+  desktop?: boolean;
   /** The update its current `notify` call is for. */
   current?: NotifierUpdate;
 }
@@ -285,6 +290,8 @@ export class NotifyService {
     this.#unseen.delete(key);
     this.#eachLane((lane, pluginId, handler) => {
       for (const [about, u] of lane.waiting) if (u.kind !== "notification" && (u.bot ?? u.session) === key) lane.waiting.delete(about);
+      if (lane.handoffs !== undefined) lane.handoffs = lane.handoffs.filter((u) => (u.bot ?? u.session) !== key);
+      if (lane.current !== undefined && (lane.current.bot ?? lane.current.session) === key) lane.answered = true;
       lane.clears.set(key, known.who);
       if (!lane.running) void this.#drain(lane, pluginId, handler);
     });
@@ -310,10 +317,26 @@ export class NotifyService {
       const handler = (e.value as { handler?: unknown } | null)?.handler;
       if (typeof handler !== "string") continue;
       const key = `${e.pluginId}\u0000${handler}`;
-      const lane = this.#lanes.get(key) ?? { running: false, waiting: new Map(), clears: new Map() };
+      const lane: Lane = this.#lanes.get(key) ?? { running: false, waiting: new Map(), clears: new Map() };
+      lane.desktop = e.value.id === "desktop";
       this.#lanes.set(key, lane);
       fn(lane, e.pluginId, handler, (e.value as { id?: unknown }).id);
     }
+  }
+
+  /** A failed desktop delivery gets one attempt by the active bundled
+   * notifier. Use its own queue, identity and current grants. */
+  #handoff(update: NotifierUpdate, failed: string): void {
+    const registry = this.#o.registry;
+    const target = serviceChoice(registry, "desktop.notifier")?.fillers.find(c =>
+      c.pluginId !== failed && registry.get(c.pluginId)?.source === "bundled");
+    const handler = (target?.value as { handler?: unknown } | undefined)?.handler;
+    if (!target || typeof handler !== "string") return;
+    const key = target.pluginId + "\u0000" + handler;
+    const lane: Lane = this.#lanes.get(key) ?? { running: false, waiting: new Map(), clears: new Map() };
+    this.#lanes.set(key, lane);
+    (lane.handoffs ??= []).push(update);
+    if (!lane.running) void this.#drain(lane, target.pluginId, handler);
   }
 
   async #drain(lane: Lane, pluginId: string, handler: string): Promise<void> {
@@ -331,15 +354,17 @@ export class NotifyService {
           await call("clear", clear[1]).catch(() => {});
           continue;
         }
-        const [next] = lane.waiting;
-        if (next === undefined) return;
-        const update = next[1];
-        lane.waiting.delete(next[0]);
+        const [next] = lane.waiting, handoff = next === undefined ? lane.handoffs?.shift() : undefined;
+        const update = next?.[1] ?? handoff;
+        if (update === undefined) return;
+        if (next !== undefined) lane.waiting.delete(next[0]);
+        lane.answered = false;
         lane.current = update;
         try {
           // Checked here, when the call is made: a grant taken away while an update waited is not used.
           await call("notify", forNotifier(update, this.#o.grants?.(pluginId)));
         } catch (err) {
+          if (!handoff && !lane.answered && lane.desktop) this.#handoff(update, pluginId);
           // A notifier that fails is worth a line, never the notification's words.
           this.#o.log?.(`[notify] ${pluginId}'s notifier didn't take update ${update.seq}: ${err instanceof Error ? err.name : "error"}`);
         } finally {

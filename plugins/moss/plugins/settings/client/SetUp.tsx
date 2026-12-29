@@ -1,5 +1,6 @@
 // A service the person sets up once, by hand (Google, GitHub, Slack), on its plugin's page in Settings, in MOSS and MOSS Code alike: Turn on, the steps its
 // manifest names, its fields and its sign-ins, in the places the steps speak of. The steps are the plugin SDK's list, the same as on MOSS Code's Plugins page.
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
 import type { SetUpDoor, SetUpPlugin } from "./door";
@@ -30,7 +31,7 @@ export function SetUp({ plugin, door, of, read, children }: { plugin: SettingsPl
   const act = (at: string, work: () => Promise<string | undefined>): void => {
     if (busy) return;
     setBusy(true); setNote(undefined);
-    void work().then((text) => { if (text !== undefined) setNote({ at, text }); }, (err: unknown) => setNote({ at, text: err instanceof Error && err.message !== "" ? err.message : S.choiceFailed(plugin.name) }))
+    void work().then((text) => { if (text !== undefined) setNote({ at, text }); }, (err: unknown) => setNote({ at, text: err instanceof Error && err.message !== "" ? errorWords(err) : S.choiceFailed(plugin.name) }))
       .then(() => { setBusy(false); read(); });
   };
   return (

@@ -66,7 +66,7 @@ describeWithEmbeddedRuntime("a script in a session attached to an environment", 
         shell: o.shell ?? "attached",
         directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
         toTreePath: (computer, path) => n.tree.toTreePath(computer, path),
-        tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc) },
+        tools: { run: (tool, input, rc) => n.tools.run(tool, input, rc), files: (rc) => n.tools.files(rc) },
         judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
       },
     });
@@ -101,9 +101,9 @@ describeWithEmbeddedRuntime("a script in a session attached to an environment", 
       // As the script is told: there a command's output is plain text, and one that fails throws.
       expect(out).toMatch(/\nrefused: [^\n]*(\n[^\n]*)?said/);
       expect(readFileSync(join(beta.home, "made.txt"), "utf8")).toBe("by a script");
-      // The runtime's patch tool has only the session's own disk: refused there, never written to the wrong one.
-      expect(out).toMatch(/refused: .*apply_patch works only on Alpha/);
-      for (const at of [scratch, beta.home]) expect(existsSync(join(at, "patched.txt"))).toBe(false);
+      expect(out).toContain("Success. Updated the following files:\nA patched.txt");
+      expect(readFileSync(join(beta.home, "patched.txt"), "utf8")).toBe("x\n");
+      expect(existsSync(join(scratch, "patched.txt"))).toBe(false);
     } finally { await driver.stop(); }
   }, 60_000);
 

@@ -20,7 +20,7 @@ export const UNLOCK_NOTES = {
   wrong: (on: string) => `That isn't ${on}'s password. Nothing was typed.`,
   unexpected: (on: string) => `${on}'s lock screen didn't look as expected, so nothing was typed. Unlock it yourself.`,
   stayed: (on: string) => `${on} stayed locked. Unlock it yourself.`,
-  missing: (on: string) => `Enter ${on}'s password in MOSS on a computer or an iPhone.`,
+  missing: (on: string) => `Enter ${on}'s password in MOSS on an environment or an iPhone.`,
 } as const;
 export type UnlockNote = keyof typeof UNLOCK_NOTES;
 export const isUnlockNote = (v: unknown): v is UnlockNote => typeof v === "string" && Object.hasOwn(UNLOCK_NOTES, v);

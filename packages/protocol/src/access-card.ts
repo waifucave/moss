@@ -78,15 +78,16 @@ const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: strin
     : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" && said.letter !== "" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark === "pointer" || said.mark === "lock" ? said.mark : "browser"])}</span>`;
 
 /** The icon, the question, the note and how far Always allow reaches: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
-export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
-  const text = (t: string): string => input.esc(input.escape(t));
+export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string; /** The engine's fixed words in the window's language. */ word?: (text: string) => string }): string {
+  const word = input.word ?? ((t: string) => t);
+  const text = (t: string): string => input.esc(input.escape(word(t)));
   const lines = said.short !== undefined ? said.short.open : [said.note, said.reach];
   return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.short === undefined ? "" : `<p class="access-line">${text(said.short.line)}</p>`}${lines.map((line) => (line === undefined ? "" : `<p class="access-note">${text(line)}</p>`)).join("")}</div></section>`;
 }
 
 /** What stands behind the control of a card in two short lines; empty where there is nothing. */
-export const accessBehindHtml = (said: AccessCardSaid, input: { escape: (text: string) => string; esc: (text: string) => string }): string =>
-  (said.short?.behind ?? []).map((line) => `<p class="access-note">${input.esc(input.escape(line))}</p>`).join("");
+export const accessBehindHtml = (said: AccessCardSaid, input: { escape: (text: string) => string; esc: (text: string) => string; word?: (text: string) => string }): string =>
+  (said.short?.behind ?? []).map((line) => `<p class="access-note">${input.esc(input.escape(input.word?.(line) ?? line))}</p>`).join("");
 
 /** The look, in the page's own tokens (`--seal-*`, the card's own `--moss-card-*`). The other answers sit in a closed `details`, whose summary
  *  shares the first row with the answer in view. */
@@ -185,17 +186,19 @@ export class UnlockEntries {
   }
 }
 
-export const unlockFieldLabel = (computer: string): string => `Password for ${computer}`;
-export const unlockKeepLabel = (computer: string): string => `Keep it on ${computer} for next time`;
-export const unlockEmptyText = (computer: string): string => `Enter ${computer}'s password first.`;
+type Word = (text: string) => string;
+const same: Word = (t) => t;
+export const unlockFieldLabel = (computer: string, word = same): string => word("Password for {computer}").replace("{computer}", () => computer);
+export const unlockKeepLabel = (computer: string, word = same): string => word("Keep it on {computer} for next time").replace("{computer}", () => computer);
+export const unlockEmptyText = (computer: string, word = same): string => word("Enter {computer}'s password first.").replace("{computer}", () => computer);
 /** Where a card with that field stands in a place that can't take the password. */
 export const UNLOCK_OWN_CARD_ONLY = "this card takes a password: answer it on MOSS's own card";
 
 /** The field and its switch, on the app's own page of the card. The page's script reads them at the press alone. */
-export function unlockEntryHtml(computer: string, input: { escape: (text: string) => string; esc: (text: string) => string }): string {
+export function unlockEntryHtml(computer: string, input: { escape: (text: string) => string; esc: (text: string) => string; word?: Word }): string {
   const text = (t: string): string => input.esc(input.escape(t));
-  return `<div class="unlock-entry" data-empty="${text(unlockEmptyText(computer))}"><label>${text(unlockFieldLabel(computer))}<input type="password" class="unlock-password" maxlength="1024" autocomplete="new-password" autocapitalize="off" spellcheck="false" autofocus></label>
-<label class="unlock-keep"><input type="checkbox" role="switch" checked><span>${text(unlockKeepLabel(computer))}</span></label></div>`;
+  return `<div class="unlock-entry" data-empty="${text(unlockEmptyText(computer, input.word))}"><label>${text(unlockFieldLabel(computer, input.word))}<input type="password" class="unlock-password" maxlength="1024" autocomplete="new-password" autocapitalize="off" spellcheck="false" autofocus></label>
+<label class="unlock-keep"><input type="checkbox" role="switch" checked><span>${text(unlockKeepLabel(computer, input.word))}</span></label></div>`;
 }
 export const UNLOCK_ENTRY_CSS = `
 .unlock-entry { display: grid; gap: 10px; margin: 0 0 12px }

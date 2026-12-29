@@ -44,7 +44,7 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
   const routes: unknown[] = [];
   render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
     spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : name === "Reader" ? Reader : Viewer) as never,
-    entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
+    entries: [{ pluginId: "drawing", id: "view-vector", spot: "file.view", component: "Viewer", fields: { extensions: ["svg"] } }, { pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
   } : {}) })}><LibraryEntry props={{ params, ...(session === undefined ? {} : { session }), navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
@@ -55,6 +55,17 @@ const type = async (menu: string, choice: string) => { await press(menu); await 
 const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
 
 describe("the library", () => {
+  test("a session SVG is drawn as a picture even when a vector viewer is installed", async () => {
+    const svg = item(8, "Sign.svg", { kind: "picture" });
+    const w = mount({ "library.list": () => ({ items: [svg], more: false, asking: false }),
+      "library.read": () => ({ mediaType: "image/svg+xml", dataBase64: btoa("<svg/>") }) }, {}, true);
+    await ready();
+    await press(/^Sign[.]svg/);
+    expect(w.of("library.read")).toEqual([{ id: svg.id }]);
+    expect(document.querySelector(".cl-library__whole")).not.toBeNull();
+    expect(document.querySelector("[data-viewer]")).toBeNull();
+  });
+
   for (const ext of ["png", "mp4", "csv", "json"]) test("a personal ." + ext + " displays first and Edit opens its editor", async () => {
     const name = "Sample." + ext;
     const own = item(8, name, { id: "p.Studio/" + name, session: undefined, own: { folder: "Library", path: "home/Studio/Library/" + name } });

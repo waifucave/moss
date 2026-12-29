@@ -51,7 +51,7 @@ let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
-    retryEngine: async () => {}, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
+    retryEngine: async () => {}, installUpdate: async () => true, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => ({ rows: [], away: [] }), routineStarts: async () => undefined, connectPart: async () => ({ ok: false, why: "no" }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     createRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
@@ -123,6 +123,64 @@ test("removing a bot while its look is open closes the editor even after Bring b
   await act(async () => { viewTo.at(-1)!(view({ bots: view().bots.slice(1) })); });
   await act(async () => { viewTo.at(-1)!(view()); });
   expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
+  r.unmount();
+});
+
+test("an update they went back from stands as a line with its button: Install asks for it, Not now puts the line away; behind the engine the connection's line has the button", async () => {
+  const update = { text: "MOSS 1.2.0 is ready. You went back from 1.2.0, so it isn't installed by itself.", button: "Install" };
+  const r = await draw(view({ update }), { bot: "juniper", messages: [], hasMore: false });
+  let installs = 0;
+  window.moss!.installUpdate = async () => { installs++; return true; };
+  const line = () => r.container.querySelector("[data-update]");
+  const press = (words: string, at: Element | null) => act(async () => { fireEvent.click([...at!.querySelectorAll("button")].find((b) => b.textContent === words)!); });
+  expect(line()?.textContent).toBe(`${update.text} Install Not now`);
+  await press("Install", line());
+  expect(installs).toBe(1);
+  // Pressed, it says what it waits for, with nothing to press.
+  await act(async () => { viewTo.at(-1)!(view({ update: { text: "Waits" } })); });
+  expect(line()?.textContent).toBe("Waits");
+  await act(async () => { viewTo.at(-1)!(view({ update })); });
+  await press("Not now", line());
+  expect(line()).toBeNull();
+  await act(async () => { viewTo.at(-1)!(view({ connection: { kind: "behind", reason: "Needs 1.2.0." }, update: { button: "Install" } })); });
+  const banner = r.container.querySelector(".banner");
+  expect(banner?.textContent).toBe("Needs 1.2.0. Install");
+  await press("Install", banner);
+  expect(installs).toBe(2);
+  r.unmount();
+});
+
+test("a MOSS that is behind its engine at the start says it on the start page's card, with Install where they went back; the window comes once it is served", async () => {
+  const connection = { kind: "behind" as const, title: "MOSS needs an update", reason: "You went back from 1.2.0.", asks: true as const };
+  const r = await draw(view({ bots: [], connection, update: { button: "Install" } }), { waiting: true });
+  let installs = 0;
+  window.moss!.installUpdate = async () => { installs++; return true; };
+  const card = () => document.querySelector(".start-card[data-up]");
+  expect([card()?.querySelector("h1")?.textContent, card()?.querySelector("p")?.textContent]).toEqual([connection.title, connection.reason]);
+  expect([...card()!.querySelectorAll(".start-actions button")].map((b) => b.textContent)).toEqual(["Install", "Switch environment", "Open Settings"]);
+  await act(async () => { card()!.querySelector<HTMLButtonElement>(".start-primary")!.click(); });
+  expect(installs).toBe(1);
+  expect(r.container.querySelector(".banner")).toBeNull();
+  await act(async () => { viewTo.at(-1)!(view({ bots: [], connection: { kind: "behind", title: "Updating MOSS", reason: "Installing it." } })); });
+  expect([card()?.querySelector("h1")?.textContent, card()?.querySelectorAll(".start-actions button").length]).toEqual(["Updating MOSS", 0]);
+  await act(async () => { viewTo.at(-1)!(view()); });
+  expect(card()).toBeNull();
+  r.unmount();
+});
+
+test("a MOSS that is newer than its engine says at the start what it waits for, and what went wrong, on the same card", async () => {
+  const r = await draw(view({ bots: [], connection: { kind: "connecting", title: "A newer MOSS is ready", reason: "It starts once running work is done." } }), { waiting: true });
+  const said = () => { const c = document.querySelector(".start-card[data-up]"); return [c?.querySelector("h1")?.textContent, c?.querySelector("p")?.textContent, [...c?.querySelectorAll(".start-actions button") ?? []].map((b) => b.textContent)]; };
+  expect(said()).toEqual(["A newer MOSS is ready", "It starts once running work is done.", []]);
+  await act(async () => { viewTo.at(-1)!(view({ bots: [], connection: { kind: "connecting", title: "The switch didn't work", reason: "It tries again by itself.", asks: true } })); });
+  expect(said()).toEqual(["The switch didn't work", "It tries again by itself.", ["Switch environment", "Open Settings"]]);
+  expect(r.container.querySelector(".banner")).toBeNull();
+  r.unmount();
+});
+
+test("an engine MOSS can't use yet: the start page says why in the person's words, not in English alone", async () => {
+  const r = await draw(view({ bots: [], connection: { kind: "unavailable", reason: "エンジンを確認できないため、接続していません。" } }), { waiting: true });
+  expect(document.querySelector(".start-page, #moss-start")?.parentElement?.textContent).toContain("エンジンを確認できないため、接続していません。");
   r.unmount();
 });
 

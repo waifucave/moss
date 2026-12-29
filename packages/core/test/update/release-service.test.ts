@@ -41,11 +41,13 @@ function setup(o: { engine?: string; platform?: NodeJS.Platform; check?: (p: str
   const home_ = new EngineReleaseHome({
     home, engine: o.engine ?? "1.0.0", clock: new FakeClock(),
     place: (copy) => {
-      if (o.failPlace) throw new Error("disk full");
+      if (failPlace) throw new Error("disk full");
+      whileCopying();
       const src = locateEngineIn(copy.from, platform)!;
       placeEngine(home, { ...src, root: copy.from }, copy, platform, (s) => verifyStagedEngine(s, copy.release, policy));
     },
   });
+  let failPlace = o.failPlace === true, whileCopying = () => {};
   const gate = new UpdateGate();
   let turns = 0, agents = 0;
   gate.register({ name: "turns", count: () => turns });
@@ -56,7 +58,9 @@ function setup(o: { engine?: string; platform?: NodeJS.Platform; check?: (p: str
   gate.register({ name: "agent-turns", count: () => Math.min(1, botTurns) });
   const events: ReleaseEventBody[] = [];
   const calls: string[] = [];
-  const host = { stop: (r: string) => calls.push(`host.stop:${r}`), boot: async () => { calls.push("host.boot"); } };
+  // The host is there until it has been asked to go and a few looks have passed.
+  let hostLooks = 0;
+  const host = { stop: (r: string) => { calls.push(`host.stop:${r}`); hostLooks = 3; }, boot: async () => { calls.push("host.boot"); }, running: () => { if (--hostLooks === 0) calls.push("host.gone"); return hostLooks > 0; } };
   const service = new ReleaseService({
     home: home_, engine: { release: o.engine ?? "1.0.0", path: "/engine" }, gate, host, policy, homeDir: home, pollMs: 1,
     emit: (e) => events.push(e), restart: () => { calls.push("restart"); }, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -66,7 +70,7 @@ function setup(o: { engine?: string; platform?: NodeJS.Platform; check?: (p: str
     home_.record({ program, bundlePath: dir, release, build: "9", carries: { engine: true, host: true } });
     return dir;
   };
-  return { home, home_, gate, service, events, calls, app, setBusy: (t: number, a = 0, b = 0) => { turns = t; agents = a; botTurns = b; } };
+  return { home, home_, gate, service, events, calls, app, mend: () => { failPlace = false; }, during: (f: () => void) => { whileCopying = f; }, setBusy: (t: number, a = 0, b = 0) => { turns = t; agents = a; botTurns = b; } };
 }
 const until = async (f: () => boolean) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect(f()).toBe(true); };
 
@@ -82,7 +86,7 @@ describe("release.bring", () => {
     await until(() => t.calls.includes("restart"));
   });
 
-  test("waits while a turn runs, says what it waits for, then stops the host, swaps and restarts", async () => {
+  test("waits while a turn runs, says what it waits for, then swaps, stops the host, and restarts once it is gone", async () => {
     const t = setup();
     const dir = t.app("1.1.0");
     t.setBusy(1, 0);
@@ -93,11 +97,29 @@ describe("release.bring", () => {
     expect(t.gate.closed).toBe(false);
     t.setBusy(0, 0);
     await until(() => t.calls.includes("restart"));
-    expect(t.calls).toEqual(["host.stop:update", "restart"]);
+    expect(t.calls).toEqual(["host.stop:update", "host.gone", "restart"]);
     expect(t.events.map((e) => e.state)).toContain("switching");
     expect(readFileSync(engineBinaryPath(t.home), "utf8")).toContain("moss 1.1.0");
     expect(readFileSync(join(t.home, "bin", "plugins", "x", "a.txt"), "utf8")).toBe("tree");
     expect(t.gate.committed).toBe(true);
+  });
+
+  test("work that began while the copy took long is waited for before the restart, with the gate open; \"switch now\" doesn't wait", async () => {
+    for (const now of [false, true]) {
+      const t = setup();
+      const dir = t.app("1.1.0");
+      // The gate's own time ran out during the copy, and a turn began.
+      t.during(() => { t.gate.reopen(); t.setBusy(1); });
+      await t.service.bring("code", { release: "1.1.0", bundlePath: dir, ...(now ? { now: true } : {}) });
+      if (!now) {
+        await until(() => t.events.at(-1)?.waitingFor?.turns === 1);
+        expect([t.calls, t.gate.closed, readFileSync(engineBinaryPath(t.home), "utf8").includes("moss 1.1.0")]).toEqual([[], false, true]);
+        t.setBusy(0);
+      }
+      await until(() => t.calls.includes("restart"));
+      expect(t.calls).toEqual(["host.stop:update", "host.gone", "restart"]);
+      expect([t.events.at(-1)?.state, t.gate.committed]).toEqual(["switching", true]);
+    }
   });
 
   test("a bot's turn and a coding agent's are running turns to the wait's words (the `bot-turns` and `agent-turns` sources), added to the sessions'", async () => {
@@ -228,14 +250,18 @@ describe("release.bring", () => {
     expect(asked[0]).toContain("37N77U9RSZ");
   });
 
-  test("a failed placement reopens the gate and boots the host again", async () => {
+  test("a failed placement reopens the gate, has stopped nothing, and says so", async () => {
     const t = setup({ failPlace: true });
     const dir = t.app("1.1.0");
     await t.service.bring("code", { release: "1.1.0", bundlePath: dir });
     await until(() => t.service.state === "current");
-    expect(t.calls).toEqual(["host.stop:update", "host.boot"]);
+    expect(t.calls).toEqual([]);
     expect(t.gate.closed).toBe(false);
-    expect(t.events.at(-1)).toMatchObject({ state: "current" });
+    expect(t.events.at(-1)).toMatchObject({ state: "current", nothingStopped: true });
+    // Asked again, with room by then, it goes through.
+    t.mend();
+    await t.service.bring("code", { release: "1.1.0", bundlePath: dir });
+    await until(() => t.calls.includes("restart"));
   });
 });
 

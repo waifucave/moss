@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The window's side of MOSS's fixed bridge (shared/view.ts `MossBridge`, preload.ts): the only way the page reaches
@@ -19,7 +20,7 @@ export function bridge(): MossBridge {
 export async function receiveFiles(files: readonly File[]): Promise<{ items: Attached[]; why?: string }> {
   try {
     const got = await bridge().dropAttachments(files);
-    if (!Array.isArray(got)) return { items: [], why: got.why };
+    if (!Array.isArray(got)) return { items: [], why: saidWords(got.why) };
     if (got.length >= files.length) return { items: got };
     if (got.length) bridge().releaseAttachments(got.map((item) => item.id));
   } catch { /* The same line if the window lost contact with main. */ }

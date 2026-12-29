@@ -11,7 +11,8 @@ import { BringWatch, createRelease, type ReleaseNotice } from "@waifucave/moss-a
 import { EngineConnection, type ConnectionState } from "../src/main/connection";
 import { daemonEndpoint } from "../src/main/client";
 import { InstallGate } from "@waifucave/moss-app-release/updater";
-import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "../src/main/release";
+import { asksAgain, mossInstallGateDeps, releaseBanner, releaseCard, releaseChoice, updateLine } from "../src/main/release";
+import { startNotice } from "../src/window/start-notice";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 
 const homes: string[] = [];
@@ -254,4 +255,33 @@ describe("MOSS's own update installs through the idle gate (it may be the bundle
     expect(m.connection.state.kind).toBe("connected");
     m.connection.stop();
   });
+});
+
+test("an update they went back from: MOSS's line says what is ready and why it waits, with a button; pressed, what it waits for", () => {
+  const from = "1.2.0", line = (stand: Parameters<typeof updateLine>[1], notice?: ReleaseNotice) => updateLine(notice, stand, "1.2.0", from);
+  expect(line({ kind: "ready", back: true })).toEqual({ text: "MOSS 1.2.0 is ready. You went back from 1.2.0, so it isn't installed by itself.", button: "Install" });
+  expect(line({ kind: "waiting", busy: ["turns:1"] })).toEqual({ text: "MOSS 1.2.0 installs as soon as your bots are between tasks, and MOSS opens again." });
+  expect(line({ kind: "waiting", busy: ["unsaved:1"] })).toEqual({ text: "MOSS 1.2.0 installs once your edits are saved, and MOSS opens again." });
+  // A newer release than that one installs by itself, and nobody who didn't go back sees a line.
+  expect(line({ kind: "ready" })).toBeUndefined();
+  expect(updateLine(undefined, { kind: "ready" }, "1.2.0", undefined)).toBeUndefined();
+  // Behind its engine the connection's own line says it, and gets the button.
+  const cannot: ReleaseNotice = { kind: "cannot", needs: "1.2.0", way: "back", from };
+  expect(releaseBanner(cannot)).toEqual({ kind: "behind", reason: "The engine needs MOSS 1.2.0. You went back from 1.2.0, so it isn't installed by itself." });
+  expect(line({ kind: "none" }, cannot)).toEqual({ button: "Install" });
+  expect(releaseBanner({ kind: "cannot", needs: "1.2.0", way: "notes", folder: "/h", why: "EACCES: permission denied" }).reason).toBe("MOSS needs an update (release 1.2.0), but can't write in its folder /h (EACCES: permission denied). Once it can, it tries again by itself.");
+});
+
+test("the app notes which version runs only once it holds its single-instance lock", () => {
+  const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
+  expect(main.match(/wentBack\??\.runs\(\)/g)).toHaveLength(1);
+  expect(main.search(/wentBack\??\.runs\(\)/)).toBeGreaterThan(main.indexOf("app.requestSingleInstanceLock()"));
+});
+
+test("every notice MOSS can show before it connects has a title for the start page's card, or is an engine that isn't there", () => {
+  for (const n of [{ kind: "updating", phase: "checking", needs: "1.2.0" }, { kind: "offline", needs: "1.2.0" }, { kind: "cannot", needs: "1.2.0" }, { kind: "cannot", needs: "1.2.0", way: "engine" }, { kind: "waiting", incoming: "1.2.0", turns: 0, agents: 0 }, { kind: "switching", incoming: "1.2.0" }] as const) {
+    const say = startNotice({ connection: { ...releaseBanner(n), ...releaseCard(n) } }, () => {});
+    expect([n, (say?.title ?? "").length > 0 && !say!.title.includes("moss.bots."), say?.line]).toEqual([n, true, releaseBanner(n).reason]);
+  }
+  expect(releaseBanner({ kind: "engine-down", incoming: "1.2.0" }).kind).toBe("unavailable");
 });

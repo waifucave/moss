@@ -102,11 +102,11 @@ describe("the OK card, read for each system", () => {
   const report = validateManifest(raw, { folderName: "vscode", bundled: true, file: "moss.json" });
   const card = async (os: "macos" | "windows" | "linux") => describeOk(report, { os, platform: PLATFORMS[os] }).join("\n");
 
-  test("it says it runs a program as you outside MOSS's sandbox, kept running as a server on this computer, a file MOSS's build ships, and that its panel shows pages its servers serve", async () => {
+  test("it says it runs a program as you outside MOSS's sandbox, kept running as a server on this environment, a file MOSS's build ships, and that its panel shows pages its servers serve", async () => {
     for (const os of ["macos", "linux", "windows"] as const) {
       const text = await card(os);
-      expect(text).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer");
-      expect(text).toContain("Its panel shows pages its own servers serve on this computer.");
+      expect(text).toContain("Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this environment");
+      expect(text).toContain("Its panel shows pages its own servers serve on this environment.");
       expect(text).toContain("which MOSS's build ships");
     }
   });

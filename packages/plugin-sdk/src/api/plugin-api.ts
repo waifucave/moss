@@ -675,6 +675,10 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 
 /** The plugin's own settings, from its host half or its components alike; a plugin changes only its own values. A
  *  `bot`-scoped setting has one value per bot. */
+/** What the handler of a setting's `choices` answers: what can be chosen, and `{ more: true }` where that isn't all there is, so that a value that isn't on the
+ *  list may be typed too. */
+export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true } | { more: true })[];
+
 export interface SettingsApi {
   get<T = unknown>(key: string, opts?: { bot?: string }): Promise<T | undefined>;
   watch(key: string | null, listener: (key: string) => void): Unsubscribe;

@@ -100,7 +100,8 @@
     "moss.bots.choose": "選択…",
     "moss.bots.setTypeToReplace": "設定済み。入力して置き換える",
     "moss.bots.notSet": "未設定",
-    "moss.bots.set": "設定済み",
+    "moss.bots.set": "設定",
+    "moss.bots.typeAnother": "別のものを入力",
     "moss.bots.startsThingsByItself": "自分で作業を始める",
     "moss.bots.whatItDid": "実行履歴",
     "moss.bots.hasnTDoneAnythingByItselfYet": "はまだ自分で作業を始めていません。",
@@ -468,6 +469,19 @@
     "moss.bots.release.packages": "MOSSの更新（リリース{needs}）が必要です。インストール時と同じようにaptまたはdnfで更新してから、開き直してください。",
     "moss.bots.release.place": "MOSSの更新（リリース{needs}）が必要ですが、今の場所からはインストールできません。MOSSを「アプリケーション」フォルダに移動して、そこから開いてください。",
     "moss.bots.release.room": "MOSSの更新（リリース{needs}）が必要ですが、ディスクの空きがありません。空きを増やすと、自動で再試行します。",
+    "moss.bots.release.notes": "MOSSの更新（リリース{needs}）が必要ですが、フォルダ{folder}に書き込めません（{why}）。書き込めるようになると、自動で再試行します。",
+    "moss.bots.release.back": "このエンジンにはMOSS {needs}が必要です。{from}から前のバージョンに戻したため、自動ではインストールしません。",
+    "moss.bots.release.engine": "MOSS {needs}のエンジンに切り替えられませんでした。自動で再試行します。ディスクの空きがない場合は、空きを増やしてください。",
+    "moss.bots.release.engine-stuck": "MOSS {needs}のエンジンに切り替えられませんでした。MOSSとMOSS Codeを終了してから開き直してください。ディスクの空きがない場合は、先に空きを増やしてください。",
+    "moss.bots.release.engineCommand": "続く場合は、両方を終了し、ターミナルで次のコマンドを実行してからMOSSを開き直してください：{command}",
+    "moss.bots.release.titleEngine": "切り替えられませんでした",
+    "moss.bots.release.offered": "MOSS {version}の準備ができました。{from}から前のバージョンに戻したため、自動ではインストールしません。",
+    "moss.bots.release.unsaved": "編集内容を保存すると、MOSS {version}をインストールし、アプリを開き直します。",
+    "moss.bots.release.install": "インストール",
+    "moss.bots.release.titleNeeded": "MOSSの更新が必要です",
+    "moss.bots.release.titleUpdating": "MOSSを更新しています",
+    "moss.bots.release.titleNewer": "新しいMOSSがあります",
+    "moss.bots.release.titleSwitching": "MOSSを切り替えています",
     "moss.bots.release.command": "このバージョンを使い続けるには、MOSSとMOSS Codeを終了し、ターミナルで次のコマンドを実行してください：{command}",
     "moss.bots.release.replies": {
       "other": "返信{count}件"
@@ -487,7 +501,7 @@
     "moss.bots.release.retry": "再試行",
     "moss.bots.release.later": "今はしない",
     "moss.bots.erase.fresh": "この環境でMOSSを初期状態から開始します。",
-    "moss.bots.erase.freshDetail": "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使う鍵は残ります。",
+    "moss.bots.erase.freshDetail": "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使うキーは残ります。",
     "moss.bots.erase.partial": "すべてのデータを消去できませんでした。",
     "moss.bots.erase.left": "この環境にはまだ{items}が残っています。「設定」で「すべて消去」をもう一度実行できます。",
     "moss.bots.erase.unknown": "この環境にはまだ一部のデータが残っています。「設定」で「すべて消去」をもう一度実行できます。",
@@ -987,6 +1001,7 @@
     "moss.bots.failure.shortenFailed": "チャットを要約できませんでした。短いメッセージを送信するか、新しいチャットを始めてください。",
     "moss.bots.failure.sendAgainFailed": "再送信できませんでした。続ける前にチャットを確認してください。",
     "moss.bots.failure.lost": "接続が切れました。続ける前にチャットを確認してください。",
-    "moss.bots.failure.unknown": "エラーが発生しました。"
+    "moss.bots.failure.unknown": "エラーが発生しました。",
+    "moss.bots.model.notSignedIn": "（未ログイン）"
   }
 }

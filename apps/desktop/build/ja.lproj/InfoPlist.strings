@@ -1,0 +1,3 @@
+/* What macOS shows a person whose Mac is in Japanese when it asks for the microphone; in any other language it shows Info.plist's own line
+   (electron-builder.yml, NSMicrophoneUsageDescription). */
+NSMicrophoneUsageDescription = "マイクボタンを使うと、話した内容を文字にします。";

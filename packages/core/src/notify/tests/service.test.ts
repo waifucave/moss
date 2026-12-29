@@ -301,3 +301,39 @@ test("a UI layer's notify.send is its connection's plugin's, through the same ro
   await w.settle();
   expect((w.invoked[0]!.args as NotifierUpdate).sender.pluginId).toBe("luna");
 });
+
+test("a failing desktop choice hands its notice to the bundled notifier, which also gets the next after switch-off", async () => {
+  const calls: InvokeRequest[] = [];
+  const home = mkdtempSync(join(tmpdir(), "moss-notifier-choice-"));
+  temps.push(home);
+  let enabled = true;
+  const registry = {
+    get: (id: string) => ({ id, name: id, enabled: id === NOTIFIER || enabled, state: "running", source: id === NOTIFIER ? "bundled" : "local" }) as never,
+    entries: (point: string) => (point === "notifiers" ? [NOTIFIER, "banner"].map(pluginId => ({
+      point, pluginId, ref: "notifiers/0", entryId: "desktop", value: { id: "desktop", handler: "show" }, state: "active",
+    })) : []) as never,
+    chosen: () => ({ pluginId: "banner", entryId: "desktop" }),
+  };
+  const service = new NotifyService({
+    home, computer: "Studio", clock: { now: () => 1 }, registry,
+    host: () => ({ invoke: async <R,>(req: InvokeRequest) => {
+      calls.push(req);
+      if (req.pluginId === "banner") throw new Error("unavailable");
+      return undefined as R;
+    } }),
+  });
+  service.core({ kind: "card", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER]);
+  expect(calls[1]!.args).toEqual(calls[0]!.args);
+  service.core({ kind: "question", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, "banner", NOTIFIER]);
+  expect(calls[3]!.args).toEqual(calls[2]!.args);
+  enabled = false;
+  service.core({ kind: "question", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, "banner", NOTIFIER, NOTIFIER]);
+  expect(calls[4]!.args).toMatchObject({ kind: "question", seq: 3 });
+  service.close();
+});

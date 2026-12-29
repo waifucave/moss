@@ -10,7 +10,7 @@ import { windowText } from "./window-text";
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { desktopNotifier, readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { desktopNotifier, errorWords, readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { withSavedKey } from "@waifucave/moss-plugin-sdk/saved-key";
 import { filesOf, watchCopying, type LibrarySpace } from "./copying";
@@ -424,7 +424,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? err.message : "") });
+    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? errorWords(err) : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
@@ -613,7 +613,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.
             onOpenSetup: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("app.openSetup", {}).then(() => props.close?.(), () => setFailure(S.setupGuideFailed)),
-            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? err.message : S.settingsFileFailed)),
+            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? errorWords(err) : S.settingsFileFailed)),
             // The deletion lane: the person's press asks; the engine's sealed card decides (Settings steps aside for it).
             ...(loaded?.account !== undefined ? { onDeleteAccount: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("account.delete", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)) } : {}),
             onEraseEverything: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("home.erase", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)),

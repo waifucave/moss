@@ -168,9 +168,11 @@ deb:
     desktopActions:
       New:
         Name: New bot
+        Name[ja]: 新しいボット
         Exec: /opt/moss/moss-app --new-bot
       Quit:
         Name: Quit MOSS
+        Name[ja]: MOSSを終了
         Exec: /opt/moss/moss-app --quit
   afterInstall: ../../packaging/linux/after-install.sh
   afterRemove: ../../packaging/linux/after-remove.sh
@@ -215,9 +217,11 @@ rpm:
     desktopActions:
       New:
         Name: New bot
+        Name[ja]: 新しいボット
         Exec: /opt/moss/moss-app --new-bot
       Quit:
         Name: Quit MOSS
+        Name[ja]: MOSSを終了
         Exec: /opt/moss/moss-app --quit
   afterInstall: ../../packaging/linux/after-install.sh
   afterRemove: ../../packaging/linux/after-remove.sh

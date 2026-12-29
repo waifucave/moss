@@ -1993,7 +1993,7 @@ impl Connection {
         .await
     }
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-    pub async fn settings_choices(&self, computer: String, list: String) -> Result<Vec<crate::engine::SettingChoice>, CoreError> {
+    pub async fn settings_choices(&self, computer: String, list: String) -> Result<crate::engine::SettingChoices, CoreError> {
         typed!(self, |i| crate::engine::settings_choices(&*i, &computer, &list))
     }
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.

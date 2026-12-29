@@ -1009,6 +1009,19 @@
   min-width: 0;
 }
 
+/* One they went back from: a second line says why it waits. */
+.cl-sidebar__update[data-back] {
+  height: 52px;
+}
+
+.cl-sidebar__update[data-back] .cl-sidebar__update-words {
+  flex-direction: column;
+}
+
+.cl-sidebar__update-why {
+  color: var(--moss-color-text-secondary);
+}
+
 /* Pressed: it says what it waits for, and there is nothing more to press. */
 .cl-sidebar__update[aria-disabled] {
   border-color: color-mix(in srgb, var(--moss-color-text) 4%, transparent);

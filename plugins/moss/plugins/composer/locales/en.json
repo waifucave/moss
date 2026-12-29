@@ -148,6 +148,7 @@
     "moss.composer.attachFileTooBig": "A file over 20 MB wasn't attached.",
     "moss.composer.attachNoFolders": "A folder can't go with a message. Attach its files, or name the folder in your words.",
     "moss.composer.attachUnread": "{name} is empty or couldn't be read, so it wasn't attached.",
+    "moss.composer.sendRefusedArchived": "This session is archived. Choose Put back in Archived first.",
     "moss.composer.sendRefusedGesture": "Your message wasn't sent: press Send, or Enter, again.",
     "moss.composer.sendRefusedStopped": "MOSS isn't running, so your message wasn't sent. It is still here.",
     "moss.composer.sendRefused": "Your message wasn't sent. It is still here.",

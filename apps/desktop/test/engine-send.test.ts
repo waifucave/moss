@@ -27,6 +27,11 @@ describe("the engine's refusal of a send", () => {
     expect(err).toBeInstanceOf(LayerError);
     expect(err.message).toBe(`${ENGINE_SAID}${OLDER}`);
   });
+  test("an archived session preserves the restore instruction for the composer", async () => {
+    const words = "This session is archived. Restore it first.";
+    const err = await sendError(refusing(-32600, words, "closed"));
+    expect(err.message).toBe(`${ENGINE_SAID}${words}`);
+  });
   test("an environment that is off is passed on as the engine's words", async () => {
     const err = await sendError(refusing(-32013, OFF, "computer_offline"));
     expect(err.message).toBe(`${ENGINE_SAID}${OFF}`);

@@ -35,9 +35,33 @@ test("a stopped shell keeps its reload button through a registry update, until a
   await settle();
   expect(document.querySelector("#moss-stage iframe")).toBeNull();
   expect(document.getElementById("moss-focus-stop")!.tabIndex).toBe(0);
-  document.querySelector<HTMLButtonElement>("#moss-stage button")!.click();
+  expect(document.querySelector(".start-card[data-up] h1")?.textContent).toBeTruthy();
+  document.querySelector<HTMLButtonElement>(".start-card .start-primary")!.click();
   await settle();
   expect(document.querySelector<HTMLIFrameElement>("#moss-stage iframe")!.src).toBe("about:blank?fresh");
+  // The card goes with what it said, and the page with the shell's first picture.
+  expect(document.querySelector(".start-card[data-up]")).toBeNull();
+  tell({ type: "child-size", child: "shell" });
+  await new Promise((done) => setTimeout(done, 700));
+  expect(document.querySelector(".start-card")).toBeNull();
+});
+
+test("a release MOSS Code has to be on stands with its reason, its command and Install, and nothing on the card takes them away", async () => {
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(readFileSync(join(import.meta.dir, "../src/core/index.html"), "utf8"))![1]!;
+  const calls: string[] = [], w = window as unknown as Record<string, unknown>;
+  w.mossLayer = {
+    describe: async () => ({ mount: "root", spot: "app.root", tokens: {}, context: { os: "linux", material: "none" } }),
+    resolve: async () => ({ items: [] }), onMessage: () => undefined, reload: async () => undefined,
+  };
+  w.mossRoot = { call: async (method: string) => { calls.push(method); return method === "registry.state" ? { notices: [], pending: true, release: { kind: "cannot", way: "back", needs: "1.4.0", from: "1.4.0", command: "moss-core engine reset" } } : { notices: [] }; } };
+  await import(`../src/core/root${"?release"}`);
+  await new Promise((done) => setTimeout(done, 0));
+  const card = document.querySelector(".start-card[data-up]")!, said = card.querySelector("p")!.textContent;
+  const buttons = [...card.querySelectorAll<HTMLButtonElement>(".start-actions button")];
+  expect(buttons).toHaveLength(1);
+  buttons[0]!.click();
+  expect(calls).toContain("release.install");
+  expect(card.querySelector("p")!.textContent).toBe(said);
 });
 
 test("the old document stays until the new one has drawn, a second load takes the first's place unseen, and an overdue one waits only for its load", async () => {

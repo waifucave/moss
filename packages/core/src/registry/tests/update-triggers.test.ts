@@ -86,7 +86,7 @@ describe("every OK-card line an update adds or alters asks again", () => {
     const h0 = await snap(host(), { "host/index.js": "export {};\n" });
     const h1 = await snap({ ...host("main"), version: "1.2.0" }, { "host/index.js": "export {};\n" });
     const h2 = await snap({ ...host("each"), version: "1.3.0" }, { "host/index.js": "export {};\n" });
-    expect(updateAddsTrigger(h0.snapshot, h1.snapshot)).toContain("It runs in the background from the moment MOSS or MOSS Code starts, on your main computer.");
+    expect(updateAddsTrigger(h0.snapshot, h1.snapshot)).toContain("It runs in the background from the moment MOSS or MOSS Code starts, on your main environment.");
     expect(updateAddsTrigger(h1.snapshot, h2.snapshot)).toContain("on every environment it's installed on");
     // A plugin that now declares a folder running code the bot writes asks again for that alone.
     const bot = await snap({ ...BASE, version: "1.1.0", botCode: ["runtime"] });

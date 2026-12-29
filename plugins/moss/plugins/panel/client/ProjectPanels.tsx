@@ -4,7 +4,7 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
-import { MossIcon, PROJECT_COLOUR_WORDS, SessionShard, sessionShardState, useCore, type ProjectOpened } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, MossIcon, PROJECT_COLOUR_WORDS, SessionShard, sessionShardState, useCore, type ProjectOpened } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { S } from "./strings";
 
@@ -86,7 +86,7 @@ export function ProjectSessions({ props }: { props: ProjectPanelProps & { initia
   const row = (id: MemberFilter, label: string): MenuItem => ({ id, label, value: String(count(id)), checked: by === id, onPick: () => setBy(id) });
   const go = (id: string) => {
     setSaid(undefined);
-    void Promise.resolve(props.onOpenSession?.(id)).catch((e: unknown) => setSaid({ id, why: e instanceof Error ? e.message : String(e) }));
+    void Promise.resolve(props.onOpenSession?.(id)).catch((e: unknown) => setSaid({ id, why: errorWords(e) }));
   };
   return (
     <section className="cl-members" aria-label={S.projectSessions}>

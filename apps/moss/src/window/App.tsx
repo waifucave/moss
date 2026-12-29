@@ -5,6 +5,7 @@ import { showLanguage, windowText } from "./window-text";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
+import { startNotice } from "./start-notice";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -94,8 +95,9 @@ export function App() {
   const entered = useRef(false);
   const localName = useRef<string | undefined>(undefined);
   localName.current = view.localEnvironment;
-  const waiting = !entered.current && view.connection.kind !== "connected" && view.connection.kind !== "behind" &&
-    view.bots.length === 0 && !view.cards.length && !(view.connection.kind === "connecting" && view.connection.reason);
+  const waiting = !entered.current && view.connection.kind !== "connected" &&
+    view.bots.length === 0 && !view.cards.length;
+  const told = startNotice(view, () => void bridge().installUpdate());
   useEffect(() => {
     if (!waiting) entered.current = true;
     if (!waiting || settings) {
@@ -112,12 +114,17 @@ export function App() {
         settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
       });
     }
+    // Not its engine's release: the same card says what MOSS does about it.
+    startup.current.say(told);
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
       // Main says why, and what helps, in the window's language.
       startup.current.fail(view.connection.reason ?? (view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied") : undefined));
     }
-  }, [waiting, settings, view.connection.kind, view.connection.reason]);
+  }, [waiting, settings, view.connection.kind, view.connection.reason, told?.title, told?.line, told?.action?.label]);
   useEffect(() => () => startup.current?.stop(), []);
+  /** "Not now" on the update they went back from: its line goes until MOSS opens again. */
+  const [updateLater, setUpdateLater] = useState(false);
+  const installButton = view.update?.button !== undefined ? <> <button type="button" className="text-button" onClick={() => void bridge().installUpdate()}>{view.update.button}</button></> : null;
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The bot whose look is being changed: its page opens from its name. */
   const [look, setLook] = useState<string | undefined>(undefined);
@@ -363,10 +370,11 @@ export function App() {
       <div className="middle" ref={editorWidth.page}>
         <FileTabs tabs={tabs} />
         <EditorDeck tabs={tabs} />
-        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
+        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}{shownView.connection.kind === "behind" ? installButton : null}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
+        {shownView.update?.text !== undefined && shownView.connection.kind === "connected" && !(updateLater && shownView.update.button !== undefined) ? <p className="banner banner--notice" role="status" data-update>{shownView.update.text}{installButton}{installButton !== null ? <> <button type="button" className="text-button" onClick={() => setUpdateLater(true)}>{windowText("moss.bots.release.later")}</button></> : null}</p> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} rev={view.settingsRev ?? 0} />

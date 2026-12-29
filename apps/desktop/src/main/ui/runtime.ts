@@ -24,6 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed, SEALED_LOOKS, type SealedLook } from "@waifucave/moss-plugin-sdk";
+import { cardSentence } from "../../../../../packages/app-release/src/card-language";
 import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, questionFieldPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import type { NextLevel } from "../card-extras";
@@ -69,9 +70,10 @@ export const MAX_PART_CHILDREN = 4096;
 const INSTANCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isInstanceId = (v: unknown): v is string => typeof v === "string" && INSTANCE_ID.test(v);
 
-/** A field's words: plain, or by language (the English ones). */
-const wordsOf = (v: unknown): string | undefined => {
-  const said = typeof v === "string" ? v : typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>).en : undefined;
+/** A field's words: plain, or by language (that language's, else its base's, else the English ones). */
+export const wordsOf = (v: unknown, lang = "en"): string | undefined => {
+  const by = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const said = typeof v === "string" ? v : by[lang] ?? by[lang.split("-")[0]!] ?? by.en;
   return typeof said === "string" && said.trim() !== "" ? displayText(said, 64) : undefined;
 };
 
@@ -1092,7 +1094,7 @@ export class UiRuntime {
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx: { os: this.opts.os, safeMode: this.safeModeValue }, tree: this.tree }, "sidebar.app");
     return cell.shown.flatMap((c) => {
       const f = this.entryFields(c.entry);
-      const title = wordsOf(f.title);
+      const title = wordsOf(f.title, this.language);
       return typeof f.opens === "string" && title !== undefined ? [{ id: f.opens, title, ...(typeof f.icon === "string" && f.icon.length <= 512 ? { icon: f.icon } : {}) }] : [];
     });
   }
@@ -1276,7 +1278,7 @@ export class UiRuntime {
   private nameOf(m: Mount): string {
     if (m.spot === "app.root") return "MOSS Code";
     const entry = this.entryOf(m);
-    return (entry && wordsOf(this.entryFields(entry).title)) ?? wordsOf(m.plugin?.name) ?? "Plugin";
+    return (entry && wordsOf(this.entryFields(entry).title, this.language)) ?? wordsOf(m.plugin?.name, this.language) ?? "Plugin";
   }
 
   private item(m: Mount, parent: Mount): SpotItem {
@@ -1504,6 +1506,11 @@ export class UiRuntime {
    *  not in it: nothing is lost. */
   heldTitles(): string[] {
     return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m)).map((m) => this.heldTitle(m));
+  }
+
+  /** Which panels those are: two of one title are two. */
+  heldPanelIds(): string[] {
+    return [...this.mounts.entries()].filter(([, m]) => this.holdsUnsaved(m)).map(([id]) => id);
   }
 
   private holdsUnsaved(m: Mount): boolean {
@@ -1905,6 +1912,9 @@ export class UiRuntime {
    *  the row says what its press does. */
   readonly nextLevels = new Map<string, NextLevel>();
 
+  /** What an "always" would keep, in the window's language. */
+  private alwaysIn(card: Parameters<typeof this.alwaysOf>[0]): string | undefined { const always = this.alwaysOf(card); return always === undefined ? undefined : cardSentence(always, this.language); }
+
   /** What the agent said a card's step is for, in its own words, by card (read from its call just before the line's frame is asked for). */
   readonly steps = new Map<string, string>();
 
@@ -2011,7 +2021,7 @@ export class UiRuntime {
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
     const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
-    if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
+    if (access !== undefined && element === "field:summary") return accessFieldPage({ language: this.language, cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
       const summary = this.summaryOf(card);
       return summary?.step === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "step", summary, tokens });
@@ -2019,19 +2029,19 @@ export class UiRuntime {
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
       const sentence = summary === undefined && element === "field:summary" ? this.sentenceOf(card) : undefined;
-      if (sentence !== undefined) return questionFieldPage({ cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
+      if (sentence !== undefined) return questionFieldPage({ language: this.language, cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ language: this.language, cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
     }
     if (element === "field:what") {
       // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
-      const pair = pairFieldPage({ cardId: card.id, token, fields: card.fields, tokens });
+      const pair = pairFieldPage({ language: this.language, cardId: card.id, token, fields: card.fields, tokens });
       if (pair !== undefined) return pair;
     }
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
-      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
+      return fieldPage({ language: this.language, kind: card.kind, cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
         ...(card.kind !== "tool" && card.kind !== "agent-permission" ? { titled: true } : {}) });
     }
     if (element.startsWith("button:")) {
@@ -2039,12 +2049,12 @@ export class UiRuntime {
       if (option === undefined) return undefined;
       const review = option.kind === "approve" && ((card.children?.length ?? 0) > 0 || this.sealed?.unlocks.fieldOf(card.id) !== undefined);
       return buttonPage({ language: this.language, cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
-        ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
+        ...(look === "row" ? { says: this.alwaysIn(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card), unlock = this.sealed?.unlocks.fieldOf(card.id);
-      return ownCardPage({ language: this.language, cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ language: this.language, kind: card.kind, cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(unlock !== undefined ? { unlock } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }

@@ -4,6 +4,7 @@
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. The dot wears the person's own colour for this window (root.ts sets it). Draws in the main window only, never a surface's: the island is for when no window is in front.
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Call, Translate } from "./pages";
 
 /** A session that waits for the person (main's waiting.ts): `open` is where a press goes. */
@@ -119,7 +120,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
         const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
         const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, iconElement("close", 12));
         x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
-        const item = el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x);
+        const item = el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, saidWords(r.text)), el("p", { class: "moss-notices__meta" }, meta), x);
         if (r.reviewFolder) {
           const state = reviews.get(r.id);
           const review = el("button", { type: "button", class: "moss-notices__review", "data-review-folder": "" }, t(state === "waiting" ? "notices.reviewing" : "notices.review-folder"));

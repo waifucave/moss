@@ -62,7 +62,7 @@ type PairingView = z.infer<typeof PairingViewSchema>;
 export const PAIRING_TTL_MS = 10 * 60_000;
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
 const QR_PREFIX = "clover-pair:1:";
-const UPDATE_PAIRING = "Update MOSS on both computers and pair again.";
+const UPDATE_PAIRING = "Update MOSS on both environments and pair again.";
 const STEP_TIMEOUT_MS = 30_000;
 /** The longest a single timer is set for (a timer counts in 32 bits); a longer wait re-arms. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -387,7 +387,7 @@ export class PairingService {
     const p = this.#pending.get(pairingId);
     if (!p) throw new ContractError("not_found", `no pairing ${pairingId}`);
     if (p.companion || p.status !== "words" || !p.words || !p.peer) throw new ContractError("conflict", "the pairing isn't showing its words");
-    if (p.appJoin) throw new ContractError("conflict", "Approve the pairing on the computer showing the code.");
+    if (p.appJoin) throw new ContractError("conflict", "Approve the pairing on the environment showing the code.");
     if (words.length !== 4 || words.some((w, i) => w.toLowerCase() !== p.words![i])) {
       this.#fail(p, "the words don't match");
       p.conn?.close(CLOSE_PROTOCOL, "words differ");
