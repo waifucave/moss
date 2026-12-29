@@ -24,6 +24,7 @@ import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.GroupChange
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.LinkState
+import com.waifucave.moss.phonecore.PushWaiting
 import com.waifucave.moss.phonecore.PhoneFolder
 import com.waifucave.moss.phonecore.Reach
 import com.waifucave.moss.phonecore.environmentOfCode
@@ -143,7 +144,7 @@ class CoreEngineClient(
             if (front) runCatching { PhonePush.gateway()?.token?.addOnSuccessListener { refreshPush(it) } }
             do {
                 val current = lock.withLock { conn }
-                runCatching { current?.pushPresence(front, false) }
+                runCatching { heardWaiting(current?.pushPresence(front, false)) }
                 if (!front) break
                 kotlinx.coroutines.delay(10_000)
             } while (inFront)
@@ -427,6 +428,12 @@ class CoreEngineClient(
         for (line in conn?.takeLog().orEmpty()) Log.i(tag, line)
     }
 
+    /** The engine's answer says what waits: the tray keeps no notification of what is over. */
+    private suspend fun heardWaiting(said: PushWaiting?) {
+        val host = lock.withLock { hostIndex?.activeId } ?: return
+        said?.waits?.let { PhonePush.takeAway(ctx, host, it) }
+    }
+
     private fun handle(e: ConnEvent, gen: Long) {
         if (gen != generation) return
         if (e is ConnEvent.Up || e is ConnEvent.Down || e is ConnEvent.Unpaired || e is ConnEvent.Revoked) keepLog()
@@ -437,7 +444,7 @@ class CoreEngineClient(
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
                 scope.launch {
-                    runCatching { lock.withLock { conn }?.pushPresence(inFront, false) }
+                    runCatching { heardWaiting(lock.withLock { conn }?.pushPresence(inFront, false)) }
                     runCatching {
                         PhonePush.gateway()?.token?.addOnSuccessListener { token ->
                             scope.launch { registering.withLock { runCatching { publishCurrent(token) } } }

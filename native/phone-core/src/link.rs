@@ -1946,7 +1946,7 @@ impl Connection {
         typed!(self, |i| crate::push::register(&*i, &i.computer, &i.identity.id, seed, token, environment))
     }
 
-    pub async fn push_presence(&self, front: bool, off: bool) -> Result<(), CoreError> {
+    pub async fn push_presence(&self, front: bool, off: bool) -> Result<Option<crate::push::PushWaiting>, CoreError> {
         typed!(self, |i| crate::push::presence(&*i, front, off))
     }
 

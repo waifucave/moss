@@ -50,12 +50,12 @@ public actor CoreEngineClient: EngineClient {
 
     public func pushPresence(_ active: Bool) async {
         front = active
-        if let push, let conn { await own { await push.presence(conn, front: active, off: false) } }
+        if let push, let conn, let id = hostIndex?.activeId { await own { await push.presence(conn, host: id, front: active, off: false) } }
     }
 
     private func registerCurrent() async {
         guard let push, let conn, let id = hostIndex?.activeId else { return }
-        await own { await push.presence(conn, front: front, off: false) }
+        await own { await push.presence(conn, host: id, front: front, off: false) }
         await own { await push.register(conn, host: id) }
     }
 
@@ -972,7 +972,7 @@ public actor CoreEngineClient: EngineClient {
         let wasActive = idx.activeId == removed.id
         if let push {
             await own { await push.remove(host: id, last: idx.slots.isEmpty) }
-            if wasActive, let conn { await own { await push.presence(conn, front: false, off: true) } }
+            if wasActive, let conn { await own { await push.presence(conn, host: id, front: false, off: true) } }
         }
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
