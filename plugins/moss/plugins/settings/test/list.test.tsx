@@ -387,6 +387,17 @@ describe("the rows", () => {
     expect(of("settings.set")[1]).toMatchObject({ id: "model.localFiles", value: "removed" });
   });
 
+  test("where the download stands is said beside its buttons in a few words, and under the row's name when it is a sentence", async () => {
+    const at = (title: string) => mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "stopped", choices: [{ value: "stopped", title }, { value: "on", title: "Try again" }] }) });
+    for (const [title, under] of [["Paused, 42% of 1.2 GB", false], ["It can't be saved in /Users/sam/.moss/run/local-model. See whether that disk works and MOSS may write there.", true]] as const) {
+      at(title);
+      await settle();
+      const line = document.querySelector<HTMLElement>("[data-item='model.localFiles']")!, said = line.querySelectorAll("[role=status]");
+      expect([said.length, said[0]!.textContent, said[0]!.closest(".cl-settings__text") !== null]).toEqual([1, title, under]);
+      cleanup();
+    }
+  });
+
   test("no room for a second copy: Download again says so on its button, asks, and goes back with his yes", async () => {
     const { of } = mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "here", choices: [
       { value: "here", title: "On this environment, 1.2 GB" }, { value: "again", title: "No room for both: remove it and download again", confirm: true as const }, { value: "removed", title: "Remove" }] }) });
