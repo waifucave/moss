@@ -87,7 +87,7 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 A [service you connect](/docs/connectors/) gets what your bots and agents look up or write there, under your account with it. MOSS's servers are not in between.
 
-When a bot looks for a connector you could add, the words it looks for can go to the official MCP registry, a public list at `registry.modelcontextprotocol.io`. It sees your IP address.
+Bots search MOSS’s connector list on your environment. If nothing fits, they suggest nothing.
 
 ## Watched web pages
 

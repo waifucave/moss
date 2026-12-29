@@ -6107,7 +6107,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Always somebody: the person didn't add it.
       return v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
     };
-    const wishOf = (session: string, wish: { why: string; about?: string[] }) => { const bot = suggestHost()?.get(session)?.bot; return { by: wisher(session), session, ...(bot === undefined ? {} : { bot }), ...wish }; };
+    const wishOf = (session: string, wish: { why: string }) => { const bot = suggestHost()?.get(session)?.bot; return { by: wisher(session), session, ...(bot === undefined ? {} : { bot }), ...wish }; };
     suggestions = new Suggestions({
       connectPart: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => partConnects!.card(plugin)); },
       setUp: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => setUpCards.card(plugin)); },
@@ -6126,9 +6126,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const kind = suggestHost()?.get(session)?.bot === undefined ? "coding" : "bot", node = daemonParts?.node;
         return (pluginMcp?.remoteOnly(kind, undefined, suggestHost()?.get(session)?.bot) ?? []).filter((s) => s.plugin === plugin && s.home !== true).flatMap((s) => s.computers ?? []).map((name) => ({ name, online: node?.peers.directory().get(name)?.online === true }));
       },
-      indexed: (word) => pluginIndexes?.search({ query: word, limit: 6, adultConfirmed: opened.registry.adultConfirmed }) ?? [],
-      // The official MCP registry, by the pinned fetch every index is read with: public addresses only, short, and asked once (someone waits for the answer).
-      fetch: httpsFetch(8_000, pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)), { tries: 1 }),
       // The same door and the same card as the person's own press on the Plugins page; the card says which conversation wanted it.
       install: async (session, source, wish) => {
         return (await underWish(wishOf(session, wish), () => mossServer!.dispatch("plugin.install", { source }, { caller: { kind: "user", client: "app" }, role: "app" }))) as Awaited<ReturnType<SuggestDeps["install"]>>;
