@@ -527,6 +527,24 @@ describe("reactions, corrections and taking back", () => {
     await t.close();
   });
 
+  test("taking back the newest messages makes the last visible one the one a reaction wakes, also after restart", async () => {
+    const t = await talk();
+    await exchange(t, "the plan?", "Shall I send it?", "Draft one.", "Draft two.");
+    const ask = idOf(t, "Shall I send it?");
+    for (const draft of ["Draft one.", "Draft two."]) await t.side.host.changeSaid(LUNA, idOf(t, draft), null);
+    expect(t.side.host.latestMessage(LUNA)?.id).toBe(ask);
+    await t.close();
+    const next = await talk({ home: t.home, clock: t.clock });
+    expect(next.side.host.latestMessage(LUNA)?.id).toBe(ask);
+    await react(next, ask, like);
+    await settle(next);
+    await until("the reaction to the remaining message", () => next.model.seen.length === 1);
+    expect(next.model.seen[0]).toContain(`They reacted ${like} to message ${ask}`);
+    next.model.ends();
+    await next.turnOver(2);
+    await next.close();
+  });
+
   test("one taken back at once isn't acted on, and one changed is told as it ended", async () => {
     const t = await talk();
     await exchange(t, "hi", "Shall I?");
