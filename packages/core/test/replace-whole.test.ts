@@ -307,6 +307,21 @@ test("a note whose file isn't there yet is kept, and the save finished once it i
   expect([folders(p.path), notes(at)]).toEqual([["/kept", "/more"], []]);
 });
 
+test("a file edited by hand since a cut save stays as it is, JSON or not, and the log says so", () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const theirs = '{ "permissions": { /* mine, not finished */\n';
+  writeFileSync(p.path, theirs);
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    bootstrapMossDir(at);
+    expect(said.mock.calls.flat().join(" ")).toContain(p.path);
+  } finally {
+    said.mockRestore();
+  }
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([theirs, []]);
+});
+
 test("a settings save made after a cut one finishes it before it reads, so nothing of it is lost", () => {
   const at = home();
   const path = join(at, "settings.json");

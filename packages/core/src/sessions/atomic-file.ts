@@ -91,12 +91,8 @@ function partWritten(now: Buffer, before: Buffer, after: Buffer): boolean {
   return now.subarray(k).equals(before.subarray(k));
 }
 
-const unreadable = (text: Buffer): boolean => {
-  try { JSON.parse(text.toString("utf8")); return false; } catch { return true; }
-};
-
-/** Writes the noted text into the file, where the file is as a cut save leaves it: half of each text, or not JSON at all. One written
- *  since (by the person, by another program) stays as it is.
+/** Writes the noted text into the file, where the file holds what the note says was there or what writing over that leaves part way.
+ *  One that holds anything else was changed since (by the person, by another program): it stays as it is, and the log says so.
  *  False: the file isn't there to look at (its disk or synced folder not mounted yet), so the note is kept for later. */
 function finishFrom(note: string): boolean {
   let kept: Note;
@@ -114,7 +110,11 @@ function finishFrom(note: string): boolean {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw err;
   }
-  if (!partWritten(now, before, after) && !unreadable(now)) return true;
+  if (now.equals(after)) return true;
+  if (!partWritten(now, before, after)) {
+    console.error(`${kept.target} was changed after a save of it was cut, so it is left as it is`);
+    return true;
+  }
   const fd = openSync(kept.target, "r+");
   try { overwrite(fd, after); } finally { closeSync(fd); }
   return true;
