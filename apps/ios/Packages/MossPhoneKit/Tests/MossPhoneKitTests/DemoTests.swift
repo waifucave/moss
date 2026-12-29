@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import MossPhoneKit
 
@@ -80,5 +81,20 @@ final class DemoTests: XCTestCase {
         real.order.swapAt(0, 1); real.toggle(.screen)
         XCTAssertEqual(BotPlacesBar(store: kept).order, real.order)
         XCTAssertEqual(BotPlacesBar(store: nil).order, BotPlace.allCases, "the demo begins with the usual ones")
+    }
+
+    /// Under the demo's line the app has the whole screen, and keeps the line's height free at its top.
+    @MainActor func testTheAppHasTheWholeScreenUnderTheDemosLine() {
+        final class Seen { var top: CGFloat = 0, whole: CGFloat = 0 }
+        let seen = Seen(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.rootViewController = UIHostingController(rootView: WithTopRoom(top: 52) {
+            Color.clear.onGeometryChange(for: [CGFloat].self) { [$0.safeAreaInsets.top, $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom] } action: { seen.top = $0[0]; seen.whole = $0[1] }
+        }.ignoresSafeArea())
+        window.isHidden = false
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: .now + 0.5)
+        XCTAssertEqual(seen.top, window.safeAreaInsets.top + 52, accuracy: 0.5)
+        XCTAssertEqual(seen.whole, 852, accuracy: 0.5)
+        window.isHidden = true
     }
 }

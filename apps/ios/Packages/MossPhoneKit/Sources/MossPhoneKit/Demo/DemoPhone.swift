@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The whole app on the demo's engine, under a line that says what it is and leads out.
 struct DemoPhone: View {
@@ -13,14 +14,42 @@ struct DemoPhone: View {
         _engine = State(initialValue: DemoEngineClient(leave: { Task { @MainActor in leave() } }))
     }
 
+    /// The line's height, which the app under it keeps free as if it were the status bar's.
+    @State private var top: CGFloat = 52
+    @Environment(\.locale) private var locale
+
     var body: some View {
-        VStack(spacing: 0) {
-            if line { DemoLine(leave: leave) }
-            if app == .moss { MossRoot(launch: AppLaunch(), engine: engine, demo: true) } else { MossCodeRoot(launch: AppLaunch(), engine: engine, demo: true) }
+        ZStack(alignment: .top) {
+            // The app's page has the display's own corners: it has the whole screen here too, never a shorter one that would cut its head.
+            if line { WithTopRoom(top: top) { root.environment(\.locale, locale) }.ignoresSafeArea() } else { root }
+            if line { DemoLine(leave: leave).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 } }
         }
         .background(Theme.panel.ignoresSafeArea())
-        // The demo inside has no way into another one.
+    }
+
+    // (The demo inside has no way into another one.)
+    @ViewBuilder private var root: some View {
+        Group {
+            if app == .moss { MossRoot(launch: AppLaunch(), engine: engine, demo: true) } else { MossCodeRoot(launch: AppLaunch(), engine: engine, demo: true) }
+        }
         .environment(\.demoDoor, nil)
+    }
+}
+
+/// `content` over the whole of its place, with `top` more of its upper edge kept free. (SwiftUI's own inset doesn't reach the bars inside a navigation.)
+struct WithTopRoom<Content: View>: UIViewControllerRepresentable {
+    let top: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+        let host = UIHostingController(rootView: content())
+        host.view.backgroundColor = .clear
+        host.additionalSafeAreaInsets.top = top
+        return host
+    }
+    func updateUIViewController(_ host: UIHostingController<Content>, context: Context) {
+        host.rootView = content()
+        if host.additionalSafeAreaInsets.top != top { host.additionalSafeAreaInsets.top = top }
     }
 }
 
@@ -37,7 +66,8 @@ private struct DemoLine: View {
                 .buttonStyle(.plain).accessibilityIdentifier("leave-demo")
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        // (A bot's face stands a little higher than the page it is on.)
         .padding(.horizontal, 20).padding(.bottom, 8)
+        // What goes under it fades out, and a bot's face, which stands a little higher than its page, stays whole.
+        .background { LinearGradient(stops: [.init(color: Theme.panel, location: 0.84), .init(color: Theme.panel.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top) }
     }
 }
