@@ -1014,6 +1014,8 @@ export const ui = {
     talkHost.mute(p?.talk, p?.on === false);
     return { ok: true };
   },
+  /** The background part's word on a talk that was on before this host half: its microphone was open. */
+  talkStays(args: unknown): { ok: true } { talkHost.stays((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
   /** The choices of the `conversation` setting, for wherever the settings list is shown: who holds a talk, with what an hour costs. */
   async conversationChoices(): Promise<Choice[]> {
     return [{ value: "", title: "The first that speaks the agent's own words" }, ...(await talkHost.holders()).map((h) => ({
