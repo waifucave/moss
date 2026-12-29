@@ -53,7 +53,7 @@ describe("a removed device", () => {
     expect((await call(phone.token, "GET", "/v1/targets")).status).toBe(403);
   });
 
-  it("isn't taken back from an environment that hasn't heard of it yet", async () => {
+  it("on the account service's word, isn't taken back from an environment that hasn't heard of it yet", async () => {
     const account = uniqueAccount();
     const studio = await accountToken({ account, device: "studio", deviceKind: "desktop" });
     const keys = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
@@ -72,7 +72,7 @@ describe("a removed device", () => {
     expect((await call(await revoking(account, PHONE), "DELETE", `/v1/devices/${PHONE}`)).status).toBe(204);
     expect(await targets(studio)).toEqual([]);
     expect((await call(studio, "PUT", path, await claim(PHONE))).status).toBe(403);
-    // Nor by one that comes back after weeks, when every token from before has long ended.
+    // Nor by one that comes back after weeks, when every token from before has long ended: the account service's word stays.
     const object = env.PUSH.getByName(b64u(await sha256(utf8(`push-account|${account}`))));
     await runInDurableObject(object, (_o: PushDO, state) => void state.storage.sql.exec("UPDATE revoked SET at = at - ?", 40 * 24 * 3600_000));
     expect((await call(studio, "DELETE", `/v1/devices/${"x".repeat(32)}`)).status).toBe(204);

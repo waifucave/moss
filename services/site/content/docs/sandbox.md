@@ -63,7 +63,7 @@ Read rules name files and folders that bots and coding sessions may not read. Th
 
 ## Asking for a folder
 
-At **Ask before every action**, when a command needs to write somewhere the sandbox doesn't let it, the bot asks with its **RequestAccess** tool. You get a card, *Give shell commands write access*, naming the bot, the folder and the environment. Say yes, and the bot runs the command again at once, under the wider sandbox. **Always allow** keeps that folder for that bot only.
+At **Ask before every action**, when a command needs to write somewhere the sandbox doesn't let it, the bot asks with its **RequestAccess** tool. You get a card, *Change a folder?*, naming the bot, the folder and the environment. Say yes, and the bot runs the command again at once, under the wider sandbox. **Always allow** keeps that folder for that bot only.
 
 A folder outside your home, such as a project on another disk, can be given too. Some places are never given, and the bot is told so without a card: your whole home or a whole disk, a system folder, `~/Library`, a `.git` folder, a folder on your `PATH`, a place your read rules name, and MOSS's own folder.
 
