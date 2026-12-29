@@ -61,3 +61,20 @@ test("fully automatic answers it at once, and read only refuses it", async () =>
     odd = undefined;
   }
 });
+
+const ASK = `const asks = async () => { note({ answer: await ask("session/request_permission", { sessionId: "s1", toolCall: { toolCallId: "late", title: "Edit notes.txt", kind: "edit" }, options: [{ optionId: "yes", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }] }) }); };`;
+
+test("fully automatic: asked after the person's Stop has ended the turn, it is answered cancelled; after their next message it is answered as ever", async () => {
+  const o = (odd = await oddWorld(`${ASK}
+let end;
+on["session/cancel"] = () => { end({ stopReason: "cancelled" }); setTimeout(asks, 100); };
+on["session/prompt"] = () => { if (first("stopped")) { say("working"); return new Promise((r) => { end = r; }); } setTimeout(asks, 100); say("done"); return { stopReason: "end_turn" }; };`, { level: "automatic" }));
+  await o.send("one");
+  await waitFor(() => o.said().includes("working") || undefined, "its first words");
+  await o.stop();
+  await o.ended(1);
+  expect(await waitFor(() => o.noted("answer")[0], "the first answer")).toEqual({ outcome: { outcome: "cancelled" } });
+  await o.send("two");
+  await o.ended(2);
+  expect(await waitFor(() => o.noted("answer")[1], "the second answer")).toEqual({ outcome: { outcome: "selected", optionId: "yes" } });
+});
