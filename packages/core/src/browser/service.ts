@@ -423,7 +423,7 @@ export class BrowserService {
         if (this.told?.done === done) {
           this.told = undefined;
           const next = TELL_AGAIN_MS[Math.min(this.failedTells++, TELL_AGAIN_MS.length - 1)]!;
-          this.opts.log?.(`the network settings didn't reach the program that runs the pages, asked again in ${next / 1000} s: ${e instanceof Error ? e.message : String(e)}`);
+          if (this.failedTells <= TELL_AGAIN_MS.length) this.opts.log?.(`the network settings didn't reach the program that runs the pages, asked again in ${next / 1000} s: ${e instanceof Error ? e.message : String(e)}`);
           this.tellSoon(next);
         }
         throw appFailed(e);
