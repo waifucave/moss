@@ -1,4 +1,4 @@
-// A phone owns the microphone and speaker. Only the environment's built-in voice plugin
+// A phone owns the microphone and speaker. Only the environment's active voice provider
 // can use these two streams. A phone is never given a stream id, a plugin id or a send-as-user call.
 import { TALK_METHODS as M, type OpenTalk } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";

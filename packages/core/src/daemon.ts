@@ -229,7 +229,7 @@ import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
-import { planSender } from "./plugin-host/offers";
+import { phoneSpeakers, planSender } from "./plugin-host/offers";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
@@ -4726,8 +4726,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
   Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () =>
-    (pluginHostForProxy()?.registry.list() ?? []).filter((r) =>
-      topPluginIdOf(r.id) === BUNDLED_ROOT_PLUGIN && grantsInForce(r).includes("user.send")).map((r) => r.id)));
+    phoneSpeakers(pluginHostForProxy()?.registry.list() ?? [])));
   Object.assign(mossLaneHandlers, phoneSimulatorMethods((id) => {
     const plugin = pluginHostForProxy();
     const view = daemonParts?.bots?.host.get(id);
