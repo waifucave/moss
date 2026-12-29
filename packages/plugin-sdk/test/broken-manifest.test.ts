@@ -1,6 +1,7 @@
 // A manifest that is broken is refused with findings, never by a throw: `validateManifest` reads whatever JSON a
 // folder holds, and the Plugins page shows what it says.
 import { describe, expect, test } from "bun:test";
+import { pluginParts } from "../src/manifest/parts";
 import { validateManifest } from "../src/manifest/validate";
 
 const base = { manifest: 1, id: "sample-notes", name: "Sample notes", description: "Invented for this test.", version: "1.0.0", engines: { moss: "^1.0.0" } };
@@ -47,5 +48,12 @@ describe("a broken manifest is refused, not thrown", () => {
     const long = "x y".repeat(400);
     const text = refused({ ...base, host: { ...host, outside: { programs: [long] } } }).join("\n");
     expect(text).toContain(`"${long.slice(0, 80)}…" isn't a program`);
+  });
+});
+
+describe("the parts of a broken manifest are listed, not thrown", () => {
+  test("a locale whose `lang` is an object", () => {
+    const parts = pluginParts({ id: "sample-bot", contributes: { bot: { name: "Sample" }, locales: [{ lang: odd, file: "locales/xx.json" }, { lang: "ja", file: "locales/ja.json" }] } });
+    expect(parts.inside.map((p) => p.key)).toEqual([`locales:{"toString":1,"valueOf":2}`, "locales:ja"]);
   });
 });
