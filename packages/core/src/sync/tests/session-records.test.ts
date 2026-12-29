@@ -359,6 +359,24 @@ describe("sessions' records across environments", () => {
     expect(syncLogs.some((l) => l.startsWith(`${where} [sync] session b_alpha isn't kept alike now: EIO`))).toBe(true);
   });
 
+  test("why a conversation doesn't sync is said once while it lasts, and again when it comes back after it had worked", async () => {
+    const w = await world(["Studio", "Laptop"]), laptop = w.h("Laptop"), at = w.c.devices.get("Studio")!.id;
+    w.h("Studio").open(view("Studio"));
+    w.h("Studio").record("b_alpha", { type: "turn_started", origin: "user" });
+    await w.c.devices.get("Laptop")!.transport.connect(at);
+    await waitFor(() => laptop.head("b_alpha") === 1);
+    const said = () => syncLogs.filter((l) => l.startsWith("Laptop [sync] session b_alpha isn't kept alike now")).length;
+    const real = laptop.head.bind(laptop);
+    for (let times = 1; times <= 2; times++) {
+      laptop.head = () => { throw new Error("EIO: i/o error, read"); };
+      await w.sync("Laptop").catchUpFrom(at);
+      await w.sync("Laptop").catchUpFrom(at);
+      expect(said()).toBe(times);
+      laptop.head = real;
+      await w.sync("Laptop").catchUpFrom(at);
+    }
+  });
+
   test("the link is up before the sessions are, as an engine starts: it catches up at once, not when the link next drops", async () => {
     const w = await world(["Studio", "Laptop"], { later: ["Laptop"] });
     const studio = w.h("Studio");
