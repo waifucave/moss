@@ -152,8 +152,8 @@ export class OwnWork {
   #state: State;
   /** The bot whose look (or what came of it) is under way: never two at once. */
   #busy: string | undefined;
-  /** Ends the wait for what came of a look, when its bot is gone. */
-  #letGo: { bot: string; end(): void } | undefined;
+  /** A long turn can still be running after another bot has been free to look. */
+  readonly #letGo = new Map<string, () => void>();
   #started = false;
   /** Each bot as it was last taken: whether its switch was on. */
   readonly #known = new Map<string, boolean>();
@@ -176,6 +176,7 @@ export class OwnWork {
   stop(): void {
     this.#started = false;
     this.#known.clear();
+    for (const end of this.#letGo.values()) end();
     for (const id of Object.keys(this.#state.bots)) { this.#d.times.dropTime(`look:${id}`); this.#d.times.dropTime(`begin:${id}`); }
   }
 
@@ -201,7 +202,7 @@ export class OwnWork {
     for (const id of Object.keys(this.#state.bots)) this.#keepOwed(id);
   }
   gone(id: string): void {
-    if (this.#letGo?.bot === id) this.#letGo.end();
+    this.#letGo.get(id)?.();
     this.#known.delete(id);
     this.#d.times.dropTime(`look:${id}`); this.#d.times.dropTime(`begin:${id}`);
     if (this.#state.bots[id] !== undefined) { delete this.#state.bots[id]; this.#save(); }
@@ -405,7 +406,7 @@ export class OwnWork {
       it.outcome = "failed";
       this.#warn(`${id}'s look didn't run: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      this.#busy = undefined;
+      if (this.#busy === id) this.#busy = undefined;
       it.endedAt = clock.now();
       this.#save();
     }
@@ -447,7 +448,7 @@ export class OwnWork {
     if (!ownWorkOn(this.#record(id))) { it.outcome = "stopped"; return; }
     let seq: number | undefined, took = false, from = host.length(main);
     const seen: SessionRecord[] = [];
-    let ceiling: ReturnType<Clock["setTimeout"]> | undefined, late = false;
+    let ceiling: ReturnType<Clock["setTimeout"]> | undefined;
     let end!: (e: TurnEnd | undefined) => void;
     const over = new Promise<TurnEnd | undefined>((r) => { end = r; });
     const read = (r: SessionRecord): void => {
@@ -457,18 +458,19 @@ export class OwnWork {
       if (r.type === "turn_ended" && took && r.end.held !== true) end(r.end);
       if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) end(undefined);
     };
-    const off = host.subscribe(main, (r) => { seen.push(r); read(r); });
+    const off = host.subscribe(main, (r) => { if (seq === undefined) seen.push(r); else read(r); });
+    this.#letGo.set(id, () => end(undefined));
     try {
       from = host.length(main);
       ({ seq } = await host.deliver(main, { from: "routine", routine: OWN_LOOK, name: "Something to do", sideThread: found.session, text: doText(found.text, full), notify: true, own: "look", at: clock.now(), deliveryId: `own-look:${found.session}` } as DeliveredInput));
       for (const r of seen) read(r);
-      this.#letGo = { bot: id, end: () => end(undefined) };
-      ceiling = clock.setTimeout(() => { late = true; end(undefined); }, DOING_MS);
+      // The hour limits how long other bots wait. Only the turn itself can say how it ended.
+      ceiling = clock.setTimeout(() => { if (this.#busy === id) this.#busy = undefined; }, DOING_MS);
       const ended = await over;
-      it.outcome = ended?.reason === "end_turn" || late ? "did" : "failed";
+      it.outcome = ended?.reason === "end_turn" ? "did" : "failed";
       const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
       if (said.length > 0) it.said = begins(said.join(" "));
-    } finally { off(); this.#letGo = undefined; if (ceiling !== undefined) clock.clearTimeout(ceiling); }
+    } finally { off(); this.#letGo.delete(id); if (ceiling !== undefined) clock.clearTimeout(ceiling); }
   }
 
   /** The plan it runs on is nearly used up: no look, and the person is told once for each window. */

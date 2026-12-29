@@ -399,6 +399,11 @@ describe("a bot's looks", () => {
     await w.settle();
     await w.wait(2 * HOUR);
     expect(w.sides(other)).toHaveLength(1);
+    // The hour frees the other bot. It says nothing about whether the work succeeded.
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("running");
+    w.main(busy).end({ reason: "failed", failure: "error" });
+    await w.settle();
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("failed");
     await w.b.shutdown();
   });
 
