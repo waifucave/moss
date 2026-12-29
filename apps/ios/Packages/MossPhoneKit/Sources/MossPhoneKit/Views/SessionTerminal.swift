@@ -147,7 +147,7 @@ struct SessionTerminal: View {
         .onTapGesture { if watching, !ended { terminal.typing = true } }
         .background {
             TerminalKeyboard(typing: $terminal.typing, press: { terminal.press($0, $1) }, type: { terminal.type($0, $1) }, paste: { terminal.paste($0) })
-                .frame(width: 1, height: 1)
+                .frame(width: 1, height: 1).accessibilityHidden(true)
         }
         .accessibilityAction(named: phoneText("Keyboard")) { terminal.typing = true }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { fit($0, font) }
