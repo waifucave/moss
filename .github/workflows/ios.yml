@@ -175,6 +175,8 @@ jobs:
           fi
       - name: The parts' own rows (every test in exactly one part)
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_ui_parts.py'
+      - name: Every menu has a row on the smallest iPhone, or its reason
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_menus.py'
       - name: The rows of the script that writes down what keeps the Mac busy
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_mac_busy.py'
       - name: Simulator boot and test progress checks
@@ -366,6 +368,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The menus of both apps on the smallest iPhone they run on, with the largest letters: every entry can be scrolled to and pressed (SmallestPhoneUITests).
+  # A quick run asks for them by that class's name in only_tests.
+  smallest:
+    name: the smallest iPhone · ${{ matrix.app }}
+    needs: build
+    if: ${{ !inputs.tall_card_repeat && (!inputs.quick || contains(inputs.only_tests, 'SmallestPhoneUITests')) }}
+    runs-on: xcode-27
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [MOSS, MOSSCode]
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the image's default Xcode (27.x) and pick the smallest iPhone
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          SIM="$(Scripts/pick-sim.sh smallest)"
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - *fetch
+      - *unpack
+      - *boot
+      - name: Every menu's entries can be reached
+        id: smallest_ui
+        timeout-minutes: 33
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -o pipefail
+          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "-only-testing:${APP}UITests/SmallestPhoneUITests" -resultBundlePath "$RUNNER_TEMP/smallest.xcresult" | tee "$RUNNER_TEMP/smallest.log" | awk '/IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
+          grep -qE "Executed [1-9][0-9]* test" "$RUNNER_TEMP/smallest.log" || { echo "::error::no test ran"; exit 1; }
+      - name: Tests that passed only on their second attempt
+        if: ${{ !cancelled() && steps.smallest_ui.conclusion != 'skipped' }}
+        run: Scripts/second-attempts.sh "$RUNNER_TEMP/smallest.log" "the smallest iPhone (${{ matrix.app }})"
+
   # By hand only: quick=true with only_tests, the named UI test classes and nothing else of the UI tests.
   quick-ui:
     name: selected UI tests (quick)
@@ -395,6 +436,7 @@ jobs:
           code_args=()
           for spec in $ONLY_TESTS; do
             case "$spec" in
+              */SmallestPhoneUITests*) ;; # the job `smallest` runs them, on that phone
               MOSSUITests/*)
                 [[ "$spec" =~ ^MOSSUITests/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]] || { echo "::error::invalid UI test name: $spec"; exit 1; }
                 moss_args+=("-only-testing:$spec")
@@ -497,7 +539,7 @@ jobs:
 
   # The run's one verdict: every job this run asked for passed.
   ios:
-    needs: [build, package, release, ui, quick-ui, tall-card]
+    needs: [build, package, release, ui, smallest, quick-ui, tall-card]
     # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
     # "cancelled", never "skipped".)
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
@@ -509,7 +551,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           # The parts this run asked for: a skipped one of them is a failure, never a pass.
           # (quick with no named tests asks for no UI job; 'build' again there, since an empty word would fall through to 'ui'.)
-          WANTED: build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}
+          WANTED: build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui smallest') }} ${{ contains(inputs.only_tests, 'SmallestPhoneUITests') && !inputs.tall_card_repeat && 'smallest' || '' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[]|"\(.key): \(.value.result)"'
           for job in $WANTED; do

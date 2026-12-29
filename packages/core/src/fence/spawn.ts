@@ -100,9 +100,9 @@ export type FencedRunResult =
   | { readonly kind: "refused"; readonly reason: string };
 
 export interface FencedSpawner {
-  /** False while no fenced process can be started on this OS: `run` refuses every call. */
+  /** False while no fenced process can be started on this OS: `run` refuses every call. On Linux and Windows, what the last `look` or `run` found (no before the first). */
   readonly available: boolean;
-  /** Looks whether one can be, off the event loop, so that `available` answers without a wait for the disk. Windows only: elsewhere nothing is read. */
+  /** Looks whether one can be, off the event loop, so that `available` answers without a wait. Linux (bubblewrap's check) and Windows (the sandbox's setup): on macOS nothing is asked. */
   look?(): Promise<void>;
   run(run: FencedRun): Promise<FencedRunResult>;
   /** The second line behind each run's git-key revert (#321's review): the watched git config files the session's

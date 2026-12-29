@@ -23,6 +23,8 @@ struct ZoomRow {
     /// It is being got.
     private(set) var comes = false
     private(set) var lost = false
+    /// It came, and is a film or a sound this phone can't play: said, where it stood black.
+    private(set) var unplayable = false
     /// The person didn't want it over mobile data.
     private(set) var left = false
     /// It is the one the person looks at.
@@ -54,7 +56,7 @@ struct ZoomRow {
     }
     func end() { leave(); playing?.end(); playing = nil; url = nil }
     /// The person asks for it: a film they swiped to, or one they didn't want before.
-    func press() { if let playing { playing.press() } else if !comes { left = false; lost = false; get(after: .zero, gone: nil) } }
+    func press() { if let playing { playing.press() } else if !comes, !unplayable { left = false; lost = false; get(after: .zero, gone: nil) } }
     func refuse() { no = true }
 
     private func get(after wait: Duration, gone: (() -> Void)?) {
@@ -65,7 +67,11 @@ struct ZoomRow {
             let here = await file.fetch()
             guard !Task.isCancelled else { return }
             if let here {
-                if file.film { let film = Film(here, soundOnly: file.sound); playing = film; film.begin() }
+                if file.film {
+                    let plays = await Film.plays(here)
+                    guard !Task.isCancelled else { return }
+                    if plays { let film = Film(here, soundOnly: file.sound); playing = film; film.begin() } else { unplayable = true }
+                }
                 else {
                     if GIFInput.matches(file.name) || GIFInput.matches(here.lastPathComponent) {
                         whole = await GIFReader(.file(here), pixels: 4096).next()?.image
@@ -267,7 +273,7 @@ struct ZoomedPageView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect).onTapGesture { pager.press() }
             .modifier(Read((page.file.sound ? phoneText("Sound: ") : phoneText("Film: ")) + page.file.name, turns))
             .overlay {
-                if page.lost || page.left { says(over: page.still != nil) }
+                if page.lost || page.left || page.unplayable { says(over: page.still != nil) }
                 else if page.comes { if page.still == nil { waits } else { waits.tint(.white).padding(14).background(.black.opacity(0.45), in: .circle).environment(\.colorScheme, .dark) } }
                 // Swiped to, it waits for a press.
                 else { Button { page.press() } label: { PlaySign(side: 68).contentShape(.circle) }.buttonStyle(.plain).accessibilityLabel(phoneText("Play")).accessibilityIdentifier("film-start") }
@@ -282,7 +288,8 @@ struct ZoomedPageView: View {
                 Button { page.press() } label: { Text("Get it").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(minHeight: 44).contentShape(.capsule) }
                     .buttonStyle(.plain).accessibilityIdentifier("zoom-get")
             } else {
-                Text(verbatim: page.file.kept?.refused[page.file.key].map { phoneText($0) } ?? phoneText("Your environment can’t be reached right now.")).font(.subheadline).multilineTextAlignment(.center).padding(12)
+                Text(verbatim: page.unplayable ? phoneText("This phone couldn’t play this file.")
+                    : page.file.kept?.refused[page.file.key].map { phoneText($0) } ?? phoneText("Your environment can’t be reached right now.")).font(.subheadline).multilineTextAlignment(.center).padding(12)
             }
         }
         .foregroundStyle(over ? Color.white : Theme.subtle)

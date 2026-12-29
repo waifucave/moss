@@ -221,6 +221,44 @@ describe("a worktree of its own", () => {
     expect(existsSync(join(home, "MOSS"))).toBe(false);
   });
 
+  test("a program the repository runs after a checkout fails: the worktree is there all the same", async () => {
+    const home = temp(), dir = repository(join(home, "app"));
+    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(dir, ".git", "hooks", "post-checkout"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+    const w = await places(home).makeWorktree("home/Studio/app");
+    expect(readFileSync(join(home, ...w.root.split("/").slice(2), "src", "a.txt"), "utf8")).toBe("one\n");
+    expect(readdirSync(join(home, "MOSS", "worktrees", "app"))).toHaveLength(1);
+  });
+
+  test("in a repository with a branch called as new ones begin, the name has a dash; the start asked for again has the same", async () => {
+    const home = temp(), dir = repository(join(home, "app"));
+    git(dir, "branch", "moss");
+    const p = new StartPlaces({ self: () => "Studio", userHome: home, startRoot: async (root) => join(home, ...root.split("/").slice(2)), begun: worktreesBegun(join(home, ".moss")) });
+    const w = await p.makeWorktree("home/Studio/app", undefined, "one");
+    expect(w.branch).toBe(`moss-${w.root.split("/").at(-1)}`);
+    expect(await p.makeWorktree("home/Studio/app", undefined, "one")).toEqual(w);
+    await p.dropWorktree(w);
+    expect(git(dir, "branch", "--list", "moss-*")).toBe("");
+  });
+
+  test("one of a submodule is dropped as any other", async () => {
+    const home = temp(), lib = repository(join(home, "lib")), dir = repository(join(home, "app"));
+    git(dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "lib");
+    const p = places(home), w = await p.makeWorktree("home/Studio/app/lib"), at = join(home, ...w.root.split("/").slice(2));
+    expect(existsSync(join(at, "src", "a.txt"))).toBe(true);
+    await p.dropWorktree(w);
+    expect([existsSync(at), git(join(dir, "lib"), "branch", "--list", "moss/*")]).toEqual([false, ""]);
+  });
+
+  test("one whose files can't be written says why in a sentence, and leaves neither a folder nor a branch", async () => {
+    const home = temp(), dir = repository(join(home, "app"));
+    writeFileSync(join(dir, ".gitattributes"), "*.txt filter=away\n");
+    git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "filter");
+    git(dir, "config", "filter.away.smudge", "false"); git(dir, "config", "filter.away.required", "true");
+    await expect(places(home).makeWorktree("home/Studio/app")).rejects.toThrow("The worktree wasn't made: a program this repository's files go through, like Git LFS, isn't there or failed. Work in the folder itself.");
+    expect([git(dir, "branch", "--list", "moss/*"), readdirSync(join(home, "MOSS", "worktrees", "app"))]).toEqual(["", []]);
+  });
+
   test("dropped when its session didn't start; one with changes in it, and anything else, is kept", async () => {
     const home = temp();
     const dir = repository(join(home, "app"));

@@ -21,8 +21,8 @@ import { MOSS_LOCAL_MODEL, type LocalModelFacts } from "./model";
 import { whyNotNow } from "./moment";
 import { attachedPicture } from "./pictures";
 import { clearReading, readingDir, setForgetting } from "./reading";
-import { localModelFolders } from "./where";
-import { computerMemory, createLocalEngine, LOCAL_ENGINE, localModelCatalog, memoryRefusal, openLocalEngineDoor, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
+import { localModelFolders, modelFilesOf } from "./where";
+import { computerMemory, createLocalEngine, LOCAL_ENGINE, LOCAL_ENGINE_IDLE_MS, LocalEngineError, localModelCatalog, memoryRefusal, openLocalEngineDoor, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
 
 export type LocalModelState =
   /** Here, and on. */
@@ -46,6 +46,9 @@ export function notHereText(s: ModelFilesState): string | undefined {
   }
 }
 
+/** Said to the turn that finds them gone, before MOSS has looked where they are now. */
+export const FILES_GONE_TEXT = "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.";
+
 export interface LocalModelServiceOptions {
   /** The staged folder; default where a build or an installed app has it (`where.ts`; none under plain Bun). */
   dir?: string;
@@ -68,6 +71,15 @@ export interface LocalModelServiceOptions {
 
 const SERVER = process.platform === "win32" ? `${LOCAL_ENGINE.executable}.exe` : LOCAL_ENGINE.executable;
 const SWAP_MS = 10_000;
+/** Until the turn that found the files gone has its answer: the door it came through closes with the look for them. */
+const ANSWERED_MS = 200;
+/** How soon an engine whose program is gone is looked for again, then less often: an app being replaced is back in seconds, a moved one when it is opened. */
+const FIND_AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
+/** How often an engine that ended while it answered is started again for what asks on: a start reads the whole model. */
+const STARTS_MOST = 3;
+/** Said in place of a further start (the agent SDK's door says the same of the one before). */
+export const STOPPED_TEXT = "The local model stopped while it was answering.";
+export const NOT_STARTED_TEXT = "The local model couldn't start on this computer.";
 
 export class LocalModelService {
   readonly #o: LocalModelServiceOptions;
@@ -83,6 +95,10 @@ export class LocalModelService {
   #closed = false;
   #looking: Promise<void> | undefined;
   #swap: ReturnType<typeof setTimeout> | undefined;
+  /** The program was here and is gone: looked for by itself, as nothing else would open the door again. */
+  #seek: ReturnType<typeof setTimeout> | undefined;
+  #sought = 0;
+  #had = false;
   /** A first look has ended: until then, that nothing was found says nothing about the build. */
   #looked = false;
 
@@ -121,6 +137,7 @@ export class LocalModelService {
       if (await stat(server).then((s) => s.isFile(), () => false)) { this.#server = server; break; }
     }
     if (this.#server === undefined) return;
+    this.#had = true;
     const m = await this.#files.whole();
     if (m === undefined) return;
     const stateDir = join(o.home, "run");
@@ -151,6 +168,47 @@ export class LocalModelService {
     if (this.state().state === "unavailable") return undefined;
     const s = this.#files.state();
     return this.#engine !== undefined ? { at: "here", total: s.total } : s;
+  }
+
+  /** Whether what the engine starts from is where it was. A person may have moved the app or cleared the folder. */
+  async #stands(): Promise<boolean> {
+    const m = this.#running;
+    if (m === undefined || this.#server === undefined) return false;
+    const has = (path: string, bytes?: number): Promise<boolean> => stat(path).then((s) => s.isFile() && (bytes === undefined || s.size === bytes), () => false);
+    for (const [path, bytes] of [[this.#server], ...modelFilesOf(m.model).map((f) => [join(m.dir, f.name), f.bytes] as const)] as const) if (!(await has(path, bytes))) return false;
+    return true;
+  }
+
+  /** The engine as the door has it. A session asks again by itself for minutes where it hears of no reason, and each time the model would be loaded anew, so
+   *  what won't change is said as such at once: files that are gone (and are looked for, with no restart), a program that this system doesn't start, and an
+   *  engine that keeps ending while it answers. */
+  #startable(engine: LocalEngine): LocalEngine {
+    const idleMs = this.#o.engine?.idleMs ?? LOCAL_ENGINE_IDLE_MS;
+    let answered: number | undefined, ended = 0;
+    return {
+      ...engine,
+      acquire: async (signal, chat) => {
+        // Off sooner after an answer than it is ever let go: it ended by itself.
+        ended = engine.state() === "off" && answered !== undefined && Date.now() - answered < idleMs ? ended + 1 : 0;
+        if (ended >= STARTS_MOST) {
+          ended = 0;
+          answered = undefined;
+          throw new LocalEngineError("stopped", STOPPED_TEXT);
+        }
+        if (engine.state() !== "off" || await this.#stands()) {
+          try {
+            const lease = await engine.acquire(signal, chat);
+            return { ...lease, release: (tokens) => { answered = Date.now(); lease.release(tokens); } };
+          } catch (err) {
+            if (err instanceof LocalEngineError || signal?.aborted === true) throw err;
+            this.#o.log?.(`the local model's engine wasn't started: ${err instanceof Error ? err.message : String(err)}`);
+            throw new LocalEngineError("start-failed", NOT_STARTED_TEXT);
+          }
+        }
+        setTimeout(() => { if (this.#engine === engine) void this.apply().then(() => this.#o.changed?.()); }, ANSWERED_MS).unref?.();
+        throw new LocalEngineError("not-installed", FILES_GONE_TEXT);
+      },
+    };
   }
 
   /** The person's word on the files, once the choice is written: fetch them now, stop, or let them go (`again`: and fetch them anew). */
@@ -218,9 +276,16 @@ export class LocalModelService {
     if (this.#o.choice?.() === "removed") await this.#gone();
     // One already under way may have looked before what this step is about.
     await this.#looking;
+    if (this.#engine?.state() === "off" && !(await this.#stands())) {
+      this.#o.log?.("the local model's files aren't where they were: they are looked for");
+      // Theirs first: what Settings says of them is right as soon as the engine is gone.
+      await this.#files.whole();
+      await this.#letGo();
+    }
     await this.#look();
     this.#files.follow();
     this.#tell();
+    this.#findAgain();
     const now = this.state();
     if (this.#closed || now.state !== "ready") {
       setLocalModel(undefined);
@@ -231,9 +296,16 @@ export class LocalModelService {
       this.#engine?.forgetAll();
       return;
     }
-    this.#door ??= await openLocalEngineDoor(this.#engine!, { picture: attachedPicture });
+    this.#door ??= await openLocalEngineDoor(this.#startable(this.#engine!), { picture: attachedPicture });
     this.#catalog ??= this.#describe(this.#engine!);
     setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf, ...this.#catalog });
+  }
+
+  #findAgain(): void {
+    clearTimeout(this.#seek);
+    if (this.#server !== undefined || !this.#had || this.#closed) { this.#sought = 0; return; }
+    this.#seek = setTimeout(() => void this.apply().then(() => { if (this.#server !== undefined) this.#o.changed?.(); }), FIND_AGAIN_MS[Math.min(this.#sought++, FIND_AGAIN_MS.length - 1)]!);
+    this.#seek.unref?.();
   }
 
   /** What the model is, written where its sessions read it (`Options.modelProviders`): the engine's own run folder. */
@@ -250,6 +322,7 @@ export class LocalModelService {
   close(): Promise<void> {
     this.#closed = true;
     clearTimeout(this.#swap);
+    clearTimeout(this.#seek);
     return this.#files.close().then(() => this.apply());
   }
 }

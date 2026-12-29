@@ -126,7 +126,10 @@ export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
 };
 
 /** Messages hosts that document Bearer for a model API key, as the runtime's adapter sends it there. */
-const BEARER_MESSAGES: ReadonlySet<string> = new Set(["meta-anthropic", "zai-anthropic", "zai-coding-anthropic"]);
+const BEARER_MESSAGES: ReadonlySet<string> = new Set([
+  "meta-anthropic", "zai-anthropic", "zai-coding-anthropic", "moonshot-anthropic", "moonshot-cn-anthropic",
+  "xiaomi-anthropic", "xiaomi-token-plan-anthropic", "xiaomi-token-plan-cn-anthropic", "xiaomi-token-plan-eu-anthropic",
+]);
 
 /** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes and the hosts above (the
  *  default, left unsaid), `x-api-key` for Messages. */

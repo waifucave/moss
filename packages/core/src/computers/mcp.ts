@@ -144,10 +144,15 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
 export const SAVED_FILE_EXT: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(FILE_EXT_BY_TYPE).map(([type, ext]) => [type, `.${ext}`]));
 
 /** A plain file name for a call's file: `<call id>-<n>[-<the resource's name>]<extension>`, each part from a safe set
- *  (letters, digits, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own), bounded, and
- *  the extension by the declared MIME type only. */
+ *  (letters and digits of any language, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own),
+ *  bounded, and the extension by the declared MIME type only. */
 export function savedFileName(callId: string, i: number, c: McpContent): string {
-  const safe = (s: string, n: number) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, n);
+  // Bounded by its bytes: a letter can be three or four, and a disk takes 255 of them for a name.
+  const safe = (s: string, n: number) => {
+    let out = [...s.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_")].slice(0, n).join("");
+    while (Buffer.byteLength(out) > n * 2) out = [...out].slice(0, -1).join("");
+    return out;
+  };
   const prefix = `${safe(callId, 80)}-${i}`;
   const link = c.type === "resource_link";
   const mime = c.type === "image" || link ? (c as { mimeType?: unknown }).mimeType : (c as { resource: { mimeType?: unknown } }).resource.mimeType;

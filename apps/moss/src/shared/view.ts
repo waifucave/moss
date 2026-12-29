@@ -255,7 +255,7 @@ export interface Attachment {
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
 export interface ShownFile extends Attachment { bot: string; path?: string }
-/** Only the window's temporary addresses cross the bridge. */
+/** Only the window's temporary addresses cross the bridge. A `page` comes with its source as `text`. */
 export interface FileLook { picture?: string; text?: string; page?: string; media?: { url: string; mediaType: string } }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
@@ -575,7 +575,7 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
 /** One thing picked or dropped for the composer: its name and id (never a path or bytes); `note` is one plain line to show
- *  (a picture over 10 MB goes as a file). */
+ *  (a picture over 5.8 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
@@ -641,7 +641,7 @@ export interface MossBridge {
   pageClose?(src: string): void;
   /** One JSON-RPC message from the page at `src`. Whether the person pressed in it is main's to say. */
   pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
-  /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
+  /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 5.8 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
   /** Files dropped or pasted, including pictures without paths. Main keeps them as it does the dialog's. */

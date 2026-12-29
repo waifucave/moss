@@ -287,3 +287,27 @@ test("a bot's conversation, a routine's run and an agent it started are in it as
   (t.views.find((v) => v.id === "t_run") as { updatedAt: number }).updatedAt = 2;
   expect((await settled(l, { by: "bots" })).map((f) => f.name)).toContain("second.md");
 });
+
+test("a file is found whichever way its name is spelled: a Mac's own, wide letters, an accent left out, a phrase in quotes", async () => {
+  const t = set(["s0"]);
+  writeFileSync(t.log("s0"), t.shows("/w/がくふ.pdf".normalize("NFD"), 1) + t.shows("/w/会議２０２６.txt", 2) + t.shows("/w/Café menu.md", 3) + t.shows("/w/menu of the café.md", 4));
+  const l = t.library(), names = async (query: string) => (await settled(l, { query })).map((i) => i.name.normalize("NFC"));
+  expect(await names("がくふ")).toEqual(["がくふ.pdf"]);
+  expect(await names("かくふ")).toEqual([]);
+  expect(await names("2026")).toEqual(["会議２０２６.txt"]);
+  expect(await names("cafe menu")).toEqual(["menu of the café.md", "Café menu.md"]);
+  expect(await names('"cafe menu"')).toEqual(["Café menu.md"]);
+});
+
+test("by name, the next page goes on where the last one ended also when that file was deleted in between", async () => {
+  const t = set(["s0"]), out = outdirPath(t.home, "s0");
+  mkdirSync(out, { recursive: true });
+  for (const n of ["a", "b", "c", "d", "e"]) writeFileSync(join(out, `${n}.txt`), n);
+  const l = t.library();
+  await settled(l);
+  const first = await l.list({ sort: "name", limit: 2 });
+  expect(first.items.map((i) => i.name)).toEqual(["a.txt", "b.txt"]);
+  rmSync(join(out, "b.txt"));
+  await settled(l);
+  expect((await l.list({ sort: "name", limit: 2, cursor: first.cursor! })).items.map((i) => i.name)).toEqual(["c.txt", "d.txt"]);
+});

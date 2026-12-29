@@ -61,8 +61,11 @@ export interface ViewerState {
   stills: boolean;
   /** Why it ended (the computer's message, or ours). */
   message?: string;
-  /** The computer's one plain line for the person, said once when input reached it and it couldn't act on it (control needs Accessibility there). */
+  /** The computer's plain line about what the person just did, or that something is over; it goes by itself. */
   notice?: string;
+  /** The computer's plain line about what holds there now (control needs Accessibility; it is locked). It lasts until that is over, so a view stands it where
+   *  it covers none of the picture. */
+  lasting?: string;
   /** What is on that screen now, when it is not the person's desktop: its lock screen, or another user's session. */
   session?: "locked" | "otherUser";
   /** Whether the computer is heard here; absent when it can't send its sound. */
@@ -167,6 +170,8 @@ export class ScreenViewer {
   /** A paste the person just pressed, whose content the page is about to bring. */
   #pasting: ReturnType<typeof setTimeout> | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The lasting line that the brief one on the view said is over. */
+  #over: string | undefined;
   #lastMoveSent = -Infinity;
   #moveTimer: ReturnType<typeof setTimeout> | undefined;
   #pendingMove: { x: number; y: number } | undefined;
@@ -228,7 +233,7 @@ export class ScreenViewer {
       else if (f.kind === "frame") this.#frame(f.key, f.timestamp, f.data);
       else if (f.kind === "event") this.#event(f.event);
       else if (f.kind === "sound") { if (!this.#hidden) this.#sound?.packet(f.data, Number(f.timestamp)); }
-      else if (f.kind === "notice") this.#notice(f.text, f.brief === true);
+      else if (f.kind === "notice") this.#notice(f.text, f.brief === true, f.over === true);
       else if (f.kind === "stats") this.#told(f.stats);
       else if (f.kind === "mark") { if (this.#mark?.id === f.mark.id) this.#mark.at = f.mark.at; }
       else this.#end(f.ended);
@@ -247,11 +252,20 @@ export class ScreenViewer {
     if (session !== this.#state.session) this.#set({ session });
   }
 
-  /** A line for the person; one about what he just did goes by itself. */
-  #notice(notice: string, brief: boolean): void {
+  /** A line for the person: a brief one goes by itself, the other lasts until one says it is over, or another takes its place. */
+  #notice(text: string, brief: boolean, over = false): void {
+    if (!brief) {
+      // (Said again at once: that it was over isn't so either.)
+      const again = text === this.#over;
+      if (again) clearTimeout(this.#noticeTimer);
+      this.#over = undefined;
+      this.#set({ lasting: text, ...(again ? { notice: undefined } : {}) });
+      return;
+    }
     clearTimeout(this.#noticeTimer);
-    this.#noticeTimer = brief ? setTimeout(() => this.#set({ notice: undefined }), NOTICE_BRIEF_MS) : undefined;
-    this.#set({ notice });
+    this.#over = over ? this.#state.lasting : undefined;
+    this.#noticeTimer = setTimeout(() => { this.#over = undefined; this.#set({ notice: undefined }); }, NOTICE_BRIEF_MS);
+    this.#set({ notice: text, ...(over ? { lasting: undefined } : {}) });
   }
 
   /** Hears the computer, or no longer; asked before the computer said that it can be heard, it is done once it does. */

@@ -60,7 +60,7 @@ The two apps on one environment share an engine. An older app needs to catch up 
 
 If paired environments are on different versions, a feature may need an update on the other one. Update it before trying to pair again.
 
-**Going back** requires matching copies of both apps you use. Automatic updates never downgrade. Save your work, quit both apps, stop the engine with `moss autostart stop` and back up the home before changing versions. If the app still reports a newer engine, use the bundled `engine reset` command it shows while the engine is stopped. This removes the installed engine and app records so the next start installs its own copy. It does not convert your data to an older format. Check that the older release can read it first. [Removing MOSS](/docs/uninstall/) explains how to stop login start without losing your data.
+**Going back** requires matching copies of both apps you use; earlier ones are on the [releases on GitHub](https://github.com/waifucave/moss/releases). Automatic updates never downgrade. Save your work, quit both apps, stop the engine with `moss autostart stop` and back up the home before changing versions. If the app still reports a newer engine, or the engine doesn't start at all, run `moss engine reset` (or the command the app shows) while the engine is stopped, then install the earlier copies. This removes the installed engine and app records so the next start installs its own copy. It does not convert your data to an older format. Check that the older release can read it first. [Removing MOSS](/docs/uninstall/) explains how to stop login start without losing your data.
 
 ## The engine
 

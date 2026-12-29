@@ -55,7 +55,7 @@ export interface SearchProps {
 }
 
 interface Item extends Thing { icon: ReactNode; side?: string; waits?: true; off?: true; more?: MenuItem[]; file?: string; run(): void }
-interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; /** What made it is a chat. */ chat?: true; computer: string; project?: { name: string }; off?: true }
+interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; /** What made it is a chat. */ chat?: true; computer: string; project?: { name: string }; /** The bot it is of. */ bot?: { name: string }; off?: true }
 
 /** What of a coding routine is shown here. */
 interface Routine { id: string; name: string; computer: string; state: string; offline?: true; needsYou?: true; running?: string }
@@ -107,7 +107,8 @@ export function SearchWindow(p: SearchProps) {
   useLayoutEffect(() => { if (!composing) field.current?.focus(); }, [composing]);
 
   const asked = query.trim();
-  const said = useAnswer(asked, 2, p.ask === undefined ? undefined : async (q) => {
+  // One letter of an alphabet is in every message; one sign of Japanese, Chinese or Korean is a word.
+  const said = useAnswer(asked, /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(asked) ? 1 : 2, p.ask === undefined ? undefined : async (q) => {
     const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean; away?: string[] };
     return { hits: r.hits, old: r.old, more: r.reading, away: r.away ?? [] };
   });
@@ -154,7 +155,7 @@ export function SearchWindow(p: SearchProps) {
       const session = f.session;
       return {
         id: f.id, file: f.id, kind: "file", title: f.name, detail: [session === undefined ? S.yours : f.project?.name ?? f.title, f.off === true ? S.isOffline(f.computer) : undefined].filter((x) => x !== undefined).join(" · "), at: f.at,
-        icon: documentIcon(f.name), side: when(f.at, now), ...(f.off === true ? { off: true as const } : {}), tags: [`on:${f.computer}`, ...(f.project !== undefined ? [`in:${f.project.name}`] : [])],
+        icon: documentIcon(f.name), side: when(f.at, now), ...(f.bot === undefined ? {} : { words: f.bot.name }), ...(f.off === true ? { off: true as const } : {}), tags: [`on:${f.computer}`, ...(f.project !== undefined ? [`in:${f.project.name}`] : [])],
         run: () => (f.off === true && session !== undefined ? onSession(session) : onFile?.(f.id)),
         more: [
           ...(canOpen && f.off !== true ? (["open", "reveal"] as const).map((how) => ({ id: how, label: how === "open" ? S.openInApp : S.showInFolder, action: true, onPick: done(() => latest.current.onFileOpen!(f.id, how)) })) : []),

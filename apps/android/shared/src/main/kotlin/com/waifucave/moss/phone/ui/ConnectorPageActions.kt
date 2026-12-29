@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -106,7 +107,7 @@ internal fun ReviewSheet(review: PageReview) = key(review) {
 internal fun ExpandedPage(page: OpenPage, modifier: Modifier) {
     val c = MossTheme.colors
     BackHandler { page.expand(false) }
-    LaunchedEffect(page, c) { page.themed(c) }
+    LaunchedEffect(page, c, PhoneWords.choice, LocalConfiguration.current) { page.themed(c) }
     page.review?.let { ReviewSheet(it) }
     Column(modifier.background(c.background)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -147,7 +148,7 @@ internal fun SessionPageLinks(item: SessionConnector, session: String, client: E
                 onDispose { page.inSight--; page.close() }
             }
             LaunchedEffect(page) { page.start(context, c) }
-            LaunchedEffect(page, c) { page.themed(c) }
+            LaunchedEffect(page, c, PhoneWords.choice, LocalConfiguration.current) { page.themed(c) }
             val space = Modifier.fillMaxSize().systemBarsPadding().imePadding()
             if (page.larger) ExpandedPage(page, space)
             else Column(space.background(c.background), horizontalAlignment = Alignment.CenterHorizontally) {
