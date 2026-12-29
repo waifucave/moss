@@ -66,4 +66,5 @@ jobs:
         run: |
           grep -E "^e: |error: |BUILD |Tests? (completed|FAILED)|tests completed" walk.log | head -60
           grep -n -A75 "WALK-FOUND" walk.log | cut -c1-300 | head -1500
+          grep -h "WALK-ENGLISH" walk.log | sed 's/^ *WALK-ENGLISH [^ ]*: //' | sort | uniq -c | head -80
           echo "walked: $(grep -cE 'PASSED|FAILED' walk.log) starts, found: $(grep -c 'WALK-FOUND' walk.log)"

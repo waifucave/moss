@@ -44,7 +44,9 @@ private fun <T : Any> overLink(type: Class<T>, target: T, down: () -> Boolean): 
     // What the real client answers by itself, with no environment.
     val local = setOf("events", "connectionState", "linkReach", "inFront", "networkChanged", "stopFollowing", "keepFollowing", "getCode", "pairedComputer", "hosts", "shows", "toString", "hashCode", "equals")
     val handler = InvocationHandler { _, method, args ->
-        if (down() && method.name !in local) throw LinkLost()
+        // (Nor do its properties: they are what it already knows.)
+        val property = method.name.startsWith("get") && method.parameterTypes.isEmpty()
+        if (down() && method.name !in local && !property) throw LinkLost()
         try { method.invoke(target, *(args ?: emptyArray())) }
         catch (e: InvocationTargetException) { throw e.targetException }
     }
@@ -74,6 +76,36 @@ internal abstract class Walk(private val start: Start) {
     private val trail = ArrayDeque<String>()
     private val done = HashMap<String, Int>()
 
+    /** A file opened from a test resumes off the main thread, where this JVM can't show the toast that no app opens it: not walked. */
+    private val opensAFile = Regex("""(File|Picture|Video): |\.(pdf|md|zip|jpg|png|mp4|xlsx|txt)\b""")
+
+    private var japanese: Set<String> = emptySet()
+    private val untranslated = mutableSetOf<String>()
+
+    /** On a Japanese phone, a line that stands there word for word as an English key of the app's own words was drawn without them. */
+    private fun words() {
+        if (japanese.isEmpty()) return
+        nodes().forEach { n -> n.config.getOrNull(SemanticsProperties.Text)?.forEach { line ->
+            if (line.text in japanese && untranslated.add(line.text)) println("WALK-ENGLISH $start: ${line.text}")
+        } }
+    }
+
+    private fun settle() {
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+    }
+
+    /** The native fields for keys and passwords, which Compose's tree can't type into. */
+    private fun privateFields(): List<android.widget.EditText> {
+        val roots = if (android.os.Build.VERSION.SDK_INT >= 29) android.view.inspector.WindowInspector.getGlobalWindowViews() else listOf(compose.activity.window.decorView)
+        fun find(v: android.view.View): List<android.widget.EditText> = when {
+            v is android.widget.EditText -> listOf(v)
+            v is android.view.ViewGroup -> (0 until v.childCount).flatMap { find(v.getChildAt(it)) }
+            else -> emptyList()
+        }
+        return roots.lastOrNull()?.let(::find).orEmpty()
+    }
+
     private fun said(line: String) { trail.addLast(line); if (trail.size > 40) trail.removeFirst() }
 
     private fun nodes(): List<SemanticsNode> {
@@ -95,7 +127,9 @@ internal abstract class Walk(private val start: Start) {
 
     private class Move(val key: String, val act: () -> Unit)
 
-    private fun moves(random: Random): List<Move> = nodes().flatMap { n ->
+    private fun moves(random: Random): List<Move> = compose.runOnUiThread { privateFields() }.map { field ->
+        Move("type in a private field") { field.setText(WORDS[random.nextInt(WORDS.size)]) }
+    } + nodes().flatMap { n ->
         val c = n.config
         if (c.getOrNull(SemanticsProperties.Disabled) != null) return@flatMap emptyList()
         val name = name(n)
@@ -118,7 +152,7 @@ internal abstract class Walk(private val start: Start) {
             c.getOrNull(SemanticsActions.CustomActions)?.forEach { own -> add(Move("own action ${own.label} on $name") { own.action() }) }
             c.getOrNull(SemanticsActions.Expand)?.action?.let { open -> add(Move("expand $name") { open() }) }
             c.getOrNull(SemanticsActions.Collapse)?.action?.let { shut -> add(Move("collapse $name") { shut() }) }
-        }
+        }.filterNot { opensAFile.containsMatchIn(it.key) }
     }
 
     private fun content(fresh: () -> EngineClient) {
@@ -135,18 +169,23 @@ internal abstract class Walk(private val start: Start) {
         val random = Random(start.toString().hashCode())
         val steps = if (long) 500 else 40
         try {
+            compose.mainClock.autoAdvance = false
             content { cut(FakeLaunch.of(start.screen, start.scenario).client()) { down } }
-            compose.waitForIdle()
+            repeat(4) { settle() }
+            if (compose.activity.resources.configuration.locales[0].language == "ja") {
+                val all = org.json.JSONObject(compose.activity.assets.open("locales/ja.json").bufferedReader().use { it.readText() })
+                japanese = all.keys().asSequence().filter { all.getString(it) != it && ' ' in it }.toSet()
+            }
             var stuck = 0
             for (step in 0 until steps) {
                 if (start.lost && step == 3) { down = true; said("the link is lost") }
                 // Now and then, and when there is nothing left to do, the app is opened anew.
-                if (step > 0 && (step % 140 == 0 || stuck > 3)) { said("opened anew"); down = false; generation++; compose.waitForIdle(); if (start.lost) { down = true }; stuck = 0 }
+                if (step > 0 && (step % 140 == 0 || stuck > 3)) { said("opened anew"); down = false; generation++; repeat(4) { settle() }; if (start.lost) { down = true }; stuck = 0 }
                 val moves = moves(random)
                 if (random.nextInt(12) == 0 || moves.isEmpty()) {
                     val back = compose.activity.onBackPressedDispatcher
-                    if (compose.runOnUiThread { back.hasEnabledCallbacks() }) { said("back"); compose.runOnUiThread { back.onBackPressed() }; compose.waitForIdle(); continue }
-                    if (moves.isEmpty()) { stuck++; compose.mainClock.advanceTimeBy(500); compose.waitForIdle(); continue }
+                    if (compose.runOnUiThread { back.hasEnabledCallbacks() }) { said("back"); compose.runOnUiThread { back.onBackPressed() }; settle(); continue }
+                    if (moves.isEmpty()) { stuck++; settle(); continue }
                 }
                 // What was done least often goes first.
                 val fewest = moves.minOf { done[it.key] ?: 0 }
@@ -154,7 +193,8 @@ internal abstract class Walk(private val start: Start) {
                 done[pick.key] = (done[pick.key] ?: 0) + 1
                 said(pick.key)
                 compose.runOnUiThread { pick.act() }
-                compose.waitForIdle()
+                settle()
+                words()
             }
         } catch (e: Throwable) {
             val last = trail.joinToString("\n  ")
