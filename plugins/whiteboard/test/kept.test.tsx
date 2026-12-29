@@ -39,7 +39,9 @@ function note(text: string) {
   fireEvent.keyDown(field, { key: "Enter" });
 }
 const kept = async () => { for (let i = 0; i < 80 && root().dataset.kept !== "current"; i++) await act(() => Bun.sleep(100)); expect(root().dataset.kept).toBe("current"); };
-const answer = async (what: "keep" | "discard") => { await act(async () => { fireEvent.click(document.querySelector(`[data-kept-${what}]`)!); await settle(); }); };
+/** The work comes back, and a question about it comes, over a few answers of the other half. */
+const until = async (is: () => unknown) => { for (let i = 0; i < 200 && !is(); i++) await act(() => Bun.sleep(10)); };
+const answer = async (what: "keep" | "discard") => { await act(async () => { fireEvent.click(document.querySelector(`[data-kept-${what}]`)!); await settle(); }); await until(() => !document.querySelector("[data-kept-offer]")); };
 
 test("the page stops: its tab has the work back by itself, the hold says that a copy is there, and Save lets it go", async () => {
   const w = world({ "art/Plan.whiteboard": bytesOf({ ...board({ version: 1, items: [], arrows: [] }), items: [make("rect", { x: 0, y: 0 })] }) });
@@ -49,6 +51,7 @@ test("the page stops: its tab has the work back by itself, the hold says that a 
   expect(bridgeCalls("holdAwake").at(-1)!.args).toEqual([true, { kept: true }]);
   first.unmount();
   await w.show(panel());
+  await until(() => screen.queryByRole("button", { name: "Order paper" }) && screen.queryByText(/are back/));
   expect(screen.getByRole("button", { name: "Order paper" })).toBeTruthy();
   expect(screen.getByLabelText("Unsaved changes")).toBeTruthy();
   expect(screen.getByText(/^Your changes from .* are back\. They aren't saved yet\.$/)).toBeTruthy();
@@ -66,6 +69,7 @@ test("the same file opened elsewhere asks: Discard leaves it as it is, Keep has 
   first.unmount();
   const second = await w.show(edit("b"));
   const asks = () => screen.queryByRole("alertdialog");
+  await until(asks);
   expect(asks()?.getAttribute("aria-label")).toMatch(/^Plan\.whiteboard has changes from .* that weren't saved\.$/);
   expect(screen.queryByText("Bind")).toBeNull();
   // It takes no key: a person who types as it comes presses nothing.
@@ -76,8 +80,10 @@ test("the same file opened elsewhere asks: Discard leaves it as it is, Keep has 
   expect(w.d.store.get(path)).toEqual(file);
   second.unmount();
   const third = await w.show(edit("c"));
+  await until(asks);
   await answer("discard");
   expect(screen.queryByText("Bind")).toBeNull();
+  await until(() => w.copies() === 0);
   expect(w.copies()).toBe(0);
   third.unmount();
   await w.show(edit("d"));
@@ -86,6 +92,7 @@ test("the same file opened elsewhere asks: Discard leaves it as it is, Keep has 
   await kept();
   await act(async () => { press("Save"); await settle(); });
   expect(board(decode(w.d.store.get(path)!)).items[0]?.text).toBe("Again");
+  await until(() => w.copies() === 0);
   expect(w.copies()).toBe(0);
 }, 30_000);
 
@@ -98,7 +105,7 @@ test("a tab put away with its changes leaves no copy, and lets go of its hold", 
   await kept();
   expect(w.copies()).toBe(1);
   act(() => close(true));
-  await act(() => Bun.sleep(50));
+  await until(() => w.copies() === 0);
   expect(w.copies()).toBe(0);
   expect(bridgeCalls("holdAwake").at(-1)!.args).toEqual([false]);
   r.unmount();
@@ -113,6 +120,7 @@ test("a private chat's whiteboard writes no copy to the disk, and has its work b
   expect(w.copies()).toBe(0);
   r.unmount();
   await w.show(panel({ privateChat: true }));
+  await until(() => screen.queryByRole("button", { name: "Secret" }));
   expect(screen.getByRole("button", { name: "Secret" })).toBeTruthy();
   expect(w.copies()).toBe(0);
 }, 20_000);
