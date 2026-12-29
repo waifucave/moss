@@ -529,6 +529,8 @@ export interface BotRecordRow {
   visualAnswers?: boolean;
   /** Whether it starts things by itself: absent reads as on. */
   ownWork?: boolean;
+  /** Whether its pages may open what is on the local network (the settings list's entry); absent where that can't be changed. */
+  lan?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
@@ -742,6 +744,7 @@ export interface MossBridge {
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
   setBotToolType?(bot: string, value: string): Promise<boolean>;
+  setBotLan?(bot: string, on: boolean): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
    *  The joining window shows the words for comparison. The engine's why on a refusal. */
   submitSecret(request: string, value: string | null): Promise<boolean>;
@@ -916,6 +919,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   settingsCall: "call",
   setAttachMode: "call",
   setBotToolType: "call",
+  setBotLan: "call",
   submitSecret: "call",
   pairBegin: "call",
   pairJoin: { hand: "pairJoin" },

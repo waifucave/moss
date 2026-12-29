@@ -143,7 +143,12 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
           {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
           {group !== undefined ? <PluginTab pluginId={group.pluginId} rows={group.rows} onSet={(r, v) => void setSetting(r, v)} />
             : current.startsWith("plugin:") ? <Pending />
-            : <BuiltIn tab={current as BuiltInTab} rec={rec} models={models} dflt={dflt} edit={edit} setNote={setNote} instructions={instructions} mood={props.bot.mood} />}
+            : <BuiltIn tab={current as BuiltInTab} rec={rec} models={models} dflt={dflt} edit={edit} setNote={setNote} instructions={instructions} mood={props.bot.mood} setLan={(on) => {
+                void bridge().setBotLan?.(id, on).then((ok) => {
+                  if (ok) load();
+                  setNote(ok ? windowText(on ? "moss.bots.localNetworkOn" : "moss.bots.localNetworkOff", { name: rec.name }) : windowText("moss.bots.localNetworkNotSaved"));
+                });
+              }} />}
         </div>
       )}
     </SettingsFrame>
@@ -156,7 +161,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
 
 function BuiltIn(props: {
   tab: BuiltInTab; rec: BotRecordRow; models: ModelRow[] | "waiting" | undefined; dflt: { model: string; effort?: string } | undefined;
-  edit: (patch: BotEdit, said: string) => Promise<boolean>; setNote: (note: string) => void; instructions: InstructionsState; mood: BotRow["mood"];
+  edit: (patch: BotEdit, said: string) => Promise<boolean>; setNote: (note: string) => void; instructions: InstructionsState; mood: BotRow["mood"]; setLan: (on: boolean) => void;
 }) {
   const { rec, models, dflt, edit } = props;
   switch (props.tab) {
@@ -178,7 +183,7 @@ function BuiltIn(props: {
         </section>
       );
     case "own-work":
-      return <OwnWork rec={rec} edit={edit} />;
+      return <OwnWork rec={rec} edit={edit} setLan={props.setLan} />;
     case "instructions":
       return (
         <section className="settings-section" data-settings="instructions">

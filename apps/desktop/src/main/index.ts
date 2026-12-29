@@ -2339,6 +2339,10 @@ function makePair(): Pair {
     return { result: await (await browserHostMounted()).command(a.id, a.command) };
   });
   p.handle("app.tab.list", async () => ({ tabs: (await browserHostMounted()).list() }));
+  p.handle("app.browser.configure", async (params) => {
+    await (await browserHostMounted()).configure(BROWSER_METHODS.appBrowserConfigure.params.parse(params));
+    return { ok: true as const };
+  });
   // The heartbeat (ruling R9): answered at once, from the main process, so a hung app goes unanswered.
   p.handle("app.ping", () => ({ ok: true }));
   // lane HS: the engine's requests to the host (host-runtime.ts).

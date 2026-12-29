@@ -4,6 +4,7 @@ import { windowText } from "../window-text";
 // that found nothing are one quiet line between, opened by a press. The phones have the same (`OwnWork.swift`, `OwnWork.kt`), and the same rows in their tests.
 import { useEffect, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { bridge } from "../bridge";
 import { Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotLookRow, BotRecordRow } from "../../shared/view";
@@ -57,7 +58,7 @@ function Look(props: { look: BotLookRow }) {
 const LINES = 10;
 
 /** Whether it starts things by itself, and what it did. */
-export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string) => Promise<boolean> }) {
+export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string) => Promise<boolean>; setLan: (on: boolean) => void }) {
   const { rec, edit } = props;
   const [all, setAll] = useState(false);
   /** The folds that are open, by their oldest look (a new one may join at the front). */
@@ -86,6 +87,15 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
             <span aria-hidden="true" />
           </label>
         </div>
+        {rec.lan !== undefined ? (
+          <div className="ma2-row">
+            <span className="ma2-row__label">{windowText("moss.bots.localNetwork")}<HelpMark text={windowText("moss.bots.localNetworkHelp")} /></span>
+            <label className="ma2-switch">
+              <input type="checkbox" role="switch" data-bot-lan checked={rec.lan} aria-label={windowText("moss.bots.named.localNetwork", { name: rec.name })} onChange={(e) => props.setLan(e.target.checked)} />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+        ) : null}
       </section>
       <section className="settings-section" data-settings="looks" aria-label={windowText("moss.bots.whatItDid")}>
         <p className="ma2-looks__title">{windowText("moss.bots.whatItDid")}</p>

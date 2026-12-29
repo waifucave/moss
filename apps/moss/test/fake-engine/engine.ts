@@ -21,7 +21,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
+import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, networkCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
 import { smallPreview } from "../../../../packages/core/src/sessions/picture-previews";
 import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
@@ -29,6 +29,7 @@ import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
 import type { LocalFiles } from "../../src/main/render-marker";
+import { PROXY_SIGN_IN } from "../../../../packages/core/src/settings-list/entries";
 import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
 const kept = new Map<string, string>();
@@ -1003,6 +1004,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
           attachMode = params.value;
           return said({ id: "computers.mode", value: attachMode, change: "yes" });
         }
+        if (params.id === "browser.proxyAddress" && String(params.value).includes("@")) throw new RpcError(-32600, PROXY_SIGN_IN);
         const kept = settings.set(String(params.computer), String(params.id), params.value as never);
         if (kept === undefined) throw new RpcError(-32600, `There is no setting ${String(params.id)}`);
         return said(kept);
@@ -1201,7 +1203,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
       if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
       cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" || set === "cloud-google" ? set : undefined;
-      const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((cloud !== undefined || set === "none" ? [] : set === "readme" ? readmeCardsAt(now) : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "unlock" ? unlockCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "proxy" || set === "bot-lan" || set === "bot-lan-edit" ? [networkCard(now, set)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;
