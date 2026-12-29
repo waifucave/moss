@@ -3295,7 +3295,7 @@ if (import.meta.main) {
   case "quarantine": {
     // `moss-core quarantine list|restore <id>|empty --days <n> [--dry-run]`: the PERSON's commands over what the engine put away from their home. A terminal only: no RPC, no tool, never offered
     // to a session or a bot. Nothing is ever emptied on its own, on a timer or at a start.
-    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
+    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, parseEmptyArgs, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const rest = process.argv.slice(4);
     if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
@@ -3310,11 +3310,11 @@ if (import.meta.main) {
       const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
     }
     if (sub === "empty") {
-      const i = rest.indexOf("--days"); const days = i === -1 ? NaN : Number(rest[i + 1]);
-      if (!Number.isFinite(days) || days < 0) { console.error(QUARANTINE_USAGE); process.exit(2); }
-      const r = emptyPutAways(home, days, new Date(), rest.includes("--dry-run"));
+      const asked = parseEmptyArgs(rest);
+      if (asked === undefined) { console.error(QUARANTINE_USAGE); process.exit(2); }
+      const r = emptyPutAways(home, asked.days, new Date(), asked.dryRun);
       for (const l of r.lines) console.log(l);
-      console.log(`${r.removed.length} ${rest.includes("--dry-run") ? "would be removed" : "removed"}, ${r.kept.length} kept`);
+      console.log(`${r.removed.length} ${asked.dryRun ? "would be removed" : "removed"}, ${r.kept.length} kept`);
       process.exit(0);
     }
     console.error(QUARANTINE_USAGE); process.exit(2);
