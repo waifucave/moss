@@ -5,7 +5,7 @@ import { CONVERSATIONS, LIVE_VOICE, PHONE_MIC, PHONE_VOICE, TalkHost } from "../
 import { frame } from "../src/frames";
 
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
-const TALK: OpenTalk = { id: "talk_1", session: "s_1", environment: "Studio", plugin: "moss/voice", since: 0, until: 1 };
+const TALK: OpenTalk = { id: "talk_1", session: "s_1", environment: "Studio", plugin: "moss/voice", since: Date.now() + 60_000, until: Date.now() + 120_000 };
 const FISH = { pluginId: "moss/fish-audio", entryId: "fish-audio", value: { name: "Fish Audio", talk: "talk", ready: "ready", models: [{ id: "live-3", title: "Live 3", words: "agent", detail: "$1 an hour" }, { id: "mini", title: "Mini", words: "itself", detail: "$1.20 an hour" }] } };
 const OPENAI = { pluginId: "moss/model-openai", entryId: "openai", value: { name: "OpenAI", talk: "talk", ready: "ready", models: [{ id: "gpt-live-1.2", title: "GPT Live 1.2", words: "itself", detail: "$3 an hour" }] } };
 
@@ -190,4 +190,49 @@ describe("a talk's host half", () => {
     expect(o.chosen).toBe("moss/model-openai#openai#gpt-live-1.2");
     expect((await w.host.holders()).find((h) => h.used)).toMatchObject({ name: "OpenAI GPT Live 1.2", chosen: true });
   });
+});
+
+describe("a talk that was on before this host half", () => {
+  const OLD = { ...TALK, since: 1 };
+  test("begins with the microphone off until the background part says it was on; a phone's keeps its own", async () => {
+    const w = world();
+    w.talks([OLD]);
+    await until(() => w.sent.some((s) => s.phase === "starting"));
+    expect(w.host.state()).toMatchObject({ talk: "talk_1", muted: true, unsure: true });
+    w.host.stays("talk_other");
+    expect(w.host.state()).toMatchObject({ muted: true });
+    w.host.stays("talk_1");
+    expect(w.host.state()!.muted).toBeUndefined();
+    w.talks([]);
+    const p = world({ phone: true });
+    p.talks([{ ...OLD, phone: true }]);
+    await until(() => p.sent.some((s) => s.phase === "starting"));
+    expect(p.host.state()!.muted).toBeUndefined();
+    p.talks([]);
+  });
+
+  test("a press that switched it off before the talk was taken up counts", async () => {
+    const w = world();
+    w.host.mute("talk_1", true);
+    w.talks([TALK]);
+    await until(() => w.sent.some((s) => s.phase === "starting"));
+    expect(w.host.state()).toMatchObject({ muted: true });
+    expect(w.host.state()!.unsure).toBeUndefined();
+    w.host.stays("talk_1");
+    expect(w.host.state()).toMatchObject({ muted: true });
+    w.talks([]);
+  });
+});
+
+test("sound that still comes after its talk is over is told so", async () => {
+  const w = world();
+  w.talks([TALK]);
+  await until(() => w.calls.length === 1);
+  let left: unknown, more!: ReadableStreamDefaultController<Uint8Array>;
+  w.mic(new ReadableStream<Uint8Array>({ start(c) { more = c; }, cancel(why) { left = why; } }), { talk: "talk_1" });
+  await Bun.sleep(5);
+  w.talks([]);
+  more.enqueue(new Uint8Array(480));
+  await until(() => left !== undefined);
+  expect(left).toBe("the talk is over");
 });

@@ -79,11 +79,12 @@ function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown
   const key = (phase: "down" | "up" | "cancel") => { for (const fn of heard.get(`talk-${phase}`) ?? []) fn({}); };
   /** Its host half saying whose voice sounds. */
   const sounds = (...who: string[]) => { for (const fn of heard.get("sounding") ?? []) fn({ who }); };
+  const unsaid = (session: string, why: string) => { for (const fn of heard.get("unsaid") ?? []) fn({ session, why }); };
   /** Its host half passing on the words so far of a recording. */
   const words = (utterance: unknown, text: string) => { for (const fn of heard.get("words") ?? []) fn({ utterance, text }); };
   /** A setting of the plugin's changed. */
   const settingsChanged = () => { for (const fn of watchers) fn(); };
-  return { calls, turns, done, written, streams, sent, key, box, other, goTo, sounds, words, settingsChanged };
+  return { calls, turns, done, written, streams, sent, key, box, other, goTo, sounds, unsaid, words, settingsChanged };
 }
 
 /** A test source: two chunks at once, then nothing until stopped. */
@@ -580,4 +581,16 @@ describe("in a coding session the same button dictates on a click and talks whil
       expect([state()[0], mic.stops(), w.sent]).toEqual(["idle", 0, []]);
     }
   }, 15_000);
+
+  test("an answer that can't be said aloud: why stands beside the microphone, in that session alone, until the next press", async () => {
+    speaker();
+    const w = world({ code: "session" });
+    await act(() => settle(6));
+    await act(async () => { w.unsaid("s_2", "Another's."); await settle(2); });
+    expect(screen.queryByRole("note")).toBeNull();
+    await act(async () => { w.unsaid("s_1", "Its voice couldn't speak this reply: Fish Audio didn't take your key."); await settle(2); });
+    expect(screen.getByRole("note").textContent).toBe("Its voice couldn't speak this reply: Fish Audio didn't take your key.");
+    await click();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
 });

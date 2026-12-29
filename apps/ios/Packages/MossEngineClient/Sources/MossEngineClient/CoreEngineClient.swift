@@ -1550,7 +1550,7 @@ public actor CoreEngineClient: EngineClient {
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
         return try await settingsMapped { try await c.settingsList(computer: computer) }
     }
-    public func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] {
+    public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         let c = try await link()
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
         return try await settingsMapped { try await c.settingsChoices(computer: computer, list: list) }

@@ -66,7 +66,7 @@ describe("everything the settings list holds can be changed from a chat", () => 
     const set: string[] = [];
     const tools = settingsTools({
       bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({ ok: true }), dispatch: async () => ({}), request: async () => true,
-      list: { list: async () => [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, entries: rows }] as never, choices: async () => [], set: async (_who, p) => { set.push(p.id); return { applied: true, entry: { ...rows.find((r) => r.id === p.id)!, value: p.value } } as never; } },
+      list: { list: async () => [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, entries: rows }] as never, choiceList: async () => ({ choices: [] }), set: async (_who, p) => { set.push(p.id); return { applied: true, entry: { ...rows.find((r) => r.id === p.id)!, value: p.value } } as never; } },
     });
     const said: Record<string, string> = {};
     for (const { entry } of own) {

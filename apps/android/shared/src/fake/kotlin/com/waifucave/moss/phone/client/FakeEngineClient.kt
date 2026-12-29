@@ -252,6 +252,8 @@ class FakeEngineClient(
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
     var refuseNextSetting: String? = null
     val settingsSetCalls = mutableListOf<SettingsSetCall>()
+    /** The lists that aren't all there is. */
+    val openLists = mutableSetOf<String>()
     val settingsChoicesCalls = mutableListOf<Pair<String, String>>()
     private val waiting = mutableMapOf<String, MutableList<MessageBox.Waiting>>()
     private val statusLines = linkedMapOf<String, String>()
@@ -929,11 +931,11 @@ class FakeEngineClient(
         else settingsEnvironments.filter { it.computer == computer }
     }
 
-    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> {
+    override suspend fun settingsChoices(computer: String, list: String): SettingChoices {
         maybeFail()
         if (!offersSettingsList) throw SettingsNotOffered()
         settingsChoicesCalls.add(computer to list)
-        return (if (scenario == Scenario.claudeOnGoogle && list == "models") SampleData.claudeOnGoogleModels else emptyList()) + (SampleData.settingsChoicesByList[list] ?: emptyList())
+        return SettingChoices((if (scenario == Scenario.claudeOnGoogle && list == "models") SampleData.claudeOnGoogleModels else emptyList()) + (SampleData.settingsChoicesByList[list] ?: emptyList()), list in openLists)
     }
 
     override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {

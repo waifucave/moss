@@ -511,6 +511,8 @@ export interface BotSetting {
   description?: string;
   /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
   options?: { value: string; title: string; detail?: string; help?: string }[];
+  /** The options aren't all there is: another may be typed. */
+  more?: true;
   min?: number;
   max?: number;
   value?: unknown;

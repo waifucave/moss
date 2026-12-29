@@ -247,7 +247,7 @@ interface EngineClient {
     /** `settings.list`: every environment's settings (or one environment's). Throws [SettingsNotOffered] on an older MOSS. */
     suspend fun settingsList(computer: String? = null): List<SettingsComputerList> { throw SettingsNotOffered() }
     /** `settings.choices`: a long choice list (`choicesFrom`) from [computer]. */
-    suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> { throw SettingsNotOffered() }
+    suspend fun settingsChoices(computer: String, list: String): SettingChoices { throw SettingsNotOffered() }
     /** `settings.set`: changes one setting on [computer] and returns the updated entry. Throws [SettingsRefused] on refusal. */
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
     /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
