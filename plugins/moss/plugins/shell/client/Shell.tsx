@@ -53,7 +53,7 @@ import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { CloseConfirm, useCloseGuard } from "./close-guard";
-import { Bell } from "./Bell";
+import { Bell, waitingPlace } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { type Held, useStill } from "./held";
@@ -1566,7 +1566,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       ) } } : {})}
       sidebarNotice={sidebarNotice}
       notices={props.notices === true && !small}
-      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} fresh={props.noticesNew === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} fresh={props.noticesNew === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(open) => navigate(waitingPlace(open, cards))} />}
       plainBar={onNew}
       title={title}
       tabs={small ? undefined : strip}

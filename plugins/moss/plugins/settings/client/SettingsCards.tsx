@@ -17,11 +17,12 @@ export function isOwnChange(c: Pick<CardMeta, "kind" | "origin" | "subject" | "s
   return personsCard(c) && (c.kind !== "change" || c.subject !== undefined);
 }
 
-export function SettingsCards() {
+/** `asked`: the card whose row behind the bell the person pressed. */
+export function SettingsCards({ asked }: { asked?: string } = {}) {
   const { cards } = useApprovals();
-  // A plugin or a sign-in that waited already when the person opened Settings doesn't cover it: the window has it at its top, and the bell.
+  // A plugin or a sign-in that waited already when the person opened Settings doesn't cover it, unless they came for it: the window has it at its top, and the bell.
   const [openedAt] = useState(() => Date.now());
-  const mine = cards.filter((c) => isOwnChange(c) && (c.kind === "change" || c.issuedAt >= openedAt));
+  const mine = cards.filter((c) => (c.id === asked && personsCard(c)) || (isOwnChange(c) && (c.kind === "change" || c.issuedAt >= openedAt)));
   if (mine.length === 0) return null;
   return (
     <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>

@@ -60,6 +60,13 @@ describe("the cards Settings places", () => {
     expect([...view.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"))).toEqual(["card-new"]);
   });
 
+  test("the card whose row behind the bell was pressed is asked, however long it waited; an agent's never is", async () => {
+    const approvals = fakeApprovals([card("card-old", { kind: "plugin-ok", issuedAt: Date.now() - 60_000 }), card("card-older", { kind: "plugin-ok", issuedAt: Date.now() - 90_000 }), card("card-tool", { kind: "tool", origin: "agent" })]);
+    const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+    const shown = async (asked: string) => { const v = render(<TestLayer runtime={runtime}><SettingsCards asked={asked} /></TestLayer>); await act(() => settle(10)); const ids = [...v.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card")); v.unmount(); return ids; };
+    expect([await shown("card-old"), await shown("card-tool")]).toEqual([["card-old"], []]);
+  });
+
   test("a removal says which one before what happens; what leaves everything as it is stands before the button that does it", async () => {
     const { approvals, view } = await mount();
     act(() => approvals.set([card("card-remove", { subject: "device-revoke" }), card("card-plugin", { subject: "plugin-remove" })]));

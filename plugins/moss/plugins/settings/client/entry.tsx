@@ -575,7 +575,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
 
   return (
     <SettingsModal
-      cards={<SettingsCards />}
+      cards={<SettingsCards {...(props.params?.card === undefined ? {} : { asked: props.params.card })} />}
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}

@@ -1946,7 +1946,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
   appName: program === "host" ? "MOSS" : "MOSS Code", strings: () => runtime.coreStrings(),
 });
 /** What the person started and hasn't answered, in the bell's list while it is placed in this app's window: its question, a press away. */
-const OWN_CARD_ROW = "card:";
+const OWN_CARD_ROW = "card:"; // (the shell's bell reads it: `waitingPlace`)
 function ownCardRows(): WaitingRow[] {
   const listed = waiting.rows();
   return sealed.pendingIds().flatMap((id) => {
@@ -3748,7 +3748,7 @@ function tellNotices(only?: number): void {
   for (const w of appWindows()) if (only === undefined || w.id === only) {
     // While a card waits, or something dims the window, the app's own bell is away: MOSS's own shell draws it, at the same place.
     const own = (sealed.anyPending() || dimmedWindows.has(w.id)) && runtime.shellFrames(w.id).length > 0;
-    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: waiting.rows() } : {}) });
+    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: [...ownCardRows(), ...waiting.rows()] } : {}) });
   }
 }
 
