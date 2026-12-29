@@ -23,6 +23,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { whileCardWaits } from "./card-waits";
 import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER, type AccessKind, type AppAccessAnswer, type Level } from "@waifucave/moss-protocol";
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
@@ -80,7 +81,7 @@ export type AccessAnswer = "accept" | "decline" | "cancel";
 /** What a session attached to a phone reads when it asks for an app, the screen or the person's own browser. The place refuses it,
  *  not the person: no card shows, nothing is kept, and the answers it has count again once it is attached to a computer. */
 export function phoneAccessLine(phone: string): string {
-  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
+  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with an environment that can run apps first.`;
 }
 
 /** The conversation whose call asks, as the engine knows it. */
@@ -446,12 +447,12 @@ export class AppAccess {
   }
 
   #wait(open: Open): Promise<AccessAnswer> {
-    return new Promise((resolve) => {
+    return whileCardWaits(() => new Promise((resolve) => {
       const done = (a: AccessAnswer) => { clearTimeout(timer); open.waiting.delete(done); resolve(a); };
       const timer = setTimeout(() => { open.tell = true; done("cancel"); }, this.#o.agentWaitMs ?? AGENT_WAIT_MS);
       (timer as { unref?: () => void }).unref?.();
       open.waiting.add(done);
-    });
+    }));
   }
 
   async #loadIcon(q: AccessQuestion, who: AccessAsker): Promise<void> {

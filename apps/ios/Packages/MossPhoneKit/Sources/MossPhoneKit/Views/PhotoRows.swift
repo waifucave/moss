@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// The button underneath gets the original. Its preview can already be on the phone.
+struct DownloadSign: View {
+    var body: some View {
+        MossGlyph(.downCircle, size: 23).padding(5).background(.regularMaterial, in: Circle())
+            .padding(8).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// The pictures of one message stand in one row, however they came: a message sent with files is an event for its words and one for every ten files
 /// (`withMessage`; the first of a message without words is the message itself), and until 2026-12-27 a bot could name its pictures in a `photos` block of its words. Only how they are drawn: old conversations
 /// show it too. The desktop's `photoRows.ts` holds the same rules.
@@ -126,6 +134,7 @@ struct PhotoRow: View {
                     }
                 }
                 .frame(height: Self.high)
+                .overlay(alignment: .topTrailing) { if !shut, coming == nil, !kept.here.contains(key), onOpen != nil { DownloadSign() } }
                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                 if f.title != nil || f.caption != nil || word != nil {
                     VStack(alignment: .leading, spacing: 2) {

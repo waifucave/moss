@@ -33,6 +33,7 @@ export const L = {
   get untitled() { return t("moss.panel.library.untitled"); },
   get untitledChat() { return t("moss.panel.library.untitledChat"); },
   get close() { return t("moss.panel.library.close"); },
+  get edit() { return t("moss.panel.library.edit"); },
   get open() { return t("moss.panel.library.open"); },
   get openPage() { return t("moss.panel.library.openPage"); },
   get source() { return t("moss.panel.library.source"); },

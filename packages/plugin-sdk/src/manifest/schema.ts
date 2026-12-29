@@ -40,6 +40,8 @@ export const PointDeclSchema = z.strictObject({
   /** The point's own title: Settings' picker for a one-at-a-time point is titled by it ("Voice", "Stage"), and a
    *  `fills` line names the point by it. */
   title: Text.optional(),
+  /** A short label on each contributor's row when its point title is not the name of the contribution. */
+  label: Text.optional(),
   /** The line its fillers' OK cards show (`fillsOkLines`): what a plugin that fills this point is given or does, in the
    *  declarer's words, shown as plain text and attributed to the declarer. `warns`: shown as a caution. A point declared
    *  without it carries no point messages: `points.send` and `points.onMessage` on it are refused, since no OK card told
@@ -101,7 +103,8 @@ export const SettingSchema = z.strictObject({
   options: z.array(z.union([utf16(256, 1), z.strictObject({ value: utf16(256, 1), title: Text })])).max(256).optional(),
   /** A `string` field's choices, when they aren't fixed: a handler of the host half's `ui` table, asked each time somebody opens the list
    *  (with `{ bot }` for a bot's own field, else with nothing). One that fails leaves the field to be typed. It answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: a few words beside the title, a sentence about
-   *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. */
+   *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. An entry `{ more: true }` says that this isn't
+   *  all there is: a value that isn't on the list may be typed then (`SettingChoiceAnswer`). A MOSS from before it shows the list alone. */
   choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),

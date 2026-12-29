@@ -18,6 +18,7 @@
 //       `isMemoryCarveOut` + MOSS's fence, which never covered the MEMDIR), with no card under
 //       `auto`. Chat cannot host this case: chat disallows `Write` by design (no fs surface; its
 //       `_assistant` bucket is Dreaming's to write), so a CODE session is the only real child write.
+import { childrenByName } from "../helpers/process-state";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -114,13 +115,9 @@ const projectsSignature = (home: string): string => walkHome(join(home, "project
 const mossSurvivors = (home: string): string[] =>
   Bun.spawnSync(["ps", "-axww", "-o", "pid=,command="]).stdout.toString().split("\n")
     .map((l) => l.trim()).filter((l) => l.includes(home) && Number.parseInt(l, 10) !== process.pid);
-/** The child processes of THIS test process (compared before and after an action: an embedded session adds a
- *  Worker, never a process). */
-const mossChildren = (): string[] =>
-  Bun.spawnSync(["pgrep", "-P", String(process.pid)]).stdout.toString().trim().split("\n").filter(Boolean);
 /** The stdio fake MCP servers this process started (an embedded session's spawn is this process's child). */
 const fakeMcpChildren = (): string[] =>
-  Bun.spawnSync(["pgrep", "-P", String(process.pid), "-f", "fake-mcp-server"]).stdout.toString().trim().split("\n").filter(Boolean);
+  [...childrenByName()].filter(([, command]) => command.includes("fake-mcp-server")).map(([pid]) => pid);
 const types = (events: SessionEvent[]): string[] => events.map((e) => e.type);
 
 describeWithEmbeddedRuntime("code on the MOSS leg — the built binary through a real daemon", () => {
@@ -178,7 +175,7 @@ describeWithEmbeddedRuntime("code on the MOSS leg — the built binary through a
     const stopping = daemon?.stop();
     daemon = undefined;
     await stopping;
-    for (const pid of mossChildren()) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
+    for (const pid of childrenByName().keys()) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
     rmSync(join(home, ".."), { recursive: true, force: true });
   });
 

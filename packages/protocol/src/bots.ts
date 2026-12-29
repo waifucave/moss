@@ -249,7 +249,7 @@ export const BOTS_METHODS = {
     chat: { action: "bot.create" },
     params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
-    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
+    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone can archive and restore bots. Permanent deletion and user layers stay on the desktop.",
   }),
   botEdit: defineMethod({
     /** The app's and the user's terminal; a plugin's door to it (`bots.edit`, through the app's door for parts) is lane
@@ -261,7 +261,7 @@ export const BOTS_METHODS = {
     doc: "Changes a bot's record or instructions for the user; the next turn uses it.",
   }),
   botRemove: defineMethod({
-    name: "bot.remove", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    name: "bot.remove", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "bot.remove" },
     params: z.object({ id: BotId }),
     result: Ok,
@@ -278,13 +278,13 @@ export const BOTS_METHODS = {
     doc: "Deletes a bot for good, listed or archived: its record, instructions, conversation and side threads, memory, scratch files, agents' transcripts, routines, the user's changes to it, its plugin settings' values and the rules saved for it. Archive (`bot.remove`) keeps it instead.",
   }),
   botArchived: defineMethod({
-    name: "bot.archived", owner: "BT", roles: ["app", "cli"],
+    name: "bot.archived", owner: "BT", roles: ["app", "cli", "remote"],
     params: z.object({}),
     result: z.object({ bots: z.array(ArchivedBot).max(1024) }),
     doc: "The archived bots the person can bring back.",
   }),
   botRestore: defineMethod({
-    name: "bot.restore", owner: "BT", roles: ["app", "cli"], userOnly: true,
+    name: "bot.restore", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "bot.restore" },
     params: z.object({ id: BotId }),
     result: z.object({ bot: BotRecordView }),

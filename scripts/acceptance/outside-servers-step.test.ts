@@ -8,7 +8,7 @@ import { NESTED_BODY, SERVERS_BODY, SERVERS_READY, serversWrong, writeServers } 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "l8-servers-step-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const CARD = "Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this computer: /x/bun (its server \"page\"). It has your own access: your files, your network and your sign-ins. Its panel shows pages its own servers serve on this computer.";
+const CARD = "Careful: it runs a program as you, outside MOSS's sandbox, and keeps it running as a server on this environment: /x/bun (its server \"page\"). It has your own access: your files, your network and your sign-ins. Its panel shows pages its own servers serve on this environment.";
 
 test("the plugin validates, declares its one server, and its host and server name the placeholders the engine fills", async () => {
   const o = writeServers(join(root, "src"), join(root, "bin"), "/opt/acc/bun");

@@ -538,7 +538,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .reply-files__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 /* File cards that stand together are all as wide as the widest of them, one under the other. */
 .reply-files__row:not(:has(> .reply-files__picture)) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: fit-content; max-width: 100%; align-items: stretch; }
-.reply-files__picture { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
+.reply-files__download { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--bot-text); background: var(--bot-bg); pointer-events: none; }
+.reply-files__picture { position: relative; display: block; padding: 0; border: 0; background: none; cursor: pointer; }
 .reply-files__img { display: block; max-width: 320px; max-height: 240px; border-radius: 12px; border: 1px solid var(--line); }
 .reply-files__chip { font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .reply-files__chip[data-gone] { opacity: .55; cursor: default; }

@@ -8,7 +8,11 @@ from generate import check_keys, control_problems, formats, source
 class Controls(unittest.TestCase):
     def test_paired_devices_are_environments_in_phone_labels(self):
         labels = json.loads(source.read_text(encoding='utf-8'))
-        self.assertEqual([s for s in labels if re.search(r'\bcomputers?\b(?![- ]use\b)', s, re.I)], [])
+        # What an environment with an older MOSS says of itself: known here so that it can be translated.
+        older = {'this computer is locked or showing a Windows security prompt; the view comes back when it closes',
+                 'waiting for someone at the computer to allow it'}
+        self.assertLessEqual(older, set(labels))
+        self.assertEqual([s for s in labels if s not in older and re.search(r'\bcomputers?\b(?![- ]use\b)', s, re.I)], [])
 
     table = {'Save': '保存', 'Open {0}': '{0}を開く'}
 

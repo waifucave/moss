@@ -17,6 +17,7 @@
     "runtime": "bun"
   },
   "capabilities": [
+    "audio",
     "conversation.read",
     "sessions.read",
     "sessions.work",

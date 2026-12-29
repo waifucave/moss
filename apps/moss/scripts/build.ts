@@ -1,3 +1,5 @@
+import { IMPORT_MAP } from "../../desktop/src/main/ui/documents";
+import { buildLayerModules } from "../../desktop/scripts/layer-modules";
 import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds MOSS into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
@@ -49,15 +51,18 @@ await build({
   entrypoints: [join(root, "src", "window", "App.tsx")], outdir: windowOut, naming: "window.[ext]", target: "browser", format: "esm", minify: true, sourcemap: "none",
   define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) },
 }, "the window");
-// The editor document lives on its own origin. Its WebAssembly is already in the staged plugin tree.
+// A plugin client and the frame share one React and one SDK. Keep the same
+// module specifiers and import map as a MOSS Code layer.
 const editorOut = join(out, "renderer", "editor");
+await buildLayerModules(root, out, join(editorOut, "_moss"), join(root, "../../packages/plugin-sdk/src/ui/index.tsx"),
+  { target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' } }, Object.keys(IMPORT_MAP.imports), build);
 await build({
   entrypoints: [join(root, "src/window/editor/frame.tsx")], outdir: editorOut, naming: "frame.[ext]", target: "browser", format: "esm",
   minify: true, sourcemap: "none", define: { "process.env.NODE_ENV": '"production"' },
+  external: Object.keys(IMPORT_MAP.imports),
 }, "the file editor");
 writeFileSync(join(editorOut, "frame.css"), [
   "../desktop/src/layer/layer.css", "../../packages/plugin-sdk/src/ui/part-lines.css", "../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css",
-  ...["office", "creative", "media", "whiteboard"].map(id => "../../plugins/" + id + "/client/styles.css"),
   "src/window/editor/frame.css",
 ].map(file => readFileSync(join(root, file), "utf8")).join("\n"));
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(windowOut, "daybreak.css"));

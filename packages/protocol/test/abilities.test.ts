@@ -28,6 +28,15 @@ test("what a phone does where it changes or starts something is held to its bein
   `);
 });
 
+test("a phone can archive and restore bots while paired, with deletion and unrestricted edits kept on the desktop", () => {
+  for (const name of ["bot.remove", "bot.archived", "bot.restore"]) {
+    expect(phones(name)).toBe(true);
+    expect(LIVES.get(name)?.paired).toBeDefined();
+  }
+  expect(phones("bot.delete")).toBe(false);
+  expect(phones("bot.edit")).toBe(false);
+});
+
 test("a phone can't change a bot's memory: of the calls about it, it has the two that read", () => {
   const phone = [...MOSS_METHODS.values()].filter((m) => m.name.startsWith("memory.") && m.roles.includes("remote")).map((m) => m.name);
   expect(phone).toEqual(["memory.list", "memory.read"]);

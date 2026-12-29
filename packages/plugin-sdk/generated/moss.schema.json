@@ -1148,6 +1148,9 @@
           "title": {
             "$ref": "#/$defs/__schema0"
           },
+          "label": {
+            "$ref": "#/$defs/__schema0"
+          },
           "fills": {
             "type": "object",
             "properties": {

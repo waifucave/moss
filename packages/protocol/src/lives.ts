@@ -174,8 +174,11 @@ const LINES: Lines = [
   [{ of: "bot", key: "bot" }, "routine.starts"],
   [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
-  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
-  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
+  [{ of: "bot", key: "id", by: "told", paired: "archive a bot", writes: true }, "bot.remove"],
+  [{ of: "bot", key: "id", by: "told", paired: "bring a bot back", writes: true }, "bot.restore"],
+  [{ of: "bot", by: "told", paired: "list archived bots" }, "bot.archived"],
+  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.delete bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
   [{ of: "bot", key: "bot", by: "told", paired: "read a bot's memory" }, "memory.list memory.read"],
   [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
   [{ of: "bot", by: "told" }, "bots.pause"],

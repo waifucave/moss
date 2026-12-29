@@ -28,7 +28,7 @@ export function settingsListMethods(list: () => SettingsList | undefined, file?:
     [M.settingsList.name]: handler(M.settingsList, async (p, ctx) => ({ computers: await must().list(callerOf(ctx), p.computer) })),
     [M.settingsChoices.name]: handler(M.settingsChoices, async (p, ctx) => {
       callerOf(ctx);
-      return { choices: await must().choices(p) };
+      return must().choiceList(p);
     }),
     [M.settingsIcon.name]: handler(M.settingsIcon, async (p, ctx) => {
       callerOf(ctx);

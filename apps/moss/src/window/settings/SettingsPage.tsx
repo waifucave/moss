@@ -1,3 +1,5 @@
+import { fieldText } from "../../../../../plugins/moss/plugins/settings/client/local";
+import { voiceSettings } from "../../shared/voice-settings";
 import { listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
@@ -184,7 +186,6 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     if (seen.current === props.settingsRev) return;
     seen.current = props.settingsRev;
     void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined);
-    void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined);
   }, [props.settingsRev]);
   const pickTheme = (next: Theme): void => {
     const was = theme;
@@ -202,11 +203,26 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
-  useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
   const pendingNotices = useRef(new Set<NotificationKey>());
+  const changedSinceRead = useRef(new Set<NotificationKey>());
+  useEffect(() => {
+    let live = true;
+    const changed = changedSinceRead.current = new Set(pendingNotices.current);
+    void bridge().notifications?.().then(saved => {
+      if (!live || "waiting" in saved) return;
+      setNotices(current => {
+        if (!current || !changed.size) return saved;
+        const next = { ...saved };
+        for (const key of changed) next[key] = current[key];
+        return next;
+      });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [props.settingsRev]);
   const flip = (key: NotificationKey, on: boolean): void => {
     if (notices === undefined || pendingNotices.current.has(key)) return;
     pendingNotices.current.add(key);
+    changedSinceRead.current.add(key);
     const put = (value: boolean) => setNotices(current => current && { ...current, [key]: value });
     const failed = (why: string) => { put(notices[key]); setFailure(why); };
     put(on);
@@ -250,7 +266,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
-    { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={switchPlugin} /> },
     { id: "library", title: windowText("moss.bots.library"), help: windowText("moss.bots.filesYourBotsAndSessionsSentAnd"), icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
     { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: windowText("moss.bots.notifications"), render: () => <Pending /> }] : []),
@@ -431,19 +447,21 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   );
 }
 
-const VOICE = "moss/voice";
-const VOICE_PATH = `plugins.${VOICE}.enabled`;
-
-/** The bots' voice: the voice plugin's switch, and whether replies are spoken (each bot's own voice is in its panel). */
-function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIns: SignIns; onSigned: () => void; onSwitch: (on: boolean) => void }) {
-  const plugin = listed.plugins.find((p) => p.id === VOICE);
-  if (listed.door === undefined || plugin === undefined) return <Pending />;
+/** The active voice owns this page. Its public settings come from the same
+ * environment list as the rest of Settings. The listener has a key picker. */
+function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIns: SignIns; onSigned: () => void; onSwitch: (path: string, id: string, on: boolean) => void }) {
+  const plugin = voiceSettings(listed.plugins, listed.oneAtATime ?? []) ?? listed.plugins.find(p => p.id === listed.voiceOwner);
+  if (!listed.door || !plugin) return <Pending />;
+  const path = `plugins.${plugin.id}.enabled`, prefix = `plugin:${plugin.id}.`;
+  const entries = ownEnvironment(listed.door)?.entries.filter(e => e.id.startsWith(prefix) && !e.id.includes("@")) ?? [];
+  // The speaker and live conversation selectors belong to coding sessions.
+  const keys = entries.filter(e => e.id !== prefix + "speaker" && e.id !== prefix + "conversation").map(e => e.id);
   return (
     <>
-      <Row label={windowText("moss.bots.voice")} help={windowText("moss.bots.eachBotSOwnVoiceIsIn")}><Toggle label={windowText("moss.bots.voice")} on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
-      <OwnRow door={listed.door} id={`plugin:${VOICE}.speakReplies`} />
-      <Heard door={listed.door} signIns={signIns} onSigned={onSigned} />
-      <OwnRow door={listed.door} id={`plugin:${VOICE}.language`} />
+      <Row label={plugin.name} help={windowText("moss.bots.eachBotSOwnVoiceIsIn")}><Toggle label={windowText("moss.bots.voice")} on={plugin.enabled} path={path} onChange={on => onSwitch(path, plugin.id, on)} /></Row>
+      {keys.map(id => id === prefix + "listener" && ownEntry(listed.door, id)?.choicesFrom
+        ? <Heard key={id} id={id} door={listed.door!} signIns={signIns} onSigned={onSigned} />
+        : <OwnRow key={id} door={listed.door} id={id} />)}
     </>
   );
 }
@@ -452,8 +470,8 @@ type SignIns = Exclude<SettingsView["signIns"], "waiting"> | undefined;
 
 /** Who writes down what the person says: MOSS Voice's own list (MOSS Code's Voice page draws the same), over the setting's choices in the settings list. One that waits
  *  for his key alone takes it under its line, as the keys' own page does, and is his pick once it is there. */
-function Heard({ door, signIns, onSigned }: { door: NonNullable<Listed["door"]>; signIns: SignIns; onSigned: () => void }) {
-  const entry = ownEntry(door, `plugin:${VOICE}.listener`);
+function Heard({ id, door, signIns, onSigned }: { id: string; door: NonNullable<Listed["door"]>; signIns: SignIns; onSigned: () => void }) {
+  const entry = ownEntry(door, id);
   const computer = ownEnvironment(door)?.computer;
   const list = entry?.choicesFrom;
   const [all, setAll] = useState<Listener[] | undefined>(undefined);
@@ -507,6 +525,7 @@ interface Listed {
   plugins: SettingsValues["plugins"];
   tools: ToolsView | undefined;
   oneAtATime: OneAtATimeView[] | undefined;
+  voiceOwner: string | undefined;
   /** Reads everything again; settles once the settings list is in. */
   reload: () => Promise<void>;
 }
@@ -525,6 +544,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   const [environments, setEnvironments] = useState<ListedEnvironment[]>();
   const [plugins, setPlugins] = useState<SettingsValues["plugins"]>([]);
   const [raw, setRaw] = useState<ToolsAnswer | undefined>(undefined);
+  const [voiceOwner, setVoiceOwner] = useState<string>();
   const [points, setPoints] = useState<OneAtATimeView[] | undefined>(undefined);
   const at = useRef(section);
   at.current = section;
@@ -536,8 +556,19 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   const reload = useCallback(async (): Promise<void> => {
     if (call === undefined) return;
     const mine = ++turn.current;
-    void call("plugin.list", {}).then((r) => { if (mine === turn.current) setPlugins((r as { plugins: Parameters<typeof pluginRow>[0][] }).plugins.map(pluginRow)); }, () => undefined);
-    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: typeof p.title === "string" ? p.title : p.title.en }))); }, () => undefined);
+    void call("plugin.list", {}).then(async r => {
+      if (mine !== turn.current) return;
+      const rows = (r as { plugins: Parameters<typeof pluginRow>[0][] }).plugins;
+      setPlugins(rows.map(pluginRow));
+      // A switched-off declarer no longer has an active point. Keep its switch reachable.
+      const off = rows.filter(p => !p.enabled && p.labels?.includes("Voice"));
+      const owners = await Promise.all(off.map(async p => {
+        const detail = await call("plugin.get", { id: p.id }).catch(() => undefined) as { plugin?: { manifest?: { host?: { declares?: Record<string, unknown> } } } } | undefined;
+        return detail?.plugin?.manifest?.host?.declares?.["moss.voice.modes"] ? p.id : undefined;
+      }));
+      if (mine === turn.current) setVoiceOwner(owners.find(Boolean));
+    }, () => undefined);
+    void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: fieldText(p.title) ?? p.point }))); }, () => undefined);
     void readTools().catch(() => undefined);
     await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); },
       () => { if (mine === turn.current) setEnvironments(previous => previous ?? []); });
@@ -552,7 +583,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   })), [call, environments, reload, windowLanguage()]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
   const tools = raw && toolsView(raw, nameOf);
-  return { call, door, plugins, tools, oneAtATime: points, reload, waiting: call !== undefined && environments === undefined };
+  return { call, door, plugins, tools, voiceOwner, oneAtATime: points, reload, waiting: call !== undefined && environments === undefined };
 }
 
 /** A provider reached with the person's MOSS account: they turn it on, or sign in to the account first and it goes on by itself. */
@@ -609,12 +640,28 @@ export function SignInRow(props: { row: SignIn; underName?: true; onChanged: () 
 
 /** A key or a sign-in in the browser. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
  *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
+/** How long a press on Sign in speaks for the row: by then the row was read again, and what it says holds. */
+const STARTED_MS = 3_000;
+
 function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
   const signedIn = r.state === "signed-in";
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** The browser's page was opened by a press here, and the row hasn't been read again since. */
+  const [started, setStarted] = useState(false);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (r.state === "refreshing") seen.current = true;
+    else if (seen.current || r.state !== "signed-out") { seen.current = false; setStarted(false); }
+  }, [r.state]);
+  // One that ended again before the row was read shows no change of its state.
+  useEffect(() => {
+    if (!started) return;
+    const t = setTimeout(() => setStarted(false), STARTED_MS);
+    return () => clearTimeout(t);
+  }, [started]);
   const sendKey = async (): Promise<void> => {
     const key = draft.trim();
     setDraft("");
@@ -635,8 +682,11 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     props.onChanged();
   };
   const browser = async (): Promise<void> => {
+    setNote(undefined);
     const res = await bridge().signIn(r.pluginId, r.index);
-    setNote("ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.signedIn") : windowText("moss.bots.finishSigningInInYourBrowser"));
+    if ("ok" in res) setNote(res.why);
+    else if (res.state === "signed-in") setNote(windowText("moss.bots.signedIn"));
+    else setStarted(true);
     props.onChanged();
   };
   // "Renew here instead": this computer renews the sign-in from now on (the renewing one is off); the row reads again.
@@ -651,6 +701,9 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     setNote((await bridge().signOut(r.pluginId, r.index)) ? (r.method === "api-key" ? windowText("moss.bots.named.keyRemoval") : windowText("moss.bots.named.signOut")) : windowText("moss.bots.theEngineDidnTTakeIt"));
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
+  // A browser sign-in says where it stands for as long as it stands there: open in the browser, or ended without one.
+  const says = note ?? (r.method === "api-key" ? undefined : r.state === "refreshing" || started ? windowText("moss.bots.finishSigningInInYourBrowser")
+    : r.state === "failed" ? windowText("moss.bots.signInNotFinished") : undefined);
   const added = addedLine(r.from, Date.now());
   const renews = renewsLine(r.renewsOn);
   return (
@@ -685,7 +738,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
           {renews.end}
         </p>
       ) : null}
-      {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
+      {says !== undefined ? <p className="add__note ma2-key__note" role="status">{says}</p> : null}
     </li>
   );
 }

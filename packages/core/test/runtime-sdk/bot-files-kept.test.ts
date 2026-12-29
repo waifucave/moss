@@ -49,9 +49,13 @@ test("a file the person sends to a bot and one the bot made open on the other en
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
   // (A bot has no `send_file`: its file goes with its message.)
-  api.answer("show-me-the-report", { call: "MessagePerson", input: { body: "Here it is.", attachmentIds: [report] } });
-  await say(studio, bot.mainSession, "show-me-the-report");
+  api.answer("upload-the-report", { call: "UploadFiles", input: { paths: [report] } });
+  await say(studio, bot.mainSession, "upload-the-report");
   await turns(3);
+  const uploaded = api.asked.at(-1)!.text.match(/(file_[0-9a-f]{32}) · report\.txt/)![1]!;
+  api.answer("show-me-the-report", { call: "MessagePerson", input: { body: "Here it is.", attachmentIds: [uploaded] } });
+  await say(studio, bot.mainSession, "show-me-the-report");
+  await turns(4);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
   expect(shown?.file).toMatch(/^file_[0-9a-f]{32}$/);
   expect(await opens(laptop, shown!.file!)).toBe("they will grow");
@@ -61,7 +65,7 @@ test("a file the person sends to a bot and one the bot made open on the other en
   copyFileSync(join(import.meta.dir, "..", "local-model", "note.png"), bed);
   api.answer("show-me-the-bed", { call: "MessagePerson", input: { body: `This is the bed.\n\n![The bed](${bed})` } });
   await say(studio, bot.mainSession, "show-me-the-bed");
-  await turns(4);
+  await turns(5);
   const picture = (await events()).flatMap((e) => (e.type === "assistant_message" ? e.files ?? [] : [])).find((f) => f.name === "bed.png");
   expect(await opens(laptop, picture!.file!)).toBe(readFileSync(bed).toString());
 });

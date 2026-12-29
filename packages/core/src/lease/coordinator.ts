@@ -431,7 +431,7 @@ export class LeaseCoordinator {
       const [peer, scope] = beside[0]!;
       const x = this.#nameOf(peer);
       const on = scope === "account" ? "its account's lease" : "the lease of its group";
-      throw new ContractError("refused", `${who.Subject} can't become the main computer: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}.`);
+      throw new ContractError("refused", `${who.Subject} can't become the main environment: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}.`);
     }
     await this.lease.refresh().catch(() => undefined);
     // A record this computer doesn't vote in yet: it can lead a new one, but not past a holder that can't be asked to let go,

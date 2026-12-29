@@ -230,7 +230,8 @@ import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
-import { uiSettingsMethods } from "./plugin-host/ui-settings";
+import { phoneSpeakers, planSender, simulatorOffer } from "./plugin-host/offers";
+import { uiLanguage, uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
@@ -4781,24 +4782,31 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   talks.watch((open, ended) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on, ...(ended !== undefined ? { ended } : {}) }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
-  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () =>
-    (pluginHostForProxy()?.registry.list() ?? []).filter((r) =>
-      topPluginIdOf(r.id) === BUNDLED_ROOT_PLUGIN && grantsInForce(r).includes("user.send")).map((r) => r.id)));
+  Object.assign(mossLaneHandlers, phoneTalkMethods(talks, () => pluginHostForProxy()?.streams, () => {
+    const registry = pluginHostForProxy()?.registry;
+    return registry ? phoneSpeakers(registry) : [];
+  }, (preferred, actual) => {
+    const from = pluginNameOf(preferred), to = pluginNameOf(actual);
+    void uiLanguage(mossHome).then(lang => engineNotices.add({
+      kind: "phone-talk-fallback",
+      text: lang.startsWith("ja") ? `${from} が応答しないため、スマートフォンの通話には ${to} を使います。`
+        : `${from} isn't responding. ${to} is handling the phone call.`,
+    })).catch(err => console.error("[talk] voice notice failed", err));
+  }));
   Object.assign(mossLaneHandlers, phoneSimulatorMethods((id) => {
     const plugin = pluginHostForProxy();
     const view = daemonParts?.bots?.host.get(id);
     if (process.platform !== "darwin" || !plugin ||
         view?.kind !== "coding" || view.computer !== daemonParts?.node?.registry.self().name) return undefined;
-    const panels = plugin.registry.list().filter((r) => r.enabled && RUNNING_STATES.has(r.state) &&
-      r.manifest?.contributes?.ui?.some((part) => part.spot === "panel" && part.key === "preview"));
-    if (panels.length !== 1) return undefined;
-    const pluginId = panels[0]!.id;
-    const call = (handler: "status" | "phoneOpen" | "phoneInput" | "close", args: Record<string, unknown>) =>
+    const offer = simulatorOffer(plugin.registry);
+    if (!offer) return undefined;
+    const { pluginId, handlers } = offer;
+    const call = (handler: string, args: Record<string, unknown>) =>
       plugin.host.invoke({ pluginId, handler, ui: true, args, caller: { kind: "core" }, timeoutMs: 20_000 });
     return {
-      pluginId, hub: plugin.streams, status: () => call("status", {}),
-      input: (owner, input) => call("phoneInput", { owner, input }),
-      open: (owner, udid) => call("phoneOpen", { owner, udid }), close: (owner) => call("close", { owner }),
+      pluginId, hub: plugin.streams, status: () => call(handlers.status, {}),
+      input: (owner, input) => call(handlers.input, { owner, input }),
+      open: (owner, udid) => call(handlers.open, { owner, udid }), close: (owner) => call(handlers.close, { owner }),
     };
   }));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
@@ -5324,6 +5332,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // explicitly, not `opts.supervisor`'s presence as a proxy for it. `contrib` is always available.
     registry: sharedRegistry ?? undefined,
     supervisor: pluginSupervisor,
+    pluginApprovals: pluginsBroker,
     contrib: pluginContrib,
     // Phase 4f Task 2: the SAME HookRegistry instance the engine's `cfg.hooks` facade (above,
     // inside the agentProvider gate) reads from — lets plugin.enable/disable/remove/setConsent
@@ -5909,8 +5918,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }),
         call: (e, method, args, timeoutMs) => usageHost.host.invoke({ pluginId: e.pluginId, handler: e.handler, method, args, caller: { kind: "core" }, timeoutMs }),
       },
-      // A fired plan alarm goes out through the general notify door, as the Usage plugin's own notice.
-      notify: (n) => { notifyService?.send(`${BUNDLED_ROOT_PLUGIN}/usage`, n); },
+      notify: (n) => {
+        const sender = planSender(opened.registry.points());
+        if (sender !== undefined) notifyService?.send(sender, n);
+      },
     });
     // The settings sync waits for both the links and this host: whichever comes up second starts it.
     maybeStartSettingsSync();
@@ -5967,7 +5978,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // and the user is told once, under the point's declarer (MOSS for a core point), as a voice that stops is.
     const activeNotices = new ActiveNotices({
       registry: opened.registry,
-      tell: (point, title, text) => {
+      language: () => uiLanguage(mossHome),
+      tell: (point, title, text, unavailable) => {
+        if (unavailable && point.name === "desktop.notifier") {
+          engineNotices.add({ kind: "desktop-notifier-unavailable", text });
+          return;
+        }
         console.error(`[plugins] ${point.name}: ${text}`);
         try {
           notifyService?.send(point.declaredBy === "core" ? BUNDLED_ROOT_PLUGIN : point.declaredBy.pluginId, { title, body: text });
@@ -6068,7 +6084,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       suggestions?.partEnded(id, end);
       if (end === "not-allowed" && card !== undefined) void mossServer?.coreEvent({ type: "plugin_card_note", card, change: "connector-sign-in", note: "macOS doesn't allow it yet. Connect it again, or switch it on for MOSS Connect in System Settings › Privacy & Security." });
     });
-    const setUpHere = () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this computer");
+    const setUpHere = () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this environment");
     const setUpCards = new SetUpCards({ registry: opened.registry, broker: pluginsBroker, computer: setUpHere });
     setUpCards.onEnd((id, { yes, here, session }) => {
       suggestions?.setUpAnswered(id, yes, here ? undefined : setUpHere());
@@ -7343,7 +7359,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name),
             // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts);
             // on Windows `home\<Computer>\…` written relative to the scratch folder too (`windowsMountTreePath`).
-            tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof node.tools.checkFolder>[1]) => node.tools.checkFolder(f, c) },
+            tools: { ...liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)), transferFiles: (i: Parameters<typeof node.tools.transferFiles>[0], c: Parameters<typeof node.tools.transferFiles>[1]) => node.tools.transferFiles(i, c), checkFolder: (f: string, c: Parameters<typeof node.tools.checkFolder>[1]) => node.tools.checkFolder(f, c), files: (c: Parameters<typeof node.tools.files>[0]) => node.tools.files(c) },
             // A computer's device id and back (this computer's included): an attached session records the device.
             deviceOf: (name: string) => node.registry.get(name)?.device, nameOfDevice: (device: string) => node.registry.byDevice(device)?.name,
             // A real path on a computer as its tree path: attached, a path in a call means the attached computer's.
@@ -7387,8 +7403,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // Write of each path, by the same check with the same options, its one card from this broker.
             ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
             remoteFloor: (tool: string, input: unknown, cwd?: string) => {
-              const given = (input as { file_path?: unknown } | null)?.file_path;
-              if ((tool !== "Write" && tool !== "Edit") || typeof given !== "string") return undefined;
+              const i = input as { file_path?: unknown; notebook_path?: unknown } | null;
+              const given = tool === "NotebookEdit" ? i?.notebook_path : tool === "Write" || tool === "Edit" ? i?.file_path : undefined;
+              if (typeof given !== "string") return undefined;
               // The path as the tree path it routes to (a relative one from the session's tree folder).
               let path: string;
               try { path = treePathFor(given, cwd); } catch { return undefined; }
@@ -8000,6 +8017,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         accessLink = new AccessLink({
           transport: links.transport, access: appAccess, choice: browserChoice, lock: screenLock, unlockCards, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock,
           named: (session) => { const view = daemonParts?.bots?.host.get(session); return askerName(session, view?.bot, accessAgentName({ kind: "session", sessionId: session, ...(view?.bot === undefined ? {} : { bot: view.bot }) } as Caller, session)); }, log: (line) => console.error(line),
+          holds: (device, session) => daemonParts?.node?.mcp?.cardFor(device, session) ?? (() => {}),
           mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
           nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
@@ -8500,7 +8518,7 @@ function startCloudJoin(links: DeviceLinks, dir: string): void {
   const files = readCloudJoinFiles(dir);
   if (files === null) return;
   void joinCloudComputerUntilPaired({ pairing: links.pairing, ticket: files.join, dir, log: (line) => console.error(`[cloud-join] ${line}`) }).catch((err: unknown) => {
-    console.error(`[cloud-join] this environment did not pair with its main computer: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[cloud-join] this environment did not pair with its main environment: ${err instanceof Error ? err.message : String(err)}`);
   });
 }
 

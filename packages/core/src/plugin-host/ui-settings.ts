@@ -33,6 +33,13 @@ export function readUiSettings(home: string): UiSettings {
   }
 }
 
+/** The language of a sealed question from a client without a window. */
+export async function uiLanguage(home: string): Promise<string> {
+  const file = uiSettingsFile(home);
+  const text = queuedText(file)?.text ?? await readFile(file, "utf8").catch(() => undefined);
+  return parseUiSettings(text).language ?? Intl.DateTimeFormat().resolvedOptions().locale;
+}
+
 function parseUiSettings(text: string | Uint8Array | undefined): UiSettings {
   try {
     if (text === undefined) return EMPTY;

@@ -17,7 +17,7 @@ import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import { BesideEditor, useEditorWidth } from "./editor/layout";
-import { EditorDeck, OpenEditor, useEditorOpen, editing } from "./editor/Deck";
+import { Catalogue, useCatalogue, EditorDeck, OpenEditor, useEditorOpen, editing } from "./editor/Deck";
 import { FilePreview, FilesOf, useFileDrops } from "./drags";
 import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
 import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
@@ -113,11 +113,10 @@ export function App() {
       });
     }
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
-      const why = view.connection.reason;
-      startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
-        : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
+      // Main says why, and what helps, in the window's language.
+      startup.current.fail(view.connection.reason ?? (view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied") : undefined));
     }
-  }, [waiting, settings, view.connection.kind]);
+  }, [waiting, settings, view.connection.kind, view.connection.reason]);
   useEffect(() => () => startup.current?.stop(), []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The bot whose look is being changed: its page opens from its name. */
@@ -282,6 +281,7 @@ export function App() {
   const screenAlone = environment.open && environment.front && bot === undefined && panel;
   const panelShown = screenAlone;
   const botId = bot?.id;
+  const catalogue = useCatalogue(view.settingsRev ?? 0, view.connection.kind);
   const openEditor = useEditorOpen(tabs.open, botId, setSide);
   const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */
@@ -338,7 +338,8 @@ export function App() {
       {edges.handles(panelShown)}
       {!MAC && <div className="conversation__actions">{corner}</div>}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onCustomize={(id) => { setSettings(undefined); setBotPanel(undefined); fromMenu.current = true; setLook(id); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
-      <BesideEditor.Provider value={editorWidth.wide && !!front && editing(front)}>
+      <Catalogue.Provider value={catalogue}>
+      <BesideEditor.Provider value={editorWidth.wide && !!front && editing(front, catalogue)}>
       <div className="middle" ref={editorWidth.page}>
         <FileTabs tabs={tabs} />
         <EditorDeck tabs={tabs} />
@@ -358,6 +359,7 @@ export function App() {
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>
       </BesideEditor.Provider>
+      </Catalogue.Provider>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which
         // covers the whole window, steps aside (kept as it is, its step too) and is back once no card waits.
@@ -367,7 +369,7 @@ export function App() {
             resume.current = step;
             if (view.firstRun) void bridge().guideStep?.(step);
           }}
-          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} rev={view.devicesRev ?? 0} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
           onClose={() => { setGuide("closed"); if (defaultBot) setPage({ bot: defaultBot.id }); }}
           onDone={(created) => {
             resume.current = undefined;
@@ -391,11 +393,11 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
-      <OpenEditor.Provider value={openEditor}>
+      <Catalogue.Provider value={catalogue}><OpenEditor.Provider value={openEditor}>
       {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
-      </OpenEditor.Provider>
+      </OpenEditor.Provider></Catalogue.Provider>
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (

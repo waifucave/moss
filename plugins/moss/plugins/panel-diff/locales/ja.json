@@ -36,6 +36,8 @@
     "moss.panel-diff.rest": "ファイルの続きを表示",
     "moss.panel-diff.target": "比較先",
     "moss.panel-diff.none": "変更なし",
+    "moss.panel-diff.noGit": "この環境にはGitがインストールされていません。先にインストールしてください。",
+    "moss.panel-diff.noRepository": "このフォルダはGitリポジトリではないため、比較できる変更はありません。",
     "moss.panel-diff.reading": "変更内容を読み込み中",
     "moss.panel-diff.tooLong": "時間がかかりすぎました",
     "moss.panel-diff.whatLong": "このセッションの全ターンの変更内容",

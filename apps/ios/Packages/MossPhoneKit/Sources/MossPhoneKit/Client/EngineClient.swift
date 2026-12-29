@@ -199,7 +199,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or nil removes it. Throws
@@ -402,7 +402,7 @@ public extension EngineClient {
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
     func createBot(name: String, model: String?) async throws -> Bot { try await createBot(name: name, model: model, instructions: nil) }
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }

@@ -166,6 +166,13 @@ describe("a file somebody else changed since is not written over unasked", () =>
       // The save after it is an ordinary one.
       await w.tool("CreativeExecute", { app: panel, ...change }, "s1");
       expect((await w.tool("CreativeSave", { app: panel }, "s1")).text).toStartWith(`Saved ${name}`);
+      // Deleted or moved away: said as that, the work stays, and it isn't written back unasked.
+      await w.tool("CreativeExecute", { app: panel, ...change }, "s1");
+      await w.editor.refresh();
+      w.fs.store.delete(path);
+      expect(await w.tool("CreativeSave", { app: panel }, "s1")).toMatchObject({ error: true, text: expect.stringContaining("The file isn't there any more") });
+      expect(await w.ctl.save()).toMatchObject({ saved: false });
+      expect([w.ctl.view.note!.text.includes("Use Save as"), w.ctl.view.dirty, w.fs.store.has(path)]).toEqual([true, true, false]);
     });
   }
 
