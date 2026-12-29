@@ -123,6 +123,22 @@ test("notices and command completions wait through archive and restart, with no 
   } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
+test("restoring from another environment releases the waiting command once", async () => {
+  const home = mkdtempSync(join(tmpdir(), "archive-elsewhere-")), clock = new FakeClock();
+  const host = new DurableSessionHost({ home, clock, computer: "Studio" });
+  try {
+    host.open({ ...base, id: "lead" }, new FakeSessionDriver());
+    host.keepHere("lead", "start");
+    host.organize("lead", { archived: true });
+    await host.deliver("lead", { from: "task", task: "check", status: "completed", text: "Done" });
+    const restore = { id: "lead", archived: false, at: { archived: clock.now() + 1 } };
+    host.hearTold(restore, "Laptop");
+    host.hearTold(restore, "Laptop");
+    await flush();
+    expect(host.history("lead").filter((r) => r.type === "input" && r.input.from === "task")).toHaveLength(1);
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("a stopped lead keeps a member working and receives its report once after a restart and an explicit resume", async () => {
   const home = mkdtempSync(join(tmpdir(), "project-resume-"));
   const clock = new FakeClock();

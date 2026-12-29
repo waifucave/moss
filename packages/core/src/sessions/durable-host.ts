@@ -3415,7 +3415,7 @@ export class DurableSessionHost implements SessionHost {
     const restored = s.meta.archived && "archived" in patch && !patch.archived;
     this.#writeMeta(s, patch);
     this.#emitView(s);
-    if (restored) this.#settleTo(id);
+    if (restored) this.#settleTo(t.id);
   }
 
   handing(id: string): SessionHanding | undefined { return this.#sessions.get(id)?.meta.handing; }
