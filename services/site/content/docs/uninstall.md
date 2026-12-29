@@ -17,7 +17,7 @@ You don't need an account to use MOSS. If you signed in to one at WaifuCave, del
 
 **Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this environment, MOSS's saved keys and sign-ins, and starting MOSS at login. This includes the library here, chat folders (`~/.moss-chats`) and files sent to coding sessions (`~/.moss-received`). Save anything you want to keep elsewhere first. Once you confirm on the card, both apps quit and the engine erases the data. You can't undo this.
 
-With both apps quit, `moss erase` in a terminal does the same, after you type ERASE.
+With both apps quit and the engine stopped (`moss autostart stop`), `moss erase` in a terminal does the same, after you type ERASE.
 
 It leaves:
 
