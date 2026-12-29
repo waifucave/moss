@@ -21,6 +21,7 @@
 //   (c) a dispatch `session.send` while a turn runs is HELD (P8b-5/39): its `user_message` lands with
 //       no `turn_started`; an interrupt leaves it owed for the next inbound action
 //   (d) home isolation + zero `dist/winter` survivors
+import { childrenByName, staysSince } from "../helpers/process-state";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -109,10 +110,6 @@ const projectsSignature = (home: string): string => walkHome(join(home, "project
 const mossSurvivors = (home: string): string[] =>
   Bun.spawnSync(["ps", "-axww", "-o", "pid=,command="]).stdout.toString().split("\n")
     .map((l) => l.trim()).filter((l) => l.includes(home) && Number.parseInt(l, 10) !== process.pid);
-/** The child processes of THIS test process (compared before and after an action: an embedded session adds a
- *  Worker, never a process). */
-const mossChildren = (): string[] =>
-  Bun.spawnSync(["pgrep", "-P", String(process.pid)]).stdout.toString().trim().split("\n").filter(Boolean);
 const types = (events: SessionEvent[]): string[] => events.map((e) => e.type);
 const TURN = ["user_message", "turn_started", "tool_call", "tool_result", "assistant_message", "turn_completed", "approval_requested", "thread_started", "thread_completed", "agent_error"];
 
@@ -137,6 +134,8 @@ describeWithEmbeddedRuntime("dispatch on the MOSS leg — the built binary throu
     daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
     if ("unavailable" in daemon.runtimeState) throw daemon.runtimeState.unavailable;
     rt = daemon.runtimeState;
+    // The engine listens before its parts are up; the rows below count what a session starts, not what the start does.
+    await daemon.mossParts.ready;
     client = await TestClient.connect(daemon.socketPath);
     await client.hello(daemon.tokens.harness, "e2e");
   };
@@ -175,7 +174,7 @@ describeWithEmbeddedRuntime("dispatch on the MOSS leg — the built binary throu
     const stopping = daemon?.stop();
     daemon = undefined;
     await stopping;
-    for (const pid of mossChildren()) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
+    for (const pid of childrenByName().keys()) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -183,12 +182,12 @@ describeWithEmbeddedRuntime("dispatch on the MOSS leg — the built binary throu
     expect(daemon!.moss.legForNewSession("dispatch")).toBe("winter");
     expect(daemon!.moss.legForNewSession("chat")).toBe("winter");   // Task 17 Step 4: every mode
     expect(daemon!.moss.legForNewSession("code")).toBe("winter");
-    const before = mossChildren();
+    const before = childrenByName();
     const minted = await client.call<{ sessionId: string; created: boolean }>(METHODS.sessionDispatch, {});
     expect(minted.created).toBe(true);
     sid = minted.sessionId;
     // WS-23: embedded — one Worker for the singleton, and no `winter` process.
-    expect(mossChildren().filter((p) => !before.includes(p))).toEqual([]);
+    expect(await staysSince(before)).toEqual([]);
     expect(daemon!.embedded.live()).toEqual([rt.records.get(sid)!.backendSessionId!]);
     const rec = rt.records.get(sid);
     expect(sessionLegOf(rec)).toBe("winter");
