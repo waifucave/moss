@@ -1357,6 +1357,24 @@ describe("the composer entry", () => {
       expect(sends).toEqual([]);
     });
 
+    test("words after a command that takes none stay in the box; rename with no name keeps its line and says what it needs", async () => {
+      const did: unknown[] = [];
+      const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.organize": note("organize"), "session.startOver": note("startOver") }) });
+      const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+      await type("/clear このメモは残してください");
+      await enter();
+      expect([did.map((d) => (d as unknown[])[0]), box().value]).toEqual([["startOver"], "このメモは残してください"]);
+      await type("/rename");
+      await enter();
+      expect([did.length, box().value]).toEqual([1, "/rename "]);
+      expect(screen.getByText("Write the new name after /rename.")).toBeTruthy();
+      await type("/rename " + "a".repeat(199) + "🎉");
+      await enter();
+      // The name is cut between characters, never through one.
+      expect(did[1]).toEqual(["organize", { id: "code-1", edit: { title: "a".repeat(199) } }]);
+    });
+
     test("rename and export act on the session", async () => {
       const did: unknown[] = [];
       const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };

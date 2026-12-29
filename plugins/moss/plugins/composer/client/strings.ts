@@ -221,6 +221,7 @@ export const S = {
   folderChanged: (name: string) => t("moss.composer.folderChanged", { name }),
   folderTaken: (name: string) => t("moss.composer.folderTaken", { name }),
   get nothingToCopy() { return t("moss.composer.nothingToCopy"); },
+  get renameNeeds() { return t("moss.composer.renameNeeds"); },
   get copied() { return t("moss.composer.copied"); },
   get compacting() { return t("moss.composer.compacting"); },
   get compacted() { return t("moss.composer.compacted"); },

@@ -671,8 +671,8 @@ export function Composer(props: ComposerProps) {
     ...(slash?.entries ?? []),
   ].map((e: SlashEntry) => ({
     ...e,
-    // A command done is off the line, before it acts: what it puts there itself stays.
-    ...(e.run ? { run: (rest: string) => { onChange(""); e.run!(rest); } } : {}),
+    // A command done is off the line, before it acts: what it puts there itself stays. So do the words after one that reads none.
+    ...(e.run ? { run: (rest: string) => { onChange(e.takes !== undefined || e.reads || e.skill || e.agent ? "" : rest); e.run!(rest); } } : {}),
     ...(e.choices ? { choices: () => cleared(e.choices!()) } : {}),
   }));
   const cleared = (groups: SlashGroup[]): SlashGroup[] => groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, ...(r.pick ? { pick: () => { onChange(""); r.pick!(); } } : {}) })) }));
