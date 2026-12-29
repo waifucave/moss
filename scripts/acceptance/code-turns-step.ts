@@ -101,11 +101,14 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     const failed = /couldn[’']t be stopped|wasn[’']t sent|didn[’']t work/i.exec(said)?.[0];
     if (failed !== undefined) fail(`${what}: the window says "${failed}"`);
     const running = Number((await read(HERE, "e.querySelectorAll('.cl-conv-call [data-status=running]').length")) ?? 0);
-    // (After a turn stopped in its words the fake model still reads that turn's order in what it is sent, and answers as slowly: any new answer is one.)
-    const answers = async () => (await words()).split(/ACCEPTANCE-REPLY-OK|ACCEPTANCE-SLOW-PARTIAL/).length;
-    const count = await answers();
-    await type("after the stop, are you there");
-    await until(`the next message answered after ${what}`, 60_000, async () => ((await answers()) > count ? true : undefined), async () => (await words()).slice(-300));
+    // An answer drawn after this very message: a long conversation doesn't keep every earlier one drawn, so none are counted.
+    // (After a turn stopped in its words the fake model still reads that turn's order in what it is sent, and answers as slowly: that is an answer too.)
+    const sent = `after the stop, are you there (${what})`;
+    await type(sent);
+    await until(`the next message answered after ${what}`, 60_000, async () => {
+      const drawn = await words(), at = drawn.lastIndexOf(sent);
+      return at >= 0 && /ACCEPTANCE-REPLY-OK|ACCEPTANCE-SLOW-PARTIAL/.test(drawn.slice(at + sent.length)) ? true : undefined;
+    }, async () => (await words()).slice(-300));
     if ((await view()).status === "prompting") await rpc.request("session.interrupt", { id: session });
     await idle("the answered turn over");
     return `${what}: the turn ended, nothing said to have failed${running > 0 ? `, ${running} call(s) still drawn as running` : ""}, and the next message was answered`;
