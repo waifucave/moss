@@ -2706,3 +2706,28 @@ describe("DurableSessionHost: the person's Stop takes their waiting messages out
     expect(notRun(host, "b_alpha")).toEqual([]);
   });
 });
+
+test("a conversation whose log can't be read keeps neither the others nor the engine from starting, and its files stay", async () => {
+  const { home, host } = durable();
+  for (const id of ["s_one", "s_two"]) {
+    const driver = new FakeSessionDriver();
+    host.open({ id, kind: "coding", computer: "Studio", backend: "fake" }, driver);
+    await host.sendUser(id, user(`hello ${id}`));
+    await flush();
+    driver.end({ text: "Hello." });
+    await flush();
+  }
+  await host.close();
+  const path = sessionLogPath(home, undefined, "s_one"), meta = readFileSync(sessionMetaPath(home, undefined, "s_one"), "utf8");
+  // A folder in the log's place: what the drive answers for it is an error.
+  rmSync(path);
+  mkdirSync(path);
+  const next = durable(home);
+  expect(next.host.list().map((s) => s.id)).toEqual(["s_two"]);
+  expect(inputs(next.host.history("s_two"))).toEqual([["user", "turn"]]);
+  expect(next.warnings.join("\n")).toContain("s_one: its conversation couldn't be read");
+  const err = thrown(() => next.host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake" }, new FakeSessionDriver()));
+  expect(isContractError(err, "conflict")).toBe(true);
+  expect(readFileSync(sessionMetaPath(home, undefined, "s_one"), "utf8")).toBe(meta);
+  await next.host.close();
+});
