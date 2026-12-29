@@ -36,6 +36,8 @@ export interface PluginIndexProps {
   results: IndexResult[];
   /** Still searching. */
   searching?: boolean;
+  /** Why the last search failed; nothing is listed then. */
+  failed?: string;
   indexes: IndexSource[];
   /** The user came from a placeholder: a spot (and key) no plugin fills. */
   looking?: { spot: string; key?: string };

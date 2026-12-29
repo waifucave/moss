@@ -91,6 +91,8 @@ export function PluginIndex(props: PluginIndexProps) {
           <p className="cl-plugin-index__note" role="status">
             {S.searching}
           </p>
+        ) : props.failed !== undefined ? (
+          <p className="cl-plugin-index__note" data-tone="danger" role="alert">{S.failed(props.failed)}</p>
         ) : results.length === 0 ? (
           <p className="cl-plugin-index__note">{S.none(query.trim())}</p>
         ) : (
