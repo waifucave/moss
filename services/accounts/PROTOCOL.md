@@ -123,7 +123,7 @@ Where the wipes go: the service bindings `HOOKS_SERVICE`, `PUSH_SERVICE`, `HANDS
 - **Per client address** (IPv6 by /64), before Supabase is asked: 120 calls a minute.
 - **Per account:** 60 calls a minute.
 - Each limit counts per Cloudflare location. Limited calls are 429 `rate_limited` with `retry-after: 60`.
-- **Devices** (an addition to H's proposal): an account may list 64 devices that aren't revoked (409 `full` for one more). It keeps at most 256 rows; past that, the device revoked longest ago is forgotten first.
+- **Devices** (an addition to H's proposal): an account may list 64 devices that aren't revoked (409 `full` for one more). It keeps at most 256 rows; past that, the device revoked longest ago is cut down to its id first, which still refuses its key.
 - Bodies are at most 16 KiB.
 
 ## Errors
