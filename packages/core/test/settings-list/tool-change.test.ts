@@ -88,3 +88,9 @@ test("a coding session's agent is told why a change of a connector's tools was r
   expect(await settingsCall({ do: "set_tools", server: "notion", tool: "search", permission: "ask" }, { tools: [...settingsTools(c.d), ...toolPermissionTools(c.d)], readOnly: false }))
     .toEqual({ isError: true, text: `No change made. ${why}` });
 });
+
+test("reading the tools over a link that dropped isn't said to have perhaps done something", async () => {
+  const c = chat("agent", true, { dispatch: async () => { throw new ContractError("computer_offline", "Beta can't be reached now.", { lostInFlight: true }); } });
+  const read = toolPermissionTools(c.d).find((t) => t.name === "ToolPermissions")!;
+  expect(await read.run({})).toEqual({ isError: true, text: "No change made. Beta can't be reached now." });
+});

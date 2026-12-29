@@ -105,8 +105,9 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         if (!d.granted()) return NOT_GRANTED;
         if (signal.aborted) return no("The turn was stopped. Nothing was used or changed.");
         if (p.action === "list") {
-          const saved = await use.prompts.saved();
-          return ok(saved.length === 0 ? "No secret is saved here yet: request adds one." : JSON.stringify(saved));
+          const unread: string[] = [], saved = await use.prompts.saved((name) => void unread.push(name));
+          const rest = unread.length === 0 ? "" : ` Saved too, and can't be read here: ${unread.join(", ")}.`;
+          return ok((saved.length === 0 && unread.length === 0 ? "No secret is saved here yet: request adds one." : JSON.stringify(saved)) + rest);
         }
         const n = p.name;
         if (n === undefined) return no("Name the secret in name.");

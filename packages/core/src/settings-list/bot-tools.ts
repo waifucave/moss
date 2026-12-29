@@ -295,13 +295,15 @@ const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; 
   return { Now: e.value === null && e.choices?.some((c) => c.value === "deny") ? "Set one by one" : words(e.value ?? null), To: words(to) };
 };
 
+/** An action that changes nothing: those marked so, and looking for updates (`plugin.update` with no plugin named). */
+const readsOnly = (a: Action, p: Params): boolean => ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
 /** One named action. In a turn the person's own message didn't start, a change waits for the person's yes: on the engine's own card where it
  *  has one, which then says who wanted it, else on ours. */
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
   // Its own card, in any turn: which tools, and from what to what.
   if (a === "tool.setPermission") return setToolPermissions(d, p, signal);
   const who = wisher(d);
-  const reads = ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
+  const reads = readsOnly(a, p);
   // The person told it to: the plugin's record says who added it for them.
   if (who === undefined && a === "plugin.install" && d.bot !== undefined) return underWish({ by: `The bot ${d.nameOf?.("bot", d.bot) ?? d.bot}`, asked: true }, () => act(d, a, p, signal));
   if (who === undefined || reads) return act(d, a, p, signal);
@@ -480,7 +482,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
         if (err instanceof NoEnvironment) return unchanged(err.message);
         if (err instanceof z.ZodError) return wrongFields(err);
         const action = (parsed.data as { action?: string }).action as Action | undefined;
-        const reading = readOnly || (name === "SettingsAction" && action !== undefined && ACTION_ASKS[action] === "reads");
+        const reading = readOnly || (name === "SettingsAction" && action !== undefined && readsOnly(action, (parsed.data as { params?: Params }).params ?? {}));
         return { text: failureOf(err, undefined, reading) ?? "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
       }
     },

@@ -118,6 +118,9 @@ describe("\"Not done\" only where nothing was done", () => {
     const w = await secrets({ dispatch: throws(signIn) });
     expect((await w.call({ action: "provider", name: "openai", provider: "moss/model-openai" })).text).toBe(`Not done: ${signIn.message}`);
   });
+  test("looking for updates, which changes nothing, is a read", async () => {
+    expect((await action(deps({ dispatch: throws(lost) }))("plugin.update")).text).toBe(`Not done: ${lost.message}`);
+  });
   test("one another environment took but didn't answer for isn't called not done", async () => {
     const entry = { id: "appearance.theme", section: "appearance", title: "Light or dark", value: "light", kind: "choice", change: "yes", choices: [{ value: "dark", title: "Dark" }] };
     const beta = { computer: "Beta", self: false, online: true, entries: [entry] };
@@ -191,6 +194,14 @@ describe("Secrets says what happened", () => {
     const short = await spaced.call({ action: "provider", name: "openai", provider: "moss/model-openai" });
     expect(short.text).toContain("[masked]");
     expect(short.text).not.toContain("sk-sam");
+  });
+  test("a list with one entry that can't be read lists the others and names that one", async () => {
+    const w = await secrets();
+    await w.store.set(ref("broken"), "not a saved secret", { synced: false });
+    const r = await w.call({ action: "list" });
+    expect(r).toMatchObject({ isError: false });
+    expect(r.text).toContain('"name":"openai"');
+    expect(r.text).toEndWith(" Saved too, and can't be read here: broken.");
   });
   test("removing one secret doesn't wait on reading the others", async () => {
     const w = await secrets();

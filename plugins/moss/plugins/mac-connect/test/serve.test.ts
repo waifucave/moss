@@ -59,6 +59,15 @@ describe("the person's own apps", () => {
     expect(await said("make_playlist")).toBe("It took too long. It may still be going on, or be done already.");
     expect(await said("find_music")).toBe("It took too long.");
   });
+  test("a change whose connection closed without an answer may be done too", async () => {
+    const at = join(tmpdir(), `moss-connect-gone-${process.pid}.sock`);
+    const s = createServer((c) => c.on("data", () => c.end())).listen(at);
+    const gone = await ask(at, {});
+    s.close();
+    const music = parts.find((p) => p.id === "mac-music")!.part;
+    const r = (await answer(music, { id: 1, method: "tools/call", params: { name: "make_playlist", arguments: {} } }, async () => gone)) as any;
+    expect(r.result.content[0].text).toBe("MOSS Connect gave no answer. It may still be going on, or be done already.");
+  });
   test("macOS's questions name MOSS Connect, each with its reason, and the release signs it for exactly those", () => {
     const plist = infoPlist(owner.helper.identifier["darwin-arm64"], "1.2.3");
     expect(plist).toContain("<key>CFBundleIdentifier</key><string>com.waifucave.moss.connect</string>");

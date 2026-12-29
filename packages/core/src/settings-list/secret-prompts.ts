@@ -43,15 +43,22 @@ export class SecretPrompts {
   }
 
   /** The secrets saved for the bots: names, purposes and last use here, never a value. */
-  async saved(): Promise<SavedSecret[]> {
+  /** Every saved secret's name, purpose and last use. `unreadable`: told of each that can't be read, which is then left out;
+   *  without it, one such fails the whole read. */
+  async saved(unreadable?: (name: string) => void): Promise<SavedSecret[]> {
     const rows: SavedSecret[] = [];
     for (const m of await this.store.list({ kind: "core" })) {
       if (!isConversationKey(m.ref.name)) continue;
       const name = m.ref.name.slice(ref("").name.length);
-      const kept = await this.store.get(m.ref);
-      if (kept === null) continue;
-      const last = await this.store.get(used(name));
-      rows.push({ name, purpose: SavedSecretValue.parse(JSON.parse(kept.value.reveal())).purpose, lastUsedHere: last ? Number(last.value.reveal()) : null });
+      try {
+        const kept = await this.store.get(m.ref);
+        if (kept === null) continue;
+        const last = await this.store.get(used(name));
+        rows.push({ name, purpose: SavedSecretValue.parse(JSON.parse(kept.value.reveal())).purpose, lastUsedHere: last ? Number(last.value.reveal()) : null });
+      } catch (err) {
+        if (unreadable === undefined) throw err;
+        unreadable(name);
+      }
     }
     return rows;
   }
