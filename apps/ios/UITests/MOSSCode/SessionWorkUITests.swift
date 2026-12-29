@@ -298,6 +298,9 @@ extension XCTestCase {
             }
             try workShot("agents-step", look: suffix)
             app.buttons["session-more"].firstMatch.tap()
+            let further = app.buttons["More"].firstMatch
+            XCTAssertTrue(further.waitForExistence(timeout: 10))
+            further.tap()
             let overview = app.buttons["Overview"].firstMatch
             XCTAssertTrue(overview.waitForExistence(timeout: 10))
             overview.tap()
@@ -345,12 +348,14 @@ extension XCTestCase {
             XCTAssertTrue(output.label.contains("12 passed"))
             app.buttons["Done"].firstMatch.tap()
             app.buttons["session-more"].tap()
+            app.buttons["More"].firstMatch.tap()
             app.buttons["Background tasks"].firstMatch.tap()
             try shot("tasks", app.buttons["Clear finished"].firstMatch)
             app.buttons["Clear finished"].firstMatch.tap()
             XCTAssertTrue(app.buttons["Clear finished"].firstMatch.waitForNonExistence(timeout: 10))
             app.buttons["Done"].firstMatch.tap()
             app.buttons["session-more"].tap()
+            app.buttons["More"].firstMatch.tap()
             app.buttons["Overview"].firstMatch.tap()
             try shot("overview", app.buttons["Reorder"].firstMatch)
         }
