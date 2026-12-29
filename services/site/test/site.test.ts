@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildSite, type BuildResult } from "../src/build";
 import { checkSite, pairingProblems, placeholderProblems } from "../src/check";
+import { keptOnceHad } from "../src/client/once";
 import { configProblem, readConfig, REPO_ROOT, SITE_DIR, withSwitches } from "../src/config";
 import { docFile, readOutline, sourcePath } from "../src/docs";
 import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
@@ -546,6 +547,28 @@ describe("site.json", () => {
     expect(configProblem(JSON.parse(readFileSync(join(SITE_DIR, "site.json"), "utf8")))).toBeUndefined();
     expect(configProblem({ ...base, release: { ...base.release, state: "soon" } })).toContain("release.state");
     expect(configProblem({ ...base, repository: "https://example.com/x" })).toContain("repository");
+  });
+});
+
+describe("the docs' search index in the page", () => {
+  test("is fetched once and kept; a fetch that failed is made again at the next search", async () => {
+    let asked = 0;
+    const answers: (() => Promise<string[]>)[] = [async () => { throw new Error("offline"); }, async () => ["install"], async () => ["never asked"]];
+    const index = keptOnceHad(() => answers[asked++]!());
+    expect(await index()).toBeUndefined();
+    expect(await index()).toEqual(["install"]);
+    expect(await index()).toEqual(["install"]);
+    expect(asked).toBe(2);
+    // Two searches typed at once share one request.
+    let both = 0;
+    const shared = keptOnceHad(async () => ++both);
+    expect(await Promise.all([shared(), shared()])).toEqual([1, 1]);
+  });
+
+  test("the page's script uses it, and takes an answer that isn't the index for a failure", () => {
+    const script = readFileSync(join(SITE_DIR, "src", "client", "main.ts"), "utf8");
+    expect(script).toContain("keptOnceHad(async () => {");
+    expect(script).not.toContain(".catch(() => { index = []; })");
   });
 });
 
