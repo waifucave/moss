@@ -1273,10 +1273,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           handle.setCanRun(() => true);
           closers.push(() => handle.setCanRun(undefined));
           // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
-          let waitingNotice: string | undefined;
+          // One an engine left when it ended goes first: while it still holds, it is said again.
+          const dropWaiting = (): void => { for (const n of input.notices?.list().notices ?? []) if (n.kind === "bots-stay") input.notices?.dismiss(n.id); };
+          dropWaiting();
           handle.setWaitingNotice({
-            raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
-            clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
+            raise: (computer) => { input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } }); },
+            clear: dropWaiting,
           });
           closers.push(() => handle.setWaitingNotice(undefined));
         }

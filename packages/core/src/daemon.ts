@@ -7555,9 +7555,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       self: () => daemonLinks?.links?.key.id,
       log: (line) => console.error(line),
       onMany: (text) => {
-        engineNotices.add({ kind: "two-relays", text });
-        try { notifyService?.send(BUNDLED_ROOT_PLUGIN, { title: "Relays", body: text }); } catch (err) { console.error(`[memory] the two-relays notice wasn't shown: ${(err as Error).message}`); }
+        // Said once for as long as it lasts, a restart included; it goes when one of them is turned off.
+        const known = engineNotices.stands("two-relays") !== undefined;
+        engineNotices.stand({ kind: "two-relays", text }, { of: "" });
+        if (!known) try { notifyService?.send(BUNDLED_ROOT_PLUGIN, { title: "Relays", body: text }); } catch (err) { console.error(`[memory] the two-relays notice wasn't shown: ${(err as Error).message}`); }
       },
+      onOver: () => { engineNotices.ended("two-relays"); engineNotices.drop("two-relays"); },
     });
     // The links are offered once the bundled trees are staged (staging is off the event loop; a start whose staging never runs settles it too).
     const stagingWaitFrom = performance.now();
