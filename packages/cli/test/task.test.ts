@@ -514,3 +514,18 @@ test("wait attaches once and catches a change even during its first snapshot", a
   expect(calls).toEqual(["events.subscribe", "session.attach", "session.get", "session.get", "session.history"]);
   expect(output.at(-1)).toBe("done here");
 });
+
+test.each([
+  [["start", "--agent", "moss-code", "--folder", ".", "--file", "home/Studio/a.md", "x"], "--file isn't for an agent's task"],
+  [["start", "--agent", "moss-code", "--folder", ".", "--timeout", "5", "x"], "--timeout isn't for an agent's task"],
+  [["start", "--agent", "moss-code", "--agent", "codex", "--folder", ".", "x"], "--agent is given twice"],
+  [["start", "--bot", "Luna", "--folder", ".", "x"], "--folder isn't for a bot's task"],
+  [["start", "--bot", "Luna", "--file", "/etc/hosts", "x"], "--file takes a path in the folder tree"],
+  [["status", "agent:a", "--timeout", "5"], "status doesn't take --timeout"],
+  [["wait", "agent:a", "--timeout", "5", "--timeout", "6"], "wait doesn't take --timeout twice"],
+])("moss task %p is refused: an option the verb doesn't read is never passed over", async (argv, says) => {
+  const err: string[] = [], asked: string[] = [];
+  expect(await runTaskCommand(argv, { call: async (method) => { asked.push(method); return {}; }, log() {}, error: (l) => err.push(l) })).toBe(1);
+  expect(err.join("\n")).toContain(says);
+  expect(asked).toEqual([]);
+});

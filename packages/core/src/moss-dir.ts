@@ -6,6 +6,7 @@ import { SDK_PERSISTENT_ENTRIES, sdkHomeFor } from "./agent/paths";
 import { assertNotOtherInstallHome } from "./other-installs";
 import { resolveEndpoint } from "./platform/transport";
 import { bootstrapHomeWin, bootstrapHomeWinLater } from "./fence/win-home-registry";
+import { cutSaveNotes, finishCutSaves, removeCutSaves } from "./sessions/atomic-file";
 
 export interface MossDirs {
   home: string;
@@ -101,6 +102,10 @@ function finishDirs(home: string): MossDirs {
   bootstrapSdkHome(home);
 
   const settingsPath = join(home, "settings.json");
+  // Saves a stop or a power cut left part way: the home's own files, then the projects'.
+  finishCutSaves(home);
+  finishCutSaves(cutSaveNotes(home));
+  removeCutSaves(settingsPath);
   if (!existsSync(settingsPath)) {
     writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 1 }, null, 2) + "\n");
     chmodSync(settingsPath, 0o600);

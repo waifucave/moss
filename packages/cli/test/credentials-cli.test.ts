@@ -1,3 +1,4 @@
+import { mainUsage } from "../src/usage";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -138,9 +139,7 @@ describe("moss logout --openai (W19-11)", () => {
 
 describe("the usage string lists every credential verb and flag (W19-11)", () => {
   test("credentials' three verbs, logout's three flags, and login's --anthropic-console are all named", () => {
-    const src = readFileSync(join(import.meta.dir, "..", "src", "main.ts"), "utf8");
-    const usage = src.slice(src.indexOf("moss ${CORE_VERSION} — commands:"));
-    const block = usage.slice(0, usage.indexOf("`);"));
+    const block = mainUsage("1.0.0");
     for (const fragment of [
       "credentials [list]",
       "credentials set <providerId>",

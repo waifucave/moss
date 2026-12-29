@@ -48,6 +48,17 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
     on = { id, session, mic: undefined, voice };
   };
 
+  /** Nobody took the sound. A host half that went, or was started anew, has no talk and can't say so: it is asked, and what doesn't answer has none either. */
+  let asking = false;
+  const still = (id: string): void => {
+    if (asking) return;
+    asking = true;
+    void Promise.resolve(api.host.call<{ talk?: unknown; phase?: unknown } | null>("talkNow", {})).then((s) => s?.talk === id && s.phase !== "over", () => false).then((is) => {
+      asking = false;
+      if (!is && on?.id === id) end();
+    });
+  };
+
   /** The device is open only while the person is heard. */
   const listen = (): void => {
     if (on === undefined || on.mic !== undefined) return;
@@ -60,7 +71,7 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
         const me = on;
         if (me?.id !== id || me.mic !== mic) return;
         me.out ??= api.streams.open("live-mic", { meta: { talk: id } }).then((w) => w.getWriter());
-        void me.out.then((w) => w.write(pcm)).catch(() => { if (on === me) delete me.out; });
+        void me.out.then((w) => w.write(pcm)).catch(() => { if (on === me) { delete me.out; still(id); } });
       },
       failed: (denied) => { void Promise.resolve(api.host.call("talkFailed", { talk: id, why: denied ? S.holdDenied : S.dictationRefused })).catch(() => undefined); },
     });
@@ -81,7 +92,8 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
 
   return {
     tell(state) {
-      const s = (state ?? {}) as { talk?: unknown; session?: unknown; phase?: unknown; muted?: unknown; phone?: unknown };
+      const s = (state ?? {}) as { talk?: unknown; session?: unknown; phase?: unknown; muted?: unknown; phone?: unknown; none?: unknown };
+      if (s.none === true) return end();
       // The phone holds both audio devices. Do not start a second microphone or speaker here.
       if (s.phone === true) { if (on !== undefined) end(); return; }
       if (typeof s.talk !== "string" || typeof s.session !== "string") return;
