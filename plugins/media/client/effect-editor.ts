@@ -335,10 +335,10 @@ export class EffectEditor implements EditorLike {
     return this.#cleanSig === undefined || JSON.stringify(s.undo) !== this.#cleanSig;
   }
 
-  /** Takes the project as it stands as the clean one (the editor's own report says dirty after something the panel did itself). */
   /** The history as it was when the project was last stored for a save: what was done since is in no file. */
   #storedAt?: string;
 
+  /** Takes the project as it stands as the clean one (the editor's own report says dirty after something the panel did itself). */
   #takeClean(s: Summary): void {
     this.#cleanSig = s.dirty ? JSON.stringify(s.undo) : undefined;
   }
