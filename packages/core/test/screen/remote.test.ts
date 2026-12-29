@@ -312,6 +312,13 @@ describe("who may do what", () => {
     expect(s.a.list()).toHaveLength(1);
   });
 
+  test("asked for the main display, one of several is watched: the main one", async () => {
+    const s = setup();
+    const main = s.helper.displays.find((d) => d.main)!.id;
+    expect(await screenRemoteHandlers(s.a)["screen.remote.watch"]!(conn(7), { computer: "Studio", main: true })).toMatchObject({ display: main, only: { id: main, main: true } });
+    expect(s.a.list()).toHaveLength(1);
+  });
+
   test("the app's calls are the person's own (role app, userOnly), parse their params, and run for the connection that made them", async () => {
     const s = setup();
     for (const spec of Object.values(SCREEN_REMOTE_METHODS)) expect([spec.name, [...spec.roles], spec.userOnly]).toEqual([spec.name, ["app"], true]);

@@ -588,6 +588,7 @@
       "routine_notification",
       "routine_result",
       "routines_changed",
+      "screen_work_changed",
       "session_changed",
       "session_link",
       "session_message",

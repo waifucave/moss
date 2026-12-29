@@ -927,6 +927,10 @@
             "minimum": 0,
             "maximum": 4294967295
           },
+          "main": {
+            "type": "boolean",
+            "const": true
+          },
           "preview": {
             "type": "boolean",
             "const": true
@@ -1545,8 +1549,10 @@
       "scope": "core",
       "roles": [
         "app",
-        "remote"
+        "remote",
+        "layer"
       ],
+      "capability": "screen.remote",
       "transient": true,
       "schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
