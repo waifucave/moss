@@ -580,6 +580,7 @@
     "moss.bots.named.pendingFiles": "{waiting} files are",
     "moss.bots.named.backAgain": "{name} is back.",
     "moss.bots.find.nameAll": "All",
+    "moss.bots.find.missed": "What was said with {names} couldn't be read.",
     "moss.bots.find.hintAll": "Search bots and what was said",
     "moss.bots.find.nameChats": "Chats",
     "moss.bots.find.hintChats": "Search what was said",

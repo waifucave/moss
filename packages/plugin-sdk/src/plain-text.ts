@@ -69,7 +69,7 @@ export function searchWords(query: string): string[] {
 /** Where in `text` the place `at` of `plainWords(text)` is. */
 export function placeInText(text: string, at: number): number {
   let plain = 0, i = 0;
-  for (const [sign] of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+  for (const [sign] of text.matchAll(/\s+|\P{M}\p{M}*|\p{M}+/gu)) {
     const next = plain + plainWords(sign).length;
     if (next > at) return i;
     plain = next;

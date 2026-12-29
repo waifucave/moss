@@ -577,6 +577,7 @@
     "moss.bots.named.pendingFiles": "ファイル{waiting}件を",
     "moss.bots.named.backAgain": "{name}が戻りました。",
     "moss.bots.find.nameAll": "すべて",
+    "moss.bots.find.missed": "{names}との会話を読み込めませんでした。",
     "moss.bots.find.hintAll": "ボットと会話を検索",
     "moss.bots.find.nameChats": "チャット",
     "moss.bots.find.hintChats": "会話を検索",

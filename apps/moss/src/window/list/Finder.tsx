@@ -4,7 +4,7 @@ import { windowText } from "../window-text";
 // narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as Done does, which then wears its sign.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { placeInText, plainWords, searchWords } from "@waifucave/moss-plugin-sdk/plain";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { Face } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { KeyCap, ReturnSign } from "../ReturnSign";
@@ -30,23 +30,29 @@ const ROWS = 100;
 
 /** Every conversation, the newest page of each bot first. Reading back from past the end leaves the open conversation the one the engine
  *  sends live: a read without `before` would move that to the bot read. */
-async function readAll(bots: readonly BotRow[], live: () => boolean, got: (more: Said[]) => void): Promise<void> {
+async function readAll(bots: readonly BotRow[], live: () => boolean, got: (more: Said[]) => void, missed: (bots: BotRow[]) => void): Promise<void> {
   let pages = bots.map((bot) => ({ bot, before: Number.MAX_SAFE_INTEGER, failed: 0 }));
+  // The ones that can't be read now, asked again when the others are through, with a moment between.
+  let late: typeof pages = [];
+  const never: BotRow[] = [];
   while (pages.length > 0 && live()) {
     const next: typeof pages = [];
-    // Only late ones left: a moment for them.
-    if (pages.every((p) => p.failed > 0)) await new Promise((go) => setTimeout(go, PACE.againMs));
     for (const { bot, before, failed } of pages) {
       if (!live()) return;
       const page = await bridge().conversation(bot.id, before).catch(() => ({ waiting: true as const }));
       if (!live()) return;
       // One that can't be read now holds up none of the others.
-      if ("waiting" in page) { if (failed + 1 < PACE.tries) next.push({ bot, before, failed: failed + 1 }); continue; }
+      if ("waiting" in page) { if (failed + 1 < PACE.tries) late.push({ bot, before, failed: failed + 1 }); else never.push(bot); continue; }
       got(page.messages.filter((m) => m.from === "user" || m.from === "bot").map((m) => { const words = plain(m.text); return { bot, m, words, low: plainWords(words), links: linksOf(m.text) }; }));
       if (page.hasMore && page.before !== undefined && page.before < before) next.push({ bot, before: page.before, failed: 0 });
     }
-    pages = next;
+    if (next.length === 0 && late.length > 0) {
+      await new Promise((go) => setTimeout(go, PACE.againMs));
+      pages = late;
+      late = [];
+    } else pages = next;
   }
+  if (never.length > 0 && live()) missed(never);
 }
 
 function Excerpt({ said, q }: { said: Said; q: readonly string[] }) {
@@ -66,6 +72,8 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
   const [at, setAt] = useState<number>();
   const [said, setSaid] = useState<Said[]>([]);
   const [reading, setReading] = useState(false);
+  /** The bots whose conversation couldn't be read, all of it or its older part. */
+  const [missed, setMissed] = useState<readonly BotRow[]>([]);
   const q = query.trim();
   const wanted = useMemo(() => searchWords(q), [q]);
   const inLow = (low: string): boolean => wanted.every((w) => low.includes(w));
@@ -78,8 +86,8 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
     if (!needed) return;
     let live = true;
     setReading(true);
-    void readAll(props.bots, () => live, (more) => setSaid((now) => [...now, ...more].sort((a, b) => b.m.at - a.m.at))).catch(() => {}).finally(() => { if (live) setReading(false); });
-    return () => { live = false; setSaid([]); };
+    void readAll(props.bots, () => live, (more) => setSaid((now) => [...now, ...more].sort((a, b) => b.m.at - a.m.at)), setMissed).catch(() => {}).finally(() => { if (live) setReading(false); });
+    return () => { live = false; setSaid([]); setMissed([]); };
   }, [needed]);
 
   const rows = useMemo((): Row[] => {
@@ -178,6 +186,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
           ))}
         </ul>
         {rows.length === 0 ? <p className="finder__none" role="status">{reading ? windowText("moss.bots.searching") : q !== "" ? windowText("moss.bots.named.noResultsFor", { query: query.trim() }) : kind === "all" ? props.empty : windowText("moss.bots.named.noKind", { kind: KINDS[look]!.name.toLowerCase() })}</p> : null}
+        {missed.length > 0 && (q !== "" || kind !== "all") ? <p className="finder__none" role="status" data-missed>{windowText("moss.bots.find.missed", { names: new Intl.ListFormat(windowLanguage(), { type: "conjunction" }).format(missed.map((b) => b.name)) })}</p> : null}
         </div></div>
       </div>
     </div>

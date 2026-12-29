@@ -7,7 +7,7 @@ GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
 const { Finder, PACE } = await import("../src/window/list/Finder");
 afterEach(cleanup);
 PACE.againMs = 1;
@@ -31,7 +31,26 @@ test("one conversation that can't be read hides nothing of the others; one that 
     ash: () => { throw new Error("not now"); }, kite: () => page(says(1, "The lantern is lit")), wren: () => (++asked < 2 ? { waiting: true } : page(says(2, "A lantern for you"))),
   });
   await f.type("lantern");
-  expect(f.found()).toEqual(["wren/m2", "kite/m1"]);
+  await waitFor(() => expect(f.found()).toEqual(["wren/m2", "kite/m1"]));
+  await waitFor(() => expect(f.r.container.querySelector("[data-missed]")?.textContent).toBe("What was said with Ash couldn't be read."));
+});
+
+test("a late conversation keeps its tries while a long one is read", async () => {
+  let asked = 0, page = 20;
+  const f = await open([bot("kite", "Kite"), bot("wren", "Wren")], {
+    kite: () => ({ hasMore: --page > 0, before: page, messages: [says(page, `note ${page}`)] }) as unknown as ConversationPage, wren: () => (++asked < 4 ? { waiting: true } : { hasMore: false, messages: [says(99, "The lantern")] } as unknown as ConversationPage),
+  });
+  await f.type("lantern");
+  await waitFor(() => expect(f.found()).toEqual(["wren/m99"]));
+  expect(f.r.container.querySelector("[data-missed]")).toBeNull();
+});
+
+test("the mark stands on the found word after an empty line, a run of spaces and a block of code", async () => {
+  const f = await open([bot("kite", "Kite")], { kite: () => page(says(1, "Here:\n```\nlamp = 1\n```\n\n\nand  then   the lantern is lit")) });
+  await f.type("lantern");
+  expect(f.r.container.querySelector("mark")?.textContent).toBe("lantern");
+  await f.type('"then the lantern"');
+  expect(f.r.container.querySelector("mark")?.textContent?.replace(/\s+/g, " ")).toBe("then the lantern");
 });
 
 test("words in any order, a phrase in quotes, accents, Japanese and a Mac's own spelling of a file's name", async () => {
