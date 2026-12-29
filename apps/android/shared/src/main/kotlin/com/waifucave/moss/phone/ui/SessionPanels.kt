@@ -155,7 +155,8 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                         item {
                             if (result.bases.isNotEmpty()) AdvancedChoice(phoneText("Compare with"), result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
                             if (result.targets.isNotEmpty()) AdvancedChoice(phoneText("Compare"), result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
-                            Text(phoneText("{0} files   +{1}   −{2}", result.files.size, result.files.sumOf { it.added }, result.files.sumOf { it.removed }), style = MossType.name)
+                            val count = if (result.files.size == 1) phoneText("1 file") else phoneText("{0} files", result.files.size)
+                            Text(count + "   +" + result.files.sumOf { it.added } + "   −" + result.files.sumOf { it.removed }, style = MossType.name)
                             if (LocalDemoExamples.current == null) PullRequests(id, code)
                         }
                         result.notice?.let { item { Text(it, color = c.secondary) } }

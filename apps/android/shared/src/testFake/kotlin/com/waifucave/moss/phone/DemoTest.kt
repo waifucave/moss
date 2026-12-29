@@ -263,6 +263,7 @@ class DemoTest {
             compose.onNodeWithContentDescription("Session actions").performClick()
             compose.onNodeWithText(page).performClick()
             says(if (page == "Options") "Keep awake" else "gallery.ts")
+            if (page == "Changes") says("1 file   +1")
             compose.onNodeWithText("Retry").assertDoesNotExist()
             picture("demo-code-android-panel-" + page.lowercase() + "-light")
             compose.onNodeWithText("Done").performClick()
