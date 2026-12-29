@@ -197,9 +197,9 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
         chunks={chunks}
         {...(away === undefined ? {} : { away })}
         {...(props.typeAsk === undefined ? {} : { typeAsk: props.typeAsk })}
+        {...(failed ? { note: notOpened(another) } : {})}
         onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)?.catch(() => undefined)}
       />
-      {failed && notOpened(another)}
     </>
   );
 }

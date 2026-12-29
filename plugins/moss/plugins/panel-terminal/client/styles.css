@@ -152,6 +152,17 @@
   display: block;
 }
 
+.cl-term__hint button {
+  margin-left: var(--moss-space-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--moss-color-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .cl-term-icon {
   flex: none;
 }

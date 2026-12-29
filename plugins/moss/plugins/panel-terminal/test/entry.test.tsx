@@ -3,6 +3,8 @@ import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { TerminalEntry } from "../client/entry";
 
 afterEach(cleanup);
@@ -78,6 +80,11 @@ describe("the terminal entry", () => {
   });
 
   test("a terminal that can't be opened is said, the first or another one, and Try again opens it", async () => {
+    // The part's own sheet on the page: the line has to be shown by it, not only be there.
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+    document.head.append(sheet);
+    const shown = () => getComputedStyle(screen.getByRole("status")).display;
     let n = 0, refuse = true;
     const api = fakeApi({
       sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
@@ -90,8 +97,7 @@ describe("the terminal entry", () => {
     document.body.append(header);
     render(<TestLayer runtime={runtimeWith({ api: () => api })}><TerminalEntry props={{ session: "code-1", header }} /></TestLayer>);
     await act(() => settle());
-    // The sheet draws a hint only where it is marked as one of those it shows.
-    expect([screen.getByRole("status").textContent, screen.getByRole("status").dataset.about]).toEqual(["The terminal couldn’t open. Try again", "failed"]);
+    expect([screen.getByRole("status").textContent, shown()]).toEqual(["The terminal couldn’t open. Try again", "block"]);
     refuse = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await act(() => settle());
@@ -99,15 +105,16 @@ describe("the terminal entry", () => {
     refuse = true;
     fireEvent.click(header.querySelector('[aria-label="New terminal"]')!);
     await act(() => settle());
-    expect([screen.getByRole("status").textContent, screen.getByRole("status").dataset.about]).toEqual(["The terminal couldn’t open. Try again", "failed"]);
-    // The one that runs stays in sight.
-    expect(screen.getByRole("log")).toBeTruthy();
+    expect([screen.getByRole("status").textContent, shown()]).toEqual(["The terminal couldn’t open. Try again", "block"]);
+    // The one that runs stays in sight, and the line stands in its column.
+    expect(screen.getByRole("status").parentElement).toBe(screen.getByRole("log").parentElement);
     refuse = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await act(() => settle());
     expect([...header.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Laptop 1", "Laptop 2"]);
     expect(screen.queryByRole("status")).toBeNull();
     header.remove();
+    sheet.remove();
   });
 
   test("as a host's tab (the side panel draws each terminal as a tab): one terminal, no strip of its own, and the host's handle ends its shell", async () => {
