@@ -28,7 +28,7 @@
 //   (`plugin-bot.ts`), `bot.setUserLayer` and `BotView`'s `theme` and `layout` (§6.1, G8).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ChangeResult, DeletionResult, Ok, SessionId, Text, Timestamp } from "./common";
+import { AnyPluginId, BotId, ChangeResult, DeletionResult, Ok, SessionId, Sha256Hex, Text, Timestamp } from "./common";
 import { PluginSettingView } from "./plugins";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -43,6 +43,32 @@ export const BOT_MOVE_JOURNAL = "user-layers/moved/bots.json";
  *  makes a few bots a day at most; five leaves room for that and for a bad afternoon of trying names, and bounds a lost phone to
  *  five bots a day, which the owner archives on the desktop when he revokes it. The desktop's create has no cap. */
 export const PHONE_BOT_CREATES_PER_DAY = 5;
+
+/** A bot's character on a paired phone (`bot.figure`, `bot.figureRead`): how many files one may have, how large they may be in all and the page
+ *  that draws them, and how much of one a read answers (the phone link carries at most 1 MiB in a frame). */
+export const BOT_FIGURE_FILES_MAX = 512;
+export const BOT_FIGURE_TOTAL_MAX = 256 * 1024 * 1024;
+export const BOT_FIGURE_PAGE_MAX = 16 * 1024 * 1024;
+export const BOT_FIGURE_PIECE = 512 * 1024;
+export const BOT_FIGURE_PIECE_B64_MAX_LENGTH = Math.ceil(BOT_FIGURE_PIECE / 3) * 4;
+/** What a character's file is served to its page as. Data alone: never a document, a script, a style or an SVG. */
+export const BOT_FIGURE_MEDIA = ["application/json", "application/octet-stream", "text/plain", "audio/mpeg", "audio/ogg", "audio/wav", "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"] as const;
+const BotFigureFile = z.object({
+  /** Its place in the character's folder, as the page asks for it: a name to hand back to the page, never one to ask the engine with. */
+  path: utf16(1_024, 1), sha256: Sha256Hex, size: z.number().int().nonnegative().max(BOT_FIGURE_TOTAL_MAX), media: z.enum(BOT_FIGURE_MEDIA),
+});
+export type BotFigureFile = z.infer<typeof BotFigureFile>;
+/** A bot's character: what it is called, the one module that draws it, and its files. */
+export const BotFigureView = z.object({
+  name: utf16(200),
+  page: z.object({ sha256: Sha256Hex, size: z.number().int().positive().max(BOT_FIGURE_PAGE_MAX) }),
+  files: z.array(BotFigureFile).min(1).max(BOT_FIGURE_FILES_MAX),
+  /** Which of the files the page begins with. */
+  main: utf16(1_024, 1),
+  /** What the plugin tells its own page (the format, for one): handed on as it is, at most 16 KB. */
+  about: z.record(z.string(), z.unknown()),
+});
+export type BotFigureView = z.infer<typeof BotFigureView>;
 
 /** The living-bots kit's traits (§6.9; the controller's ruling of 2026-11-17): a name makes them all, and the person may
  *  pin each of the four. The allowed values mirror the kit's own lists (`apps/moss`'s `SHAPES`, the names of `PALETTE` and `NEUTRAL`,
@@ -296,6 +322,22 @@ export const BOTS_METHODS = {
     params: z.object({ id: SessionId }),
     result: z.object({ looks: z.array(BotLook).max(300), /** When it looks next. */ next: Timestamp.optional() }),
     doc: "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
+  }),
+  botFigure: defineMethod({
+    name: "bot.figure", owner: "BT", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ bot: BotId }),
+    result: z.object({ figure: BotFigureView.optional() }),
+    doc: "The character a plugin gives a bot (its `figures` entry), for a paired phone to draw in place of the bot's face: its name, the page's one module and its files, each with its size and SHA-256. Without one, or where it can't be drawn, `figure` is absent and the face stays.",
+  }),
+  botFigureRead: defineMethod({
+    name: "bot.figureRead", owner: "BT", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ bot: BotId, sha256: Sha256Hex, /** From this byte on; the first piece without it. */ offset: z.number().int().nonnegative().max(BOT_FIGURE_TOTAL_MAX).optional() }),
+    result: z.object({
+      dataBase64: utf16(BOT_FIGURE_PIECE_B64_MAX_LENGTH),
+      /** Where the next piece begins, while there is one. */
+      next: z.number().int().positive().optional(),
+    }),
+    doc: "One piece, at most `BOT_FIGURE_PIECE` bytes, of a file `bot.figure` listed for this bot when it was last asked, by its SHA-256. A hash that isn't on that list is refused, and so is a file that changed since: the phone asks `bot.figure` again.",
   }),
   botInstructionsGet: defineMethod({
     /** The person's own client only (`userOnly`): what they edit in MOSS's window, so an edit never writes over text they

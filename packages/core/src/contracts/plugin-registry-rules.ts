@@ -77,7 +77,7 @@ export const EMPTY_SNAPSHOT: RegistrySnapshot = { records: new Map(), entries: n
 
 const ARRAY_POINTS = new Set([
   "models", "skills", "agents", "agentBackends", "hooks", "commands", "triggers", "computerProviders",
-  "relays", "notifiers", "companions", "themes", "locales", "ui",
+  "relays", "notifiers", "companions", "figures", "themes", "locales", "ui",
 ]);
 const SINGLE_POINTS = new Set(["bot", "computer"]);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

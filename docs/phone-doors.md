@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 246 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 248 calls, among them `bot.figure` and `bot.figureRead` (a bot's character, below), `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -72,6 +72,14 @@ These are open to a paired phone today and were not changed by the later doors:
   2,000 units ending in "…" beside a longer one cut to it) is refused the same way, and the two forms of one question in one answer are
   refused. The answer's VALUE is never matched against a label: it goes to the model as the phone sent it (a cut label, over 200 units, is
   passed on as sent).
+
+- Draw a bot's character where its face stands (`bot.figure {bot}`, `bot.figureRead {bot, sha256, offset?}`). A plugin says which character a bot has
+  (its `figures` entry); the first call lists what it is made of, each file with its size and SHA-256: the one page that draws it, and the files of that
+  character's own folder, inside its plugin's or, for one the person brought in, inside what the plugin that draws it shares with its own pages. The
+  second answers at most 512 KiB of a file on the list last given for that bot, by its hash. The phone names no path; a hash that isn't on the list is
+  refused, and so is a file that changed since, a link, and everything once the plugin is off. Both are the person's own from a phone still paired with an
+  answer key at the call, and nobody else's: no other role has them, and another computer can't make them for a phone. An engine without them has no such
+  call, and the app shows the face.
 
 - Choose a session's icon (`session.setIcon`: a short name, `^[a-z][a-z0-9-]{0,31}$`, or `null` to clear it): the person's own call (never a bot, a plugin or
   another session). The icon is one record on the signed icons stream, so it shows the same on every computer and phone, and a copy of a

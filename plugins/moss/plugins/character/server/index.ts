@@ -6,6 +6,7 @@
 //
 // Exports (the SDK's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle
+//   phoneFigure                 which character a bot has, for the person's phones (the manifest's `figures`)
 //   mcp.figure                  serves the `figure` server on one in-process transport
 //   ui.answered                 a figure's answer to one call
 //   ui.figureChoices            the figures a bot may have on the screen, for its setting
@@ -89,6 +90,22 @@ const ownList = (raw: unknown): OwnModel[] => {
 };
 
 const PACKS_POINT = "moss.character.packs";
+
+/** Which character a bot has, for a paired phone: an entry of this plugin's own point of packs, by its name alone (the engine finds its files), or null.
+ *  One of the person's own models is named by where this plugin keeps it in what it shares with its pages. */
+export async function phoneFigure(args: unknown, ctx: HandlerContext): Promise<Record<string, unknown> | null> {
+  const bot = (args as { bot?: unknown } | null)?.bot;
+  if (typeof bot !== "string") return null;
+  const pick = (await ctx.api.settings.get<string>("botFigure", { bot })) ?? "";
+  const own = pick.startsWith("own:") ? ownList(await ctx.api.settings.get("ownModels")).find((m) => pick === `own:${m.format}:${m.file}`) : undefined;
+  if (own !== undefined) return { shared: own.file, name: own.name, about: { format: own.format } };
+  const [, plugin, entry] = /^pack:([^#]+)#(.+)$/.exec(pick) ?? [];
+  if (plugin === undefined || entry === undefined) return null;
+  const pack = (await ctx.api.points.entries<{ name?: unknown; format?: unknown }>(PACKS_POINT)).find((e) => e.pluginId === plugin && e.entryId === entry);
+  if (typeof pack?.value?.format !== "string") return null;
+  const name = pack.value.name;
+  return { point: PACKS_POINT, plugin, entry, field: "file", name: typeof name === "string" ? name : ((name as { en?: string } | null)?.en ?? entry), about: { format: pack.value.format } };
+}
 
 export const ui = {
   /** The choices of a bot's `botFigure`: none, each pack's figure, each model of the person's own, each with the licence it names. */

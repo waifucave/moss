@@ -912,6 +912,8 @@
       "archive.list",
       "bot.conversation",
       "bot.create",
+      "bot.figure",
+      "bot.figureRead",
       "bot.get",
       "bot.instructions.get",
       "bot.instructions.set",

@@ -28,7 +28,7 @@ const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser
 export const CONTRIBUTION_LABEL_ORDER = [
   "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "Island tab", "App page", "Background", "Pill target", "Settings section",
   "Editor section", "Status line", "File preview", "Message look", "Message action", "Tool result look", "Commands", "Hooks",
-  "Trigger", "Notifier", "Relay", "Companion", "Computer", "Translation",
+  "Trigger", "Notifier", "Relay", "Companion", "Character", "Computer", "Translation",
 ] as const;
 
 const nonEmpty = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !== null && typeof v === "object" ? Object.keys(v).length > 0 : v !== undefined && v !== null && v !== false);
@@ -53,6 +53,7 @@ export function contributionLabels(manifests: readonly unknown[]): string[] {
     if (nonEmpty(c.notifiers)) found.add("Notifier");
     if (nonEmpty(c.relays)) found.add("Relay");
     if (nonEmpty(c.companions)) found.add("Companion");
+    if (nonEmpty(c.figures)) found.add("Character");
     if (nonEmpty(c.computerProviders) || nonEmpty(c.computer)) found.add("Computer");
     if (nonEmpty(c.locales)) found.add("Translation");
     if (Array.isArray(c.ui)) {
