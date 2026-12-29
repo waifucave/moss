@@ -895,6 +895,21 @@ final class ViewModelTests: XCTestCase {
         }
     }
 
+    /// A photo held upright is stored lying, with a tag. Written again, its pixels stand upright and it has no tag to need.
+    func testATurnedPhotoThatIsWrittenAgainStandsUpright() throws {
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        let lying = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).image { ctx in
+            UIColor.gray.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        let photo = try XCTUnwrap(UIImage(cgImage: try XCTUnwrap(lying.cgImage), scale: 1, orientation: .right).jpegData(compressionQuality: 1))
+        let ready = try PicturePrep.prepare(photo, maxBytes: photo.count - 1)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(ready.data as CFData, nil))
+        let said = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(said[kCGImagePropertyPixelWidth] as? Int, 20)
+        XCTAssertEqual(said[kCGImagePropertyPixelHeight] as? Int, 40)
+        XCTAssertEqual(said[kCGImagePropertyOrientation] as? Int ?? 1, 1)
+    }
+
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
         let size = CGSize(width: 3136, height: 1000)
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
