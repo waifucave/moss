@@ -84,7 +84,7 @@ export const LIBRARY_METHODS = {
   libraryPreview: defineMethod({
     name: "library.preview", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({ id: LibraryId }),
-    result: z.object({ picture: z.string().max(400_000).optional(), text: utf16(2_000).optional() }),
+    result: z.object({ picture: utf16(400_000).optional(), text: utf16(2_000).optional() }),
     doc: "A small preview of one file of the library: a small picture (longest side 480, base64 JPEG), or a text's first lines; one a message carries by `k.` and its id. Neither when there is none, or when the file can't be had now.",
   }),
   libraryRead: defineMethod({

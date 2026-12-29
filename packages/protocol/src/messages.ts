@@ -18,7 +18,7 @@ export type MessageId = z.infer<typeof MessageId>;
 /** One emoji, as the person's keyboard gives it (some are several signs joined). */
 export const MESSAGE_EMOJI_MAX = 32;
 const EMOJI = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic}\uFE0F?)$/v;
-export const MessageEmoji = z.string().min(1).max(MESSAGE_EMOJI_MAX).refine((e) => EMOJI.test(e), "one emoji");
+export const MessageEmoji = utf16(MESSAGE_EMOJI_MAX, 1).refine((e) => EMOJI.test(e), "one emoji");
 
 /** One piece of a message as it is drawn, which the person can hold and react to by itself: the nth piece its words are cut into, from "0" (the window's
  *  `replyPieces`, the iPhone's `Markdown.pieces`, Android's `replyPieces`, which cut alike: plugins/moss/plugins/conversation/bubble-cases.json; every piece
