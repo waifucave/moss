@@ -5,7 +5,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, smallerCopy, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { jpegTurn } from "@waifucave/moss-protocol/raster-picture";
 import { PASTE_MAX_BYTES, readDrop } from "../src/main/dropped";
 import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 
@@ -152,6 +153,25 @@ describe("the store of picked attachments", () => {
     expect(sent?.images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
     // Nothing left to try: said, not sent.
     expect(fitPictures(pasted, 10, () => undefined)).toBeUndefined();
+  });
+
+  test("a picture made smaller keeps its see-through parts and says again how it lies", async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]), png = Buffer.from(PNG);
+    const made = (seeThrough: boolean) => ({ seeThrough: () => seeThrough, png: () => png, jpeg: () => jpeg });
+    expect(smallerCopy(png, made(true))).toBe(png);
+    expect(smallerCopy(png, made(false))).toBe(jpeg);
+    // Held upright: its tag says to turn it a quarter.
+    const held = smallerCopy(jpeg, made(false));
+    expect(held).toBe(jpeg);
+    const turned = Buffer.from("ffd8ffe1002245786966" + "00004d4d002a000000080001" + "011200030000000100060000" + "00000000ffd9", "hex");
+    const out = smallerCopy(turned, made(false));
+    expect([jpegTurn(turned), jpegTurn(out), out.subarray(-2).toString("hex")]).toEqual([6, 6, "ffd9"]);
+    // What comes out of a paste is named by its bytes.
+    const a = new PickedAttachments();
+    const big = Buffer.alloc(PICTURE_MAX_BYTES + 1); PNG.copy(big);
+    const got = await a.takeDrop([{ name: "cut out.png", mediaType: "image/png", bytes: big }], async () => undefined, () => "preview", () => png);
+    if (!Array.isArray(got)) throw new Error(got.why);
+    expect(a.images.get(got[0]!.id)?.mediaType).toBe("image/png");
   });
 
   test("what a picture is comes from its bytes: a wrong ending or none is sent as what it is", () => {

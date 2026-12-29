@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
-import { rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@waifucave/moss-protocol/raster-picture";
+import { jpegTurn, rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@waifucave/moss-protocol/raster-picture";
 import { UNREADABLE, type Dropped } from "./dropped";
 import { windowText } from "../shared/window-words";
 
@@ -22,8 +22,23 @@ export const PICTURE_MAX_BYTES = STAGE_IMAGE_MAX_BYTES;
 /** `path` is where it was picked from; a pasted one has none. It stays in main. */
 export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string; path?: string };
 export type PickedFile = { name: string; path: string };
-/** A smaller JPEG of a picture, or undefined when none can be made. */
+/** A smaller copy of a picture (`smallerCopy`), or undefined when none can be made. */
 export type Shrink = (bytes: Buffer) => Buffer | undefined;
+
+/** A picture made smaller as Electron writes it, keeping what would be missed: one with see-through parts stays a PNG where that fits
+ *  (a JPEG has none: they came out black), and a JPEG that says how it lies says so again (`nativeImage` reads and writes no such tag),
+ *  by which the engine turns it upright. */
+export function smallerCopy(original: Buffer, made: { seeThrough: () => boolean; png: () => Buffer; jpeg: () => Buffer }): Buffer {
+  if (made.seeThrough()) {
+    const png = made.png();
+    if (png.length <= PICTURE_MAX_BYTES) return png;
+  }
+  const jpeg = made.jpeg(), turn = jpegTurn(original);
+  if (turn === 1) return jpeg;
+  // The smallest EXIF there is: one entry, the turn (0x0112).
+  const tag = Buffer.from([0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0]);
+  return Buffer.concat([jpeg.subarray(0, 2), tag, jpeg.subarray(2)]);
+}
 /** A file's picture type by its first bytes, never its name, and its size; undefined for anything that isn't a PNG, JPEG or WebP file. */
 function pictureAt(path: string): { mediaType: RasterType; size: number } | undefined {
   try {
@@ -91,7 +106,7 @@ export class PickedAttachments {
         if (bytes.length > PICTURE_MAX_BYTES) {
           const smaller = shrink(bytes);
           if (smaller === undefined || smaller.length > PICTURE_MAX_BYTES) return refuse("This picture is too large to paste. Try a smaller picture.");
-          bytes = smaller; mediaType = "image/jpeg";
+          bytes = smaller; mediaType = rasterType(smaller) ?? "image/jpeg";
         }
         const preview = thumbnail(bytes);
         if (preview === undefined) return refuse("MOSS couldn't read this picture. Try another copy.");
@@ -138,7 +153,7 @@ export function fitPictures(images: readonly PickedImage[], room: number, shrink
     }
     const smaller = shrink(Buffer.from(big.data, "base64"));
     if (smaller === undefined) return undefined;
-    const next: PickedImage = { name: big.name, mediaType: "image/jpeg", data: smaller.toString("base64") };
+    const next: PickedImage = { name: big.name, mediaType: rasterType(smaller) ?? "image/jpeg", data: smaller.toString("base64") };
     made.add(next);
     kept[at] = next;
   }

@@ -47,7 +47,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
-import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken, smallerCopy } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
@@ -978,7 +978,12 @@ function smallerPicture(bytes: Buffer): Buffer | undefined {
   if (image.isEmpty()) return undefined;
   const { width, height } = image.getSize();
   const side = IMAGE_ATTACH_MAX_LONG_EDGE;
-  return (Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side })).toJPEG(85);
+  const sized = Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side });
+  return smallerCopy(bytes, {
+    seeThrough: () => { const px = sized.toBitmap(); for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) return true; return false; },
+    png: () => sized.toPNG(),
+    jpeg: () => sized.toJPEG(85),
+  });
 }
 const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 /** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
