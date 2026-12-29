@@ -21,6 +21,24 @@ final class CodingProjectTests: XCTestCase {
 }
 
 extension CodingProjectTests {
+    func testProjectUsesTheChosenEnvironmentForItsFolderAndStart() async throws {
+        let client = FakeEngineClient(scenario: .projects)
+        let draft = NewSessionModel(client: client, computer: "Studio", creatingProject: true)
+        await draft.open()
+        draft.projectName = "Store"
+        draft.typedFolder = "old"
+        await draft.move(to: "Laptop")
+        XCTAssertTrue(draft.folders.allSatisfy { $0.hasPrefix("home/Laptop/") })
+        XCTAssertTrue(draft.typedFolder.isEmpty)
+        draft.typedFolder = "~/Shop"
+        _ = await draft.start()
+        let starts = await client.started
+        let request = try XCTUnwrap(starts.last)
+        XCTAssertEqual(request.computer, "Laptop")
+        XCTAssertEqual(request.root, "home/Laptop/Shop")
+        XCTAssertEqual(request.projectName, "Store")
+    }
+
     func testNamedProjectUsesItsOwnDraftAndTheSelectedLeadAndFolder() async throws {
         let client = FakeEngineClient(scenario: .projects)
         let question = try await client.pendingQuestion(session: "c5")

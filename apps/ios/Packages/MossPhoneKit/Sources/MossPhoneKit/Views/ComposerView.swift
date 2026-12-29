@@ -180,6 +180,9 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if twoRow, model.runningPlugin || model.commandResult != nil {
+                CodeCommandResponse(model: model)
+            }
             if let reply = model.reply {
                 QuoteStrip(text: reply.excerpt) { model.reply = nil }
                     .padding(.horizontal, 16)
@@ -210,6 +213,9 @@ struct ComposerView: View {
                 }
             }
             composerBody
+        }
+        .sheet(item: $model.commandPrompt) { form in
+            CodeCommandEntry(model: model, form: form)
         }
         .onChange(of: model.opens) { _, opens in
             guard opens == .model || opens == .permissions else { return }

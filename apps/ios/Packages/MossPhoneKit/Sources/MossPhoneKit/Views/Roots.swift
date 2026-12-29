@@ -775,6 +775,7 @@ public struct MossCodeRoot: View {
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
     @State private var trail = SessionTrail()
+    @State private var showingTabs = false
     @State private var pages = CodePageSelection()
     @State private var directory: DirectoryPlace?
     @State private var archivedSessions = false
@@ -866,6 +867,7 @@ public struct MossCodeRoot: View {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
         trail = SessionTrail()
+        showingTabs = false
         pages = CodePageSelection()
         directory = nil; libraryOpen = false; searchingSessions = false; archivedSessions = false
         bar.stop()
@@ -951,6 +953,14 @@ public struct MossCodeRoot: View {
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
+        .focusedSceneValue(\.codeKeys, sessionKeys)
+        .environment(\.openSessionTabs, { showingTabs = true })
+        .sheet(isPresented: $showingTabs) {
+            CodeSessionTabs(bar: bar) { row in
+                showingTabs = false
+                openRow(row)
+            }
+        }
         .task(id: paired.id) { await settings.run() }
         .onChange(of: settings.shardDesign, initial: true) { _, value in
             ShardLibrary.shared.tabDesign = value
@@ -971,6 +981,27 @@ public struct MossCodeRoot: View {
                 sidebarOpen.toggle()
             }
         }
+    }
+
+    private var sessionKeys: CodeKeys? {
+        guard !cardsCovered, !currentPlace.overlay else { return nil }
+        func step(_ direction: Int) -> (() -> Void)? {
+            guard let row = bar.adjacentTab(direction) else { return nil }
+            return { openRow(row) }
+        }
+        var close: (() -> Void)?
+        if tab == .home, !sidebarOpen, let id = path.last?.id, bar.isOnBar(id) {
+            close = {
+                let next = bar.adjacentTab(1)
+                bar.remove(id)
+                if let next, next.id != id { openRow(next) } else { path = [] }
+            }
+        }
+        return CodeKeys(create: { sidebarOpen = false; path = []; tab = .home },
+                        search: { sidebarOpen = true; searchingSessions = true },
+                        settings: { sidebarOpen = false; selectedSetting = nil; showSettings = true },
+                        tabs: { showingTabs = true }, back: revisit(-1), forward: revisit(1),
+                        close: close, next: step(1), previous: step(-1), items: bar.items, pick: openRow)
     }
 
     /// A new session in this one's folder, or a new chat.
@@ -1115,6 +1146,7 @@ public struct MossCodeRoot: View {
     private func clearTheWay() {
         showSettings = false; showCards = false; showNotices = false; showNew = false; showNewProject = false
         previewShard = false; addingEnvironment = false; environmentScreen = nil
+        showingTabs = false
     }
     private func keepLast(_ row: SessionRow?, on host: PairedComputer) {
         guard let row else { return }
@@ -1226,7 +1258,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil || PhoneDoors.shared.moving != nil }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || showingTabs || previewShard || environmentScreen != nil || PhoneDoors.shared.moving != nil }
 
     public var body: some View {
         Group {

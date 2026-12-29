@@ -7,6 +7,8 @@ public struct NewSessionScreen: View {
     let onCancel: () -> Void
     /// The form appears again when the Agent picker's page goes back; only its first appearance loads the screen afresh.
     @State private var opened = false
+    @State private var environments: [String] = []
+    @State private var browsing = false
     @Environment(\.dynamicTypeSize) private var letters
 
     public init(model: NewSessionModel, onStarted: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
@@ -16,6 +18,19 @@ public struct NewSessionScreen: View {
     public var body: some View {
         NavigationStack {
             PhoneList {
+                if model.creatingProject, model.note == nil {
+                    Section {
+                        TextField("Project name", text: $model.projectName)
+                            .accessibilityIdentifier("project-name")
+                        Picker("Environment", selection: Binding(get: { model.environment ?? model.hostName }, set: { name in
+                            Task { await model.move(to: name) }
+                        })) {
+                            ForEach(Set(environments + [model.hostName]).sorted(), id: \.self) { Text(verbatim: $0).tag($0) }
+                        }
+                    } footer: {
+                        if model.cleanName.utf16.count > 120 { Text("Use up to 120 characters.") }
+                    }.disabled(model.starting || model.loading)
+                }
                 if let note = model.note {
                     Section { Text(note).accessibilityIdentifier("start-note") }
                 } else if model.loadFailed {
@@ -23,16 +38,6 @@ public struct NewSessionScreen: View {
                 } else if model.loading {
                     Section { DaybreakConnecting(loading: phoneText("Loading agents"), compact: true, retry: { await model.load() }) }
                 } else {
-                    if model.creatingProject {
-                        Section {
-                            TextField("Project name", text: $model.projectName)
-                                .accessibilityIdentifier("project-name")
-                            LabeledContent("Environment", value: model.hostName)
-                        } footer: {
-                            if model.cleanName.utf16.count > 120 { Text("Use up to 120 characters.") }
-                            else { Text("To use another paired environment, switch in Sessions first.") }
-                        }
-                    }
                     Section {
                         Picker(model.creatingProject ? phoneText("Main agent") : phoneText("Agent"), selection: $model.backend) {
                             ForEach(model.backends) { b in
@@ -68,6 +73,9 @@ public struct NewSessionScreen: View {
                         }
                     } header: { FormHeader(model.creatingProject ? phoneText("Project lead") : phoneText("Agent")) }
                     Section {
+                        if model.creatingProject {
+                            Button("Browse folders") { browsing = true }
+                        }
                         ForEach(model.folders, id: \.self) { f in
                             Button {
                                 model.pickedFolder = f; model.typedFolder = ""
@@ -97,6 +105,19 @@ public struct NewSessionScreen: View {
             // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
             // glass Start button, and the contrast audit read its grey against that shadow.
             .contentMargins(.top, 20, for: .scrollContent)
+            .task {
+                if model.creatingProject { environments = await EnvironmentScreenModel.names(model.client) }
+            }
+            .sheet(isPresented: $browsing) {
+                NavigationStack {
+                    ScrollView {
+                        StartLocationLinks(model: model, client: model.client) { browsing = false }
+                            .padding().frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                        .navigationTitle("Folder")
+                        .toolbar { Button("Cancel") { browsing = false } }
+                }.tint(.primary)
+            }
             .navigationTitle(model.creatingProject ? phoneText("New project") : phoneText("New session"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

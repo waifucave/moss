@@ -160,6 +160,50 @@ final class MessageBoxTests: XCTestCase {
         XCTAssertEqual(sent, ["/review the last two", "/unknown thing"])
     }
 
+    func testPluginArgumentsAndReplyStayOutOfTheConversation() async throws {
+        let client = FakeEngineClient(scenario: .quiet)
+        let m = await model("c3", client)
+        m.draft = "/review.diff the last two"
+        let sent = await m.send()
+        XCTAssertTrue(sent)
+        let calls = await client.hostCalls.filter { $0.method == "command.run" }
+        let params = try XCTUnwrap(calls.first?.params)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any])
+        XCTAssertEqual(request["name"] as? String, "review.diff")
+        XCTAssertEqual(request["args"] as? [String: String], ["range": "the last two"])
+        XCTAssertEqual(m.commandResult, "Reviewed")
+        XCTAssertEqual(m.draft, "")
+        for line in ["/review.diff {bad", "/tests.run unused"] {
+            m.draft = line
+            let ok = await m.send()
+            XCTAssertFalse(ok)
+            XCTAssertEqual(m.draft, line)
+            XCTAssertNotNil(m.errorText)
+        }
+        await m.run(PluginCommand(id: "review.diff", title: "Review the diff"))
+        XCTAssertEqual(m.commandPrompt?.id, "review.diff")
+        XCTAssertEqual(m.draft, "/tests.run unused")
+        let messages = await client.sent, runs = await client.commandsRun
+        XCTAssertTrue(messages.isEmpty)
+        XCTAssertEqual(runs, ["review.diff"])
+    }
+
+    func testCommandSchemasKeepJSONTypesAndOnlyFillAnUnambiguousField() throws {
+        func run(_ schema: String, _ text: String) throws -> String {
+            let list = #"{"commands":[{"name":"example.run","args":\#(schema)}]}"#
+            let form = try CodeCommandForm.read("example.run").answer(list, visible: { $0 })
+            return try form.request(text).params
+        }
+        let object = #"{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"}}}"#
+        XCTAssertThrowsError(try run(object, "which"))
+        XCTAssertEqual(try run(object, #"{"a":"one","b":"two"}"#), #"{"args":{"a":"one","b":"two"},"name":"example.run"}"#)
+        XCTAssertEqual(try run(#"{"type":"boolean"}"#, "true"), #"{"args":true,"name":"example.run"}"#)
+        XCTAssertThrowsError(try run(#"{"type":"boolean"}"#, "1"))
+        XCTAssertEqual(try run(#"{"type":"number"}"#, "-3.5"), #"{"args":-3.5,"name":"example.run"}"#)
+        XCTAssertThrowsError(try run(#"{"type":"number"}"#, "true"))
+        XCTAssertEqual(try run(#"{"type":"string"}"#, "true"), #"{"args":"true","name":"example.run"}"#)
+    }
+
     func testAMessageGoesInAtOnceOrWaitsItsTurn() async {
         let client = FakeEngineClient(scenario: .midTurn)
         let m = await open("c1", client), before = m.sentRevision

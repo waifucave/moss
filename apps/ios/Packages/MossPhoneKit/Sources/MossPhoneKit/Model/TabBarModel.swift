@@ -122,10 +122,11 @@ public final class TabBarModel {
     /// The sessions the bar may hold: not archived, not a bot's thread, not a child.
     private var eligible: [SessionRow] { sessions.rows.filter { $0.archived != true && $0.isListed } }
 
-    /// Fixed destination tabs only follow the conversation open in Home.
+    /// With fixed destinations the initial tab list is empty. Follow extra
+    /// conversations only after the person has chosen them.
     @ObservationIgnored var fixedDestinations = false
     private var barRows: [SessionRow] {
-        if fixedDestinations { return [] }
+        if fixedDestinations && !edited { return [] }
         if edited {
             let byID = Dictionary(eligible.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             return Array(storedIDs.compactMap { byID[$0] }.prefix(Self.maxItems))
@@ -143,6 +144,13 @@ public final class TabBarModel {
     public var items: [BarItem] { barRows.map { BarItem(row: $0, icon: shownIcon($0)) } }
     public func isOnBar(_ id: String) -> Bool { barRows.contains { $0.id == id } }
     public var isFull: Bool { barRows.count >= Self.maxItems }
+
+    func adjacentTab(_ step: Int) -> SessionRow? {
+        let rows = barRows
+        guard !rows.isEmpty, step == 1 || step == -1 else { return nil }
+        guard let index = rows.firstIndex(where: { $0.id == shownID }) else { return step == 1 ? rows.first : rows.last }
+        return rows[(index + step + rows.count) % rows.count]
+    }
 
     // MARK: Editing (the first edit makes the bar the person's own)
 

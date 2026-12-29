@@ -2618,6 +2618,17 @@ public actor FakeEngineClient: EngineClient {
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
         try await maybeFail()
+        if request.method == "command.list" {
+            let list = #"{"commands":[{"name":"tests.run"},{"name":"review.diff","args":{"type":"object","properties":{"range":{"type":"string"}},"required":["range"]}}]}"#
+            return try request.answer(list, visible: { $0 })
+        }
+        if request.method == "command.run" {
+            let params = try JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any]
+            guard let name = params?["name"] as? String else { throw SessionPanelUnavailable() }
+            hostCalls.append((request.method, request.params))
+            commandsRun.append(name)
+            return try request.answer(name == "review.diff" ? #"{"result":{"text":"Reviewed"}}"# : #"{"result":null}"#, visible: { $0 })
+        }
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }

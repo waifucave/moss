@@ -16,6 +16,7 @@ struct MOSSCodeApp: App {
     private let phoneBrowser: PhoneBrowserHost
     private let engine: (any EngineClient)?
     init() {
+        PhoneOrientation.useTabletWindow()
         // Before any keyboard shows: its window announces itself the first time (the composer's menu stands over the keys).
         KeyboardOverlay.start()
         let host = PhoneBrowserHost()
@@ -41,5 +42,6 @@ struct MOSSCodeApp: App {
             .onChange(of: phase, initial: true) { _, value in PhonePushDelegate.active(value == .active) }
             #endif
         }
+        .commands { CodeKeyCommands() }
     }
 }
