@@ -98,6 +98,12 @@ public final class NewSessionModel {
         else if asked { pendingID = nil; errorText = "That session isn't there any more." }
     }
     func found() { errorText = nil }
+    /// The row of the one just made, in the list just read; none: it is said why.
+    func listed(_ id: String, in sessions: SessionsListModel, asked: Bool) -> SessionRow? {
+        let row = sessions.sessions.first { $0.id == id }
+        if row == nil { missing(listRead: !sessions.loadFailed, asked: asked) } else { found() }
+        return row
+    }
     func levelFailed() {
         errorText = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent."
     }
