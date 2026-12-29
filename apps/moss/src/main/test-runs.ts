@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
 import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
-import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -994,6 +994,9 @@ export const SCENES: readonly Scene[] = [
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
   { name: "warnings", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "warnings-ja", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  // A turn on the local model that failed, each reason (MOSS_RENDER_SCENES=local-fails).
+  ...(["memory", "start", "stopped", "moved"] as const).map((why): Scene => ({ name: `local-fails-${why}`, cards: `fails-${why}`, go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` })),
   { name: "warnings-bell", cards: "warnings", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => {
     const until = async (what, get) => { for (let i = 0; i < 100; i++) { const e = get(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + what); };
     (await until("bell", () => document.querySelector(".bell > button"))).click();
@@ -1014,7 +1017,7 @@ export const SCENES: readonly Scene[] = [
   { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
   // The local model's download, its one line in Settings (MOSS_RENDER_SCENES=local-files).
-  ...(["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const).map((at): Scene => ({ name: `local-files-${at}`, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
+  ...LOCAL_FILES.flatMap((at) => [[at, `local-files-${at}`], [at, `local-files-ja-${at}`]] as const).filter(([at, name]) => !name.includes("-ja-") || at === "proxy" || at === "folder" || at === "tight").map(([at, name]): Scene => ({ name, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
   { name: "routine-edit", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
   // One the bot made beside the chat, one that didn't run, and one whose time is in another zone.
   { name: "routine-bots-own", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: routineOpen("juniper-ferry") },

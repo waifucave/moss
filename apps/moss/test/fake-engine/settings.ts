@@ -2,7 +2,7 @@
 // one other environment, with the lists beside it (the read rules, the saved secrets, the muted plugins). A change is kept.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { noRoomText } from "../../../../packages/core/src/local-model/files";
+import { cantSaveText, noRoomText, NOT_BY_PROXY_TEXT } from "../../../../packages/core/src/local-model/files";
 import { LOCAL_MODEL_LIMIT, MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { BATTERY_TEXT } from "../../../../packages/core/src/local-model/moment";
 import { localFilesChoices } from "../../../../packages/core/src/settings-list/entries";
@@ -43,7 +43,9 @@ function own(name: string, level: string): FakeEntry[] {
 function localFilesRow(at: LocalFiles): FakeEntry {
   const total = MOSS_LOCAL_MODEL.weights.bytes + MOSS_LOCAL_MODEL.vision.bytes, bytes = Math.ceil(total * 0.42);
   const { value, choices } = localFilesChoices(at === "waiting" ? { at, bytes: 0, total } : at === "battery" ? { at: "waiting", bytes, total, why: BATTERY_TEXT }
-    : at === "no-room" ? { at: "stopped", bytes: 0, total, why: noRoomText(1.2 * 1024 ** 3) } : at === "coming" || at === "paused" ? { at, bytes, total } : { at, total });
+    : at === "off" ? { at: "waiting", bytes, total } : at === "folder" ? { at: "stopped", bytes, total, why: cantSaveText("/Users/sam/.moss/run/local-model/lfm3") } : at === "proxy" ? { at: "waiting", bytes: 0, total, why: NOT_BY_PROXY_TEXT }
+    : at === "tight" ? { at: "here", total, tight: true } : at === "beside" ? { at: "coming", bytes, total, beside: true }
+    : at === "no-room" ? { at: "stopped", bytes: 0, total, why: noRoomText(1.2 * 1024 ** 3) } : at === "coming" || at === "paused" ? { at, bytes, total } : { at, total }, at === "off");
   return { id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", change: "yes" };
 }
 
@@ -98,6 +100,7 @@ export class FakeSettings {
   /** Where the local model's files stand from now on. */
   localFiles(at: LocalFiles): void {
     this.here[this.here.findIndex((e) => e.id === "model.localFiles")] = localFilesRow(at);
+    this.here.find((e) => e.id === "model.local")!.value = at !== "off";
   }
 
   /** Keeps a change, or undefined when no entry has that id. */
