@@ -125,7 +125,7 @@ import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
-import { LayerError, surfaceSettingHolds, UiRuntime, type SealedAskOutcome } from "./ui/runtime";
+import { LayerError, surfaceSettingHolds, UiRuntime, type PartEnd, type SealedAskOutcome } from "./ui/runtime";
 import { HeldBy } from "./held-by";
 import { HELD_CHANNEL } from "./held-press";
 import { PluginKeys, keysMayRun, type HoldStep } from "./plugin-keys";
@@ -1243,7 +1243,7 @@ async function ready(): Promise<void> {
     appKnown: (key) => webViews.appKnown(key),
     appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
-  startCensus(runtime);
+  startCensus(runtime, { stop: stopLayer, stopped: stoppedLayers, endPage, ...(smokeSilentMs > 0 ? { silentMs: smokeSilentMs, intervalMs: 1_000 } : {}) }, log);
   // Asked for (`MOSS_IPC_STATS=1`, or an `ipc-stats` file in the home): every five seconds, in this log, what crossed and what each process cost (counts, no payloads).
   if (ipcStats !== undefined) log("ipc: counters on (every 5 s: messages by channel, CPU by process; no payloads)");
   if (ipcStats !== undefined) startIpcStats(ipcStats, cpuMeter(() => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, ...(m.cpu.cumulativeCPUUsage !== undefined ? { seconds: m.cpu.cumulativeCPUUsage } : {}) }))), log);
@@ -4786,9 +4786,52 @@ const hangs = new HangWatch((windowId) => {
   void restart(true);
 });
 
+/** The processes the app ended because nothing in them answered: what the census says of the parts that were in them. */
+const stoppedLayers = new Set<number>();
+function stopLayer(pid: number): void {
+  log(`layers: stopping a hung layer's process (${pid})`);
+  try {
+    process.kill(pid, "SIGKILL");
+    stoppedLayers.add(pid);
+  } catch (err) {
+    log(`layers: could not stop process ${pid}: ${why(err)}`);
+  }
+}
+
+/** The smoke run's test of a part that never answers after its start shortens the wait (unpackaged runs only). */
+const smokeSilentMs = args.smoke && !app.isPackaged ? Number(process.env.MOSS_SMOKE_SILENT_MS ?? "0") : 0;
+
+/** Windows whose own page never answered after its start: the app ends its process, and `pageGone` loads it again. */
+const silentPages = new Set<number>();
+function endPage(windowId: number): void {
+  const win = BrowserWindow.fromId(windowId);
+  if (win === null || win.isDestroyed()) return;
+  silentPages.add(windowId);
+  const pid = win.webContents.getOSProcessId();
+  if (pid > 0 && pid !== process.pid) stopLayer(pid);
+  // One that has no process to end (it never got as far) is loaded again all the same.
+  setTimeout(() => { if (silentPages.has(windowId)) void pageGone(win, { reason: "launch-failed", exitCode: 0 }); }, 1_000);
+}
+
+/** The process of a window's own page ended: the whole window is empty then. The page is loaded again and its parts with it; one that keeps ending
+ *  asks the person first, in a dialog of the system's (there is no page to say it in). */
+async function pageGone(win: BrowserWindow, details: { reason: string; exitCode: number }): Promise<void> {
+  // Not in the event itself, and never for a window on its way out.
+  await new Promise((r) => setTimeout(r, 100));
+  if (win.isDestroyed()) return;
+  const end: PartEnd = silentPages.delete(win.id) ? { why: "silent" } : { why: "ended", exit: { reason: details.reason, code: details.exitCode } };
+  if (!runtime.pageEnded(win.id, end)) {
+    if (headless || !win.isVisible()) return;
+    const t = nativeText(runtime.coreStrings());
+    await dialog.showMessageBox(win, { type: "warning", message: t("root.stopped"), buttons: [t("root.reload")], noLink: true });
+    if (win.isDestroyed()) return;
+  }
+  win.webContents.reload();
+}
+
 /** A window went unresponsive: which of its documents? Each is pinged; a plugin layer that doesn't answer has its
- *  process killed (its parent then shows "This part stopped" with a reload), and only a core root that doesn't answer
- *  starts the countdown to a safe-mode restart. */
+ *  process killed (the census finds its parts gone: MOSS's own load again, another's place says "This part stopped"),
+ *  and only a core root that doesn't answer starts the countdown to a safe-mode restart. */
 async function diagnoseHang(win: BrowserWindow): Promise<void> {
   if (win.isDestroyed()) return;
   const docs = runtime.documents().filter((d) => d.windowId === win.id);
@@ -4806,14 +4849,7 @@ async function diagnoseHang(win: BrowserWindow): Promise<void> {
   const verdict = hangVerdict(results, process.pid);
   const silent = results.filter((r) => !r.answered).map((r) => `${r.layer} (${r.mount})`);
   log(`window ${win.id} went unresponsive; not answering: ${silent.length === 0 ? "none" : silent.join(", ")}`);
-  for (const pid of verdict.kill) {
-    log(`layers: stopping a hung layer's process (${pid})`);
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch (err) {
-      log(`layers: could not stop process ${pid}: ${why(err)}`);
-    }
-  }
+  for (const pid of verdict.kill) stopLayer(pid);
   if (verdict.restart) hangs.unresponsive(win.id);
   // Every document answers, yet the window doesn't (the GPU process or the compositor, or a hang killing a layer
   // didn't end): it gets the longer window to come back.
@@ -5079,7 +5115,8 @@ function watchWindow(win: BrowserWindow): void {
     sends.forgetFrame(`${frameProcessId}:${frameRoutingId}`);
     heldBy.gone(`${frameProcessId}:${frameRoutingId}`);
   });
-  win.webContents.on("render-process-gone", () => {
+  win.webContents.on("render-process-gone", (_event, details) => {
+    void pageGone(win, details);
     // A renderer gone takes its frames' records with it; its new render starts empty.
     const gone = keyFrames.get(id);
     if (gone !== undefined) {
@@ -5366,6 +5403,27 @@ async function smoke(): Promise<void> {
   let goneSeen = false;
   const waitMounts = Object.fromEntries((process.env.MOSS_SMOKE_WAIT_MOUNTS ?? "").split(",").filter((t) => t.includes(":")).map((t) => [t.slice(0, t.indexOf(":")), Number(t.slice(t.indexOf(":") + 1))])) as Partial<Record<"root" | "frame" | "inline" | "web", number>>;
   let hung = false;
+  // The window's own shell stops (`MOSS_SMOKE_STOP`, unpackaged runs only): `ends`, its process ends while words stand in its message box; `silent`, it
+  // answers nothing from its start on; `page`, the process of the window's own page ends; `anew`, the window's page loads anew with such words, and the app looks for lost pages all the while. Nothing is
+  // pressed after that: the run waits for the shell to be there again by itself.
+  const stopHow = app.isPackaged ? undefined : process.env.MOSS_SMOKE_STOP;
+  const box = JSON.stringify(".cl-window textarea, .cl-window [contenteditable=true]");
+  const unsent = "words that are not sent yet";
+  let stoppedShell: { pid: number } | undefined;
+  let cameBack: { before: number; after: number; words?: string } | undefined;
+  const windowShell = () => {
+    const d = runtime.documents().find((x) => x.windowId === win.id && x.layer === "moss");
+    return (d === undefined ? undefined : webFrameMain.fromId(d.frame.processId, d.frame.routingId)) ?? undefined;
+  };
+  if (stopHow === "silent") {
+    const atStart = setInterval(() => {
+      const f = windowShell();
+      if (f === undefined) return;
+      clearInterval(atStart);
+      stoppedShell = { pid: f.osProcessId };
+      void f.executeJavaScript("for (;;) {}").catch(() => undefined);
+    }, 50);
+  }
   let dropPhase: string = "waiting for media";
   let dragTarget: number | undefined;
   // The UI test's user on the core's own pages (unpackaged runs only): a page to open once everything has drawn, and
@@ -5395,6 +5453,28 @@ async function smoke(): Promise<void> {
       hung = true;
       win.webContents.emit("unresponsive");
     }
+    if (stopHow !== undefined && stopHow !== "silent" && drawn && stoppedShell === undefined) {
+      const f = windowShell();
+      const typed = await f?.executeJavaScript(`(() => { const e = document.querySelector(${box}); if (!e) return false; if ("value" in e) Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, ${JSON.stringify(unsent)}); else e.textContent = ${JSON.stringify(unsent)}; e.dispatchEvent(new Event("input", { bubbles: true })); return window.__mossSmokeFirst = true; })()`).catch(() => false);
+      if (typed === true && f !== undefined) {
+        // A moment for the box to take them, as between a person's last key and what happens next.
+        await new Promise((r) => setTimeout(r, 1_000));
+        stoppedShell = { pid: f.osProcessId };
+        if (stopHow === "ends") process.kill(f.osProcessId, "SIGKILL");
+        else if (stopHow === "page") process.kill(win.webContents.getOSProcessId(), "SIGKILL");
+        else {
+          win.webContents.reload();
+          for (const until = Date.now() + 1_500; Date.now() < until; await new Promise((r) => setTimeout(r, 5))) app.emit("render-process-gone");
+        }
+        continue;
+      }
+    }
+    if (stoppedShell !== undefined && cameBack === undefined && drawn) {
+      const now = await windowShell()?.executeJavaScript(`(() => { const e = document.querySelector(${box}); return { first: window.__mossSmokeFirst === true, words: e ? (e.value ?? e.textContent) : null, }; })()`).catch(() => undefined) as { first: boolean; words: string | null } | undefined;
+      const words = now?.words ?? undefined;
+      if (now?.first === false && (stopHow === "silent" ? shell.osPid !== stoppedShell.pid : words === unsent)) cameBack = { before: stoppedShell.pid, after: shell.osPid, ...(words !== undefined ? { words } : {}) };
+    }
+    if (stopHow !== undefined && cameBack === undefined) { await new Promise((r) => setTimeout(r, 200)); continue; }
     // Every layer's part has drawn, as many other layers as the run expects are there, and any text it waits for.
     // A sealed run (E-M3) breaks once its click landed, even if the shell's composer never draws: the click needs
     // only the fixture layer's sealed frames laid out, not the shell.
@@ -5934,6 +6014,7 @@ async function smoke(): Promise<void> {
     // The hidden windows of the background parts that run now (`app.background`), each its own.
     backgrounds: [...backgrounds.keys()],
     web: webFacts,
+    ...(cameBack !== undefined ? { cameBack } : {}),
     housing: (() => {
       if (screens === null) screens = loadScreens(join(here, "native", "screen.node"), log);
       return { addOn: screens !== undefined, notch: housingFor(screen.getPrimaryDisplay().id, screens) };

@@ -91,6 +91,43 @@ const BOT_FROM_SHELL = new Set(["sidebar", "bar", "bot.side", "panel"]);
 /** How long a window keeps showing the old document while the new one draws. */
 export const DRAWN_WITHIN_MS = 5_000;
 
+/** Why a part has no page any more, in the log's own words. What ended a process Electron says of a window's own page alone (`exit`); of a frame inside
+ *  it, it says nothing (S9), so that line has what the app saw: that the process is not there any more, and how much memory it had a moment before. */
+export type PartEnd =
+  | { why: "ended"; memoryMb?: number; exit?: { reason: string; code: number } }
+  /** The app ended its process: the page in it answered nothing. */
+  | { why: "stopped" }
+  /** It never answered since it was loaded. */
+  | { why: "silent" }
+  /** The process is there, the page isn't: its frame was taken out, or shows another page. */
+  | { why: "left" };
+
+function endWords(end: PartEnd): string {
+  if (end.why === "stopped") return "it answered nothing, so its process was ended";
+  if (end.why === "silent") return "it never answered after its start";
+  if (end.why === "left") return "its page went, its process runs";
+  const exit = end.exit === undefined ? [] : [`${end.exit.reason}, exit code ${end.exit.code}`];
+  return ["its process ended", ...exit, ...(end.memoryMb === undefined ? [] : [`${end.memoryMb} MB a moment before`])].join("; ");
+}
+
+/** How often one of MOSS's own parts that stops is loaded again by itself; after that its place says so, with a button. */
+export const COMES_BACK = 3;
+/** A part that stayed up this long starts at the first try again. */
+export const STAYED_UP_MS = 10 * 60_000;
+/** How many looks in a row a page that was just loaded has to answer: then its start is over. */
+const STARTED_LOOKS = 3;
+
+/** One page that is still starting (`starting`): `load` is this load of it alone. */
+export interface Starting {
+  mount: string;
+  load: string;
+  layer: string;
+  windowId: number;
+  frame?: { processId: number; routingId: number; osPid?: number };
+  /** The process its last page ran in, for one that hasn't said a word yet. */
+  before?: number;
+}
+
 interface Mount {
   id: string;
   kind: "root" | "frame" | "inline" | "web";
@@ -129,6 +166,16 @@ interface Mount {
   drawing?: object;
   /** The engine its document was drawn with is gone, and another one answers. */
   outlived?: true;
+  /** How often it stopped without staying up in between, and when last. */
+  stops?: { n: number; at: number };
+  /** Its newest address went to its parent, whose frame loads it at once (a first one may wait until the part is drawn). */
+  sent?: true;
+  /** The looks at its start (`looked`): how many it answered, and how many it left unanswered since the last one it did. */
+  looks?: { answered: number; quiet: number };
+  /** The process its last document ran in. */
+  before?: number;
+  /** A window's page: how often it was loaded anew. */
+  loads?: number;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
@@ -630,10 +677,48 @@ export class UiRuntime {
     if (!frame.url.startsWith("moss-core://app/") || (frame.parent !== undefined && frame.parent !== null)) throw new LayerError("not the core's root document");
     const root = [...this.mounts.values()].find((m) => m.kind === "root" && m.windowId === windowId);
     if (root === undefined) throw new LayerError("this window has no root");
-    if (root.frame !== undefined && root.frame.key !== frameKey(frame)) this.byFrame.delete(root.frame.key);
+    // It asks once for each load of it: a second time is a new page in the same window, and the parts the old one placed went with that. Each gets an
+    // address that can still be loaded before the new page asks what to show, so that nothing has to find them gone.
+    if (root.frame !== undefined) {
+      this.byFrame.delete(root.frame.key);
+      this.log(`layers: window ${windowId}'s page was loaded anew`);
+      this.placedAnew(root);
+    }
     root.frame = { key: frameKey(frame), processId: frame.processId, routingId: frame.routingId, ...(frame.osPid !== undefined ? { osPid: frame.osPid } : {}) };
     this.byFrame.set(root.frame.key, root.id);
     return root;
+  }
+
+  /** A window's page is another one now, or is about to be: what the last one placed has no frame any more. */
+  private placedAnew(root: Mount): void {
+    delete root.looks;
+    root.loads = (root.loads ?? 0) + 1;
+    for (const id of root.children.values()) {
+      const m = this.mounts.get(id);
+      if (m?.kind === "frame" && m.tokenState !== "issued" && m.tokenState !== "asleep") this.reissue(m);
+    }
+  }
+
+  /** The process of a window's own page ended. True when the page is to be loaded again; false when it did that too often, and the person is asked. */
+  pageEnded(windowId: number, end: PartEnd): boolean {
+    const root = [...this.mounts.values()].find((m) => m.kind === "root" && m.windowId === windowId);
+    if (root === undefined) return false;
+    if (root.frame !== undefined) this.byFrame.delete(root.frame.key);
+    delete root.frame;
+    this.placedAnew(root);
+    return this.comesBack(root, end);
+  }
+
+  /** Counts a stop and says it in the log: which part, why, and what comes of it. */
+  private comesBack(m: Mount, end: PartEnd): boolean {
+    const at = this.now();
+    const n = m.stops !== undefined && at - m.stops.at < STAYED_UP_MS ? m.stops.n + 1 : 1;
+    m.stops = { n, at };
+    // A part MOSS doesn't ship says that it stopped, and waits: what it does at its start is its own.
+    const own = m.kind === "root" || m.plugin?.source === "bundled";
+    const again = own && n <= COMES_BACK;
+    this.log(`layers: ${m.id} (${m.plugin?.id ?? "core"}) in window ${m.windowId} stopped (${endWords(end)}): ${again ? `it is loaded again, ${n} of ${COMES_BACK}` : own ? `it stopped ${n} times, its place says so` : "its place says so"}`);
+    return again;
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -766,6 +851,7 @@ export class UiRuntime {
     this.log(`layers: ${m.id} loads again (${why})`);
     this.opts.windowChanged?.(m.windowId, false, m.frame);
     if (parentDoc.kind === "root") this.post(m.id, { type: "leaving" });
+    m.sent = true;
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
     this.awaitDrawn(m, parentDoc);
   }
@@ -799,13 +885,14 @@ export class UiRuntime {
 
   /** A document served before a layer it now has to frame was installed: Chromium holds the frame's navigation to the
    *  document's own allowlist, so the document is loaded again (a fresh single-use token), and its parent swaps it in. */
-  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false): void {
+  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false, gone = false): void {
     if (doc.kind !== "frame" || doc.parent === undefined) return;
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
     if (parentDoc === undefined) return;
     if (parentDoc.kind === "root") this.post(doc.id, { type: "leaving" });
     const url = this.reissue(doc);
+    doc.sent = true;
     // The address is on its way: a load of the one it replaced that lands in the next second (the old document, still loading) must not
     // send it a second time, or the parent loads the same spent address twice and the second document can't bind (a window that "stopped
     // drawing" once the shell's frame did this: acceptance window-3 and plugin-app).
@@ -813,8 +900,8 @@ export class UiRuntime {
     this.log(`layers: ${doc.id} loads again ${why === "to frame a layer installed after it was served" ? why : `(${why})`}`);
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
-    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}) });
-    this.awaitDrawn(doc, parentDoc);
+    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}), ...(gone ? { gone: true as const } : {}) });
+    if (!gone) this.awaitDrawn(doc, parentDoc);
   }
 
   /** A window's root keeps the old document on the screen until the new one says it has drawn (`reportDrawn`), or until DRAWN_WITHIN_MS is over: then
@@ -1290,7 +1377,12 @@ export class UiRuntime {
       this.refreshHolds(m);
       this.opts.onHoldChange?.();
     }
-    if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
+    delete m.sent;
+    delete m.looks;
+    if (m.frame !== undefined) {
+      this.byFrame.delete(m.frame.key);
+      if (m.frame.osPid !== undefined) m.before = m.frame.osPid;
+    }
     delete m.frame;
     if (m.token !== undefined) { this.byToken.delete(m.token); this.spend(m.token, m.id); }
     delete m.allowedLayers;
@@ -1928,30 +2020,74 @@ export class UiRuntime {
   // Crashes (S9: Electron 45 raises nothing when a subframe's renderer is killed; the census finds it)
   // ----------------------------------------------------------------------------------------------
 
-  /** Marks every frame whose process is gone, and tells the document that placed it. Returns the mounts found. */
-  census(alive: (frame: { processId: number; routingId: number; osPid?: number }) => boolean): string[] {
+  /** Finds every frame whose page is gone (`alive` says false, or why), and has it loaded again or its place say so (`lost`). Returns the mounts found. */
+  census(alive: (frame: { processId: number; routingId: number; osPid?: number }) => boolean | PartEnd): string[] {
     const gone: string[] = [];
     for (const m of this.mounts.values()) {
       if (m.kind !== "frame" || m.frame === undefined || m.tokenState !== "bound") continue;
-      if (alive(m.frame)) continue;
+      const look = alive(m.frame);
+      if (look === true) continue;
       gone.push(m.id);
-      this.opts.onGone?.(m.id);
-      m.tokenState = "gone";
-      delete m.typing;
-      this.byFrame.delete(m.frame.key);
-      for (const id of [...m.children.values()]) this.drop(id);
-      m.children.clear();
-      if (m.held === true) {
-        delete m.held;
-        delete m.heldSurvivesQuit;
-        this.refreshHolds(m);
-        this.opts.onHoldChange?.();
-      }
-      const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
-      if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
+      this.lost(m, look === false ? { why: "ended" } : look);
     }
-    if (gone.length > 0) this.log(`layers: ${gone.length} frame(s) lost their process: ${gone.join(", ")}`);
     return gone;
+  }
+
+  /** A part has no page any more. One of MOSS's own gets a fresh address, sent to the document that placed it as any load again is; what the person
+   *  wrote in it is with the window (`useKept`) and the app. One that keeps stopping, and any other plugin's, is told to that document as gone:
+   *  its place says so, with a button that loads it. */
+  private lost(m: Mount, end: PartEnd): void {
+    if (this.comesBack(m, end)) return this.refreshDocument(m, "its page is gone", false, true);
+    this.opts.onGone?.(m.id);
+    m.tokenState = "gone";
+    delete m.typing;
+    if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
+    delete m.frame;
+    for (const id of [...m.children.values()]) this.drop(id);
+    m.children.clear();
+    if (m.held === true) {
+      delete m.held;
+      delete m.heldSurvivesQuit;
+      this.refreshHolds(m);
+      this.opts.onHoldChange?.();
+    }
+    const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
+    if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
+  }
+
+  /** This load of a page, and no other of the same place. */
+  private loadOf(m: Mount): string {
+    return m.token ?? String(m.loads ?? 0);
+  }
+
+  /** The windows' own pages and those of MOSS's own parts that were loaded and whose start isn't over: each is asked at every look whether it answers. One
+   *  that holds work to ask about, or a page under it, is left alone. */
+  starting(): Starting[] {
+    const out: Starting[] = [];
+    for (const m of this.mounts.values()) {
+      if ((m.looks?.answered ?? 0) >= STARTED_LOOKS || this.isRenderWindow(m.windowId) || this.asksDeep(m)) continue;
+      if (m.kind !== "root") {
+        if (m.kind !== "frame" || m.plugin?.source !== "bundled") continue;
+        if (m.tokenState !== "served" && m.tokenState !== "bound" && !(m.tokenState === "issued" && m.sent === true)) continue;
+      }
+      out.push({ mount: m.id, load: this.loadOf(m), layer: m.layer, windowId: m.windowId, ...(m.frame !== undefined ? { frame: m.frame } : {}), ...(m.before !== undefined ? { before: m.before } : {}) });
+    }
+    return out;
+  }
+
+  /** What a look at a starting page found. True when it has now left `quiet` looks in a row unanswered. */
+  looked(p: Pick<Starting, "mount" | "load">, answered: boolean, quiet: number): boolean {
+    const m = this.mounts.get(p.mount);
+    if (m === undefined || this.loadOf(m) !== p.load) return false;
+    const had = m.looks ?? { answered: 0, quiet: 0 };
+    m.looks = answered ? { answered: had.answered + 1, quiet: 0 } : { answered: 0, quiet: had.quiet + 1 };
+    return m.looks.quiet >= quiet;
+  }
+
+  /** A page that never answered after its start: loaded again, or its place says so, as one whose process is gone. */
+  silent(p: Pick<Starting, "mount" | "load">): void {
+    const m = this.mounts.get(p.mount);
+    if (m?.kind === "frame" && m.token === p.load) this.lost(m, { why: "silent" });
   }
 
   /** Every bound document: for the census and for messages to all of them. */

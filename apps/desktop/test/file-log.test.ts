@@ -187,7 +187,12 @@ const KEPT: string[] = [
   "card: 2 card(s) resolved while the connection was down, dropped",
   "layers: 7 plugin(s) with UI",
   "layers: stopping a hung layer's process (4242)",
-  "layers: 2 frame(s) lost their process: moss/shell, m3",
+  "layers: m5 (moss/shell) in window 1 stopped (its process ended; 212 MB a moment before): it is loaded again, 1 of 3",
+  "layers: m18 (creative) in window 1 stopped (it never answered after its start): it is loaded again, 2 of 3",
+  "layers: m1 (core) in window 1 stopped (its process ended; crashed, exit code -1073741819): it is loaded again, 1 of 3",
+  "layers: m5 (moss/shell) in window 1 stopped (it answered nothing, so its process was ended): it stopped 4 times, its place says so",
+  "layers: m9 (acc-files) in window 1 stopped (its page went, its process runs): its place says so",
+  "layers: window 1's page was loaded anew",
   "layers: command moss/shell:open to window 1: 2 document(s) told, 0 not bound yet",
   "layers: refused a document load (an address no mount holds)",
   "layers: a plugin server's page asked for its first files before its frame's address was known here (they load)",
@@ -515,7 +520,7 @@ describe("what MOSS Code writes to its log file", () => {
     expect(counts).toEqual({
       "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 225, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "ui/runtime.ts": 17, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.

@@ -192,6 +192,117 @@ describe("a part from another layer: a frame with a single-use token", () => {
   });
 });
 
+describe("one of MOSS's own parts that stops comes back by itself", () => {
+  const tokenOf = (url: string) => new URL(url).searchParams.get("mount")!;
+  /** What the window's root was told of the shell since the last ask. */
+  const told = (s: ReturnType<typeof setup>) => s.sent.splice(0).filter((x) => x.to === `${s.rootFrame.processId}:${s.rootFrame.routingId}` && x.m.type.startsWith("child-")).map((x) => x.m);
+  /** The shell's frame loads the address the root was sent. */
+  const loads = (s: ReturnType<typeof setup>, url: string) => {
+    expect(s.rt.serveDocument("moss", tokenOf(url))).toBeDefined();
+    const f = frame(url, s.rootFrame);
+    s.rt.describe(f, WIN, tokenOf(url));
+    return f;
+  };
+
+  test("the window's page loads anew: the shell has an address that can be loaded, and no look finds it gone", () => {
+    const log: string[] = [];
+    const s = setup([], { log: (l) => log.push(l) });
+    const { item, shellFrame } = mountShell(s);
+    // The same frame, another page in it: what the old one placed has no frame any more.
+    s.rt.describe(s.rootFrame, WIN, undefined);
+    s.sent.length = 0;
+    expect(s.rt.census((f) => f.routingId !== shellFrame.routingId)).toEqual([]);
+    expect(told(s)).toEqual([]);
+    const now = s.rt.resolve(s.rootFrame, s.root.mount, "app.root").items[0]!;
+    expect(now).toMatchObject({ kind: "frame", mount: item.mount });
+    expect(s.rt.serveDocument("moss", tokenOf((now as { url: string }).url))).toBeDefined();
+    expect(log.filter((l) => /anew|stopped/.test(l))).toEqual([`layers: window ${WIN}'s page was loaded anew`]);
+  });
+
+  test("its process is gone: loaded again three times, then its place says so and Reload still loads it; one that stayed up starts at the first again", () => {
+    let now = 1_000;
+    const log: string[] = [];
+    const s = setup([], { now: () => now, log: (l) => log.push(l) });
+    const { item, shellFrame } = mountShell(s);
+    let at = shellFrame;
+    const ends = () => {
+      now += 60_000;
+      s.sent.length = 0;
+      expect(s.rt.census((f) => (f.routingId === at.routingId ? { why: "ended", memoryMb: 212 } : true))).toEqual([item.mount]);
+      return told(s);
+    };
+    for (let n = 1; n <= 3; n++) {
+      const said = ends();
+      expect(said).toMatchObject([{ type: "child-reload", child: item.mount, gone: true }]);
+      at = loads(s, (said[0] as { url: string }).url);
+    }
+    expect(ends()).toEqual([{ type: "child-gone", child: item.mount, reason: "its layer stopped" }]);
+    expect(log.filter((l) => / stopped /.test(l))).toEqual([
+      ...[1, 2, 3].map((n) => `layers: ${item.mount} (moss/shell) in window ${WIN} stopped (its process ended; 212 MB a moment before): it is loaded again, ${n} of 3`),
+      `layers: ${item.mount} (moss/shell) in window ${WIN} stopped (its process ended; 212 MB a moment before): it stopped 4 times, its place says so`,
+    ]);
+    at = loads(s, s.rt.reload(s.rootFrame, item.mount)!);
+    now += 11 * 60_000;
+    expect(ends()).toMatchObject([{ type: "child-reload", child: item.mount }]);
+    expect(log.at(-2)).toEndWith("it is loaded again, 1 of 3");
+  });
+
+  test("it never answers after its start: twelve looks in a row, and it is loaded again; one answer starts the count over, and after three the start is over", () => {
+    const log: string[] = [];
+    const s = setup([], { log: (l) => log.push(l) });
+    const { item, shellFrame } = mountShell(s);
+    const page = () => s.rt.starting().find((p) => p.mount === item.mount);
+    const first = page()!;
+    expect([first.layer, first.windowId, first.frame?.osPid]).toEqual(["moss", WIN, shellFrame.osPid]);
+    for (let n = 0; n < 11; n++) expect(s.rt.looked(first, false, 12)).toBe(false);
+    expect(s.rt.looked(first, true, 12)).toBe(false);
+    for (let n = 0; n < 11; n++) expect(s.rt.looked(first, false, 12)).toBe(false);
+    expect(s.rt.looked(first, false, 12)).toBe(true);
+    s.sent.length = 0;
+    s.rt.silent(first);
+    const said = told(s);
+    expect(said).toMatchObject([{ type: "child-reload", child: item.mount, gone: true }]);
+    expect(log.filter((l) => / stopped /.test(l))).toEqual([`layers: ${item.mount} (moss/shell) in window ${WIN} stopped (it never answered after its start): it is loaded again, 1 of 3`]);
+    // The new address is on its way: a page that never comes from it counts too, with the process its last page ran in.
+    expect(page()!.before).toBe(shellFrame.osPid);
+    expect(page()!.frame).toBeUndefined();
+    // A late word about the page before counts for nothing.
+    s.rt.silent(first);
+    expect(told(s)).toEqual([]);
+    loads(s, (said[0] as { url: string }).url);
+    for (let n = 0; n < 3; n++) expect(s.rt.looked(page()!, true, 12)).toBe(false);
+    expect(page()).toBeUndefined();
+  });
+
+  test("another plugin's part is asked nothing at its start; one of MOSS's own that holds work to ask about is left alone", () => {
+    const s = setup(composerFixture());
+    const shell = mountShell(s);
+    const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
+    const item = s.rt.resolve(shell.shellFrame, tab.mount, "composer").items[0] as { url: string; mount: string };
+    s.rt.serveDocument("fixture-composer", tokenOf(item.url));
+    s.rt.describe(frame(item.url, shell.shellFrame), WIN, tokenOf(item.url));
+    expect(s.rt.starting().map((p) => p.mount)).toEqual([s.root.mount, shell.item.mount]);
+    s.rt.holdAwake(shell.shellFrame, true);
+    expect(s.rt.starting()).toEqual([]);
+  });
+
+  test("the window's own page ends: loaded again three times with its parts, then the person is asked", () => {
+    const log: string[] = [];
+    const s = setup([], { log: (l) => log.push(l) });
+    const { item } = mountShell(s);
+    s.sent.length = 0;
+    const end = { why: "ended", exit: { reason: "crashed", code: 5 } } as const;
+    expect(s.rt.pageEnded(WIN, end)).toBe(true);
+    // Nothing is said to a page that isn't there.
+    expect([s.rt.census(() => false), s.sent]).toEqual([[], []]);
+    const root = s.rt.describe(frame("moss-core://app/"), WIN, undefined);
+    expect(root.mount).toBe(s.root.mount);
+    expect([s.rt.pageEnded(WIN, end), s.rt.pageEnded(WIN, end), s.rt.pageEnded(WIN, end)]).toEqual([true, true, false]);
+    expect(log.filter((l) => / stopped /.test(l))[0]).toBe(`layers: ${s.root.mount} (core) in window ${WIN} stopped (its process ended; crashed, exit code 5): it is loaded again, 1 of 3`);
+    expect(item.mount).not.toBe(s.root.mount);
+  });
+});
+
 describe("a bot's shell skin reaches the window while its tab shows", () => {
   const skinned = (id: string, shell: unknown): UiPlugin => {
     const dir = mkdtempSync(join(tmpdir(), "moss-skin-"));
