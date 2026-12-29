@@ -564,6 +564,33 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     await d.stop();
   }, 60_000);
 
+  test("a message too long for its window: said in words that help, and the next one is answered", async () => {
+    const f = fakeLocalModel({ window: 9_000 });
+    await f.service.apply();
+    const d = driverFor(temp());
+    const c = control();
+    expect((await d.turn(user(`${"word ".repeat(2_500)}end`), c)).reason).toBe("failed");
+    expect(c.records.find((r) => r.type === "agent_error")).toMatchObject({ code: "bad_request", message: "That was too much for the local model at once. Send less, or choose another model." });
+    expect((await d.turn(user("short"), control())).text).toBe("Local: short");
+    await d.stop();
+  }, 60_000);
+
+  test("too little free memory, and an engine that doesn't start: said as that", async () => {
+    for (const [o, message] of [
+      [{ freeGb: 1 }, "There isn't enough free memory for the local model right now. Close something, then try again."],
+      [{ dies: "error loading model: failed to allocate buffer" }, "The local model couldn't start on this environment. Try again, or choose another model."],
+    ] as const) {
+      const f = fakeLocalModel(o);
+      await f.service.apply();
+      const d = driverFor(temp());
+      const c = control();
+      expect((await d.turn(user("hello"), c)).said).toBe(message);
+      expect(c.records.find((r) => r.type === "agent_error")!["message"]).toBe(message);
+      await d.stop();
+      await f.service.close();
+    }
+  }, 60_000);
+
   test("a picture in the first message of a conversation begun anew: it comes with the person's words alone, what was said before is in the prompt", async () => {
     const f = fakeLocalModel();
     await f.service.apply();

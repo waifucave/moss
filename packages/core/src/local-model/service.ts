@@ -47,7 +47,7 @@ export function notHereText(s: ModelFilesState): string | undefined {
 }
 
 /** Said to the turn that finds them gone, before MOSS has looked where they are now. */
-export const FILES_GONE_TEXT = "The local model's files were moved or deleted. MOSS looks for them now: ask again in a moment.";
+export const FILES_GONE_TEXT = "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.";
 
 export interface LocalModelServiceOptions {
   /** The staged folder; default where a build or an installed app has it (`where.ts`; none under plain Bun). */

@@ -2791,6 +2791,7 @@
 "That question changed while you answered. Read it again." = "回答中に質問が変わりました。もう一度確認してください。";
 "That question was answered or skipped on another device." = "他のデバイスで回答またはスキップされた質問です。";
 "That session isn't there any more." = "セッションはもうありません。";
+"That was too much for the local model at once. Send less, or choose another model." = "一度に送る内容がローカルモデルには多すぎました。内容を減らすか、別のモデルを選んでください。";
 "That’s too much to paste at once." = "一度に貼り付けられる量を超えています。";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "Markdownファイルにはメッセージ、手順のタイトル、添付ファイル名を含めます。推論、コマンド出力、ファイル本体は含めません。";
 "The agent couldn't start; your next message tries once more." = "エージェントを起動できませんでした。次のメッセージで起動を試みます。";
@@ -2855,6 +2856,8 @@
 "The library can't be read now" = "現在ライブラリを読み込めません";
 "The lines of this change weren’t kept." = "この変更の内容は保存されていません。";
 "The link ended. This tab will close when you leave." = "接続が切れました。この画面を離れるとタブが閉じます。";
+"The local model couldn't start on this environment. Try again, or choose another model." = "この環境でローカルモデルを起動できませんでした。もう一度試すか、別のモデルを選んでください。";
+"The local model's files were moved or deleted. MOSS is looking for them: try again in a moment." = "ローカルモデルのファイルが移動または削除されています。確認しているので、少し待ってからもう一度お試しください。";
 "The main agent stops. Every session stays and goes on by itself." = "メインエージェントは停止します。各セッションはそのまま個別に続きます。";
 "The main environment" = "メインの環境";
 "The matching line is no longer in this file." = "検索結果の行はこのファイルにもうありません。";
@@ -2917,6 +2920,7 @@
 "Theme" = "テーマ";
 "Themes" = "テーマ";
 "There is no other environment to move it to." = "移動先にできる環境がありません。";
+"There isn't enough free memory for the local model right now. Close something, then try again." = "現在、ローカルモデルに使える空きメモリが足りません。使っていないアプリを閉じてから、もう一度お試しください。";
 "They weren't saved. Try again." = "保存できませんでした。もう一度お試しください。";
 "Thinking" = "思考中";
 "Thinking, go to the end" = "思考中。最新のメッセージへ";

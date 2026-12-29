@@ -2791,6 +2791,7 @@
 "That question changed while you answered. Read it again." = "That question changed while you answered. Read it again.";
 "That question was answered or skipped on another device." = "That question was answered or skipped on another device.";
 "That session isn't there any more." = "That session isn't there any more.";
+"That was too much for the local model at once. Send less, or choose another model." = "That was too much for the local model at once. Send less, or choose another model.";
 "That’s too much to paste at once." = "That’s too much to paste at once.";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves.";
 "The agent couldn't start; your next message tries once more." = "The agent couldn't start; your next message tries once more.";
@@ -2855,6 +2856,8 @@
 "The library can't be read now" = "The library can't be read now";
 "The lines of this change weren’t kept." = "The lines of this change weren’t kept.";
 "The link ended. This tab will close when you leave." = "The link ended. This tab will close when you leave.";
+"The local model couldn't start on this environment. Try again, or choose another model." = "The local model couldn't start on this environment. Try again, or choose another model.";
+"The local model's files were moved or deleted. MOSS is looking for them: try again in a moment." = "The local model's files were moved or deleted. MOSS is looking for them: try again in a moment.";
 "The main agent stops. Every session stays and goes on by itself." = "The main agent stops. Every session stays and goes on by itself.";
 "The main environment" = "The main environment";
 "The matching line is no longer in this file." = "The matching line is no longer in this file.";
@@ -2917,6 +2920,7 @@
 "Theme" = "Theme";
 "Themes" = "Themes";
 "There is no other environment to move it to." = "There is no other environment to move it to.";
+"There isn't enough free memory for the local model right now. Close something, then try again." = "There isn't enough free memory for the local model right now. Close something, then try again.";
 "They weren't saved. Try again." = "They weren't saved. Try again.";
 "Thinking" = "Thinking";
 "Thinking, go to the end" = "Thinking, go to the end";
