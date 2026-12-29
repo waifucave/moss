@@ -347,6 +347,8 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const pairing = props.pairing;
+  /** One that is still going: an ended one leaves the field for the next code. */
+  const going = pairing !== undefined && pairing.ended === undefined && pairing.joined !== true;
   const [started, setStarted] = useState(false);
   const joined = started && pairing?.joined === true;
   useEffect(() => { if (joined) props.onJoined(); }, [joined]);
@@ -365,17 +367,17 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
   return <>
     <h1 id="setup-title">{joined ? windowText("moss.bots.welcomeBack") : windowText("moss.bots.joinYourEnvironments")}</h1>
     <p>{windowText("moss.bots.botsEligibleKeysAndSupportedSignIns")}</p>
-    {!pairing ? <>
+    {!going && !joined ? <>
       <p>{windowText("moss.bots.onYourOtherEnvironmentOpenSettingsDevices")}</p>
       <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label={windowText("moss.bots.pairingCode")} placeholder={windowText("moss.bots.pairingCode")}
         className="ma2-field" onKeyDown={e => { if (e.key === "Enter") void join(); }} />
-      {failed && <p role="alert">{windowText("moss.bots.couldnTJoinCheckTheCodeOr")}</p>}
-    </> : <div role="status">{joined ? windowText("moss.bots.checkThisEnvironmentSSetupAsYour") : pairing.ended ?
-      windowText("moss.bots.pairingStoppedTryANewCode") : pairing.joining ? <>
+      {failed ? <p role="alert">{windowText("moss.bots.couldnTJoinCheckTheCodeOr")}</p>
+        : started && pairing?.ended !== undefined ? <p role="status">{windowText("moss.bots.pairingStoppedTryANewCode")}</p> : null}
+    </> : <div role="status">{joined ? windowText("moss.bots.checkThisEnvironmentSSetupAsYour") : pairing?.joining ? <>
         <p>{windowText("moss.bots.pairCheck", { peer: pairing.peerName ?? windowText("moss.bots.theOtherEnvironment") })}</p>
         <ol className="day-words">{pairing.words?.map((word, i) => <li key={i}>{word}</li>)}</ol>
       </> : windowText("moss.bots.finishOrCancelTheCurrentPairingIn")}</div>}
     <Actions onBack={() => { cancel(); props.onBack(); }} onSkip={() => { cancel(); props.onSkip(); }}
-      next={{ label: pairing ? windowText("moss.bots.cancel") : windowText("moss.bots.join"), disabled: busy || joined, run: pairing ? cancel : join, data: "join" }} />
+      next={{ label: going ? windowText("moss.bots.cancel") : windowText("moss.bots.join"), disabled: busy || joined, run: going ? cancel : join, data: "join" }} />
   </>;
 }

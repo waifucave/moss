@@ -1,7 +1,7 @@
 // MOSS's setup guide, under happy-dom: a sign-in in the browser that is only started, or ended without one, and the words of a provider's ways in.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { MossBridge, ProviderRow, SetupRow } from "../src/shared/view";
+import type { MossBridge, PairingRow, ProviderRow, SetupRow } from "../src/shared/view";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: () => () => undefined });
@@ -57,6 +57,23 @@ test("a sign-in only started adds no provider: Next stays shut and the row says 
   expect(g.says()).toBeUndefined();
   expect(g.row().querySelector(".setup__provider-head .chip")?.textContent).toBe("Added");
   expect(g.next().disabled).toBe(false);
+});
+
+test("a pairing that stopped leaves the field for the next code, and Join joins again; one that ended elsewhere before says nothing here", async () => {
+  let joins = 0;
+  (window as unknown as { moss: Partial<MossBridge> }).moss = { pairJoin: async () => { joins++; return { ok: true }; }, pairCancel: async () => true };
+  const props = (pairing?: PairingRow) => ({ setup: undefined, botName: "Juniper", initialStep: "join" as const, pairing, onClose: () => {}, onDone: () => {} });
+  const r = render(h(SetupGuide, props({ ended: "The code expired." })));
+  const field = () => r.container.querySelector<HTMLInputElement>("input[type=password]");
+  const join = async () => { field()!.value = "fixture"; await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=join]")!); }); };
+  expect(r.container.textContent).not.toContain("Pairing stopped");
+  await join();
+  r.rerender(h(SetupGuide, props({ joining: true, checking: true })));
+  expect(field()).toBeNull();
+  r.rerender(h(SetupGuide, props({ ended: "The pairing didn't finish." })));
+  expect(r.container.textContent).toContain("Pairing stopped. Try a new code.");
+  await join();
+  expect(joins).toBe(2);
 });
 
 test("in a Japanese window a provider's ways in and its Added are Japanese", async () => {
