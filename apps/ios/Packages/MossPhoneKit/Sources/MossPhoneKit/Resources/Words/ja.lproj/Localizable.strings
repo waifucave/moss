@@ -3022,6 +3022,7 @@
 "Thinking" = "思考中";
 "Thinking, go to the end" = "思考中。最新のメッセージへ";
 "Thinking…" = "思考中…";
+"This agent doesn't offer an effort setting for this model. MOSS cleared your choice." = "このエージェントでは、このモデルの思考量を設定できません。MOSSが選択を解除しました。";
 "This agent keeps its own tools and delegates by instruction." = "このエージェントは独自のツールを使い、指示に応じて作業を割り振ります。";
 "This agent shows its models once the session starts." = "このエージェントはセッション開始後にモデルを表示します。";
 "This also deletes the project." = "プロジェクトも削除されます。";

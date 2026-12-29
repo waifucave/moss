@@ -3022,6 +3022,7 @@
 "Thinking" = "Thinking";
 "Thinking, go to the end" = "Thinking, go to the end";
 "Thinking…" = "Thinking…";
+"This agent doesn't offer an effort setting for this model. MOSS cleared your choice." = "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.";
 "This agent keeps its own tools and delegates by instruction." = "This agent keeps its own tools and delegates by instruction.";
 "This agent shows its models once the session starts." = "This agent shows its models once the session starts.";
 "This also deletes the project." = "This also deletes the project.";

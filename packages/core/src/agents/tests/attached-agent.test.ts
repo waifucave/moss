@@ -1,6 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { projectRecords } from "../../sessions/wire";
 import type { AcpAgentSession } from "../acp/session";
 import type { FakeAcpConfig } from "../testing/fake-acp-agent";
 import { closePair, make, notification } from "./pair";
@@ -92,16 +93,18 @@ test("a remote start with no effort option also clears the choice on the compute
   });
   await waitFor(() => notification(p.a), "the remote answer");
   expect(p.a.host.get(id)?.effort).toBeUndefined();
-  expect(p.a.host.history(id).filter((r) => r.type === "driver" && r.event.type === "agent_notice")).toHaveLength(1);
+  expect(projectRecords(p.a.host.history(id), { kind: "agent" }).filter((e) => e.type === "note" && e["text"] === "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.")).toHaveLength(1);
   const record = JSON.parse(readFileSync(join(p.a.mossHome, "bots", "alpha", "agents", id, "agent.json"), "utf8"));
   expect(record.effort).toBeUndefined();
 });
 
 test("when the agent lists options without effort, the session clears it and explains once", async () => {
-  const { w, id, events, send } = await coding({ noEffortModel: "fake-model-b" }, { model: "fake-model-b", effort: "high" });
+  const { w, id, send } = await coding({ noEffortModel: "fake-model-b" }, { model: "fake-model-b", effort: "high" });
   await send("one");
   await send("two");
-  expect(events("agent_notice")).toEqual([{ type: "agent_notice", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." }]);
+  expect(projectRecords(w.host.history(id), { kind: "coding" }).filter((e) => e.type === "note")).toEqual([
+    expect.objectContaining({ from: { kind: "core" }, text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." }),
+  ]);
   expect(w.host.get(id)?.effort).toBeUndefined();
   expect(w.report("config").some((c) => c["option"] === "effort")).toBe(false);
 });

@@ -473,7 +473,6 @@ export class AgentDriver implements SessionDriver {
         this.#announced = true;
         const cleared = this.#opts.takeEffortNotice?.();
         this.#record(ctl, { type: "agent_started", agentSessionId: session.agentSessionId, ...(cleared ? { noEffort: true as const } : {}) });
-        if (cleared) this.#record(ctl, { type: "agent_notice", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." });
       }
     } catch (err) {
       this.#over(ctl);
