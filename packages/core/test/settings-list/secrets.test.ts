@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { SecretPrompts } from "../../src/settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "../../src/settings-list/secrets-tool";
+import { ContractError } from "../../src/contracts/common";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { SessionLogFile } from "../../src/sessions/event-log";
 import type { SettingsTools } from "../../src/settings-list/bot-tools";
@@ -171,4 +172,18 @@ test("a secret saved or removed is told so, also when the note of its last use c
   m.store.delete = async (ref) => { if (ref.name.startsWith("chat-used:")) throw new Error("the store is busy"); return remove(ref); };
   expect((await m.enter("calendar", "test-value-1")).text).toStartWith("Saved");
   expect(await m.call({ action: "remove", name: "calendar" })).toMatchObject({ isError: false, text: expect.stringMatching(/^Removed/) });
+});
+
+test("a setting that doesn't take a saved secret says why, and never the value", async () => {
+  const m = mishaps();
+  await m.enter("calendar", "test-value-1");
+  m.deps.list.list = async () => [{ computer: "Beta", device: "b".repeat(32), self: true, online: false, entries: [{ id: "plugin:notes.token", kind: "secret" }] }] as never;
+  let failure: Error = new ContractError("computer_offline", "Beta is offline");
+  m.deps.list.set = async () => { throw failure; };
+  const set = () => m.call({ action: "setting", name: "calendar", id: "plugin:notes.token" });
+  expect(await set()).toEqual({ isError: true, text: "The setting didn't take it: Beta is offline" });
+  failure = new ContractError("invalid", "test-value-1 is no token");
+  expect((await set()).text).toBe("The setting didn't take it: [masked] is no token");
+  failure = new Error("test-value-1");
+  expect((await set()).text).not.toContain("test-value-1");
 });

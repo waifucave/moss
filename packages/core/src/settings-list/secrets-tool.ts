@@ -143,7 +143,11 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           if (!c) return no("That environment can't be reached now. Nothing was changed.");
           if (!p.id || !c.entries.some(e => e.id === p.id && e.kind === "secret")) return no("There is no setting with that id that takes a secret: SettingsSearch finds them.");
           if (!d.granted()) return NOT_GRANTED;
-          await d.list.set({ kind: "app" }, { computer: c.computer, id: p.id, value, secretOnly: true });
+          try { await d.list.set({ kind: "app" }, { computer: c.computer, id: p.id, value, secretOnly: true }); } catch (err) {
+            // The engine's own refusal (the environment is off, its MOSS is older, the field asks first) says what to do next. With the value masked all the same.
+            if (!isContractError(err)) throw err;
+            return no(`The setting didn't take it: ${masked(err.message, value).slice(0, 500)}`);
+          }
           result = "Secret field set. Set the field to null to remove it.";
         } else if (p.action === "command") {
           const r = await use.command(p.command!, p.variable!, value, signal);
