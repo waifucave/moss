@@ -138,6 +138,7 @@ const LINES: Lines = [
   [{ of: "here" }, "session.connectorSignIn"],
   [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
+  [{ of: "session", key: "id", paired: "change a file", writes: true }, "session.saveFile"],
   [{ of: "session", key: "id", by: "tree", paired: "search a session folder" }, "session.findFiles"],
   [{ of: "here", paired: "create a file in the library" }, "library.create"],
   // ---- starting one ----
@@ -208,10 +209,10 @@ const LINES: Lines = [
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
-  [{ of: "environment", key: "computer" }, "screen.bot screen.take screen.giveBack"],
+  [{ of: "environment", key: "computer" }, "screen.bot screen.take screen.giveBack browser.point browser.device"],
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
-  [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
+  [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp"],
   // (A connector is set up on the environment whose bot asked for it, also from a phone linked to another one. One that isn't named is this one, and what is
   // switched is told to the others as every plugin's switch is.)
   [{ of: "environment", key: "computer" }, "plugin.list plugin.auth.list"],

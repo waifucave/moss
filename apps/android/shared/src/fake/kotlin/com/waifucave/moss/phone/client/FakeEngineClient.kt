@@ -1088,12 +1088,19 @@ class FakeEngineClient(
             "" -> return SessionFilePage(entries = listOf(FolderItem("src", true), FolderItem("notes.md", false)))
             "src" -> return SessionFilePage(entries = listOf(FolderItem("theme.kt", false)))
         }
-        val bytes = when (path) {
-            "notes.md" -> "Ready for review"
-            "src/theme.kt" -> "val padding = 16"
-            else -> error("Unavailable")
-        }.toByteArray()
-        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = 1L)
+        val (bytes, modified) = files[path] ?: error("Unavailable")
+        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = modified)
+    }
+    /** The sample folder's files, each with when it was last changed; a test changes one here as an agent would. */
+    val files = mutableMapOf("notes.md" to ("Ready for review".toByteArray() to 1L), "src/theme.kt" to ("val padding = 16".toByteArray() to 1L))
+    override suspend fun saveSessionFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
+        maybeFail()
+        val now = files[path]
+        if (was != null && now == null) return FileSaved.Not(gone = true)
+        if (was != null && now != null && FileStamp(now.first.size.toLong(), now.second) != was) return FileSaved.Not(gone = false)
+        val at = (now?.second ?: 0) + 1
+        files[path] = bytes to at
+        return FileSaved.Yes(FileStamp(bytes.size.toLong(), at))
     }
 
     // Moving a session

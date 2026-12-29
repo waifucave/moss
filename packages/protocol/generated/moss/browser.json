@@ -1369,11 +1369,12 @@
       }
     },
     "browser.point": {
-      "doc": "What the person points at in a shown page: its parts, or the words of the one they chose. It only reads.",
+      "doc": "What the person points at in a shown page: its parts, or the words of the one they chose. A phone gets the picture they point in with the parts. It only reads.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "browser",
       "params": {
@@ -1419,6 +1420,11 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -1477,6 +1483,24 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "picture": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "const": "jpeg"
+                  },
+                  "data": {
+                    "type": "string",
+                    "maxLength": 560000
+                  }
+                },
+                "required": [
+                  "format",
+                  "data"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -1505,6 +1529,83 @@
             "additionalProperties": false
           }
         ]
+      }
+    },
+    "browser.device": {
+      "doc": "Shows a tab the phone is watching as a phone's or a tablet's page of a chosen size, or as it was.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "capability": "browser",
+      "noSessions": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "stream": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "device": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "phone",
+                  "tablet"
+                ]
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 2000
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 2000
+              }
+            },
+            "required": [
+              "kind",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "stream"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
       }
     },
     "browser.screenshot": {
