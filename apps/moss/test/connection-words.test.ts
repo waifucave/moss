@@ -4,6 +4,7 @@ import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { MOSS_ERR } from "@waifucave/moss-protocol";
 import { RpcCallError } from "../src/main/client";
 import { EngineConnection, helloRefusal, type ConnectionState } from "../src/main/connection";
+import { MossEngine } from "../src/main/engine";
 import ja from "../src/window/locales/ja.json";
 
 afterEach(() => setWindowStrings({ lang: "en", strings: {} }));
@@ -31,4 +32,11 @@ test("an engine that answers before it is ready for MOSS is said to be still sta
   await c.start();
   await c.loop;
   expect(heard).toEqual(["MOSSはまだ起動中です。少しお待ちください。"]);
+});
+
+test("a key that couldn't be kept is said to be copied again, with nothing of what was typed", async () => {
+  const engine = new MossEngine({} as never);
+  (engine as unknown as { client: unknown }).client = { request: async () => { throw new RpcCallError(-32602, "plugin.auth.signIn: the key contains a character"); } };
+  const typed = await engine.signIn("moss/model-keyed", 0, "half\u200bkey");
+  expect(typed).toEqual({ ok: false, why: "MOSS couldn't save this key. Copy the whole key again and paste it here." });
 });

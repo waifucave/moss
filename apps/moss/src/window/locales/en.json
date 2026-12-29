@@ -748,6 +748,7 @@
     "moss.bots.engine.confirm": "Look for the card to confirm it.",
     "moss.bots.engine.noSignIn": "Signing in isn't served by this engine yet.",
     "moss.bots.engine.signInFailed": "The engine didn't take the sign-in.",
+    "moss.bots.engine.keyNotKept": "MOSS couldn't save this key. Copy the whole key again and paste it here.",
     "moss.bots.engine.noRenew": "Renewing here isn't served by this engine yet.",
     "moss.bots.engine.renewFailed": "The engine didn't renew it.",
     "moss.bots.engine.noPage": "The engine gave no sign-in page.",

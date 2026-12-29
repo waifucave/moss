@@ -743,6 +743,7 @@
     "moss.bots.engine.confirm": "カードで確認してください。",
     "moss.bots.engine.noSignIn": "このエンジンではまだログインできません。",
     "moss.bots.engine.signInFailed": "ログインを受け付けませんでした。",
+    "moss.bots.engine.keyNotKept": "このキーを保存できませんでした。キー全体をもう一度コピーして貼り付けてください。",
     "moss.bots.engine.noRenew": "このエンジンではまだここで更新できません。",
     "moss.bots.engine.renewFailed": "更新できませんでした。",
     "moss.bots.engine.noPage": "ログインページがありません。",
