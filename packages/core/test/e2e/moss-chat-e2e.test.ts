@@ -38,6 +38,7 @@
 //       `projects/` subtrees (what a winter child writes) the same size/mtime signature, and no
 //       `dist/winter` process survives this file; the POSITIVE half — the transcript lives under
 //       the TEMP home — is (d)'s
+import { running } from "../helpers/process-state";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -153,10 +154,11 @@ const mossSurvivors = (home: string): string[] =>
  *  Worker, never a process). */
 const mossChildren = (): string[] =>
   Bun.spawnSync(["pgrep", "-P", String(process.pid)]).stdout.toString().trim().split("\n").filter(Boolean);
-/** The same by name, so that a red row says which process it found. */
+/** Those that run, by name, so that a red row says which it found. One that has ended is none: on Linux the engine keeps its children's orphans, and an ended
+ *  one (bubblewrap's inner process) stays listed without running (helpers/process-state.ts). */
 const childrenByName = (): Map<string, string> => new Map(
   Bun.spawnSync(["ps", "-axww", "-o", "pid=,ppid=,command="]).stdout.toString().split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
-    .filter((m): m is RegExpExecArray => m !== null && m[2] === String(process.pid) && !m[3]!.startsWith("ps -axww")).map((m) => [m[1]!, m[3]!]));
+    .filter((m): m is RegExpExecArray => m !== null && m[2] === String(process.pid) && !m[3]!.startsWith("ps -axww") && running(Number(m[1]))).map((m) => [m[1]!, m[3]!]));
 
 /** The processes that are there since `before` and stay, by name. A session that were a process would stay as long as it is open; the runtime's one look
  *  at bubblewrap when the first chat loads (`bwrap --help` and its bind probe, Linux) is over in milliseconds. */
