@@ -357,7 +357,12 @@ function onMessage(m: LayerMessage): void {
   if (m.type === "child-reload" && m.child === shown?.mount) {
     const frame = stage.querySelector("iframe");
     // The new frame gets the flags main sends with the reload: its `allow` as main has it now, as a first load's item gives it.
-    reloadIn({ mount: m.child, url: m.url, ref: frame?.dataset.mossEntry ?? "", layer: frame?.dataset.mossLayer ?? "", ...(m.isolated === true ? { isolated: true as const } : {}), ...(m.autoplay === true ? { autoplay: true as const } : {}), ...(m.microphone === true ? { microphone: true as const } : {}) });
+    const again = { mount: m.child, url: m.url, ref: frame?.dataset.mossEntry ?? "", layer: frame?.dataset.mossLayer ?? "", ...(m.isolated === true ? { isolated: true as const } : {}), ...(m.autoplay === true ? { autoplay: true as const } : {}), ...(m.microphone === true ? { microphone: true as const } : {}) };
+    if (m.gone !== true) return reloadIn(again);
+    // Its page is gone (its process ended): what stands there is the browser's own sign for that, not something to keep until the new one has drawn.
+    rendered.delete(m.child);
+    stage.style.cursor = "";
+    mount(again);
   }
   if (m.type === "child-gone" && m.child === shown?.mount) {
     const child = m.child;

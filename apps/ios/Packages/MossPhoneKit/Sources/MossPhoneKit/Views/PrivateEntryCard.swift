@@ -12,6 +12,9 @@ final class PrivateInput {
         field?.resignFirstResponder()
     }
 
+    /// Its page or card is gone: the value goes, and the field is asked nothing (`dismantleUIView`).
+    func forget() { field?.text = nil }
+
     func take() -> String? {
         defer { clear() }
         guard let value = field?.text, !value.isEmpty, value.utf16.count <= 8192 else { return nil }
@@ -59,8 +62,8 @@ struct PrivateEntryField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {}
     static func dismantleUIView(_ field: UITextField, coordinator: ()) {
+        // Only emptied: SwiftUI is taking its views down here, and asking for the keyboard now goes up through them and ends the app. The keyboard goes with the field.
         field.text = nil
-        field.resignFirstResponder()
     }
 }
 
@@ -113,7 +116,7 @@ struct PrivateEntryCard: View {
         .accessibilityIdentifier("private-entry-card")
         .onChange(of: phase) { _, state in if state != .active { input.clear() } }
         .onChange(of: covered || drawer) { _, hidden in if hidden { input.clear() } }
-        .onDisappear { input.clear() }
+        .onDisappear { input.forget() }
     }
 
     @ViewBuilder private var actions: some View {

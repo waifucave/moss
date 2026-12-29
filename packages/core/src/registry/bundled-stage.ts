@@ -19,7 +19,7 @@
 //   dist core never reads a dev stage. So in a dev run, the checkout's own `plugins/` is what counts as bundled: a local
 //   edit to `plugins/alpha` is MOSS's own there (its model asks nothing, `stagedBotChoice`).
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
@@ -28,6 +28,7 @@ import {
 } from "../bundled-plugins-dir";
 import { FILE_PIECE, writeFileInPiecesSync } from "../file-pieces";
 import { lateSteps, type LateSteps, type Step } from "../late-steps";
+import { realPathSync } from "../real-path";
 import { inPlaced, parsePlacedList, PLACED_FILE } from "./placed";
 import { buildPluginForShipping, hostShipTarget, type StagedFolder } from "./ship";
 import { parseJsonc } from "@waifucave/moss-plugin-sdk";
@@ -153,7 +154,7 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
         t.written.bytes += bytes.length;
         t.verified.push(rel);
       }
-      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= realpathSync(o.root)));
+      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= realPathSync(o.root)));
       t.staged.push(id);
     }
     renameSync(tmp, o.out);
@@ -163,7 +164,7 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
   }
   const line = t.line();
   if (line !== undefined) o.log?.(line);
-  return t.result(o.out, realpathSync(o.out));
+  return t.result(o.out, realPathSync(o.out));
 }
 
 /** The engine stopped while the bundled trees were being staged or built: nothing more was written, and the tmp folder went. */
@@ -444,10 +445,10 @@ export async function buildDevBundledPlugins(o: { sources: string; ids: readonly
 export function stagedManifest(o: { folder: string; stagedDir: string; digests: ReadonlyMap<string, string> | undefined }): Buffer | undefined {
   if (o.digests === undefined) return undefined;
   try {
-    const root = realpathSync(o.stagedDir);
-    const folder = realpathSync(o.folder);
+    const root = realPathSync(o.stagedDir);
+    const folder = realPathSync(o.folder);
     if (!(folder + sep).startsWith(root.endsWith(sep) ? root : root + sep)) return undefined;
-    const manifest = realpathSync(join(folder, "moss.json"));
+    const manifest = realPathSync(join(folder, "moss.json"));
     const want = o.digests.get(manifest);
     if (want === undefined) return undefined;
     const bytes = readFileSync(manifest);

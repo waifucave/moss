@@ -2,11 +2,12 @@
 // host entry under `HostRuntime`, talking to its process (`HostMux`) over the worker's port, answers the heartbeat, and
 // sends what the plugin writes to the console to its log, never to the process's stdout.
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, extname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ContractError } from "../contracts/common";
 import type { HostModule } from "../contracts/sdk-types";
+import { realPathSync } from "../real-path";
 import { portPeer } from "./link";
 import { API_CALL_OF, HostRuntime } from "./runtime";
 
@@ -47,7 +48,7 @@ new HostRuntime({
 
 function realFolder(folder: string): string {
   try {
-    return realpathSync(folder);
+    return realPathSync(folder);
   } catch {
     return folder;
   }
@@ -82,7 +83,7 @@ function verifyTree(pluginId: string, entry: string, file: string, v: { root: st
   };
   let real: string;
   try {
-    real = realpathSync(file);
+    real = realPathSync(file);
   } catch (err) {
     return refuse(entry, `can't be read (${(err as Error).message})`);
   }
@@ -126,7 +127,7 @@ function verifyTree(pluginId: string, entry: string, file: string, v: { root: st
         if (args.path.startsWith("bun:") || args.path.startsWith("node:")) return undefined;
         let resolved: string;
         try {
-          resolved = realpathSync(Bun.resolveSync(args.path, args.importer ? dirname(args.importer) : v.root));
+          resolved = realPathSync(Bun.resolveSync(args.path, args.importer ? dirname(args.importer) : v.root));
         } catch {
           return undefined;
         }
@@ -139,7 +140,7 @@ function verifyTree(pluginId: string, entry: string, file: string, v: { root: st
   const check = (filename: string): void => {
     let r: string;
     try {
-      r = realpathSync(filename);
+      r = realPathSync(filename);
     } catch {
       r = filename;
     }
