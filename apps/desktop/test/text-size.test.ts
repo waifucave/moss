@@ -86,12 +86,12 @@ describe("what stands over the page", () => {
   const frame = { processId: 1, routingId: 2, detached: false, url: "moss-plugin://p/", osProcessId: 9, parent: null };
   const event = { senderFrame: frame, sender: {} };
   /** The app's own handlers over one part whose frame stands at 200, 40 of its window's page. */
-  async function setup(factor: { now: number }) {
+  async function setup(factor: { now: number }, gone = { now: false }) {
     const { installIpc } = await import("../src/main/ui/electron");
     const views: unknown[] = [];
     let again: ((windowId: number) => void) | undefined;
     const runtime = {
-      partOf: () => "acme/part", capabilitiesOf: () => new Set(["browser", "sessions.read"]),
+      partOf: () => { if (gone.now) throw new Error("no such part"); return "acme/part"; }, capabilitiesOf: () => new Set(["browser", "sessions.read"]),
       placeOf: () => ({ windowId: 7, steps: [{ parent: { processId: 1, routingId: 1 }, child: "m1" }] }),
       webOf: () => ({ windowId: 7, plugin: { id: "acme/part" }, web: {} }),
       ownDocument: () => ({ windowId: 7, frame }),
@@ -139,6 +139,20 @@ describe("what stands over the page", () => {
     t.again(7);
     await settle();
     expect(t.views).toEqual([["browser", { x: 180, y: 45, width: 360, height: 270 }]]);
+  });
+  test("a part that went with its panel, whose last word came too late to be heard, has nothing put back when the size changes", async () => {
+    const factor = { now: 1 }, gone = { now: false };
+    const t = await setup(factor, gone);
+    heard.get("moss:view-frame")!(event, { mount: "m1", name: "browser", rect });
+    heard.get("moss:web-frame")!(event, { mount: "m1", rect });
+    await handlers.get("moss:app-view")!(event, { mount: "m1", session: "s_1", callId: "c1", rect });
+    await settle();
+    t.views.length = 0;
+    gone.now = true;
+    factor.now = 1.125;
+    t.again(7);
+    await settle();
+    expect(t.views).toEqual([]);
   });
   test("a point of the page is the same place in the window", () => {
     expect(pointInWindow({ x: 100, y: 41 }, 1.125)).toEqual({ x: 113, y: 46 });

@@ -485,7 +485,7 @@ describe("the panel filling the area", () => {
   });
   test("a tab scrolled out at the row's start is covered over the row's side padding and no further, and takes no room for it", () => {
     const edge = (name: string) => decl(tabsCss, ".cl-panel-tabs::before", name);
-    expect([edge("position"), edge("left"), edge("width"), edge("height")]).toEqual(["sticky", "0", "var(--moss-space-s)", "var(--moss-control-tab-height)"]);
+    expect([edge("position"), edge("left"), edge("width"), edge("height")]).toEqual(["sticky", "calc(-1 * var(--moss-space-s))", "var(--moss-space-s)", "var(--moss-control-tab-height)"]);
     expect(decl(tabsCss, ".cl-panel-tabs", "padding")).toBe("0 var(--moss-space-s) 2px");
     expect(edge("margin")).toBe(`0 -${decl(tabsCss, ".cl-panel-tabs", "gap")} 0 calc(-1 * var(--moss-space-s))`);
     expect(Number(edge("z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));

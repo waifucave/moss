@@ -34,7 +34,8 @@
 .cl-panel-tabs::before {
   content: "";
   position: sticky;
-  left: 0;
+  /* (A sticky place is counted from inside the row's padding.) */
+  left: calc(-1 * var(--moss-space-s));
   z-index: 2;
   flex: none;
   width: var(--moss-space-s);

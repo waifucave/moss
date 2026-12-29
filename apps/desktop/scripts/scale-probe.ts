@@ -131,7 +131,12 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await until("the window", 120_000, () => doc(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     if (await until("the setup guide", 30_000, () => doc("[data-moss-welcome=skip]")).catch(() => undefined) !== undefined) {
       await press("Skip for now", "[data-moss-welcome=skip]");
-      await until("the guide closed", 30_000, async () => (await doc("[data-moss-welcome-step]") === undefined ? true : undefined));
+      // (Its page can be drawn a moment before it takes a press.)
+      await until("the guide closed", 60_000, async () => {
+        for (let i = 0; i < 10; i++) { if (await doc("[data-moss-welcome-step]") === undefined) return true; await sleep(500); }
+        await press("Skip for now", "[data-moss-welcome=skip]", undefined, 1_000).catch(() => undefined);
+        return undefined;
+      });
     }
     here = topOf(await shell());
     const main = here;
@@ -222,7 +227,10 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       await closeOwn();
       await open();
     }
+    // The size changes with the panel closed that showed a web page: nothing of it comes back over the window.
     await setSize("default");
+    await sleep(1_000);
+    await shoot("after", away, ["light"]);
     await step("a card", async () => {
       const id = await start("");
       await rpc.request("session.send", { id, message: { text: "please throw the old reading lists away", clientMessageId: crypto.randomUUID() } }, 30_000);
