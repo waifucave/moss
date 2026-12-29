@@ -1269,7 +1269,7 @@ public final class ConversationModel {
     @discardableResult
     public func stagePicture(_ data: Data) async -> String? {
         do {
-            let p = try PicturePrep.prepare(data)
+            let p = try await PicturePrep.ready(data)
             return await stage(p.data, thumbnail: p.thumbnail)
         } catch PicturePrep.Refusal.tooLarge {
             errorText = "That picture is too large to send."
@@ -1381,7 +1381,7 @@ public final class ConversationModel {
             if offers == nil { offers = try? await client.composerOffers(session: sessionID, kind: kind) }
             let before = Set(stagedFiles.map(\.path) + staged.map(\.path))
             if file.isPicture, offers?.pictures == true, let data = Self.read(file.url, upTo: StagingLimits.maxFileBytes),
-               Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? PicturePrep.prepare(data) {
+               Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? await PicturePrep.ready(data) {
                 await stage(ready.data, thumbnail: ready.thumbnail)
             } else {
                 await stageFile(at: file.url)

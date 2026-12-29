@@ -940,6 +940,15 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.stagedFiles.count, 1)
     }
 
+    func testAPictureIsReadiedAwayFromTheScreensThread() async throws {
+        XCTAssertTrue(Thread.isMainThread)
+        let out = try await PicturePrep.ready(Data("x".utf8)) { data in
+            XCTAssertFalse(Thread.isMainThread)
+            return (data, Data())
+        }
+        XCTAssertEqual(out.data, Data("x".utf8))
+    }
+
     func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
         let size = CGSize(width: 3136, height: 1000)
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
