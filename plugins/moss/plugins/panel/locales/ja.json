@@ -88,6 +88,7 @@
     "moss.panel.prChecks.passed": "チェック成功",
     "moss.panel.prChecks.failed": "チェック失敗",
     "moss.panel.branch": "ブランチ：{name}",
+    "moss.panel.noBranch": "ブランチなし",
     "moss.panel.copyBranch": "ブランチ名をコピー",
     "moss.panel.copied": "コピー済み",
     "moss.panel.findBranch": "ブランチを検索または命名",
