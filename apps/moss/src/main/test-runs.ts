@@ -1434,6 +1434,30 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "language-3-recovery", go: { bot: "wren", panel: false, strip: false }, run: ready(".error-card", "チャットを要約") },
     ];
   }
+  // What MOSS says in one line: a conversation the search couldn't read (among what was found, and with nothing found), a key that came from another
+  // environment, and the library's size. `-ja`: in Japanese, with the engine that says so (render.ts).
+  if (only === "told-lines" || only === "told-lines-ja") {
+    const search = (words: string) => `(async () => {
+      const until = async (selector) => { for (let i = 0; i < 150; i++) { const el = document.querySelector(selector); if (el) return el; await new Promise((r) => setTimeout(r, 100)); } throw new Error("Missing " + selector); };
+      if (!document.querySelector(".finder")) (await until("[data-find-open]")).click();
+      const field = await until(".finder input[type=search]");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(words)});
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      (await until("[data-missed]")).scrollIntoView({ block: "end" });
+      await new Promise((r) => setTimeout(r, 400));
+    })()`;
+    const shown = (selector: string) => `(async () => {
+      for (let i = 0; i < 80; i++) { const el = document.querySelector(${JSON.stringify(selector)}); if (el) { el.scrollIntoView({ block: "center" }); return; } await new Promise((r) => setTimeout(r, 100)); }
+      throw new Error("Missing " + ${JSON.stringify(selector)});
+    })()`;
+    return [
+      { name: `${only}-search`, go: { bot: "fern", panel: false, strip: false }, run: search("garden") },
+      { name: `${only}-search-none`, go: { bot: "fern", panel: false, strip: false }, run: search("zeppelin") },
+      { name: `${only}-key`, go: { page: "settings", section: "keys", strip: false }, run: shown("[data-key-row^='moss/model-anthropic']") },
+      { name: `${only}-library`, go: { page: "settings", section: "library", strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
+    ];
+  }
+  if (only === "cloud-ja") return [{ name: "cloud-ja-settings", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) }];
   if (only === "bot-page") return [
     { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
     { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },
