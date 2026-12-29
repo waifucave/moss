@@ -386,6 +386,12 @@ export class ForwarderClient {
     socket.addEventListener("message", (event) => {
       if (this.socket !== socket) return;
       const data = event.data;
+      // An answer counts as it arrives: in the line behind a webhook that is still being opened, it would come too late for its wait.
+      if (data === PONG) {
+        this.clock.clearTimeout(this.pongTimer);
+        this.pongTimer = null;
+        return;
+      }
       this.incoming = this.incoming.then(() => this.onMessage(socket, data)).catch((err: unknown) => {
         this.log("error", `could not handle a frame: ${describe(err)}`);
       });
@@ -450,7 +456,11 @@ export class ForwarderClient {
       }
       // One wait at a time, from the oldest keep-alive not answered yet: any answer ends it. (A second one started beside it would take
       // its place here, and the first, no longer known, would drop a socket that has answered since.)
-      this.pongTimer ??= this.clock.setTimeout(() => this.abandon(socket, `no keep-alive answer in ${this.pongTimeoutMs} ms`), this.pongTimeoutMs);
+      // Its end is looked at once more a turn later: a process that stood still (a busy machine) finds this timer due and the answer waiting to
+      // be read at the same moment, and what has arrived is read first.
+      this.pongTimer ??= this.clock.setTimeout(() => {
+        this.pongTimer = this.clock.setTimeout(() => this.abandon(socket, `no keep-alive answer in ${this.pongTimeoutMs} ms`), 0);
+      }, this.pongTimeoutMs);
       this.schedulePing(socket);
     }, this.pingIntervalMs);
   }
@@ -471,11 +481,6 @@ export class ForwarderClient {
 
   private async onMessage(socket: WebSocketLike, data: unknown): Promise<void> {
     if (typeof data === "string") {
-      if (data === PONG) {
-        this.clock.clearTimeout(this.pongTimer);
-        this.pongTimer = null;
-        return;
-      }
       let frame: ServiceFrame;
       try {
         frame = JSON.parse(data) as ServiceFrame;

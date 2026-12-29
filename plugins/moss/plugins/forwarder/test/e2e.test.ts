@@ -9,10 +9,11 @@ import { existsSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { watchWorkerChild } from "@waifucave/moss-service-shared/testing/worker-child";
-import { ForwarderClient, type ClientState, type Delivery } from "../src/client";
+import { type Clock, ForwarderClient, type ClientState, type Delivery } from "../src/client";
 import { memoryKeys, type ForwarderKeys } from "../src/keys";
 import { b64u, fromUtf8, utf8 } from "../src/wire/bytes";
 import { PING, PONG } from "../src/wire/protocol";
+import { FakeClock } from "./fakes";
 
 const serviceDir = join(import.meta.dir, "../../../../../services/forwarder");
 const ready = existsSync(join(serviceDir, "node_modules/wrangler/package.json"));
@@ -84,7 +85,8 @@ async function token(account: string, device: string): Promise<string> {
   return `${header}.${claims}.${b64u(new Uint8Array(signature))}`;
 }
 
-function computer(account: string, device: string, keys: Promise<ForwarderKeys>) {
+/** `clock`: the client's time is the row's to move, with the product's own keep-alives; without one it is the machine's, with short ones. */
+function computer(account: string, device: string, keys: Promise<ForwarderKeys>, clock?: Clock) {
   const deliveries: Delivery[] = [];
   const states: ClientState[] = [];
   let answered = 0;
@@ -101,6 +103,7 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>)
     connect: (url) => {
       const socket = new WebSocket(url);
       const send = socket.send.bind(socket);
+      if (waiting.length > 0) say(`(on the connection before, ${waiting.length} keep-alives got no answer, the first for ${Math.round(performance.now() - waiting[0]!)} ms)`);
       waiting.length = 0;
       socket.send = (data) => { if (data === PING) waiting.push(performance.now()); send(data); };
       socket.addEventListener("message", (event) => {
@@ -121,16 +124,15 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>)
     // The core's key store, in memory: the same promise for one computer across its restarts.
     keys: { publicKey: async () => (await keys).publicKey(), open: async (input) => (await keys).open(input) },
     onDelivery: (d) => deliveries.push(d),
-    pingIntervalMs: 100,
-    pongTimeoutMs: 2_000,
+    ...(clock === undefined ? { pingIntervalMs: 100, pongTimeoutMs: 2_000 } : { clock }),
   });
   return { client, deliveries, states, answered: () => answered, story };
 }
 
-async function until(predicate: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
+async function until(predicate: () => boolean | Promise<boolean>, what: string | (() => string), ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await predicate())) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}`);
     await Bun.sleep(20);
   }
 }
@@ -178,8 +180,10 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
   }, 30_000);
 
   row("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
-    const { client, deliveries, states, answered, story } = computer("e2e-account-1", "laptop", memoryKeys());
+    const clock = new FakeClock();
+    const { client, deliveries, states, answered, story } = computer("e2e-account-1", "laptop", memoryKeys(), clock);
     await client.start();
+    await clock.advance(0);
     await until(() => client.state === "open", "the connection");
     const routineKey = key();
     const { url } = await client.registerRoutine("on-push", routineKey);
@@ -188,9 +192,14 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await until(() => deliveries.length === 1, "the delivery");
     expect(fromUtf8(deliveries[0]!.request.body)).toBe("over real sockets");
     deliveries[0]!.ack();
-    // Several keep-alives, each answered by the auto-response, on the one connection made at the start.
-    const before = answered();
-    await until(() => answered() >= before + 3, "three more keep-alives' answers");
+    // Several keep-alives over the real socket, each answered by the auto-response, on the one connection made at the start. The client's time goes on
+    // only once an answer is there, from one keep-alive to the next (30 s, three times the wait for an answer): the local runtime stands still for
+    // seconds now and then (3.4 s for a plain request too, on an idle Windows runner), which is no silence of the connection's, and an answer that doesn't come is said by `until`.
+    for (let i = 1; i <= 4; i++) {
+      await clock.advance(30_000);
+      await until(() => answered() >= i, () => `the answer to keep-alive ${i}\n  ${story()}`);
+      expect(answered()).toBe(i);
+    }
     if (states.filter((s) => s === "open").length !== 1 || client.state !== "open") throw new Error(`the connection didn't last:\n  ${story()}`);
     await nothingHeld(client);
     const routines = await client.listRoutines();
