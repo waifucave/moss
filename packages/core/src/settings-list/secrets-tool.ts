@@ -102,6 +102,8 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           return end === "saved" ? ok("Saved, but nothing uses it yet: provider signs a model provider in with it, setting puts it in a setting. Request again to replace, or remove to delete.") : no(`The person entered nothing for ${n}. Nothing was saved.`);
         }
         if (p.action === "remove") {
+          // Asked of the store before the person is: a wrong name is no card, and never told as removed.
+          if (await store.get(ref(n)) === null) return no(`There is no saved secret ${n} here: list shows them. Nothing was removed.`);
           if (changePolicy["secret.remove"] === "ask" && !await confirmChange(d, "Delete this saved secret?", { Name: n }, signal)) return NOT_ALLOWED;
           await use.prompts.remove(n);
           d.changed?.("secrets");

@@ -144,3 +144,12 @@ test("a secret put to use is told as used, also when the note of its last use co
   expect(m.runs).toBe(1);
   expect((await m.call({ action: "provider", name: "calendar", provider: "example" })).text).toContain("Provider signed in.");
 });
+
+test("removing a name that isn't saved is told so, and asks the person nothing", async () => {
+  const m = mishaps();
+  await m.enter("calendar", "test-value-1");
+  expect(await m.call({ action: "remove", name: "calender" })).toEqual({ isError: true, text: "There is no saved secret calender here: list shows them. Nothing was removed." });
+  expect(m.asked).toEqual([]);
+  expect((await m.call({ action: "remove", name: "calendar" })).isError).toBe(false);
+  expect(m.asked).toHaveLength(1);
+});
