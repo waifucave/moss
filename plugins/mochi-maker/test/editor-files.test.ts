@@ -588,7 +588,7 @@ describe("two editors in one picked folder", () => {
     let once = true;
     files.readBytes = async (path, opts) => {
       const result = await read(path, opts);
-      if (once && path.endsWith("mochi-project.json")) {
+      if (once && !opts && path.endsWith("mochi-project.json")) {
         once = false;
         files.tree.set(path, bytes('{"v":2}'));
         files.tree.set("grant:g1/meshes/a.json", bytes("new mesh"));
@@ -623,6 +623,48 @@ describe("two editors in one picked folder", () => {
     expect(await channel.request("beginSave", { token: "grant:g1" })).toBe(true);
     await stop();
     expect(existsSync(path)).toBe(false);
+  });
+
+  test("a folder that can be read but cannot be locked stays unchanged", async () => {
+    const original = files.diskPath;
+    files.diskPath = (ref) => {
+      if (ref === "grant:g1") throw Object.assign(new Error("Cannot open a path here"), { code: "EPERM" });
+      return original(ref);
+    };
+    expect((await desktop.openProject())?.name).toBe("Hana");
+    await expect(save()).rejects.toThrow("cannot lock it for saving");
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe('{"v":1}');
+    expect(files.tree.has(marker)).toBe(false);
+  });
+
+  test("a large member stays staged until its final piece, and a closed panel discards the partial write", async () => {
+    await desktop.openProject();
+    const first = channelFor(hub);
+    const path = "grant:g1/mochi-project.json";
+    expect(await first.channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    await first.channel.request("projectPart", { path, offset: 0, last: false }, { bytes: bytes("one") });
+    expect(text(files.tree.get(path))).toBe('{"v":1}');
+    first.close();
+    await waitForLockRelease(files.diskPath(lock));
+    expect(text(files.tree.get(path))).toBe('{"v":1}');
+    expect(await channel.request("beginSave", { token: "grant:g1" })).toBe(true);
+    await channel.request("projectPart", { path, offset: 0, last: false }, { bytes: bytes("one") });
+    await channel.request("projectPart", { path, offset: 3, last: true }, { bytes: bytes("two") });
+    await channel.request("endSave", { token: "grant:g1" });
+    expect(text(files.tree.get(path))).toBe("onetwo");
+  });
+
+  test("a separate manual change and the interrupted save are both visible", async () => {
+    const sha = (t: string) => new Bun.CryptoHasher("sha256").update(t).digest("hex");
+    const notes: string[] = [];
+    desktop = new MossDesktop({ files, channel, onNote: (s) => notes.push(s) });
+    files.tree.set(marker, bytes(JSON.stringify({version: 1, files: [
+      { path: "mochi-project.json", oldHash: sha('{"v":1}'), newHash: sha("new"), text: "new" },
+    ], unchanged: { "meshes/a.json": sha("earlier"), [assetName("a")]: sha("png-a") } })));
+    const got = new Map((await desktop.openProject())!.files);
+    expect(text(got.get("mochi-project.json"))).toBe("new");
+    expect(text(got.get("meshes/a.json"))).toBe("old mesh");
+    expect(notes.at(-1)).toContain("meshes/a.json");
   });
 
   test("a failed final removal reports a committed save and releases the lock for a retry", async () => {

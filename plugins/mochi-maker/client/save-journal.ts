@@ -5,12 +5,12 @@
 
 import { sha256Hex } from "../../office/shared/save-guard";
 
-import { JOURNAL, isOwnFile } from "../shared/project-files";
+import { kitText } from "@waifucave/moss-plugin-sdk/ui";
+import { CAPS, JOURNAL, isOwnFile } from "../shared/project-files";
 export { isOwnFile, JOURNAL } from "../shared/project-files";
 export const MANIFEST = "mochi-project.json";
 const MiB = 2 ** 20;
-/** The most a changed file may be, and the most a journal may be to go to the host half in one message. */
-const FILE_MAX = 64 * MiB, JOURNAL_MAX = 64 * MiB;
+const FILE_MAX = 64 * MiB, PROJECT_JSON_MAX = 512 * MiB;
 /** How many changes a journal may tell (twice the files a project may have, and its own few). */
 const CHANGES_MAX = 100_010;
 
@@ -21,15 +21,37 @@ export const hashOf = (bytes: Uint8Array): Promise<string> => sha256Hex(bytes);
 const textOf = (bytes: Uint8Array): string => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 const isHash = (h: unknown): boolean => h === null || (typeof h === "string" && /^[a-f0-9]{64}$/.test(h));
 
-/** What a journal says, checked whole before one change of it is used; undefined for one that isn't valid. */
-export async function readJournal(bytes: Uint8Array): Promise<Change[] | undefined> {
-  let record: { version?: unknown; files?: unknown };
-  try {
-    record = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as typeof record;
-  } catch {
-    return undefined;
+/** A large disk journal is one JSON document, with one replacement per line.
+ * Decode its members individually so a single JavaScript string need not hold it. */
+type RecordData = { version?: unknown; files?: unknown; unchanged?: unknown };
+function decodeRecord(bytes: Uint8Array): RecordData {
+  if (bytes.length <= CAPS.project.maxEntryBytes) return JSON.parse(textOf(bytes));
+  const opening = '{"version":1,"files":[', tail = '],"unchanged":';
+  const lines: Change[] = [];
+  let pos = 0;
+  for (;;) {
+    const next = bytes.indexOf(10, pos);
+    const end = next < 0 ? bytes.length : next;
+    if (end - pos > CAPS.project.maxEntryBytes) return {};
+    const line = textOf(bytes.subarray(pos, end));
+    if (pos === 0) {
+      if (line !== opening) return {};
+    } else if (next < 0) {
+      if (!line.startsWith(tail) || !line.endsWith("}")) return {};
+      return { version: 1, files: lines, unchanged: JSON.parse(line.slice(tail.length, -1)) };
+    } else {
+      if (lines.length >= CHANGES_MAX || (lines.length > 0) !== line.startsWith(",")) return {};
+      lines.push(JSON.parse(lines.length ? line.slice(1) : line));
+    }
+    pos = next + 1;
   }
+}
+
+async function parseJournal(bytes: Uint8Array): Promise<{ changes: Change[]; unchanged?: Record<string, string> } | undefined> {
+  let record: RecordData;
+  try { record = decodeRecord(bytes); } catch { return undefined; }
   if (record?.version !== 1 || !Array.isArray(record.files) || record.files.length > CHANGES_MAX) return undefined;
+  let total = 0;
   const seen = new Set<string>();
   for (const c of record.files as (Change | null)[]) {
     if (c === null || typeof c !== "object" || typeof c.path !== "string" || !isOwnFile(c.path) || seen.has(c.path) || !isHash(c.oldHash) || !isHash(c.newHash) || c.oldHash === c.newHash) return undefined;
@@ -39,22 +61,44 @@ export async function readJournal(bytes: Uint8Array): Promise<Change[] | undefin
     } else {
       if (typeof c.text !== "string" || !c.path.endsWith(".json")) return undefined;
       const text = new TextEncoder().encode(c.text);
-      if (text.length > FILE_MAX || (await hashOf(text)) !== c.newHash) return undefined;
+      total += text.length;
+      if (total > PROJECT_JSON_MAX || text.length > FILE_MAX || (await hashOf(text)) !== c.newHash) return undefined;
     }
   }
-  return record.files as Change[];
+  const unchanged = record.unchanged;
+  if (unchanged !== undefined) {
+    if (!unchanged || typeof unchanged !== "object" || Array.isArray(unchanged)) return undefined;
+    for (const [path, hash] of Object.entries(unchanged)) {
+      if (seen.has(path) || !isOwnFile(path) || typeof hash !== "string" || !isHash(hash)) return undefined;
+    }
+  }
+  return { changes: record.files as Change[], unchanged: unchanged as Record<string, string> | undefined };
+}
+
+export async function readJournal(bytes: Uint8Array): Promise<Change[] | undefined> {
+  return (await parseJournal(bytes))?.changes;
 }
 
 /** The folder's files with an interrupted save finished and the ones that save removes, or the file (`changed`) or the record (`damaged`) for which it can't be. */
-export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[] } | { changed: string } | { damaged: true }> {
-  const changes = await readJournal(journal), out = new Map(files.map(([p, b]) => [p, b] as const));
-  if (changes === undefined) return { damaged: true };
+export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[]; kept: string[] } | { changed: string } | { damaged: true }> {
+  const record = await parseJournal(journal), out = new Map(files.map(([p, b]) => [p, b] as const));
+  if (!record) return { damaged: true };
+  const { changes, unchanged } = record;
+  const kept: string[] = [];
+  if (unchanged) {
+    const listed = new Set(changes.map((c) => c.path));
+    for (const name of new Set([...Object.keys(unchanged), ...out.keys()])) {
+      if (!isOwnFile(name) || listed.has(name)) continue;
+      const data = out.get(name);
+      if (!data || unchanged[name] !== await hashOf(data)) kept.push(name);
+    }
+  }
   for (const c of changes) {
     const now = out.get(c.path), actual = now === undefined ? null : await hashOf(now);
     if (actual !== c.oldHash && actual !== c.newHash) return { changed: c.path };
   }
   for (const c of changes) if (c.text === null) out.delete(c.path); else out.set(c.path, new TextEncoder().encode(c.text));
-  return { files: [...out], removed: changes.filter((c) => c.text === null).map((c) => c.path) };
+  return { files: [...out], kept, removed: changes.filter((c) => c.text === null).map((c) => c.path) };
 }
 
 /** Every change must have a recovery record before the first replacement. */
@@ -62,8 +106,11 @@ export async function journalOf(files: readonly (readonly [string, Uint8Array])[
   const changes: Change[] = [];
   const unchanged = new Map(hashes);
   unchanged.delete(JOURNAL);
+  let projectBytes = 0;
   for (const [path, bytes] of files) {
-    if (!isOwnFile(path) || bytes.length > FILE_MAX) throw new Error("The project file is too large or has an invalid name.");
+    projectBytes += bytes.length;
+    if (projectBytes > PROJECT_JSON_MAX || bytes.length > FILE_MAX) throw new Error(kitText("moss.kit.mochi.largeRecord"));
+    if (!isOwnFile(path)) throw new Error(kitText("moss.kit.mochi.invalidSave"));
     const oldHash = hashes.get(path) ?? null, newHash = await hashOf(bytes);
     if (oldHash !== newHash) changes.push({ path, oldHash, newHash, text: textOf(bytes) });
   }
@@ -72,7 +119,19 @@ export async function journalOf(files: readonly (readonly [string, Uint8Array])[
     if (oldHash) changes.push({ path, oldHash, newHash: null, text: null });
   }
   for (const c of changes) unchanged.delete(c.path);
-  const bytes = new TextEncoder().encode(JSON.stringify({ version: 1, files: changes, unchanged: Object.fromEntries(unchanged) }));
-  if (bytes.length > JOURNAL_MAX || changes.length > CHANGES_MAX) throw new Error("The save record is too large. No project file was replaced.");
+  const enc = new TextEncoder(), chunks = [enc.encode('{"version":1,"files":[\n')];
+  let total = chunks[0]!.length;
+  for (const [i, change] of changes.entries()) {
+    const row = enc.encode((i === 0 ? "" : ",") + JSON.stringify(change) + "\n");
+    chunks.push(row);
+    total += row.length;
+    if (total > CAPS.project.maxTotalBytes) throw new Error(kitText("moss.kit.mochi.largeRecord"));
+  }
+  const last = enc.encode('],"unchanged":' + JSON.stringify(Object.fromEntries(unchanged)) + "}");
+  if (total + last.length > CAPS.project.maxTotalBytes || changes.length > CHANGES_MAX) throw new Error(kitText("moss.kit.mochi.largeRecord"));
+  const bytes = new Uint8Array(total + last.length);
+  let at = 0;
+  for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
+  bytes.set(last, at);
   return { changes, bytes };
 }

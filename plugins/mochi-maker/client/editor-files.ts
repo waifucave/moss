@@ -185,7 +185,8 @@ export class MossDesktop implements DesktopApi {
   private async journalAt(token: string): Promise<Uint8Array | undefined> {
     const st = await this.o.files.stat(`${token}/${JOURNAL}`);
     if (st === null) return undefined;
-    if (st.size > CAPS.project.maxEntryBytes) throw tooLarge(JOURNAL, mib(st.size), mib(CAPS.project.maxEntryBytes));
+    // A streamed record describes many individually capped project members.
+    if (st.size > CAPS.project.maxTotalBytes) throw tooLarge(JOURNAL, mib(st.size), mib(CAPS.project.maxTotalBytes));
     return this.readOne(`${token}/${JOURNAL}`, st.size);
   }
 
@@ -256,6 +257,7 @@ export class MossDesktop implements DesktopApi {
       // What that save took out of the project goes with the next one here, a file at the folder's top too.
       this.wrote.set(token, new Set([...(this.wrote.get(token) ?? []), ...whole.removed]));
       this.o.onNote?.(kitText("moss.kit.mochi.finished"));
+      if (whole.kept.length) this.o.onNote?.(kitText("moss.kit.mochi.keptChanges", { names: whole.kept.join(", ") }));
       return { dir: label, name, files: whole.files };
     }
     const why = "changed" in whole ? kitText("moss.kit.mochi.cutChanged", { name: whole.changed }) : kitText("moss.kit.mochi.cutDamaged");
@@ -299,6 +301,13 @@ export class MossDesktop implements DesktopApi {
     // The editor runs in a frame of its own, whose arrays are not this page's kind: the files API and the channel take only those.
     const bytes = given instanceof Uint8Array ? given : new Uint8Array(given as ArrayLike<number>);
     if (!whole && bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
+    if (whole && bytes.length > 64 * MiB) {
+      for (let offset = 0; offset < bytes.length; offset += PIECE) {
+        await this.o.channel.request("projectPart", { path, offset, last: offset + PIECE >= bytes.length },
+          { bytes: bytes.subarray(offset, offset + PIECE), timeoutMs: WRITE_MS });
+      }
+      return;
+    }
     await this.o.channel.request("writeFile", { path, project: whole }, { bytes, timeoutMs: WRITE_MS });
   }
 
@@ -343,7 +352,9 @@ export class MossDesktop implements DesktopApi {
     }
     if (!files.some(([p]) => p === MANIFEST) || new Set(files.map(([p]) => p)).size !== files.length) throw new Error(kitText("moss.kit.mochi.invalidSave"));
     const busy = kitText("moss.kit.mochi.locked", { name: label });
-    if (!await this.o.channel.request<boolean>("beginSave", { token }, { timeoutMs: WRITE_MS })) throw new Error(busy);
+    const held = await this.o.channel.request<boolean | "readOnly">("beginSave", { token }, { timeoutMs: WRITE_MS });
+    if (held === "readOnly") throw new Error(kitText("moss.kit.mochi.readOnly", { name: label }));
+    if (held !== true) throw new Error(busy);
     try {
       await this.publish(token, files);
     } finally {
@@ -368,7 +379,20 @@ export class MossDesktop implements DesktopApi {
     const wrote = this.wrote.get(token) ?? new Set<string>();
     const gone = [...disk.keys()].filter((p) => isOwnFile(p) && (wrote.has(p) || (p.includes("/") && seen.has(p))) && !keep.has(p));
     const texts = files.filter(([p]) => !p.startsWith("assets/")).map(([p, b]) => [p, b instanceof Uint8Array ? b : new Uint8Array(b as ArrayLike<number>)] as const);
-    const journal = await journalOf(texts, gone, hashes);
+    const assets: [string, Uint8Array, string][] = [];
+    const planned = new Map(hashes);
+    for (const [path, data] of files) {
+      if (!path.startsWith("assets/")) continue;
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayLike<number>);
+      const hash = await hashOf(bytes);
+      if (hashes.has(path)) {
+        if (hashes.get(path) !== hash) throw new Error(kitText("moss.kit.mochi.reopen"));
+        continue;
+      }
+      assets.push([path, bytes, hash]);
+      planned.set(path, hash);
+    }
+    const journal = await journalOf(texts, gone, planned);
     const remove = async (path: string) => {
       await this.o.channel.request("removeProjectFile", { path: join(token, path) }, { timeoutMs: WRITE_MS });
       hashes.delete(path);
@@ -376,14 +400,7 @@ export class MossDesktop implements DesktopApi {
     // Update the expected revision after each successful step. A retry in this
     // panel may finish its own partial publication, never a later writer's.
     try {
-      for (const [path, data] of files) {
-        if (!path.startsWith("assets/")) continue;
-        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayLike<number>);
-        const hash = await hashOf(bytes);
-        if (hashes.has(path)) {
-          if (hashes.get(path) !== hash) throw new Error(kitText("moss.kit.mochi.reopen"));
-          continue;
-        }
+      for (const [path, bytes, hash] of assets) {
         await this.writeFile(join(token, path), bytes, true);
         hashes.set(path, hash);
       }

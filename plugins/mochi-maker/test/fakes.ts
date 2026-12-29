@@ -1,5 +1,5 @@
 // Fakes for the plugin API's pieces: a files API over an in-memory tree of grants, a host/panel hub, a `window.mochi`, a scaler.
-import { mkdtempSync, mkdirSync, existsSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, statSync, mkdtempSync, mkdirSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import type { FileStat } from "@waifucave/moss-plugin-sdk";
@@ -211,14 +211,26 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
-    ...(files === undefined ? {} : { files: { ...pieced, async writeBegin(path: string) {
-      if (!files.writable.has(path.split("/")[0]!)) throw new Error("that file was picked to open, not to save");
-      return pieced.writeBegin(path);
-    }, async path(ref: string) {
-      const path = files.diskPath(ref);
-      if (!ref.includes("/")) mkdirSync(path, { recursive: true });
-      return path;
-    } } }),
+    ...(files === undefined ? {} : { files: { ...pieced, list: files.list,
+      async stat(ref: string) {
+        if (!ref.endsWith("/.mochi-save.lock")) return files.stat(ref);
+        const path = files.diskPath(ref);
+        if (!existsSync(path)) return null;
+        return { path: ref, type: "file" as const, size: statSync(path).size, modifiedAt: 0, executable: false };
+      },
+      async readBytes(ref: string, opts?: { offset?: number; length?: number }) {
+        return ref.endsWith("/.mochi-save.lock") ? readFileSync(files.diskPath(ref)) : files.readBytes(ref, opts);
+      },
+      async writeBegin(path: string) {
+        if (!files.writable.has(path.split("/")[0]!)) throw new Error("that file was picked to open, not to save");
+        return pieced.writeBegin(path);
+      },
+      async path(ref: string) {
+        const path = files.diskPath(ref);
+        if (!ref.includes("/")) mkdirSync(path, { recursive: true });
+        return path;
+      },
+    } }),
   });
   return hub;
 }

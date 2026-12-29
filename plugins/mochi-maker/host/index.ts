@@ -155,6 +155,7 @@ export function servePanel(channel: ChannelHandlerLike): void {
     handlers.projectStamp = (a) => project.stamp(rec(a).token);
     handlers.beginSave = (a) => project.begin(rec(a).token);
     handlers.endSave = (a) => project.end(rec(a).token);
+    handlers.projectPart = (a, bytes) => project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, bytes);
     handlers.removeProjectFile = (a) => project.remove(str(rec(a).path, 4096));
     handlers.writeFile = (a, bytes) => rec(a).project === true
       ? project.write(str(rec(a).path, 4096), () => ui.writeFile(a, bytes)) : ui.writeFile(a, bytes);

@@ -1,14 +1,15 @@
 // The page only knows grants. One channel keeps its own folder lock until all its writes have finished.
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, link, lstat, open, readFile, readdir, readlink, realpath, unlink } from "node:fs/promises";
+import { copyFile, link, lstat, open, readFile, readlink, realpath, unlink } from "node:fs/promises";
 import { hostname, uptime } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { FilesApi } from "@waifucave/moss-plugin-sdk";
-import { isOwnFile, JOURNAL, LOCK } from "../shared/project-files";
+import { PIECE } from "../shared/blobs";
+import { CAPS, isOwnFile, JOURNAL, LOCK } from "../shared/project-files";
 
-export type PickedFiles = Pick<FilesApi, "path" | "writeBegin" | "writeEnd" | "writePiece">;
+export type PickedFiles = Pick<FilesApi, "list" | "stat" | "readBytes" | "path" | "writeBegin" | "writeEnd" | "writePiece">;
 type Held = { path: string; id: string; token: string };
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 const identity = async () => ({
@@ -24,11 +25,9 @@ async function heldId(path: string): Promise<string | undefined> {
 }
 
 // An unknown writer may still be saving, even if its process number is unused here.
-async function abandoned(path: string, local: Awaited<ReturnType<typeof identity>>): Promise<boolean> {
+async function abandoned(read: () => Promise<string>, local: Awaited<ReturnType<typeof identity>>): Promise<boolean> {
   try {
-    const s = await lstat(path);
-    if (!s.isFile() || s.size > 1024) return false;
-    const owner = JSON.parse(await readFile(path, "utf8"));
+    const owner = JSON.parse(await read());
     if (owner?.hostname !== local.hostname || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 ||
         !Number.isFinite(owner.started) || !Number.isFinite(owner.boot)) return false;
     if (owner.pidNamespace !== local.pidNamespace || (process.platform === "linux" && !local.pidNamespace)) return false;
@@ -57,7 +56,9 @@ async function claim(token: string, root: string): Promise<Held | undefined> {
     try { await take(); } catch (e) {
       if (code(e) !== "EEXIST") throw e;
       const previous = await heldId(path);
-      if (!previous || !await abandoned(path, local) || await heldId(path) !== previous) return undefined;
+      const stat = await lstat(path);
+      if (!previous || !stat.isFile() || stat.size > 1024 ||
+          !await abandoned(() => readFile(path, "utf8"), local) || await heldId(path) !== previous) return undefined;
       await unlink(path);
       try { await take(); } catch (again) { if (code(again) === "EEXIST") return undefined; throw again; }
     }
@@ -72,18 +73,44 @@ const grant = (value: unknown) => {
   return value;
 };
 
-// Include the identity of every project member. Even a complete save between
-// the two observations changes the identity of a replaced file.
-async function stamp(root: string): Promise<string | null> {
-  const lock = join(root, LOCK);
-  const busy = async () => (await heldId(lock)) !== undefined && !await abandoned(lock, await identity());
+// Opening needs only the engine's read grant, even when the host cannot
+// open paths directly. Hash the text itself: two saves can fall within the
+// same millisecond. Pictures and sound already have content-derived names.
+async function stamp(token: string, files: PickedFiles): Promise<string | null> {
+  const lock = token + "/" + LOCK;
+  const busy = async () => {
+    const stat = await files.stat(lock);
+    if (!stat) return false;
+    return stat.type !== "file" || stat.size > 1024 || !await abandoned(async () =>
+      new TextDecoder().decode(await files.readBytes(lock, { length: 1024 })), await identity());
+  };
   if (await busy()) return null;
   const h = createHash("sha256");
-  for (const dir of ["", "assets", "meshes", "deformers", "expressions", "motions"]) {
-    const names = await readdir(join(root, dir)).catch((e) => { if (dir && code(e) === "ENOENT") return []; throw e; });
-    for (const name of names.sort()) {
-      const rel = dir ? dir + "/" + name : name;
-      if (rel === JOURNAL || isOwnFile(rel)) h.update(JSON.stringify([rel, await heldId(join(root, rel))]));
+  const dirs = [token];
+  let total = 0, count = 0;
+  while (dirs.length) {
+    const dir = dirs.pop()!;
+    const entries = await files.list(dir);
+    for (const f of entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
+      const rel = f.path.slice(token.length + 1);
+      if (f.type === "dir" && ["assets", "meshes", "deformers", "expressions", "motions"].includes(rel)) dirs.push(f.path);
+      if (f.type !== "file" || (rel !== JOURNAL && !isOwnFile(rel))) continue;
+      h.update(JSON.stringify([rel, f.size, f.modifiedAt]));
+      if (rel.startsWith("assets/")) continue;
+      // readFolder and journalAt report the size error before opening these.
+      if (rel === JOURNAL) {
+        if (f.size > CAPS.project.maxTotalBytes) continue;
+      } else {
+        total += f.size;
+        count++;
+        if (count > CAPS.project.maxEntries || f.size > CAPS.project.maxEntryBytes || total > CAPS.project.maxTotalBytes) continue;
+      }
+      for (let offset = 0; offset < f.size; offset += PIECE) {
+        const length = Math.min(PIECE, f.size - offset);
+        const part = await files.readBytes(f.path, { offset, length });
+        if (part.length !== length) throw new Error("The project changed while opening.");
+        h.update(part);
+      }
     }
   }
   return await busy() ? null : h.digest("hex");
@@ -91,6 +118,7 @@ async function stamp(root: string): Promise<string | null> {
 
 export class ProjectChannel {
   private held?: Held;
+  private staged?: { handle: string; path: string; at: number };
   private closed = false;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(private readonly files: PickedFiles) {}
@@ -102,6 +130,11 @@ export class ProjectChannel {
   }
 
   private async release(): Promise<void> {
+    if (this.staged) {
+      const { handle } = this.staged;
+      this.staged = undefined;
+      await this.files.writeEnd!(handle, { commit: false }).catch(() => {});
+    }
     const lock = this.held;
     if (lock && await heldId(lock.path) === lock.id) await unlink(lock.path);
     this.held = undefined;
@@ -113,17 +146,23 @@ export class ProjectChannel {
   }
 
   stamp(token: unknown): Promise<string | null> {
-    return this.files.path(grant(token)).then(stamp);
+    return stamp(grant(token), this.files);
   }
 
-  begin(token: unknown): Promise<boolean> {
+  begin(token: unknown): Promise<boolean | "readOnly"> {
     return this.serial(async () => {
       if (this.closed || this.held) return false;
-      const key = grant(token), root = await realpath(await this.files.path(key));
-      // Have the engine confirm the grant's write access before changing anything.
-      const probe = await this.files.writeBegin!(key + "/" + JOURNAL);
-      await this.files.writeEnd!(probe.handle, { commit: false });
-      this.held = await claim(key, root);
+      const key = grant(token);
+      try {
+        const root = await realpath(await this.files.path(key));
+        // Have the engine confirm the grant's write access before changing anything.
+        const probe = await this.files.writeBegin!(key + "/.mochi-" + randomUUID() + ".tmp");
+        await this.files.writeEnd!(probe.handle, { commit: false });
+        this.held = await claim(key, root);
+      } catch (e) {
+        if (["EACCES", "EROFS", "EPERM"].includes(code(e) ?? "")) return "readOnly";
+        throw e;
+      }
       if (this.closed) await this.release();
       return this.held !== undefined;
     });
@@ -139,6 +178,28 @@ export class ProjectChannel {
       if (this.closed || !lock || !path.startsWith(lock.token + "/") || await heldId(lock.path) !== lock.id)
         throw new Error("The project save is no longer active.");
       return work();
+    });
+  }
+
+  /** Larger members cross the channel in order. Only the final piece
+   * publishes the engine's temporary file. Closing the channel aborts it. */
+  part(path: string, offset: number, last: boolean, bytes?: Uint8Array): Promise<void> {
+    return this.write(path, async () => {
+      const rel = path.slice(path.indexOf("/") + 1);
+      if (!bytes || !(isOwnFile(rel) || rel === JOURNAL)) throw new Error("Missing project member.");
+      if (!this.staged && offset === 0) {
+        const { handle } = await this.files.writeBegin!(path, { createDirs: true });
+        this.staged = { handle, at: 0, path };
+      }
+      const part = this.staged;
+      if (!part || part.path !== path || offset !== part.at) throw new Error("Missing part of the project file.");
+      const { written } = await this.files.writePiece!(part.handle, bytes, offset);
+      if (written !== offset + bytes.length) throw new Error("Incomplete project write.");
+      part.at = written;
+      if (last) {
+        this.staged = undefined;
+        await this.files.writeEnd!(part.handle, { commit: true });
+      }
     });
   }
 
