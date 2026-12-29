@@ -3644,6 +3644,7 @@
 "the new name" = "the new name";
 "the view is back" = "the view is back";
 "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video" = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
+"this computer is locked or showing a Windows security prompt; the view comes back when it closes" = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
 "this environment" = "this environment";
 "this environment is locked or showing a Windows security prompt; the view comes back when it closes" = "this environment is locked or showing a Windows security prompt; the view comes back when it closes";
 "ticked" = "ticked";
@@ -3655,6 +3656,7 @@
 "use %lld%@, whatever it is given" = "use %1$lld%2$@, whatever it is given";
 "use %lld%lld, whatever it is given" = "use %1$lld%2$lld, whatever it is given";
 "waiting" = "waiting";
+"waiting for someone at the computer to allow it" = "waiting for someone at the computer to allow it";
 "waiting for someone at the environment to allow it" = "waiting for someone at the environment to allow it";
 "was stopped" = "was stopped";
 "what it should do" = "what it should do";
