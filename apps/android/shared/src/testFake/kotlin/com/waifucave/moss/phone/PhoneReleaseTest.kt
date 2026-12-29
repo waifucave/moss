@@ -11,8 +11,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.model.PhoneRelease
+import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.SettingsScreen
 import com.waifucave.moss.phone.vm.SettingsModel
@@ -25,9 +28,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** What a copy from the website says of a newer version, and the way to the privacy policy. */
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class PhoneReleaseTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -76,4 +82,24 @@ class PhoneReleaseTest {
         compose.onNodeWithTag("settings-privacy-policy").performClick()
         assertEquals(listOf(PhoneRelease.privacyPolicy), opened)
     }
+
+    private fun drawn(name: String, dark: Boolean, largest: Boolean, about: Boolean) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val client = FakeEngineClient().also { it.environmentRuns = "0.125.0" }
+        compose.setContent {
+            Themed(dark, if (largest) 2f else 1f) {
+                CompositionLocalProvider(LocalStill provides true) { MossTheme(dark) { SettingsScreen(SettingsModel(client, "0.124.0"), "MOSS", onUnpaired = {}, onBack = {}) } }
+            }
+        }
+        compose.waitForIdle()
+        if (about) compose.onNodeWithContentDescription("About MOSS").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/$name-android-${if (largest) "largest-" else ""}${if (dark) "dark" else "light"}.png")
+    }
+    @Test fun newerLight() = drawn("newer", dark = false, largest = false, about = false)
+    @Test fun newerDark() = drawn("newer", dark = true, largest = false, about = false)
+    @Test fun newerLargest() = drawn("newer", dark = false, largest = true, about = false)
+    @Test fun aboutLight() = drawn("about", dark = false, largest = false, about = true)
+    @Test fun aboutDark() = drawn("about", dark = true, largest = false, about = true)
+    @Test fun aboutLargest() = drawn("about", dark = false, largest = true, about = true)
 }

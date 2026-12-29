@@ -1,0 +1,74 @@
+name: shop pictures
+
+# The phone apps' first screen and their demo, drawn from the sample builds and checked as they are drawn: for the owner, and for the shops' listings (invented
+# content only). Every picture is printed into the job's log. Nothing is sent anywhere.
+on:
+  push:
+    branches: ["lane/**"]
+    paths:
+      - .github/workflows/shop-pictures.yml
+      - apps/ios/Scripts/shop-pictures.sh
+      - apps/ios/UITests/Shared/ShopPictures.swift
+      - apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Demo/**
+      - apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/demo/**
+      - apps/android/shared/src/testFake/kotlin/com/waifucave/moss/phone/FirstScreenLinkTest.kt
+      - apps/android/shared/src/testFake/kotlin/com/waifucave/moss/phone/DemoTest.kt
+      - apps/android/shared/src/testFake/kotlin/com/waifucave/moss/phone/ShopPicturesTest.kt
+      - apps/android/shared/src/testFake/kotlin/com/waifucave/moss/phone/WhereMessagesGoTest.kt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shop-pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    name: iPhone and iPad
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Draw them
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          xcrun simctl list devicetypes | grep -E "iPhone|iPad" | tail -30
+          apps/ios/Scripts/shop-pictures.sh "phone=iPhone 17" "ipad=iPad Pro 13-inch (M5):testTheListing,testTheDemoAnswersWhatTheReviewersAreToldToType,testEveryTabOfTheDemo"
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+        with:
+          gradle-version: "9.8.2"
+      # As android.yml, which says why.
+      - name: Fetch Robolectric's Android jar, the pinned one (bounded retry)
+        run: |
+          path=org/robolectric/android-all-instrumented/15-robolectric-12650502-i7/android-all-instrumented-15-robolectric-12650502-i7.jar
+          jar="$HOME/.m2/repository/$path"; mkdir -p "$(dirname "$jar")"
+          for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+            curl -fsSL --retry 3 --retry-delay 20 --retry-all-errors --max-time 600 -o "$jar" "$repo/$path" && break || rm -f "$jar"
+          done
+          echo "33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f  $jar" | sha256sum -c -
+      - name: Draw them
+        working-directory: apps/android
+        run: gradle --no-daemon --stacktrace :shared:recordRoborazziFakeDebug --tests '*.FirstScreenLink*' --tests '*.PhoneReleaseTest' --tests '*.DemoTest' --tests '*.WhereMessagesGoTest' --tests '*.ShopPictures*' --tests '*.ShopBannerTest' 2>&1 | grep -vE "^\s+at " | tail -200; test ${PIPESTATUS[0]} -eq 0
+      - name: Print them
+        if: always()
+        run: |
+          for png in $(find apps/android/shared/build/outputs/roborazzi -name '*.png' | sort); do
+            echo "@@BEGIN after $(basename "$png") $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+            base64 -w 76 "$png" | sed 's/^/@@D /'
+            echo "@@END $(basename "$png")"
+          done
