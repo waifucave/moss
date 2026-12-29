@@ -1550,9 +1550,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         if (JSON.stringify(next) === JSON.stringify(network)) return;
         network = next;
         o.networkChanged?.();
-        // (Told again before the next tab opens, if the pages' program didn't take it now.)
-        br.configure(next).catch((e: unknown) => log(`[browser] the network settings didn't reach the open tabs: ${e instanceof Error ? e.message : String(e)}`));
+        // (The service says a failure in the log and tells it again.)
+        br.configure(next).catch(() => undefined);
       };
+      br.service.pagesProgramChanged(); // it may have been there before the browser's side was up
       const offProxy = o.proxy?.changed(networkChanged);
       const offLan = (side as BotSide | undefined)?.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bot_deleted") networkChanged(); });
       closers.push(() => { offProxy?.(); offLan?.(); });

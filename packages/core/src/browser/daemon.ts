@@ -112,6 +112,7 @@ export function startBrowser(o: StartBrowserOptions): DaemonBrowser {
     ...(o.grants !== undefined ? { grants: o.grants } : {}),
     ...(o.devices !== undefined ? { devices: o.devices } : {}),
     ...(o.emit !== undefined ? { emit: o.emit } : {}),
+    ...(o.log !== undefined ? { log: o.log } : {}),
   });
   const unserve = o.peers !== undefined ? serveBrowserPeers({ service, peers: o.peers }) : () => undefined;
   if (headless !== undefined) void service.configure(service.networkConfig).catch((e) => o.log?.(`browser: the network settings didn't apply: ${String(e)}`));

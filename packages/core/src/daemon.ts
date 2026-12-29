@@ -5119,6 +5119,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
     hostGaveUp: () => devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) || hostSupervision?.supervisor.status().gaveUp === true,
     windowConnected: () => { windowSeen = true; daemonParts?.node?.appConnected(); },
+    pagesProgramChanged: () => daemonParts?.browser?.service.pagesProgramChanged(),
     lateDoors,
     restoredList: { ready: restoredList.promise, current: () => listWhileStarting },
     codeAgent: agentDoors.codeAgent,

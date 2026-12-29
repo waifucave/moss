@@ -18,7 +18,7 @@ import { MemoryNetwork } from "../../src/links/memory-wire";
 setDefaultTimeout(60_000);
 
 /** MOSS Code's program, as far as its browser goes: it answers the engine's tab requests and keeps them in order. */
-async function pagesProgram(path: string, token: string, features = [APP_BROWSER_FEATURE, APP_BROWSER_NETWORK_FEATURE]) {
+async function pagesProgram(path: string, token: string, features = [APP_BROWSER_FEATURE, APP_BROWSER_NETWORK_FEATURE], failing = { times: 0 }) {
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: { result?: any; error?: { code: number; message: string } }) => void>();
   const asked: { method: string; params: any }[] = [];
@@ -36,7 +36,8 @@ async function pagesProgram(path: string, token: string, features = [APP_BROWSER
         if (typeof m.method !== "string") { pending.get(m.id)?.(m); pending.delete(m.id); continue; }
         if (m.id === undefined) continue;
         if (/^app\.(tab|browser)\./.test(m.method)) asked.push({ method: m.method, params: m.params });
-        writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: answer(m.method, m.params) }));
+        const fails = m.method === "app.browser.configure" && failing.times-- > 0;
+        writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, ...(fails ? { error: { code: -32000, message: "the browser isn't started" } } : { result: answer(m.method, m.params) }) }));
       }
     },
     drain() { writer.onDrain(); },
@@ -45,7 +46,7 @@ async function pagesProgram(path: string, token: string, features = [APP_BROWSER
   const request = (method: string, params?: unknown) => { const id = next++; writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params })); return new Promise<{ result?: any; error?: { code: number; message: string } }>((r) => pending.set(id, r)); };
   const hello = await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "pages-test", surface: "code", features });
   expect(hello.error).toBeUndefined();
-  return { request, asked, told: () => asked.filter((a) => a.method === "app.browser.configure").map((a) => a.params as BrowserNetworkConfig), close: () => socket.end() };
+  return { request, asked, failing, told: () => asked.filter((a) => a.method === "app.browser.configure").map((a) => a.params as BrowserNetworkConfig), close: () => socket.end() };
 }
 
 async function until(what: string, ok: () => boolean): Promise<void> {
@@ -135,6 +136,38 @@ describe("the browser's network settings", () => {
     expect(kept).not.toContain("hunter2");
     const rows = (await app.request("settings.list", { computer: "Studio" })).result.computers[0].entries as { id: string; value: unknown }[];
     expect(["browser.proxy", "browser.proxyAddress", `bot:${bot}.lan`].map((id) => rows.find((e) => e.id === id)?.value)).toEqual(["off", PROXY.url, true]);
+  });
+
+  test("a change made while the pages' program was away reaches it when it is back, with no tab opened: its open pages are on the old settings", async () => {
+    const { program, write } = await boot();
+    const first = await program();
+    write(PROXY);
+    await until("the proxy", () => first.told().some((c) => c.proxy.mode === "explicit"));
+    const bot = (await first.request("bot.create", { name: "Luna", model: "winter-test/calls" })).result.bot.id as string;
+    first.close();
+    // A phone or the other app changes them meanwhile.
+    const other = await program([]);
+    expect((await other.request("settings.set", { computer: "Studio", id: "browser.proxy", value: "off" })).error).toBeUndefined();
+    expect((await other.request("bot.setUserLayer", { id: bot, patch: { lan: true } })).error).toBeUndefined();
+    other.close();
+    const back = await program();
+    await until("the settings of now", () => back.told().length > 0);
+    expect(back.told()).toEqual([{ proxy: { mode: "off" }, lanBots: [bot] }]);
+    expect(back.asked.map((a) => a.method)).toEqual(["app.browser.configure"]);
+  });
+
+  test("a telling that failed is made again until the program takes it, with no tab opened", async () => {
+    const { program, openTab, write } = await boot();
+    const app = await program();
+    await openTab(app, { kind: "session", session: "s_one" });
+    const before = app.told().length;
+    app.failing.times = 1;
+    write(PROXY);
+    await until("the second telling", () => app.told().length === before + 2);
+    expect(app.told().slice(before)).toEqual([{ proxy: PROXY, lanBots: [] }, { proxy: PROXY, lanBots: [] }]);
+    // Taken: it isn't told a third time.
+    await Bun.sleep(1_500);
+    expect(app.told().length).toBe(before + 2);
   });
 
   test("the program that comes back is told before its first tab; one from before these settings opens its tabs as it did", async () => {
