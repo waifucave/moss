@@ -2,7 +2,20 @@ import SwiftUI
 
 /// Whether the demo is open. The first screen has the way in only where one of these stands.
 @MainActor @Observable final class DemoDoor {
-    var isOpen = false
+    private(set) var visit: DemoEngineClient?
+    var isOpen: Bool {
+        get { visit != nil }
+        set {
+            guard newValue != isOpen else { return }
+            DemoPhone.kept?.removePersistentDomain(forName: DemoPhone.name)
+            if newValue {
+                visit = DemoEngineClient(leave: { [weak self] in Task { @MainActor in self?.isOpen = false } })
+            } else if let ending = visit {
+                visit = nil
+                Task { await ending.endVisit() }
+            }
+        }
+    }
 }
 
 extension EnvironmentValues {
@@ -44,7 +57,7 @@ private struct OffersDemo: ViewModifier {
 
     func body(content: Content) -> some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-shop-pictures") { DemoPhone(app: app, line: false) {} } else { offered(content) }
+        if ProcessInfo.processInfo.arguments.contains("-shop-pictures") { DemoPhone(app: app, line: false, engine: DemoEngineClient()) {} } else { offered(content) }
         #else
         offered(content)
         #endif
@@ -53,7 +66,9 @@ private struct OffersDemo: ViewModifier {
     @ViewBuilder private func offered(_ content: Content) -> some View {
         if Self.offered {
             content.environment(\.demoDoor, door)
-                .fullScreenCover(isPresented: $door.isOpen) { DemoPhone(app: app) { door.isOpen = false } }
+                .fullScreenCover(isPresented: $door.isOpen) {
+                    if let visit = door.visit { DemoPhone(app: app, engine: visit) { door.isOpen = false } }
+                }
         } else { content }
     }
 }

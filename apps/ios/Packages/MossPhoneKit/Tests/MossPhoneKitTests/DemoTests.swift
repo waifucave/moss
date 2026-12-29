@@ -19,6 +19,22 @@ final class DemoTests: XCTestCase {
         return "nothing"
     }
 
+    func testLeavingDuringAReplyEndsExistingAndLateSubscriptions() async {
+        let c = DemoEngineClient(content: .read(language: "en"), pace: .seconds(60))
+        await c.send(session: "demo-search", text: "Run the tests", clientMessageId: "start", images: [], files: [])
+        let events = await c.events()
+        await c.endVisit()
+        let closed = expectation(description: "both subscriptions ended")
+        Task {
+            for await _ in events { XCTFail("late answer") }
+            for await _ in await c.events() { XCTFail("late subscription") }
+            closed.fulfill()
+        }
+        await fulfillment(of: [closed], timeout: 2)
+        let history = await c.history(session: "demo-search", before: nil, limit: 20)
+        XCTAssertTrue(history.messages.isEmpty)
+    }
+
     func testEveryMessageOfTheReviewersNotesGetsItsAnswer() async {
         let rows: [(String, Bool, [(String, String)])] = [
             ("en", false, [("What is on my list today?", "Three things today"), ("Plan a quiet weekend by the sea", "Here is a quiet one")]),

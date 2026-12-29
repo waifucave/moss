@@ -10,10 +10,9 @@ struct DemoPhone: View {
     @State private var examples = DemoExamples()
     @State private var engine: DemoEngineClient
 
-    init(app: PhoneApp, line: Bool = true, leave: @escaping () -> Void) {
+    init(app: PhoneApp, line: Bool = true, engine: DemoEngineClient, leave: @escaping () -> Void) {
         self.app = app; self.line = line; self.leave = leave
-        _engine = State(initialValue: DemoEngineClient(leave: { Task { @MainActor in leave() } }))
-        Self.kept?.removePersistentDomain(forName: Self.name)
+        _engine = State(initialValue: engine)
     }
 
     /// What a page arranges for itself goes to a place of the demo's own, emptied each time the demo opens and closes.
@@ -40,7 +39,6 @@ struct DemoPhone: View {
         .environment(\.demoDoor, nil)
         .environment(\.demoExamples, examples)
         .defaultAppStorage(Self.kept ?? .standard)
-        .onDisappear { Self.kept?.removePersistentDomain(forName: Self.name) }
     }
 }
 

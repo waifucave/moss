@@ -61,7 +61,20 @@ actor DemoEngineClient: EngineClient {
     func settingsList(computer: String?) -> [SettingsComputerList] {
         [SettingsComputerList(computer: content.environment, device: "demo", isSelf: true, online: true, entries: [])]
     }
+    // A listener can own a model which itself owns this client. Close the streams
+    // when the visit ends, including when a pairing link closes the cover.
+    private var ended = false
+    func endVisit() {
+        ended = true
+        for task in working.values { task.cancel() }
+        working.removeAll()
+        for listener in listeners.values { listener.finish() }
+        listeners.removeAll()
+        asking.removeAll()
+        said.removeAll()
+    }
     func events() -> AsyncStream<EngineEvent> {
+        if ended { return AsyncStream { $0.finish() } }
         let (stream, line) = AsyncStream.makeStream(of: EngineEvent.self)
         let id = UUID()
         listeners[id] = line
@@ -156,7 +169,7 @@ actor DemoEngineClient: EngineClient {
     func stageFile(session: String, name: String, data: Data) -> StagedFile { count += 1; return StagedFile(path: "demo/\(count)/\(name)", name: name, size: Int64(data.count)) }
 
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) {
-        guard said[session]?.contains(where: { $0.id == clientMessageId }) != true else { return }
+        guard !ended, said[session]?.contains(where: { $0.id == clientMessageId }) != true else { return }
         say(session, ChatMessage(id: clientMessageId, role: .user, text: text, at: Self.now()))
         let of = bot(of: session)
         let reply = images.isEmpty && files.isEmpty ? content.reply(to: text, code: of == nil)
