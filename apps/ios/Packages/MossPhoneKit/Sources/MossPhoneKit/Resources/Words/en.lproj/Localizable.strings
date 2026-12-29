@@ -622,6 +622,7 @@
 "Continue" = "Continue";
 "Continue only if you opened the code in your own environment." = "Continue only if you opened the code in your own environment.";
 "Continue without asking" = "Continue without asking";
+"Control" = "Control";
 "Controls when MOSS asks for your approval before running commands." = "Controls when MOSS asks for your approval before running commands.";
 "Conversation" = "Conversation";
 "Conversation header" = "Conversation header";
@@ -765,6 +766,7 @@
 "Create " = "Create ";
 "Create and switch" = "Create and switch";
 "Create pull request" = "Create pull request";
+"Create routine" = "Create routine";
 "Created" = "Created";
 "Created #{0}" = "Created #{0}";
 "Created #%@" = "Created #%1$@";
@@ -869,6 +871,7 @@
 "Don’t unlock" = "Don’t unlock";
 "Dots" = "Dots";
 "Dotted" = "Dotted";
+"Down" = "Down";
 "Down arrow" = "Down arrow";
 "Download" = "Download";
 "Download the local model ({0}) on {1}?" = "Download the local model ({0}) on {1}?";
@@ -883,6 +886,7 @@
 "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag." = "Drag to move the pointer, tap to click, tap with two fingers to right-click. Drag with two fingers to scroll, pinch to zoom. Hold, then drag, to drag.";
 "Draw" = "Draw";
 "Drop" = "Drop";
+"Drop mine and load the new one" = "Drop mine and load the new one";
 "Each run starts a session in this folder, with the environment’s time and approval level." = "Each run starts a session in this folder, with the environment’s time and approval level.";
 "Each runs with only the OKs you gave it. Turn one off to stop everything it adds." = "Each runs with only the OKs you gave it. Turn one off to stop everything it adds.";
 "Each tool" = "Each tool";
@@ -956,8 +960,10 @@
 "Every minute" = "Every minute";
 "Every project" = "Every project";
 "Every provider here has its key." = "Every provider here has its key.";
+"Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you, and the runs due meanwhile are skipped." = "Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you, and the runs due meanwhile are skipped.";
 "Every session is on the bar." = "Every session is on the bar.";
 "Every step" = "Every step";
+"Every week" = "Every week";
 "Every {0}" = "Every {0}";
 "Every %@" = "Every %1$@";
 "Every %lld" = "Every %1$lld";
@@ -1001,6 +1007,7 @@
 "File actions" = "File actions";
 "File name" = "File name";
 "File name or text" = "File name or text";
+"File text" = "File text";
 "File type" = "File type";
 "File: " = "File: ";
 "File: {0}, {1}" = "File: {0}, {1}";
@@ -1302,6 +1309,7 @@
 "Join" = "Join";
 "Keep" = "Keep";
 "Keep awake" = "Keep awake";
+"Keep editing" = "Keep editing";
 "Keep it" = "Keep it";
 "Keep it on {0} for next time" = "Keep it on {0} for next time";
 "Keep it on %@ for next time" = "Keep it on %1$@ for next time";
@@ -1355,6 +1363,7 @@
 "Leave off this environment" = "Leave off this environment";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
+"Left" = "Left";
 "Left arrow" = "Left arrow";
 "Lemon" = "Lemon";
 "Less detail: another device is watching through a relay" = "Less detail: another device is watching through a relay";
@@ -1952,6 +1961,7 @@
 "Opt out on {0}" = "Opt out on {0}";
 "Opt out on %@" = "Opt out on %1$@";
 "Opt out on %lld" = "Opt out on %1$lld";
+"Option" = "Option";
 "Optional. You can change it later in its settings." = "Optional. You can change it later in its settings.";
 "Options" = "Options";
 "Options for {0}" = "Options for {0}";
@@ -1969,6 +1979,7 @@
 "Output style" = "Output style";
 "Outputs" = "Outputs";
 "Overview" = "Overview";
+"Own schedule" = "Own schedule";
 "PR #{0} · {1}" = "PR #{0} · {1}";
 "PR #%@ · %@" = "PR #%1$@ · %2$@";
 "PR #%@ · %lld" = "PR #%1$@ · %2$lld";
@@ -2021,6 +2032,9 @@
 "Paste it first, up to 8,192 characters." = "Paste it first, up to 8,192 characters.";
 "Paste it here" = "Paste it here";
 "Paste the new one" = "Paste the new one";
+"Paste {0} lines?" = "Paste {0} lines?";
+"Paste %@ lines?" = "Paste %1$@ lines?";
+"Paste %lld lines?" = "Paste %1$lld lines?";
 "Pause" = "Pause";
 "Pause schedule" = "Pause schedule";
 "Paused" = "Paused";
@@ -2227,6 +2241,7 @@
 "Replace " = "Replace ";
 "Replace the key" = "Replace the key";
 "Replace the key, or remove it. A key is never shown again." = "Replace the key, or remove it. A key is never shown again.";
+"Replace with mine" = "Replace with mine";
 "Replace {0}" = "Replace {0}";
 "Replace %@" = "Replace %1$@";
 "Replace %lld" = "Replace %1$lld";
@@ -2299,6 +2314,7 @@
 "Review on site" = "Review on site";
 "Review the request in Needs you." = "Review the request in Needs you.";
 "Review web page" = "Review web page";
+"Right" = "Right";
 "Right arrow" = "Right arrow";
 "Risk" = "Risk";
 "Rose" = "Rose";
@@ -2324,6 +2340,7 @@
 "Running · {0}" = "Running · {0}";
 "Running · %@" = "Running · %1$@";
 "Running · %lld" = "Running · %1$lld";
+"Runs" = "Runs";
 "Same as your environment" = "Same as your environment";
 "Same as {0}" = "Same as {0}";
 "Same as %@" = "Same as %1$@";
@@ -2337,6 +2354,7 @@
 "Save file?" = "Save file?";
 "Save icon" = "Save icon";
 "Save instructions" = "Save instructions";
+"Save it again" = "Save it again";
 "Save label" = "Save label";
 "Save name" = "Save name";
 "Save or share the messages and answers as Markdown. Files and tool steps stay in the session." = "Save or share the messages and answers as Markdown. Files and tool steps stay in the session.";
@@ -2347,6 +2365,9 @@
 "Save what {0} should do?" = "Save what {0} should do?";
 "Save what %@ should do?" = "Save what %1$@ should do?";
 "Save what %lld should do?" = "Save what %1$lld should do?";
+"Save your changes to {0}?" = "Save your changes to {0}?";
+"Save your changes to %@?" = "Save your changes to %1$@?";
+"Save your changes to %lld?" = "Save your changes to %1$lld?";
 "Save {0}" = "Save {0}";
 "Save %@" = "Save %1$@";
 "Save %lld" = "Save %1$lld";
@@ -2757,6 +2778,7 @@
 "That question changed while you answered. Read it again." = "That question changed while you answered. Read it again.";
 "That question was answered or skipped on another device." = "That question was answered or skipped on another device.";
 "That session isn't there any more." = "That session isn't there any more.";
+"That’s too much to paste at once." = "That’s too much to paste at once.";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves.";
 "The agent couldn't start; your next message tries once more." = "The agent couldn't start; your next message tries once more.";
 "The agent hasn’t reported context usage." = "The agent hasn’t reported context usage.";
@@ -2796,6 +2818,7 @@
 "The environment didn’t confirm the new file. Check the Library before trying again." = "The environment didn’t confirm the new file. Check the Library before trying again.";
 "The environment didn’t confirm the request. Check the project before trying again." = "The environment didn’t confirm the request. Check the project before trying again.";
 "The environment didn’t confirm the retry. Check the conversation before sending again." = "The environment didn’t confirm the retry. Check the conversation before sending again.";
+"The environment didn’t confirm the save. Your changes are still here." = "The environment didn’t confirm the save. Your changes are still here.";
 "The environment didn’t confirm the start. Check Projects before trying again." = "The environment didn’t confirm the start. Check Projects before trying again.";
 "The environment doesn’t go to sleep until you archive this session or turn this off." = "The environment doesn’t go to sleep until you archive this session or turn this off.";
 "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first." = "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first.";
@@ -2864,6 +2887,7 @@
 "The tab was closed." = "The tab was closed.";
 "The terminal connection ended. Open the tab again to read its latest output." = "The terminal connection ended. Open the tab again to read its latest output.";
 "The terminal isn’t available on this connection." = "The terminal isn’t available on this connection.";
+"The terminal keeps Tab. F6 leaves it." = "The terminal keeps Tab. F6 leaves it.";
 "The theme's" = "The theme's";
 "The tool" = "The tool";
 "The tools" = "The tools";
@@ -2911,6 +2935,10 @@
 "This environment" = "This environment";
 "This environment uses ordinary helpers." = "This environment uses ordinary helpers.";
 "This file can’t be previewed here." = "This file can’t be previewed here.";
+"This file changed since you opened it" = "This file changed since you opened it";
+"This file is too large to edit here." = "This file is too large to edit here.";
+"This file is too large to save from here." = "This file is too large to save from here.";
+"This file isn’t there any more" = "This file isn’t there any more";
 "This file wasn't kept" = "This file wasn't kept";
 "This happened again. " = "This happened again. ";
 "This iPad" = "This iPad";
@@ -3063,9 +3091,11 @@
 "Unpin from tab bar" = "Unpin from tab bar";
 "Unread" = "Unread";
 "Unread messages" = "Unread messages";
+"Unsaved changes" = "Unsaved changes";
 "Untitled" = "Untitled";
 "Untitled chat" = "Untitled chat";
 "Untitled session" = "Untitled session";
+"Up" = "Up";
 "Up a folder" = "Up a folder";
 "Up arrow" = "Up arrow";
 "Up one level" = "Up one level";
@@ -3126,6 +3156,7 @@
 "Use this folder" = "Use this folder";
 "Use this model" = "Use this model";
 "Use up to 120 characters." = "Use up to 120 characters.";
+"Used before" = "Used before";
 "Uses less reasoning for quick, straightforward tasks." = "Uses less reasoning for quick, straightforward tasks.";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "Uses the most reasoning for difficult tasks. This can take longer and cost more.";
 "Using this environment" = "Using this environment";
@@ -3214,6 +3245,7 @@
 "What it does" = "What it does";
 "What it is for" = "What it is for";
 "What it may do" = "What it may do";
+"What it should do" = "What it should do";
 "What its agent says" = "What its agent says";
 "What may this chat do without asking?" = "What may this chat do without asking?";
 "What may this session do without asking?" = "What may this session do without asking?";
@@ -3317,6 +3349,7 @@
 "Your bots" = "Your bots";
 "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone." = "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone.";
 "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them." = "Your bots' conversations stay up to date for a few minutes. Open MOSS to see them.";
+"Your changes aren’t saved yet." = "Your changes aren’t saved yet.";
 "Your choice wasn't sent." = "Your choice wasn't sent.";
 "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again." = "Your device couldn't fetch what it needs for your language. Check the internet connection, then tap the microphone again.";
 "Your devices" = "Your devices";
@@ -3926,3 +3959,4 @@
 "{0}’s screen" = "{0}’s screen";
 "%@’s screen" = "%1$@’s screen";
 "%lld’s screen" = "%1$lld’s screen";
+"“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart." = "“every 2h”, or five cron fields: minute, hour, day, month, weekday. At least five minutes apart.";
