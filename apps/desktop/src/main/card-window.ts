@@ -2,8 +2,9 @@
 // window is made that tall and shown. While the page is asked the card can be put away again (its buttons came back into sight in the window).
 import type { BrowserWindow } from "electron";
 
-/** Whether the window can still be shown. One that is on its way out loses its contents first and is destroyed after: in between it says that it isn't
- *  destroyed, and showing it ends the whole app (Electron 45's `ShowInactive` and `Show` ask the contents without looking whether there are any). */
+/** Whether the window and its contents are both still there. A window that was closed says for a while that it isn't destroyed, and one shown in that time can
+ *  end the whole app (Electron 45, seen on macOS and Linux). This alone does not tell every such window: the app has died showing one whose contents still
+ *  said they were there. Only who closed it knows, so `readThenShow` asks `ours` as well. */
 export function showable(win: Pick<BrowserWindow, "isDestroyed" | "webContents">): boolean {
   if (win.isDestroyed()) return false;
   const contents = win.webContents as Electron.WebContents | null | undefined;

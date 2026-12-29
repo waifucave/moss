@@ -3476,7 +3476,6 @@ function syncActivation(): void {
 /** The window `showMainWindow` is showing on CI's virtual display: the one exemption from "shown while headless" there. */
 let shownHere: BrowserWindow | undefined;
 function showMainWindow(win: BrowserWindow): void {
-  if (!showable(win)) return; // on its way out (card-window.ts)
   if (invisible !== undefined) {
     if (invisible === "shown") showInvisible(win);
     return;
