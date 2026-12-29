@@ -16,7 +16,7 @@
 // * What would change is read first (`look`) and named by the state it was read from: going back to it does nothing once a file has changed
 //   since (`now`).
 import { constants } from "node:fs";
-import { access, copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, utimes, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { SessionPoint, SessionPointLook } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
@@ -43,13 +43,13 @@ const LARGE_SHOWN = 20;
 
 /** A file too large to be kept, as it was then. */
 interface Left { path: string; size: number; at: number }
-interface Read { tree: string; left: Left[] }
-interface Kept { id: string; at: number; text: string; tree: string; top: string; /** The files as the turn it began left them. */ end?: string; left?: Left[] }
+interface Read { tree: string; left: Left[]; /** Those of the read files that only the person may open. */ own: string[] }
+interface Kept { id: string; at: number; text: string; tree: string; top: string; /** The files as the turn it began left them. */ end?: string; left?: Left[]; own?: string[] }
 interface Place { top: string; dir: string; /** The person's own index, only ever read. */ own: string; env: Record<string, string> }
 
 const refuse = (why: string) => new ContractError("refused", why);
 const FULL = "The disk is full.";
-const SAFE = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.safecrlf=false", "-c", "core.hooksPath=/dev/null", "-c", "advice.addEmbeddedRepo=false"];
+const SAFE = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.safecrlf=false", "-c", "core.sparseCheckout=false", "-c", "core.hooksPath=/dev/null", "-c", "advice.addEmbeddedRepo=false"];
 
 export function pointsDir(home: string, session: string): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(session)) throw new Error("not a session id");
@@ -207,8 +207,12 @@ export class FolderPoints {
         for (let d = dirname(at); d.startsWith(place.top + sep); d = dirname(d)) { try { await rmdir(d); } catch { break; } }
       }
       const write = all.filter((f) => f.what !== "goes").map((f) => f.path);
+      // git writes every file for anyone to read: one that was the person's alone stays so.
+      const kepts = await this.#read(session), own = new Set(kepts.slice(0, kepts.findIndex((p) => p.id === kept.id) + 1).flatMap((p) => (p.top === place.top ? p.own ?? [] : [])));
+      for (const p of write) if (await isOwn(join(place.top, p))) own.add(p);
       // (git writes every file it can before it says that one didn't go.)
       if (write.length > 0) await this.#git(place, ["checkout-index", "-f", "-z", "--stdin"], LOOK_MS, { env, input: `${write.join("\0")}\0` }).catch((err: unknown) => { stuck ??= err; });
+      for (const p of write) if (own.has(p)) await makeOwn(join(place.top, p)).catch((err: unknown) => { stuck ??= err; });
       await rm(join(place.dir, "index-back"), { force: true });
       // Out of the points: what is ignored again, now that the rules of then are back; and what went, or a disk that ignores case would find it
       // in the file that came back under the same letters.
@@ -231,12 +235,13 @@ export class FolderPoints {
   async #repo(folder: string): Promise<{ top: string; gitDir: string; common: string } | undefined> {
     // A snapshot needs the work tree, its index and the common object store, never
     // the branches and remotes. One Git invocation also handles linked worktrees.
-    const where = await readGit(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]);
+    // (The common store may be named as seen from the folder: a git before 2.31 can't be asked for its whole path.)
+    const where = await readGit(folder, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]);
     if (!where || where.cut) return undefined;
     const [top, gitDir, common, extra] = where.out.trimEnd().split(/\r?\n/);
     if (!top || !gitDir || !common || extra !== undefined) return undefined;
     const home = resolve(this.deps.userHome), at = resolve(top);
-    return at === home || home.startsWith(at + sep) ? undefined : { top, gitDir, common };
+    return at === home || home.startsWith(at + sep) ? undefined : { top, gitDir, common: resolve(folder, common) };
   }
 
   async #place(session: string, folder: string): Promise<Place | undefined> {
@@ -289,8 +294,9 @@ export class FolderPoints {
     // A repository inside is its own; one with no commit yet can't even be named in a tree.
     const bare = (await Promise.all(all.map(async (p) => (p.endsWith("/") && (await readGit(join(place.top, p), ["rev-parse", "--verify", "-q", "HEAD"])) === undefined ? [p.slice(0, -1)] : [])))).flat();
     const now = bare.length === 0 ? all : all.filter((p) => !bare.includes(p.slice(0, -1)) || !p.endsWith("/"));
-    let left: Left[] = [];
+    let left: Left[] = [], own: string[] = [];
     if (now.length > 0) {
+      own = (await Promise.all(now.map(async (p) => (await isOwn(join(place.top, p)) ? [p] : [])))).flat();
       left = await tooLarge(place.top, now, this.#room, async () => new Set(await changed({ ...place.env, GIT_INDEX_FILE: place.own })));
       if (left.length > LEFT_MAX) throw refuse("Too much in the folder is new to be kept.");
       // Git has already checked the whole index, including deletions. For a small
@@ -304,7 +310,7 @@ export class FolderPoints {
         await this.#git(place, ["add", "-A", ...(without.length === 0 ? ["--", "."] : ["--pathspec-from-file=-", "--pathspec-file-nul"])], rest(), without.length === 0 ? {} : { input: [".", ...without.map((p) => `:(exclude,literal)${p}`)].join("\0") });
       }
     }
-    return { tree: (await this.#git(place, ["write-tree"], rest())).trim(), left };
+    return { tree: (await this.#git(place, ["write-tree"], rest())).trim(), left, own };
   }
 
   /** What going from the files as they are to a point does, file by file. A repository inside the folder is its own, and left alone; so is
@@ -409,7 +415,11 @@ export const BEFORE = "Before you went back";
 
 const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 200);
 
-const stay = ({ tree, left }: Read): Pick<Kept, "tree" | "left"> => ({ tree, ...(left.length === 0 ? {} : { left }) });
+const stay = ({ tree, left, own }: Read): Pick<Kept, "tree" | "left" | "own"> => ({ tree, ...(left.length === 0 ? {} : { left }), ...(own.length === 0 ? {} : { own }) });
+
+/** A file nobody but the person may open. (Windows has no such mark.) */
+const isOwn = (at: string): Promise<boolean> => (process.platform === "win32" ? Promise.resolve(false) : lstat(at).then((s) => s.isFile() && (s.mode & 0o077) === 0, () => false));
+const makeOwn = async (at: string): Promise<void> => { const s = await lstat(at).catch(() => undefined); if (s?.isFile() === true) await chmod(at, s.mode & 0o700); };
 
 /** A copy of git's index with its time: a file written in the second the index was is read again because of that time, and one with a
  *  later time would take the file for unchanged. Whole seconds, as git compares them. */

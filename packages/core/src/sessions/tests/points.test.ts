@@ -471,6 +471,47 @@ test("a new repository inside, a file that can't be read and git's own warning o
   expect([s.read("a.txt"), s.read("inner/f"), s.read("closed")]).toEqual(["one\ntwo\n", "f\n", "closed\n"]);
 });
 
+test("where only some of the repository's files are checked out, a new file beside the others is kept and goes back too; the others stay out", async () => {
+  const s = setup();
+  s.write("in/x", "x\n");
+  s.write("out/y", "y\n");
+  git(s.dir, "add", "-A"); git(s.dir, "commit", "-q", "-m", "more"); git(s.dir, "sparse-checkout", "set", "in");
+  s.write("out/new", "new\n");
+  await s.points.keep("s_1", s.dir, "Go on");
+  s.write("out/new", "changed\n");
+  s.write("in/x", "changed\n");
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([["in/x", "changes"], ["out/new", "changes"]]);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  expect([s.read("in/x"), s.read("out/new"), s.read("out/y")]).toEqual(["x\n", "new\n", undefined]);
+});
+
+test.skipIf(process.platform === "win32")("a file only the person may open comes back so, changed or gone meanwhile, also from a point after the one that read it", async () => {
+  const s = setup();
+  for (const f of ["changed.env", "gone.env"]) { s.write(f, "PLACE=garden\n"); chmodSync(join(s.dir, f), 0o600); }
+  await s.points.keep("s_1", s.dir, "One");
+  await s.points.keep("s_1", s.dir, "Two");
+  s.write("changed.env", "PLACE=pond\n");
+  rmSync(join(s.dir, "gone.env"));
+  const [point] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, point!.id);
+  await s.points.back("s_1", s.dir, point!.id, look.now);
+  for (const f of ["changed.env", "gone.env"]) expect([s.read(f), statSync(join(s.dir, f)).mode & 0o777]).toEqual(["PLACE=garden\n", 0o600]);
+});
+
+test.skipIf(process.platform === "win32")("with a git from before 2.31, which says an option it doesn't know as if it were an answer", async () => {
+  const s = setup(), bin = join(s.userHome, "bin"), path = process.env.PATH!;
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" --path-format=absolute "*) echo "--path-format=absolute" ;; esac\nexec "${Bun.which("git", { PATH: path })}" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    mkdirSync(join(s.dir, "part"));
+    await s.points.keep("s_1", join(s.dir, "part"), "Go on");
+    expect((await s.points.list("s_1", join(s.dir, "part")))?.map((p) => p.text)).toEqual(["Go on"]);
+  } finally { process.env.PATH = path; }
+});
+
 test.skipIf(process.platform === "win32")("a folder with a colon in its name goes back as any other", async () => {
   const s = setup(), dir = join(s.userHome, "A:B");
   renameSync(s.dir, dir);
