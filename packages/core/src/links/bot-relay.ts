@@ -82,7 +82,7 @@ export function outOfDevices(registry: Pick<FileDeviceRegistry, "list" | "all">,
 
 /** The link's own legs of a delivery and a stop, for the outbox (links/outbox.ts): one try each, the codes as the link
  *  or the receiver gave them, a computer that isn't paired refused. `self`: this computer's tree name. */
-export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
+export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"> & Partial<Pick<LinkTransport, "links">>; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
     // Removed from the person's computers (revoked, or gone from the registry): final, never held for it.
@@ -91,6 +91,11 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
   };
   const timeoutMs = o.timeoutMs ?? DELIVERY_TIMEOUT_MS;
   return {
+    downSince(computer) {
+      const id = deviceOfComputer(o.registry, computer);
+      const view = o.transport.links?.().find((v) => v.peer === id);
+      return view?.up === false ? view.since : undefined;
+    },
     async deliver(computer, session, input, x) {
       const link = await o.transport.connect(device(computer));
       return link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), deliveryId: x.deliveryId, input: inputForPeer(wireInput(input), link.view().features), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });

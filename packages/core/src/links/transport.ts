@@ -912,6 +912,8 @@ class PeerLink implements Link {
 
   /** Says a failed dial: its reason the first time, and again only for a kind of reason not said yet in this outage. */
   #dialFailed(err: unknown): void {
+    // At startup a peer may never have been up. Date that outage from the first failed dial.
+    this.#since ??= this.#t.opts.clock.now();
     this.#failures++;
     const kind = dialFailureKind(err);
     const why = dialErrorText(err);
