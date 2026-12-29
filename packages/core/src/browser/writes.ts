@@ -35,10 +35,14 @@ export class Writes {
     this.look?.(); // (Sent on: the place before is free.)
   }
 
-  /** Its answer has begun: it is never sent again, and the rest of the answer is waited for like the beginning. */
-  answered(id: string | number): void {
+  /** Its answer has begun: it is never sent again, and the rest of the answer is waited for like the beginning; `restMs` where
+   *  nothing says when that is over. */
+  answered(id: string | number, restMs?: number): void {
     const write = this.open.get(id);
-    if (write !== undefined) write.answered = true;
+    if (write === undefined) return;
+    write.answered = true;
+    // (Sent on to another address, it is another one by then.)
+    if (restMs !== undefined) setTimeout(() => { if (this.open.get(id) === write) this.over(id); }, restMs).unref?.();
   }
 
   over(id: string | number): void {
