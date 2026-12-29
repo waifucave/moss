@@ -22,6 +22,8 @@ struct FileEditor: View {
             }
             CodeEditor(edit: edit, language: (edit.path as NSString).pathExtension, theme: appearance?.theme ?? "theme", name: appearance?.name)
                 .id(edit.version)
+                // A save may wait for an answer on the environment the folder is on.
+                .overlay(alignment: .top) { if edit.saving { ProgressView().padding(8).allowsHitTesting(false) } }
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

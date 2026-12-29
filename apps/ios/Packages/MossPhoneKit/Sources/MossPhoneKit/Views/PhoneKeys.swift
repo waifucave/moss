@@ -188,9 +188,10 @@ struct AttachedKeysField: UIViewRepresentable {
         @objc private func picks(_ key: UIKeyCommand) { if let n = key.input.flatMap(Int.init) { QuestionRun.open?.pick(number: n) } }
 
         override func didMoveToWindow() { super.didMoveToWindow(); take() }
-        /// Another field the person writes in (a question's own answer, a private entry): the cursor is never taken from it.
+        /// Another field the person writes in (a question's own answer, a private entry), or a terminal or a watched page that takes their keys: the
+        /// cursor is never taken from it.
         private var othersTurn: Bool {
-            func holds(_ view: UIView) -> Bool { (view.isFirstResponder && view !== self && view is UITextInput) || view.subviews.contains(where: holds) }
+            func holds(_ view: UIView) -> Bool { (view.isFirstResponder && view !== self && view is UIKeyInput) || view.subviews.contains(where: holds) }
             return window.map(holds) ?? false
         }
         private var watching = false

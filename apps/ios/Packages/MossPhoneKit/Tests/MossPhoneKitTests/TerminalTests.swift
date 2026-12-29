@@ -56,6 +56,14 @@ final class TerminalTests: XCTestCase {
         window.rootViewController?.view.addSubview(keys)
         for _ in 0..<100 where !keys.isFirstResponder { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(keys.isFirstResponder)
+        // The message box asks for its cursor whenever it can have it: not while the keys go to the terminal.
+        let box = AttachedKeysField.Field()
+        box.wanted = true
+        window.rootViewController?.view.addSubview(box)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(keys.isFirstResponder)
+        XCTAssertFalse(box.isFirstResponder)
+        box.removeFromSuperview()
         keys.wanted = false
         _ = keys.resignFirstResponder()
     }

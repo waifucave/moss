@@ -141,6 +141,7 @@ struct TerminalKeyboard: UIViewRepresentable {
             (UIKeyCommand.inputEscape, [], .escape, []), ("\t", [], .tab, []), ("\t", .shift, .tab, .shift),
             (UIKeyCommand.inputUpArrow, [], .up, []), (UIKeyCommand.inputDownArrow, [], .down, []),
             (UIKeyCommand.inputLeftArrow, [], .left, []), (UIKeyCommand.inputRightArrow, [], .right, []),
+            ("\r", [], .enter, []),
         ]
         override var keyCommands: [UIKeyCommand]? {
             Self.claimed.map { input, flags, _, _ in

@@ -47,6 +47,8 @@ struct PagePointer: View {
             .onContinuousHover { phase in
                 if case .active(let p) = phase, from == nil { over = page.part(at: CGPoint(x: p.x / k, y: p.y / k)) } else { over = nil }
             }
+            .accessibilityElement()
+            .accessibilityLabel(phoneText("Choose a part of the page, or drag over an area. It goes into your message."))
             .accessibilityChildren {
                 ZStack(alignment: .topLeading) {
                     ForEach(page.parts.indices, id: \.self) { i in
@@ -57,8 +59,6 @@ struct PagePointer: View {
                 }
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(phoneText("Choose a part of the page, or drag over an area. It goes into your message."))
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress(keys: [.downArrow, .rightArrow, .upArrow, .leftArrow], phases: [.down, .repeat]) { press in
             over = nil

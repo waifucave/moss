@@ -91,7 +91,8 @@ final class CodeRestUITests: XCTestCase {
 
     /// An attached keyboard's own keys reach the program, not the sheet or the page's focus.
     func testTerminalWithAttachedKeys() throws {
-        open("Terminal")
+        // The message box under the sheet takes its cursor by itself while keys are attached: never from the terminal.
+        open("Terminal", ["-keyboard", "attached"])
         newTerminal()
         shows("$", "the shell is there")
         Thread.sleep(forTimeInterval: 1)
@@ -167,7 +168,9 @@ final class CodeRestUITests: XCTestCase {
         watchPage(more)
         app.buttons["tab-point"].firstMatch.tap()
         let page = app.descendants(matching: .any)["page-pointer"].firstMatch, name = app.staticTexts["page-chosen-name"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["point-stop"].firstMatch.waitForExistence(timeout: 10), "the page is read")
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "its picture can be pointed in")
+        XCTAssertTrue(app.buttons["Button “Download”"].firstMatch.exists, "each part can be reached without a finger on the picture")
         XCTAssertFalse(app.buttons["point-add"].firstMatch.isEnabled, "nothing is chosen yet")
         func at(_ x: Double, _ y: Double) -> XCUICoordinate { page.coordinate(withNormalizedOffset: CGVector(dx: x / 640, dy: y / 400)) }
         at(400, 180).press(forDuration: 0.1, thenDragTo: at(600, 300))
