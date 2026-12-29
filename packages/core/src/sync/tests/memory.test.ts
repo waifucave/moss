@@ -2,7 +2,7 @@
 // computer comes back (over a link, or as sealed mail when the writer is off by then); concurrent edits keep both
 // copies; a revoked device gets nothing new after the content key's rotation; a forged writer, over-cap pushes and
 // paths that leave the bot's memory are refused; nothing is written through a link.
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -16,7 +16,7 @@ import { type ClusterDevice, makeDeviceKey, makeLinkCluster, recordFor } from ".
 import { MAIL_MAX_PIECE, MemoryMailRelay, type SyncMailbox } from "../mailbox";
 import { keyCommit, keyStatement } from "../memory-keys";
 import { COUNTER_STEP, type MemoryEntry, type MemoryLimits, MemorySync, type PushResult, type SkipReason, versionStatement } from "../memory";
-import { memoryPath, readMemoryFile, removeMemoryFile, writeMemoryFile } from "../memory-files";
+import { memoryDisk, memoryPath, readMemoryFile, removeMemoryFile, writeMemoryFile } from "../memory-files";
 import { tombstoneBot } from "../../deletion/tombstones";
 import { PluginRelayMailbox } from "../relay-mailbox";
 import { CLOUDFLARE_RELAY, fakeRelayPlugin } from "./relay-plugin-fake";
@@ -176,6 +176,29 @@ describe("a bot's memory across environments", () => {
     await w.at("Laptop").restart();
     w.at("Laptop").sync.scanAll();
     expect(w.at("Laptop").sync.versions(BOT)).toEqual(before);
+  });
+
+  for (const [what, unread, gone] of [["memory folder", "", []], ["folder in it", "people", ["MEMORY.md"]]] as const) test(`a ${what} the disk can't list now takes nothing from the other environments`, async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.linkAll();
+    const studio = w.at("Studio"), laptop = w.at("Laptop");
+    studio.write("MEMORY.md", "index");
+    studio.write("people/ada.md", "likes tea");
+    await waitFor(() => laptop.read("people/ada.md") === "likes tea" && laptop.read("MEMORY.md") === "index");
+    const folder = join(botPaths(studio.home, BOT).memory, unread), real = memoryDisk.names;
+    const disk = spyOn(memoryDisk, "names").mockImplementation((dir) => { if (dir === folder.replace(/\/$/, "")) throw Object.assign(new Error("EIO: i/o error, scandir"), { code: "EIO" }); return real(dir); });
+    try {
+      for (const rel of gone) studio.remove(rel);
+      w.tick();
+      studio.sync.changed(BOT, "people/ada.md");
+      await waitFor(() => gone.every((rel) => laptop.read(rel) === undefined));
+      await Bun.sleep(100);
+      expect(laptop.read("people/ada.md")).toBe("likes tea");
+      if (gone.length === 0) expect(laptop.read("MEMORY.md")).toBe("index");
+    } finally { disk.mockRestore(); }
+    // Listed again, a file the person removes goes everywhere, as ever.
+    studio.remove("people/ada.md");
+    await waitFor(() => laptop.read("people/ada.md") === undefined);
   });
 
   test("a bot deleted on one environment never gets its memory back from the other: live pushes, catch-up and a restart all refused; the other keeps its copy", async () => {

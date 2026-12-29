@@ -625,8 +625,9 @@ export class MemorySync {
   #scan(bot: string): string[] {
     const root = this.#root(bot);
     const files = this.#files(bot);
-    const { files: disk, over } = listMemory(this.#o.home, root, this.#limits.botFiles);
+    const { files: disk, over, unread } = listMemory(this.#o.home, root, this.#limits.botFiles);
     if (over) this.#warn(`${bot}:files`, `${bot}'s memory has more than ${this.#limits.botFiles} files; the rest don't sync`);
+    if (unread.length > 0) this.#log(`${bot}'s memory couldn't be listed whole now (${unread.map((f) => f === "" ? "its folder" : f).join(", ")}); what is there stays as it is`);
     const seen = new Set<string>();
     const changed: string[] = [];
     // Two names that fold alike (`Notes.md` and `notes.md` on a case-sensitive disk) are one file to every other
@@ -672,6 +673,8 @@ export class MemorySync {
     if (!over) {
       for (const [key, t] of files) {
         if (seen.has(key) || t.cur.hash === null) continue;
+        // In a folder the disk couldn't list now: not removed, only not seen.
+        if (unread.some((folder) => key.startsWith(folder))) continue;
         this.#version(bot, key, t.cur.rel, null, 0, undefined);
         changed.push(key);
       }
