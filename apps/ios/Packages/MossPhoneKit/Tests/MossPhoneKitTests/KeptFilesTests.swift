@@ -1,3 +1,4 @@
+import Observation
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -15,6 +16,19 @@ final class KeptFilesTests: XCTestCase {
         await model.load()
         return model
     }
+
+    /// The page's open menu goes back to its first entry with everything the page is told: reading the same list again tells it nothing.
+    func testTheSameLibraryReadAgainChangesNothingOnThePage() async {
+        let model = LibraryModel(client: FakeEngineClient(scenario: .keptFiles))
+        await model.load()
+        XCTAssertFalse(model.items.isEmpty)
+        XCTAssertFalse(model.computers.isEmpty)
+        let told = Told()
+        withObservationTracking { _ = (model.items, model.computers, model.loaded, model.failed, model.hasMore, model.space) } onChange: { told.count += 1 }
+        await model.load()
+        XCTAssertEqual(told.count, 0)
+    }
+    private final class Told: @unchecked Sendable { var count = 0 }
 
     func testACardSaysWhereAFileIsAndChangesWhenThatEnvironmentIsBack() async {
         let client = FakeEngineClient(scenario: .keptFiles)
