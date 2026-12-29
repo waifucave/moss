@@ -138,18 +138,23 @@ const PARAMS_CHECK = /^(?:invalid params for |[a-z][A-Za-z]*(?:\.[A-Za-z]+)+: )/
 type Action = keyof typeof actions;
 /** The way back, in the words of the action's own line; none where the line names none. */
 const undoOf = (a: Action) => actions[a].split(/(?<=\.)\s+/).find((s) => /undo|restore|reverse/i.test(s))?.replace(/\.$/, "");
-/** A failure in the engine's own words, the home folder written `~`: a `ContractError`, or an RPC error it built from one or wrote
- *  itself. `failed` is the code that carries what a plugin's handler or another environment threw, so it stays unsaid, and so does
- *  an error of any other kind (a connector's, a library's): that text may hold anything. `hide` masks before the text is cut. */
-export function refusalOf(err: unknown, hide: (text: string) => string = (text) => text): string | undefined {
-  let said = false;
-  if (isContractError(err)) said = err.code !== "failed";
-  else if (err instanceof MethodError || err instanceof MossRpcError) {
+/** The kinds of error whose sentence the engine wrote. `failed` is the code that carries what a plugin's handler or another
+ *  environment threw, so it stays unsaid, and so does an error of any other kind (a connector's, a library's): that text may hold
+ *  anything. A new kind of the engine's own is added here. */
+const ENGINE_SENTENCES: readonly ((err: unknown) => boolean)[] = [
+  (err) => isContractError(err) && err.code !== "failed",
+  (err) => {
+    if (!(err instanceof MethodError || err instanceof MossRpcError)) return false;
     const code = (err.data as { code?: unknown } | undefined)?.code;
-    said = code !== "failed" && (err.code !== ERR.INTERNAL || code !== undefined);
-  }
-  if (!said) return undefined;
+    return code !== "failed" && (err.code !== ERR.INTERNAL || code !== undefined);
+  },
+];
+/** A failure in the engine's own words, the home folder written `~`; undefined where it has none. `said`, where the error
+ *  carries it, is the part that is the engine's ("": none of it is). `hide` masks before the text is cut. */
+export function refusalOf(err: unknown, hide: (text: string) => string = (text) => text): string | undefined {
+  if (!ENGINE_SENTENCES.some((kind) => kind(err))) return undefined;
   const { data, detail } = err as { data?: { said?: unknown }; detail?: { said?: unknown } }, own = data?.said ?? detail?.said;
+  if (own === "") return undefined;
   const message = typeof own === "string" ? own : (err as Error).message, home = homedir();
   return hide(home.length > 1 ? message.replaceAll(`${home}/`, "~/").replaceAll(`${home}\\`, "~\\") : message).slice(0, 600);
 }

@@ -1379,8 +1379,9 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
+      // A call still waiting had gone out, however the connection ended (silence, the peer, the network): it may have run there.
       p.reject(p.method === "tool.run" && this.#link.computer && isContractError(err, "offline")
-        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method }));
+        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method, ...(isContractError(err, "offline") ? { lostInFlight: true } : {}) }));
     }
     this.#pending.clear();
     for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));

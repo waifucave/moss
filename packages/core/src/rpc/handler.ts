@@ -31,7 +31,7 @@ export function toMethodError(err: unknown): MethodError {
     const about = typeof err.detail?.about === "string" ? { about: err.detail.about } : {};
     // A call that had gone out when the link was lost: what it asked for may be done.
     const flight = err.detail?.lostInFlight === true ? { lostInFlight: true } : {};
-    // The same failure in MOSS's words alone, where the message ends in what something else threw: a tool says this one.
+    // The same failure in MOSS's words alone ("": it has none), where the message ends in what something else threw.
     const said = typeof err.detail?.said === "string" ? { said: err.detail.said } : {};
     return new MethodError(code, err.message, { code: err.code, ...where, ...about, ...flight, ...said });
   }

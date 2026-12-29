@@ -2,6 +2,10 @@
 import { OlderPlace } from "../../agents/older-place";
 import { expect, test } from "bun:test";
 import { ContractError } from "../../contracts/common";
+import { DEVICES_METHODS } from "@waifucave/moss-protocol";
+import { AnyPlace } from "../../agents/places";
+import { SystemClock } from "../../clock/system-clock";
+import { makeLinkCluster } from "../../links/testing";
 import { toMethodError } from "../../rpc/handler";
 import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
@@ -55,12 +59,30 @@ test("the person's calls go by the one door, a file is asked for by its place; a
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
 });
 
-test("what a handler there threw comes back as `failed`, which nobody repeats as the engine's words; its own refusal keeps its code", async () => {
+test("what a handler there threw stands as that environment's refusal, with no words of MOSS's to repeat", async () => {
   const here = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
   const thrown = (err: Error) => actHere({ host: here, method: () => async () => { throw toMethodError(err); }, self: () => ({ name: "Studio", level: "ask" }) },
-    { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => (e as ContractError).code);
-  expect(await thrown(new Error("EACCES: permission denied, open '/x/y'"))).toBe("failed");
-  expect(await thrown(new ContractError("refused", "The model isn't there."))).toBe("refused");
+    { method: "session.setModel", params: { id: "c_here0000", model: "m" } }, "laptop0000000000000a").catch((e: unknown) => [(e as ContractError).code, (e as ContractError).detail?.["said"]]);
+  expect(await thrown(new Error("EACCES: permission denied, open '/x/y'"))).toEqual(["refused", ""]);
+  expect(await thrown(new ContractError("refused", "The model isn't there."))).toEqual(["refused", undefined]);
+});
+
+test("a change carried there whose link drops mid-call may have been done, by the real way there", async () => {
+  const c = await makeLinkCluster(["studio", "laptop"], { clock: new SystemClock() });
+  try {
+    const studio = c.devices.get("studio")!, laptop = c.devices.get("laptop")!;
+    let heard = false;
+    laptop.transport.handle(DEVICES_METHODS.linkAgentPlace.name, () => { heard = true; return new Promise(() => {}); });
+    const places = new AnyPlace({ self: () => "studio", link: { registry: studio.registry, transport: studio.transport } } as never);
+    const kept = new KeptThere({ host, send: async () => ({ seq: 1 }), ask: (computer, call, params) => places.ask(computer, call, params as never) });
+    const carried = kept.carry("laptop", "settings.set", { id: "appearance.theme", value: "dark" }, async () => "older").catch((e: unknown) => e as ContractError);
+    for (let i = 0; !heard && i < 500; i++) await Bun.sleep(10);
+    await laptop.transport.close();
+    const err = (await carried) as ContractError;
+    expect([err.code, err.detail?.["lostInFlight"]]).toEqual(["computer_offline", true]);
+  } finally {
+    await c.close();
+  }
 });
 
 test("an answer lost in flight stays marked as one that may have been done", async () => {

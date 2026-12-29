@@ -253,9 +253,11 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
-    // An internal one with no contract's code is what a handler threw, not a refusal of the engine's: `failed`, as a link says it.
-    const own = (CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : code === undefined && err.code === ERR.INTERNAL ? "failed" : "refused";
-    throw new ContractError(own, err.message, typeof about === "string" ? { about } : undefined);
+    // An internal one with no contract's code is what a handler threw. It stands as this environment's refusal (`one-door.ts`
+    // answers from what it knows on any other code), and `said: ""`: none of it is MOSS's to repeat.
+    const thrown = code === undefined && err.code === ERR.INTERNAL;
+    const detail = { ...(typeof about === "string" ? { about } : {}), ...(thrown ? { said: "" } : {}) };
+    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, Object.keys(detail).length === 0 ? undefined : detail);
   }
 }
 
