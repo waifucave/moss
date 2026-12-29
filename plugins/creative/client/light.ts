@@ -7,6 +7,7 @@
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import { LIBRARY, magicOf } from "../shared/library";
 import { toBytes, type GlueLoader } from "./editor";
+import { editorLanguage } from "../../../vendor/craft/language";
 
 export type LightStatus = "idle" | "loading" | "ready" | "failed";
 
@@ -304,6 +305,7 @@ export class LightEditor implements LightLike {
 
   start(base: string, load?: GlueLoader, files = { glue: LIBRARY.glue, wasm: LIBRARY.wasm, font: LIBRARY.font }): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       this.#draw();

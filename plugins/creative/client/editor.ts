@@ -9,6 +9,7 @@ import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf, nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
 import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, isFresh, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
+import { editorLanguage } from "../../../vendor/craft/language";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 export type OpenResult = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };
@@ -446,6 +447,7 @@ export class VectorEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
@@ -657,6 +659,7 @@ export class PdfEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
@@ -996,6 +999,7 @@ export class FigEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {
@@ -1241,6 +1245,7 @@ export class PhotoEditor extends BaseEditor {
 
   start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
     if (this.starting !== undefined) return this.starting;
+    this.canvas.lang = editorLanguage();
     this.set("loading");
     this.starting = (async () => {
       try {

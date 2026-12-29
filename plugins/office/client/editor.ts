@@ -9,6 +9,7 @@ import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { extOf, nameKey, withExt, type OfficeApp } from "../shared/apps";
 import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
 import { sendTheme, type EditorTheme } from "./craft-theme";
+import { editorLanguage } from "../../../vendor/craft/language";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 
@@ -253,6 +254,7 @@ export class Editor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {

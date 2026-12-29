@@ -14,6 +14,7 @@ import { PointerNudge } from "../../../vendor/craft/nudge";
 import { baseName, type MediaApp } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
+import { editorLanguage } from "../../../vendor/craft/language";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 export type OpenResult = { opened: true; missingMedia: number } | { opened: false; reason: string; unsaved?: true; restarting?: true };
@@ -320,6 +321,7 @@ export class FilmEditor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {

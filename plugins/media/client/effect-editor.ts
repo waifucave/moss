@@ -17,6 +17,7 @@ import { looksLike } from "../shared/save";
 import { sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import { isExport, NO_LOADER, msg, sleep, toBytes, within, type CallMethod, type EditorFiles, type EditorLike, type EditorStatus, type GlueLoader, type HeldFile, type MediaRow, type OpenResult } from "./editor";
 import { pageHooks, type PageHooks } from "./page-hooks";
+import { editorLanguage } from "../../../vendor/craft/language";
 
 export const E_CALL_MS = 22_000;
 export const E_SNAPSHOT_MS = 6_000;
@@ -221,6 +222,7 @@ export class EffectEditor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {
