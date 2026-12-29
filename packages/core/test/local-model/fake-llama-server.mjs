@@ -1,6 +1,9 @@
 // TEST-ONLY: stands in for the local model's engine (`llama-server`): its port, its key, `/health`, `/props` and a streamed chat answer.
 // It writes each request to FAKE_LOG, so a test sees what the model would be given. No model, no network.
 //   "read <path>"  asks for a Read of that path; after a tool result it answers with the result's first line
+//   FAKE_WINDOW    a request longer than so many characters is refused as the real one refuses what its context doesn't hold
+//   FAKE_DIES      it ends at its start and says this
+//   FAKE_CRASH     it ends without a word when it is asked
 //   anything else  answers "Local: <the last line asked>"
 import { createServer } from "node:http";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -10,6 +13,7 @@ const args = process.argv.slice(2);
 const key = process.env.LLAMA_API_KEY;
 const say = (line) => appendFileSync(process.env.FAKE_LOG, `${line}\n`);
 say(`start ${process.pid}`);
+if (process.env.FAKE_DIES) { process.stderr.write(`${process.env.FAKE_DIES}\n`); process.exit(1); }
 const chunk = (delta, finish = null) => ({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] });
 const textOf = (c) => typeof c === "string" ? c : (c ?? []).map((p) => p.text ?? `[${p.type}]`).join("\n");
 
@@ -28,7 +32,12 @@ const server = createServer(async (req, res) => {
     return void res.end(JSON.stringify({ n_restored: 900 }));
   }
   say(`ask ${body}`);
+  if (process.env.FAKE_CRASH) process.exit(9);
   const { messages } = JSON.parse(body);
+  if (process.env.FAKE_WINDOW && JSON.stringify(messages).length > Number(process.env.FAKE_WINDOW)) {
+    res.writeHead(400, { "content-type": "application/json" });
+    return void res.end(JSON.stringify({ error: { code: 400, message: "request (20000 tokens) exceeds the available context size (16384 tokens), try increasing it", type: "exceed_context_size_error", n_prompt_tokens: 20000, n_ctx: 16384 } }));
+  }
   const last = messages.at(-1);
   const text = textOf(last.content);
   const send = (value) => res.write(`data: ${typeof value === "string" ? value : JSON.stringify(value)}\n\n`);

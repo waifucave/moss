@@ -7,7 +7,7 @@ import { streetTiles } from "./map-tiles";
 import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`. Its fixed top page never mounts a plugin.
-// Built-in editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
+// Installed editors have their own documents and plugin connections. Sealed cards are frames that MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
@@ -47,7 +47,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
-import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken, smallerCopy } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
 import { canShow, DragsOut, fileNameOf, FilePreviews } from "./shown-files";
@@ -314,6 +314,7 @@ const installs = new InstallGate(mossInstallGateDeps({
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   began: (version) => attempts.began(version),
+  withdrawn: () => attempts.withdrawn(),
   notBegun: (version) => attempts.notBegun(version),
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
@@ -987,12 +988,17 @@ function pickedPreview(image: Electron.NativeImage): string | undefined {
   return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
 }
 /** A pasted picture too large to send, made smaller: the long edge a model looks at it with. */
-function smallerPicture(bytes: Buffer): Buffer | undefined {
+function smallerPicture(bytes: Buffer, flat?: boolean): Buffer | undefined {
   const image = nativeImage.createFromBuffer(bytes);
   if (image.isEmpty()) return undefined;
   const { width, height } = image.getSize();
   const side = IMAGE_ATTACH_MAX_LONG_EDGE;
-  return (Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side })).toJPEG(85);
+  const sized = Math.max(width, height) <= side ? image : image.resize(width >= height ? { width: side } : { height: side });
+  return smallerCopy(bytes, {
+    seeThrough: () => { const px = sized.toBitmap(); for (let i = 3; i < px.length; i += 4) if (px[i] !== 255) return true; return false; },
+    png: () => sized.toPNG(),
+    jpeg: () => sized.toJPEG(85),
+  }, flat);
 }
 const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 /** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
@@ -1212,7 +1218,7 @@ function wireBridge(): void {
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
-    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture);
+    const fitted = fitPictures(images, BOT_FILES_MAX - files.length, smallerPicture, text);
     if (fitted === undefined) {
       if (alongside !== undefined) attachments.release([alongside]);
       return { ok: false, why: windowText("moss.bots.engine.imagesTooLarge") };
@@ -1269,6 +1275,7 @@ function wireBridge(): void {
     return page === undefined ? undefined : pages.add(page);
   });
   editors.wire();
+  handle("moss:editor-catalogue", () => editors.catalogue(lastLanguage ?? "en"));
   handle("moss:editor-open", (_w, a) => editors.open(a.file, a.mode, lastLanguage ?? "en"));
   on("moss:editor-close", (_w, a) => { if (typeof a.src === "string") editors.drop(a.src); });
   handle("moss:file-look", async (_w, a) => {
@@ -1499,8 +1506,11 @@ function wireBridge(): void {
   handle("moss:settings-call", (w, a) => {
     const method = str(a.method, 64);
     const kind = method !== undefined && Object.hasOwn(SETTINGS_CALLS, method) ? SETTINGS_CALLS[method] : undefined;
-    if (method === undefined || kind === undefined || (kind === "press" && !personPressed(w))) return { ok: false as const };
-    return engine.settingsCall(method, settingsParams(method, a.params));
+    if (method === undefined || kind === undefined) return { ok: false as const };
+    const params = settingsParams(method, a.params);
+    const listing = method === "plugin.update" && params.list === true;
+    if (kind === "press" && !listing && !personPressed(w)) return { ok: false as const };
+    return engine.settingsCall(method, params);
   });
   // How agents reach other environments: the person's own pick in Settings, through the one settings list.
   handle("moss:set-attach-mode", (w, a) => {

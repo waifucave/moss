@@ -2,7 +2,7 @@ import { windowText } from "../../window-text";
 import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { useContext, useEffect, useRef, useState } from "react";
 import { safeAsset } from "../../links";
-import { BlockContext, ReplyPictures } from "../block-context";
+import { BlockContext, ReplyPictures, SpeechTurns } from "../block-context";
 import { type RenderProps, words } from "../components";
 import { InlineText } from "../inline";
 import { Carousel, Source, button, entries, group, list, row } from "./common";
@@ -52,6 +52,9 @@ function Entity({ props }: RenderProps) {
 
 function Pronounce({ props }: RenderProps) {
   const block = useContext(BlockContext);
+  const turns = useContext(SpeechTurns);
+  const current = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => current.current?.abort(), []);
   const [status, say] = useState("");
   const phrase = words(props.phrase);
   const language = words(props.language).toLowerCase();
@@ -59,7 +62,11 @@ function Pronounce({ props }: RenderProps) {
   return <div className={group}>
     <strong>{phrase}</strong>
     <div className={row}>
-      <button type="button" className={button} disabled={block.live || status === windowText("moss.conversation.dynamic.playing")} onClick={e => block.press(e, phrase, () => {
+      <button type="button" className={button} disabled={block.live || status === windowText("moss.conversation.dynamic.playing")} onClick={e => block.press(e, phrase, async () => {
+        if (!turns || current.current) return say(unavailable);
+        const controller = new AbortController();
+        current.current = controller;
+        const { signal } = controller;
         try {
           const synth = window.speechSynthesis;
           const voices = synth.getVoices().filter(v => v.localService);
@@ -69,11 +76,29 @@ function Pronounce({ props }: RenderProps) {
           const utterance = new SpeechSynthesisUtterance(phrase);
           utterance.voice = voice;
           utterance.lang = voice.lang;
-          utterance.onend = () => say("");
-          utterance.onerror = () => say(unavailable);
           say(windowText("moss.conversation.dynamic.playing"));
-          synth.speak(utterance);
-        } catch { say(unavailable); }
+          const turn = await turns.take("device/speech", { signal });
+          try {
+            if (signal.aborted) return;
+            await new Promise<void>((resolve, reject) => {
+              const stop = () => {
+                if (current.current !== controller) return;
+                synth.cancel();
+                reject();
+              };
+              signal.addEventListener("abort", stop, { once: true });
+              void turn.lost.then(stop);
+              utterance.onend = () => resolve();
+              utterance.onerror = () => reject();
+              synth.speak(utterance);
+            });
+            if (!signal.aborted) say("");
+          } finally {
+            current.current = undefined;
+            await turn.done();
+          }
+        } catch { if (!signal.aborted) say(unavailable); }
+        finally { if (current.current === controller) current.current = undefined; }
       })}>{windowText("moss.conversation.ui.listen")}</button>
       {words(props.cue)} <output>{status}</output>
     </div>

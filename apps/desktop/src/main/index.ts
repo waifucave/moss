@@ -15,7 +15,7 @@ import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { moveNotificationSettings } from "./notification-settings";
+import { moveNotificationSettings, notifierOf } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
@@ -438,6 +438,7 @@ const installs = new InstallGate({
   install: (relaunch) => updater?.install(relaunch) ?? false,
   mayTry: (version) => attempts.mayTry(version),
   began: (version) => attempts.began(version),
+  withdrawn: () => attempts.withdrawn(),
   notBegun: (version) => attempts.notBegun(version),
   // The app's side is down and no install came: start again (the pair comes back with it), or end a Quit with an error.
   recover: (relaunch, why) => {
@@ -1220,7 +1221,7 @@ async function ready(): Promise<void> {
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
       // More pictures than its one call carries go as files do, each on its own.
-      if ((files.length > 0 || !fitsOneCall(images)) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      if ((files.length > 0 || !fitsOneCall(images, message.text)) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.
@@ -1923,7 +1924,9 @@ const ownChangeNotifier = new OwnChangeNotifier({
   needsYouOn: () => needsYouSwitch(async () => {
     const c = pair?.client;
     if (c === undefined) return undefined;
-    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
+    const id = await notifierOf(c);
+    if (!id) return undefined;
+    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id }, 3_000);
   }),
   isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
   bringForward: (id) => {
@@ -4995,10 +4998,10 @@ const compositorMs = args.smoke && !app.isPackaged && Number(process.env.MOSS_SM
 /** Where each native view goes (ruling R8: the place the person used last), as the MOSS Browser's `setView`. */
 const views = new ViewFrames((name, target) => {
   // lane HS: with no browser here (the host runs the pages), the panel shows the host's tab (browser/remote-view.ts).
-  if (program === "code") remoteViews().setTarget(name, target === undefined ? undefined : { windowId: target.windowId, bounds: target.bounds });
+  if (program === "code") remoteViews().setTarget(name, target === undefined ? undefined : { windowId: target.windowId, bounds: target.bounds, scale: textFactorOf(target.windowId) });
   if (browser === undefined) return;
   const win = target === undefined ? null : BrowserWindow.fromId(target.windowId);
-  browser.setView(name, win === null || win.isDestroyed() ? undefined : { window: win, bounds: target!.bounds });
+  browser.setView(name, win === null || win.isDestroyed() ? undefined : { window: win, bounds: target!.bounds, scale: textFactorOf(win.id) });
 });
 
 /** The session each window shows, as its shell said (the notifications' "in front" check). */

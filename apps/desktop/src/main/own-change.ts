@@ -32,7 +32,7 @@ export function ownChangeMayDock(program: "code" | "host", card: { kind: string;
   return program === "code" && !isPairingCard(card) && (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }
 
-/** Whether the notifier's `needsYou` switch is on (`moss/notifications`). Off means no notification; with no answer
+/** Whether the notifier's `needsYou` switch is on. Off means no notification; with no answer
  *  from the engine the notification shows, so a card is never left unseen because a read failed. */
 export async function needsYouSwitch(
   read: () => Promise<{ settings?: { key: string; value?: unknown }[] } | undefined>,

@@ -258,6 +258,27 @@ describe("the search window", () => {
     expect(shows()).toBe('archive:{"session":"o1","title":"Before it all"}');
   });
 
+  test("one letter of an alphabet asks the engine nothing yet; one Japanese sign is a word and does", async () => {
+    PACE.typedMs = 1;
+    const asked: string[] = [];
+    await mount({ answers: { "session.search": ({ query }) => { asked.push(query); return { hits: [{ session: "tides", at: 1, by: "person", text: "灯の場所" }], old: [], reading: false, cut: false }; } } });
+    await key("k", mod());
+    for (const letter of ["l", "д", "λ", "س"]) await type(letter, 20);
+    expect(asked).toEqual([]);
+    await type("灯", 20);
+    expect(asked).toEqual(["灯"]);
+    expect(rows()).toEqual(["Tide tables"]);
+  });
+
+  test("a bot's files are found by the bot's name", async () => {
+    PACE.typedMs = 1;
+    const items = [{ id: "f1", name: "chart.png", kind: "picture", at: 9, computer: "Studio", bot: { id: "juniper", name: "Juniper" } }];
+    await mount({ answers: { "library.list": () => ({ items, more: false, asking: false }) }, entries: [entry("moss/library", "main", "Library", "library")] });
+    await key("k", mod());
+    await type("juniper", 30);
+    expect(rows()).toEqual(["chart.png"]);
+  });
+
   test("environments that couldn't be asked are named under what was found", async () => {
     PACE.typedMs = 1;
     await mount({ answers: { "session.search": () => ({ hits: [], old: [], reading: false, cut: false, away: ["Laptop", "Studio"] }) } });

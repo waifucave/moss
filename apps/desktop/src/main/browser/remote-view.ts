@@ -11,9 +11,10 @@
 // * `RemoteViews` is the logic, over `RemoteViewDeps`; `electronRemoteViewport` makes the drawn view (Electron).
 import { AWAY_TAB_PREFIX, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf } from "./remote-input";
+import { pageSize, type Scaled } from "./view-scale";
 import type { ViewportInput } from "./viewport";
 
-export interface RemoteTarget { windowId: number; bounds: { x: number; y: number; width: number; height: number } }
+export interface RemoteTarget extends Scaled { windowId: number; bounds: { x: number; y: number; width: number; height: number } }
 
 /** The drawn view of one panel: Electron's in the app, a fake in the tests. */
 export interface RemoteViewport {
@@ -156,7 +157,7 @@ export class RemoteViews {
     const o: Open = { view, tab: tab.id, vp, opening: true, closed: false, typed: [] };
     this.#open.set(view, o);
     vp.onInput((ev, focused) => this.#input(o, ev, focused));
-    const size = { width: Math.max(16, Math.round(target.bounds.width)), height: Math.max(16, Math.round(target.bounds.height)) };
+    const { width, height } = pageSize(target.bounds, target.scale), size = { width: Math.max(16, width), height: Math.max(16, height) };
     this.deps.request("browser.view.open", { tab: tab.id, viewport: size }).then((r) => {
       const stream = (r as { stream?: unknown }).stream;
       o.opening = false;

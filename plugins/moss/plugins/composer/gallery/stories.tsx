@@ -280,6 +280,16 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "composer/no-branch",
+    title: "Where the session works, on no branch",
+    notes: "The folder stands on a commit alone: the branch's place says so, and a press makes a branch from there or switches to one.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" } }} branches={{ read: async () => [{ name: "main" }], onSwitch: noop, onCopy: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/attached",
     title: "Attached to another environment",
     notes: "A coding session attached to Laptop (not this environment, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",

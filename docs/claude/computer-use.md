@@ -26,6 +26,8 @@ How it fits together:
 - On macOS one program, MOSS Screen, holds Accessibility and Screen Recording for all of MOSS.
 - On Linux under Wayland there is no mouse and keyboard; an app's own buttons and text fields still work.
 
+- What a model reads about the tool, and why an act was refused, are OpenSky's own words (its `src/repl/text.mjs` and its errors): a number that no longer means its element, a covered element, a text that broke off, a paste nobody saw arrive. The engine hands them on as they are; it only looks for two of them (`withRefusals` and `withOwnWindow` in `runtime-sdk/turn-loop/plugin-mcp.ts`), so a change of those two there needs one here.
+
 To change what OpenSky itself does, change it there and move the pin here. Don't patch the fetched copy.
 
 ## The built-in browser

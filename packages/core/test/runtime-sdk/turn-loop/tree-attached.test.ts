@@ -776,3 +776,27 @@ test("a by-folder bot's calls into another environment's folder go through the d
     await driver.stop();
   }
 }, 60_000);
+
+test("a shell or file call that names an environment in a field is refused, in either mode, and says what to do; a script's patch runs only on this environment", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, ran } = await threeComputers();
+  const attached = driverOn(alpha, { shell: "attached" }), byFolder = driverOn(alpha, { shell: "by-folder", sessionId: "b_folder" });
+  const s = session(attached);
+  try {
+    for (const [tool, input] of [["Bash", { command: "cat proj/who" }], ["Read", { file_path: "proj/who" }], ["Write", { file_path: "no.txt", content: "no" }], ["apply_patch", { patch: "p" }]] as const) {
+      for (const field of ["computer", "environment_id", "environment"]) {
+        expect(await s.call(tool, { ...input, [field]: "beta" })).toEqual({ kind: "refused", reason: `Nothing ran: no call names an environment in a field. Call attach_environment with Beta first. Make the call without ${field}.` });
+      }
+    }
+    expect(await session(byFolder).call("Bash", { command: "cat proj/who", computer: "Beta" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("cd home/<Environment>/…") });
+    expect((await s.call("apply_patch", { patch: "p" })).kind).toBe("local");
+    await s.tool("attach_environment", { environment_id: "Beta" });
+    expect(await s.call("Bash", { command: "cat proj/who", computer: "Beta" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("You are attached to Beta already.") });
+    expect(await s.call("apply_patch", { patch: "p" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("apply_patch works only on Alpha") });
+    expect(ran).toEqual({ Alpha: [], Beta: [], Gamma: [] });
+    for (const c of [alpha, beta]) expect(existsSync(join(c.home, "no.txt"))).toBe(false);
+  } finally {
+    await attached.stop();
+    await byFolder.stop();
+  }
+});

@@ -24,6 +24,7 @@ import { SIDE_CHATS_FEATURE, THREAD_MESSAGES_MAX, KEPT_FILE_MAX, REPLY_FILE_SEND
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
 import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
+import { upright, uprightData } from "../agent/upright";
 import { sniffImageMediaType, StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
 import { CONTRACT_ERROR_CODES, ContractError, isContractError, RPC_ERROR_OF, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
@@ -76,7 +77,7 @@ export interface SessionsMethodsDeps {
   updateGate?: UpdateGateLike;
   /** `session.setModel` for a background agent or a coding session (lane K's `AgentManager.setModel`); without it the
    *  new model is recorded in the session's view and its driver reads it at the next turn. */
-  setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
+  setAgentModel?(id: string, model: string, effort?: string): Promise<{ noEffort: true } | void>;
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
   setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
@@ -386,11 +387,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // A session another environment keeps has its pictures there, and the message names them there. (One this computer keeps
         // while its agent runs elsewhere takes them here: they go there with the message.)
         if (!there.asks) throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
-        const path = await there.picture(away, { id, mediaType, dataBase64 });
+        const path = await there.picture(away, { id, mediaType, dataBase64: await uprightData(dataBase64) });
         if (!isLocal(caller)) staged.add(remoteKey(id, caller), path, true);
         return { path };
       }
-      const path = stagePictureFor(id, mediaType, dataBase64);
+      const path = stagePictureFor(id, mediaType, await uprightData(dataBase64));
       if (!isLocal(caller)) staged.add(remoteKey(id, caller), path);
       return { path };
     }),
@@ -412,12 +413,17 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
       const r = files.stage({ device: caller.device!, client: caller.client }, target,
         "mediaType" in p ? { mediaType: p.mediaType, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 }, "picture");
-      if (r.done && r.path !== undefined && away !== undefined) {
-        const whole = readFileSync(r.path);
-        rmSync(r.path, { force: true });
-        const mediaType = sniffImageMediaType(whole);
-        if (mediaType === undefined) throw new ContractError("refused", "The picture couldn't be staged.");
-        r.path = await there.picture(away, { id: p.id, mediaType, dataBase64: whole.toString("base64") });
+      if (r.done && r.path !== undefined) {
+        // Whole here now: a photo sent as the camera kept it is turned upright, and one for another environment goes there.
+        const held = readFileSync(r.path);
+        const whole = Buffer.from(await upright(held));
+        if (away !== undefined || !whole.equals(held)) {
+          rmSync(r.path, { force: true });
+          const mediaType = sniffImageMediaType(whole);
+          if (mediaType === undefined) throw new ContractError("refused", "The picture couldn't be staged.");
+          const picture = { id: p.id, mediaType, dataBase64: whole.toString("base64") };
+          r.path = away !== undefined ? await there.picture(away, picture) : stagePictureFor(p.id, mediaType, picture.dataBase64);
+        }
       }
       if (r.done && r.path !== undefined) staged.add(remoteKey(p.id, caller), r.path, away !== undefined);
       return r;
@@ -797,8 +803,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.kind === "bot") throw new ContractError("refused", "a bot's model is its user layer (bot.setUserLayer), which its conversation and side threads follow");
       if (v.kind === "side-thread") throw new ContractError("refused", "a side thread runs on its bot's model");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
-      await deps.setAgentModel?.(id, model, effort);
-      host.update(id, { model, effort: effort ?? null });
+      const set = await deps.setAgentModel?.(id, model, effort);
+      host.update(id, { model, effort: set?.noEffort === true ? null : effort ?? null });
       return { ok: true as const };
     }),
 

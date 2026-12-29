@@ -2,7 +2,7 @@
 // bot's context, by words, by day and by who said it, and what stands around a message it found. Read off the log from its newest end, a page of records at a
 // time, the engine's other work between them. Only the bot's own conversation: whoever calls names the one session.
 import type { SessionRecord } from "../../contracts/session-host";
-import { plainWords, wordsOf } from "../../sessions/said";
+import { saidWords, wordsOf } from "../../sessions/said";
 import { messageOf, type BotMessage, type Party } from "./ledger";
 
 const PAGE = 200;
@@ -28,7 +28,7 @@ export async function searchMessages(log: MessageLog, q: MessageQuery): Promise<
   for (let end = Math.min(q.before ?? log.length(), log.length()); end > 0; end -= PAGE) {
     for (const m of messagesIn(log, Math.max(0, end - PAGE), end).reverse()) {
       if ((q.by !== undefined && m.by !== q.by) || (q.from !== undefined && m.at < q.from) || (q.to !== undefined && m.at > q.to)) continue;
-      const low = words.length === 0 ? "" : plainWords([m.text, ...m.files].join("\n")), n = words.filter((w) => low.includes(w)).length;
+      const low = words.length === 0 ? "" : saidWords([m.text, ...m.files].join("\n")), n = words.filter((w) => low.includes(w)).length;
       if (n < words.length) { if (n > 0 && hits.length === 0) close = [...close, { m, n }].sort((a, b) => b.n - a.n || b.m.seq - a.m.seq).slice(0, q.limit); continue; }
       if (hits.length === q.limit) return { messages: hits, more: hits.at(-1)!.seq };
       hits.push(m);

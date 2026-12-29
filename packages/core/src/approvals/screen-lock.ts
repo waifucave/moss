@@ -14,6 +14,7 @@ import { APP_ACCESS_OWN_BROWSER } from "@waifucave/moss-protocol";
 import type { DisplayState } from "../screen/display";
 import type { ScreenOpener } from "../screen/unlock";
 import { AGENT_WAIT_MS, type AccessAsker } from "./app-access";
+import { whileCardWaits } from "./card-waits";
 import { newAsk, unlockRequest, type UnlockCards, type UnlockNote, type UnlockQuestion } from "./unlock-card";
 
 const STILL = "Files, commands and MOSS's built-in browser still work.";
@@ -215,12 +216,12 @@ export class ScreenLock {
   }
 
   #answer(w: Waiting, waitMs: number): Promise<LockWord | undefined> {
-    return new Promise((resolve) => {
+    return whileCardWaits(() => new Promise((resolve) => {
       const done = (word: LockWord | undefined): void => { clearTimeout(timer); w.calls.delete(done); if (word === undefined) w.tell = true; resolve(word); };
       const timer = setTimeout(() => done(undefined), waitMs);
       (timer as { unref?: () => void }).unref?.();
       w.calls.add(done);
-    });
+    }));
   }
 
   async #enter(ask: string, password: { typed: string } | { sealed: string }, keep: boolean): Promise<{ ok: boolean; note?: UnlockNote }> {

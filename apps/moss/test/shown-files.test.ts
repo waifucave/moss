@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { canShow, DragsOut, fileNameOf, FilePreviews, lookAt, type FileName } from "../src/main/shown-files";
+import { canShow, DragsOut, fileNameOf, FilePreviews, lookAt, SHOWN_TEXT, type FileName } from "../src/main/shown-files";
 import { MADE_PAGE_CSP, MADE_PAGE_MAX } from "../../desktop/src/main/ui/app-page";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-shown-"));
@@ -60,14 +60,16 @@ test("a file's page shows a text as it is, of a document what the system draws o
 test("a tab serves a whole page with Code's file policy and size limit until it closes", async () => {
   const views = new FilePreviews(), path = join(dir, "Weekend.html"), html = "<h1>Saturday</h1>";
   writeFileSync(path, html);
-  const { page } = await views.show(path, async () => undefined);
+  const { page, text } = await views.show(path, async () => undefined);
+  expect(text).toBe(html);
   const response = views.pages.serve(page!);
   expect(await response.text()).toBe(html);
   expect(response.headers.get("content-security-policy")).toBe(MADE_PAGE_CSP + "; frame-ancestors moss-app:");
   views.drop(page!);
   expect(views.pages.has(page!)).toBe(false);
-  writeFileSync(path, Buffer.alloc(MADE_PAGE_MAX + 1));
-  expect(await views.show(path, async () => undefined)).toEqual({});
+  // One too large to be shown as a page is there as its source, as far as a text's page goes.
+  writeFileSync(path, Buffer.alloc(MADE_PAGE_MAX + 1, "a"));
+  expect(await views.show(path, async () => undefined)).toEqual({ text: "a".repeat(SHOWN_TEXT) });
 });
 
 test("a film, a sound and an original GIF are served by range for the life of the tab", async () => {
@@ -83,4 +85,14 @@ test("a film, a sound and an original GIF are served by range for the life of th
     views.drop(media!.url);
     expect(views.serve(request, {})?.status).toBe(403);
   }
+});
+
+test("a text's page reads whatever wrote it: a Japanese Excel's CSV and its Unicode text", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moss-shown-encoding-"));
+  try {
+    // "品名,数量" in Shift_JIS, and in UTF-16 with its first two bytes.
+    writeFileSync(join(dir, "stock.csv"), new Uint8Array([0x95, 0x69, 0x96, 0xbc, 0x2c, 0x90, 0x94, 0x97, 0xca]));
+    writeFileSync(join(dir, "stock.txt"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("品名,数量", "utf16le")]));
+    for (const name of ["stock.csv", "stock.txt"]) expect(await lookAt(join(dir, name), async () => undefined)).toEqual({ text: "品名,数量" });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

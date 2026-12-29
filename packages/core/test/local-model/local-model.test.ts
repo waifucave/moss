@@ -1,7 +1,7 @@
 // The model MOSS runs itself: when it is there, who is answered by it, and what it is given. The rows that start the
 // engine run a stand-in for it (`fake-llama-server.mjs`), never a model.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
@@ -17,7 +17,8 @@ import { Offline } from "../../src/local-model/offline";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
 import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
 import { readingDir, readingPaths } from "../../src/local-model/reading";
-import { LocalModelService } from "../../src/local-model/service";
+import { FILES_GONE_TEXT, LocalModelService } from "../../src/local-model/service";
+import { modelFolder } from "../../src/local-model/where";
 import { smallSession } from "../../src/local-model/small-session";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { botDriverFactory, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
@@ -28,7 +29,7 @@ import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
 import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, cleanUpWith, fakeLocalModel, madeUpModel, stagedFolder, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, fileServer, madeUp, madeUpModel, stagedFolder, temp, until } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -383,6 +384,38 @@ describe("the local model on this computer", () => {
     expect(service.state().state).toBe("ready");
   });
 
+  test("files moved or deleted by hand while the engine runs: the next turn says so, Settings no longer says they are here, and they come again with no restart", async () => {
+    const home = temp(), model = madeUpModel(), dir = modelFolder(home, model);
+    const s = await fileServer({ "small.gguf": madeUp("small.gguf"), "eyes.gguf": madeUp("eyes.gguf") });
+    const f = fakeLocalModel({ home, files: { fetch: s.fetch, conditions: async () => undefined, free: async () => 100 * 1024 ** 3, waits: { firstMs: 1, lookMs: 1 } } });
+    await f.service.apply();
+    const ask = () => fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) });
+    await until(() => existsSync(join(dir, "model.json")) && localModel() !== undefined);
+    rmSync(dir, { recursive: true });
+    s.status = 503;
+    const no = await ask();
+    expect([no.status, ((await no.json()) as { error: { message: string } }).error.message]).toEqual([422, FILES_GONE_TEXT]);
+    expect(f.starts()).toBe(0);
+    await until(() => f.service.state().state === "coming");
+    expect(f.service.files()?.at).not.toBe("here");
+    s.status = undefined;
+    await f.service.filesAre("on");
+    await until(() => f.service.state().state === "ready" && localModel() !== undefined);
+    expect((await ask()).status).toBe(200);
+  }, 60_000);
+
+  test("an app that is moved or being replaced when a turn comes: its engine is found again by itself, and the next turn is answered", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    const ask = () => fetch(`${localModel()!.baseUrl}/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "hello" }] }) });
+    renameSync(f.program, `${f.program}.away`);
+    expect((await ask()).status).toBe(422);
+    await until(() => localModel() === undefined);
+    renameSync(`${f.program}.away`, f.program);
+    await until(() => localModel() !== undefined);
+    expect([f.service.state().state, (await ask()).status]).toEqual(["ready", 200]);
+  }, 30_000);
+
   test("a computer with too little memory: never offered, and the reason in plain words", async () => {
     const f = fakeLocalModel({ totalGb: 4 });
     await f.service.apply();
@@ -541,6 +574,52 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     expect(JSON.stringify(prompt!.content)).not.toContain("and his age?");
     expect(asked).toHaveLength(1);
     await d.stop();
+  }, 60_000);
+
+  test("a message too long for its window: said in words that help, and the next one is answered", async () => {
+    const f = fakeLocalModel({ window: 9_000 });
+    await f.service.apply();
+    const d = driverFor(temp());
+    const c = control();
+    expect((await d.turn(user(`${"word ".repeat(2_500)}end`), c)).reason).toBe("failed");
+    expect(c.records.find((r) => r.type === "agent_error")).toMatchObject({ code: "bad_request", message: "That was too much for the local model at once. Send less, or choose another model." });
+    expect((await d.turn(user("short"), control())).text).toBe("Local: short");
+    await d.stop();
+  }, 60_000);
+
+  test("too little free memory, and an engine that doesn't start: said as that", async () => {
+    for (const [o, message] of [
+      [{ freeGb: 1 }, "There isn't enough free memory for the local model right now. Close something, then try again."],
+      [{ dies: "error loading model: failed to allocate buffer" }, "The local model couldn't start on this environment. Try again, or choose another model."],
+    ] as const) {
+      const f = fakeLocalModel(o);
+      await f.service.apply();
+      const d = driverFor(temp());
+      const c = control();
+      expect((await d.turn(user("hello"), c)).said).toBe(message);
+      expect(c.records.find((r) => r.type === "agent_error")!["message"]).toBe(message);
+      await d.stop();
+      await f.service.close();
+    }
+  }, 60_000);
+
+  test("an engine that ends each time it answers, and one this system can't start: said soon and as that, not after a dozen starts", async () => {
+    const other = join(temp(), "another-system");
+    writeFileSync(other, "\x7fELF of another system", { mode: 0o755 });
+    for (const [o, message, starts] of [
+      [{ crashes: true }, "The local model stopped while it was answering. Try again, or choose another model.", 3],
+      [{ program: other }, "The local model couldn't start on this environment. Try again, or choose another model.", 0],
+    ] as const) {
+      const f = fakeLocalModel(o);
+      await f.service.apply();
+      const d = driverFor(temp());
+      const c = control();
+      expect((await d.turn(user("hello"), c)).said).toBe(message);
+      expect(c.records.find((r) => r.type === "agent_error")!["message"]).toBe(message);
+      expect(f.starts()).toBe(starts);
+      await d.stop();
+      await f.service.close();
+    }
   }, 60_000);
 
   test("a picture in the first message of a conversation begun anew: it comes with the person's words alone, what was said before is in the prompt", async () => {

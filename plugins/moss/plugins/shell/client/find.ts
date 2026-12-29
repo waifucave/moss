@@ -1,4 +1,5 @@
 import { windowText } from "./window-text";
+import { plainWords as plain, searchWords as wordsOf } from "@waifucave/moss-plugin-sdk/plain";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What the search window finds, and in what order: pure, so 1,000 sessions are narrowed while the person types and a test can say how long it takes.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -35,9 +36,7 @@ export interface SaidHit {
   text: string;
 }
 
-/** Small letters, accents off (a plain text has none to take off). */
-export const plain = (text: string): string => (/^[\x00-\x7f]*$/.test(text) ? text : text.normalize("NFD").replace(/\p{M}+/gu, "")).toLowerCase();
-export const wordsOf = (query: string): string[] => plain(query).split(/\s+/).filter((w) => w !== "");
+export { wordsOf };
 
 const read = new WeakMap<Thing, { title: string; rest: string }>();
 const textOf = (t: Thing) => {

@@ -91,6 +91,8 @@ export interface AgentToolJudged {
 }
 
 export interface AgentPluginReachDeps {
+  /** What a plugin that is on still waits for, in words (`registry/waits.ts`). `ask`: it is being loaded, so the person is shown the sign-in in that session. */
+  waiting?(sessionId: string, pluginId: string, ask: boolean): string | undefined;
   /** This computer's PluginMcp: the servers a session of `kind` on `backend`, delegated by `bot` (none: the user's own),
    *  gets (scope, `onlyBackends`, placement). */
   servers(kind: "agent" | "coding", backend: string, bot?: string, opts?: { keepOff?: boolean; oneHome?: boolean; level?: Level; pagesOnly?: boolean }): readonly BotMcpServer[];
@@ -744,7 +746,7 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
  *  name), the plugins and what each offers, the skills, agent definitions and points in this session's scope. A load of a
  *  tool or of a plugin names the tools it makes callable in `load`: for MOSS's own agent the runtime loads them in that turn,
  *  for an agent whose list can change the manager puts them on it, and for the rest they are on the list already. */
-export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "resources" | "environments" | "settled" | "stillStarting" | "loads">) {
+export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "resources" | "environments" | "settled" | "stillStarting" | "loads" | "waiting">) {
   return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts): Promise<GlossaryAnswer> => {
     if (session === undefined) return { results: [], loaded: [] };
     const still = d.stillStarting === undefined ? [] : await stillAfterWait({ stillStarting: () => d.stillStarting!(), settled: async (ms) => { await d.settled?.(ms); } },
@@ -767,6 +769,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       serves: (pluginId, entryScope) => servesSession({ registry: d.registry }, session, pluginId, entryScope),
       servers: () => onBridge,
       ...(session.bot === undefined ? {} : { bot: session.bot }),
+      ...(d.waiting === undefined ? {} : { waiting: (pluginId: string, ask: boolean) => d.waiting!(session.id, pluginId, ask) }),
       // The tools only another environment has, found with their schemas, run after attaching.
       others: () => {
         const where = d.environments?.of(session.id);
@@ -789,7 +792,10 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
         const text = t === undefined ? i.description : `${t.description ?? t.name}\nInput schema: ${JSON.stringify(t.inputSchema)}`;
         return { ...shown(i), text: text.length > SKILL_BODY_MAX_CHARS ? `${text.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : text };
       }
-      const body = bridgeWords(i.body ?? i.description);
+      const before = i.kind === "plugin" ? d.waiting?.(session.id, i.name, false) : undefined;
+      const told = before === undefined ? undefined : d.waiting?.(session.id, i.name, true);
+      const said = i.body ?? i.description;
+      const body = bridgeWords(before === undefined || told === undefined ? said : said.replace(before, told));
       const capped = body.length > SKILL_BODY_MAX_CHARS ? `${body.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : body;
       // A skill's words as a bot's Glossary gives them (glossary.ts): inside its `<skill name="…">` tag.
       return { ...shown(i), text: i.kind === "skill" ? `<skill name="${i.name}">\n${capped.trim()}\n</skill>` : capped };

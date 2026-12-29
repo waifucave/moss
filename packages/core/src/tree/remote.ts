@@ -5,7 +5,7 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry } from "@waifucave/moss-protocol";
+import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry, type TreeWas } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
@@ -46,6 +46,9 @@ export function askedParam(asked: AskedOf | undefined, as: Caller): { asked?: st
   return words === undefined || words === "" ? {} : { asked: words.slice(0, ASKED_MAX).toWellFormed() };
 }
 
+/** The tree's calls that only read. */
+const READS: ReadonlySet<string> = new Set(["tree.stat", "tree.list", "tree.read", "tree.readlink", "tree.glob", "tree.grep", "tree.walk", "tree.watch", "tree.unwatch", "tree.judge"]);
+
 /** A link failure as the tree's: a peer that can't be reached is a computer that is offline. A call too large for one
  *  link message (`links/frames.ts` `frame`) is said as that, with the limit: the computer is still there. */
 export function offlineAs(computer: string, err: unknown): unknown {
@@ -53,8 +56,8 @@ export function offlineAs(computer: string, err: unknown): unknown {
     if (err.detail.notSent === true) return new ContractError("computer_offline", `The connection to ${computer} closed before the command was sent.`, { computer, notSent: true });
     if (err.detail.lostInFlight === true) return new ContractError("computer_offline", `The command may have run on ${computer}. Check before running it again.`, { computer, lostInFlight: true });
   }
-  // A call already sent when the link went silent may have run.
-  if (err instanceof ContractError && err.code === "offline" && (err.detail as { lostInFlight?: unknown } | undefined)?.lostInFlight === true) {
+  // A call already sent when the link was lost may have run; one that only reads changed nothing either way.
+  if (err instanceof ContractError && err.code === "offline" && err.detail?.["lostInFlight"] === true && !READS.has(String(err.detail["method"]))) {
     return new ContractError("computer_offline", `the link to ${computer} was lost while the command ran; it may have run there; check before running it again`, { computer, lostInFlight: true });
   }
   if (err instanceof ContractError && (err.code === "offline" || err.code === "closed" || err.code === "computer_offline")) {
@@ -242,8 +245,8 @@ export class RemoteHolder implements Holder {
     return data as TreeData;
   }
 
-  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
-    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "files", (call.noCard ? undefined : askContextOf(call)));
+  async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean; was?: TreeWas }): Promise<void> {
+    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }), ...(call.was === undefined ? {} : { was: call.was }) }, "files", (call.noCard ? undefined : askContextOf(call)));
   }
 
   // Tree 1.2, for a mount (`mount.ts`): a peer on 1.1 or older is never sent these (`unsupported`, `peerTakesTreeCall`).

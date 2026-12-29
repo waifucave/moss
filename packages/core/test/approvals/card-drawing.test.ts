@@ -15,6 +15,7 @@ import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approval
 import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../src/approvals/bot-check";
 import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
+import { callCardRenderer } from "../../src/computers/call-cards";
 import { reviewFolderCard } from "../../src/computers/rpc";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
@@ -137,6 +138,11 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);
   for (const alive of [false, true]) await runOldHomeOffer({ home: fresh, oldHome: old, alive: async () => ({ alive }), log: () => {}, broker: { request: async (r: MossApprovalRequest) => { add("migration/old-home/offer.ts", raised(r)); return { allowed: false, by: "cancelled" }; } } } as never);
+  // A file saved from a phone on another environment, its text on the card: one that is plain, and one with a character written as a code.
+  for (const written of ["Draft. Ready", "確認お願いします\u200B"]) {
+    const card = callCardRenderer((t) => new Bun.CryptoHasher("sha256").update(t).digest("hex"))({ computer: "Studio", method: "tree.write", params: { path: "home/Studio/notes.md", data: { encoding: "base64", data: Buffer.from(written).toString("base64") } } })!;
+    add("computers/ask-user.ts", raised({ kind: card.kind, computers: ["Studio"], effect: "edit", fields: card.fields, boundCard: card as MossApprovalRequest["boundCard"] }));
+  }
   // The builders below sit inside a method; the source check in this file holds their fields to these.
   const change = (site: string, change: ChangeSubject, fields: MossApprovalRequest["fields"], over: Partial<MossApprovalRequest> = {}) => add(site, raised({ kind: "change", change, computers: [], effect: "other", fields, ...over }));
   const text = (t: string) => ({ type: "text" as const, text: t });

@@ -326,6 +326,11 @@ button.cl-tab--start[data-selected] {
   cursor: pointer;
 }
 
+/* Without a cross after it (the one tab of a session's own window) the name ends as far from the tab's end as its picture is from the start. */
+.cl-tab__main:last-child {
+  padding-right: var(--moss-control-tab-padding);
+}
+
 .cl-tab__main > svg {
   flex: none;
   width: var(--moss-icon-size-small);
@@ -424,6 +429,34 @@ button.cl-tab--start[data-selected] {
 
 .cl-tab__shard {
   flex: none;
+}
+
+.cl-tab--start img {
+  border-radius: 22.5%;
+}
+
+.cl-tab__agent {
+  display: inline-grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.cl-tab__agent > * {
+  grid-area: 1 / 1;
+}
+
+.cl-tab__agent > .cl-tab__dot {
+  place-self: end;
+  margin: 0 -2px -2px 0;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 1.5px var(--moss-color-surface);
+}
+
+.cl-tab__agent > .cl-tab__dot[data-status="done"] {
+  border: 1.5px solid currentColor;
+  background: var(--moss-color-surface);
 }
 
 .cl-tab__dot {
@@ -795,6 +828,11 @@ button.cl-tab--start[data-selected] {
 
 .cl-window .cl-tab__dot[data-status="running"] {
   background: var(--cl-person-line, var(--moss-color-accent));
+}
+
+/* A personal seam may be red. A running agent needs a different dot from a failure. */
+.cl-window .cl-tab__agent > .cl-tab__dot[data-status="running"] {
+  background: var(--moss-color-text);
 }
 
 /* Where the focus is, drawn only while the person moves with Tab or the arrow keys (`key-moves.ts`), thin and in their own colour: a ring on a

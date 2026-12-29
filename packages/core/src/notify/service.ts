@@ -29,6 +29,7 @@
 //
 // What it doesn't do yet (named in the capability matrix): a routine's result (`routine-result`) doesn't reach the
 // notifiers, and a `runsOn: "each"` notifier is called on this computer only.
+import { serviceChoice } from "../plugin-host/offers";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -59,7 +60,7 @@ export interface NotifyServiceOptions {
   home: string;
   computer: string;
   clock: Pick<Clock, "now">;
-  registry: Pick<PluginRegistry, "get" | "entries">;
+  registry: Pick<PluginRegistry, "get" | "entries" | "chosen">;
   /** The plugin host the notifiers run on, read at each dispatch (it starts after this service, which it serves). */
   host: () => Pick<PluginHost, "invoke"> | undefined;
   approvals?: Pick<ApprovalBroker, "pending" | "watch">;
@@ -277,7 +278,7 @@ export class NotifyService {
 
   /** The user caught up with a conversation (a message, a card, a question answered, what it said read), or it is gone: `key` is
    *  the bot's id, or a coding session's or an agent's own id. Its count starts again, and every notifier is told to take its
-   *  banners away (`clear`): this one's alone, what the others wait for stays. */
+   *  banners away (`clear`), one the person has since changed for another too: this one's alone, what the others wait for stays. */
   answered(key: string): void {
     const known = this.#unseen.get(key);
     if (known === undefined) return;
@@ -289,9 +290,11 @@ export class NotifyService {
     });
   }
 
-  /** Hands an update to every active notifier, one call at a time each, the latest about each thing while one runs. */
+  /** Hands an update to the desktop notifier the person chose and to every other channel, one call at a time each, the latest about each thing while one runs. */
   #dispatch(update: NotifierUpdate): void {
-    this.#eachLane((lane, pluginId, handler) => {
+    const desktop = serviceChoice(this.#o.registry, "desktop.notifier")?.active?.pluginId;
+    this.#eachLane((lane, pluginId, handler, id) => {
+      if (id === "desktop" && desktop !== undefined && pluginId !== desktop) return;
       const about = aboutOf(update), older = lane.waiting.get(about);
       // A newer update replaces the one waiting, but never takes its phones away: the two's phones are woken together.
       // (Taken out first: the waiting ones go in the order they happened.)
@@ -301,7 +304,7 @@ export class NotifyService {
     });
   }
 
-  #eachLane(fn: (lane: Lane, pluginId: string, handler: string) => void): void {
+  #eachLane(fn: (lane: Lane, pluginId: string, handler: string, id: unknown) => void): void {
     for (const e of this.#o.registry.entries("notifiers")) {
       if (e.state !== "active") continue;
       const handler = (e.value as { handler?: unknown } | null)?.handler;
@@ -309,7 +312,7 @@ export class NotifyService {
       const key = `${e.pluginId}\u0000${handler}`;
       const lane = this.#lanes.get(key) ?? { running: false, waiting: new Map(), clears: new Map() };
       this.#lanes.set(key, lane);
-      fn(lane, e.pluginId, handler);
+      fn(lane, e.pluginId, handler, (e.value as { id?: unknown }).id);
     }
   }
 

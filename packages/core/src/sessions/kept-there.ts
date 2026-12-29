@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, DEVICES_METHODS, ERR, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { InOrder, standing, type Goes } from "../links/in-order";
@@ -69,7 +69,22 @@ export interface KeptThereOptions {
   up?(computer: string): boolean;
   /** Whether it was one of the person's environments and isn't any more. */
   out?: OutOf;
+  /** When an environment was last heard of (the device registry's `lastSeenAt`). */
+  seenAt?(computer: string): number | undefined;
   log?(line: string): void;
+}
+
+/** How what is read here of a session another environment keeps stands (`KeptThere.copy`). */
+export interface ReadCopy {
+  computer: string;
+  /** That environment can be asked now. */
+  up: boolean;
+  /** It isn't one of the person's any more. */
+  out: boolean;
+  /** Its conversation never came here: nothing of it can be read. Absent: a copy of it is here. */
+  absent?: true;
+  /** When that environment was last heard of, where that is known. (The conversation may have come from there before that.) */
+  at?: number;
 }
 
 /** The sessions an agent runs in. */
@@ -115,14 +130,32 @@ export class KeptThere {
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
 
-  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read. */
-  async whole(id: string): Promise<void> {
+  /** Conversations on their way because somebody opened them. One counts as here a moment before it can be read, so another reader waits for it too. */
+  readonly #coming = new Map<string, Promise<void>>();
+  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read (`copy`
+   *  says so). */
+  whole(id: string): Promise<void> {
+    const going = this.#coming.get(id);
+    if (going !== undefined) return going;
+    const coming = this.#bring(id).finally(() => { this.#coming.delete(id); });
+    this.#coming.set(id, coming);
+    return coming;
+  }
+  async #bring(id: string): Promise<void> {
     const computer = this.o.fetch !== undefined && this.o.host.get(id)?.listed === true ? this.keeper(id) : undefined;
     if (computer === undefined) return;
     try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch (err) {
       this.#wanted.add(id);
       this.o.log?.(`[sessions] the conversation of ${id} on ${computer} didn't come: ${err instanceof Error ? err.message.slice(0, 200) : "?"}`);
     }
+  }
+  /** What a reader of a session is told once it was asked for (`whole`): undefined for one kept here, and for one whose conversation is here and
+   *  whose environment can be asked, so that the copy follows it. */
+  copy(id: string): ReadCopy | undefined {
+    const computer = this.keeper(id);
+    if (computer === undefined) return undefined;
+    const absent = this.o.host.get(id)?.listed === true, up = this.linked(computer), at = this.o.seenAt?.(computer);
+    return up && !absent ? undefined : { computer, up, out: this.out(computer), ...(absent ? { absent } : {}), ...(at === undefined ? {} : { at }) };
   }
   /** The person opens a session of `computer`'s from a list of that environment's own (a project's sessions, a routine's runs): one that isn't
    *  listed here yet is waited for a moment, and its conversation comes. */
@@ -153,9 +186,16 @@ export class KeptThere {
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
     const lost = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
-    // An answer that was lost is asked for once more: it may be done.
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) return this.ask(computer, "session.act", act); throw err; })
-      .catch((err: unknown) => { throw lost(err) ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) }) : err; });
+    const flown = (err: unknown): boolean => (err as ContractError).detail?.["lostInFlight"] === true;
+    // An answer that was lost is asked for once more: it may be done. (Where the second try never leaves, the first one's mark stands.)
+    let gone = false;
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) { gone = flown(err); return this.ask(computer, "session.act", act); } throw err; })
+      .catch((err: unknown) => {
+        if (!lost(err)) throw err;
+        const away = awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) });
+        // Lost with the call in flight: it may be done there, and whoever says what happened has to know.
+        throw gone || flown(err) ? new ContractError(away.code, away.message, { ...away.detail, lostInFlight: true }) : away;
+      });
   }
 
   /** What the engine itself asks there as the person, by the same way; `older`: how one whose MOSS knows no such call is asked. */
@@ -248,7 +288,12 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
-    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, typeof about === "string" ? { about } : undefined);
+    // An internal one with no contract's code is what a handler threw. It stands as this environment's refusal (`one-door.ts`
+    // answers from what it knows on any other code), and `said: ""`: none of it is MOSS's to repeat. What the error already
+    // carries for whoever says it comes with it: MOSS's own words (`said`), and that the call had gone out (`lostInFlight`).
+    const said = code === undefined && err.code === ERR.INTERNAL ? "" : err.data?.["said"];
+    const detail = { ...(typeof about === "string" ? { about } : {}), ...(typeof said === "string" ? { said } : {}), ...(err.data?.["lostInFlight"] === true ? { lostInFlight: true } : {}) };
+    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, Object.keys(detail).length === 0 ? undefined : detail);
   }
 }
 

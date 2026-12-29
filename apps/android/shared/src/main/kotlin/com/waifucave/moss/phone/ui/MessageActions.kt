@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.materialize
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -26,6 +27,19 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import kotlin.math.abs
+
+/**
+ * The keyboard follows a finger that pulls it down (Android 11 and newer), while it is up.
+ *
+ * What does the following is made here whether the keyboard is up or not, and only laid on the layout while it is. Compose ends the
+ * app when it is thrown away while it waits to be given the keyboard, and closing the keyboard with a finger is such a moment.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier {
+    val follows = currentComposer.materialize(Modifier.imeNestedScroll())
+    return if (open) then(follows) else this
+}
 
 /** Observe vertical drags without consuming the scroll, including a drag at the end of the list. */
 internal fun Modifier.dismissOnDown(taps: Boolean = false, drags: Boolean = true, dismiss: () -> Unit): Modifier = pointerInput(taps, drags, dismiss) {

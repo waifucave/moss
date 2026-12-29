@@ -251,10 +251,17 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tab__title", "padding-block")).toBe("0.6em");
     expect(decl(".cl-tab__title", "margin-block")).toBe("-0.6em");
     expect(decl(".cl-tab__shard", "flex")).toBe("none");
+    expect([decl(".cl-tab__agent", "flex"), decl(".cl-tab__agent", "width"), decl(".cl-tab__agent", "height")]).toEqual(["none", "16px", "16px"]);
+    expect(decl(".cl-tab__agent > *", "grid-area")).toBe("1 / 1");
     expect(decl(".cl-tab__close", "flex")).toBe("none");
     // The close mark keeps its room when it is not shown, so the title does not move on hover.
     expect(decl(".cl-tab__close", "visibility")).toBe("hidden");
     expect(rules.some((r) => r.prelude.includes(".cl-tab[data-selected] .cl-tab__close") && r.declarations.some((d) => d.property === "visibility" && d.value === "visible"))).toBe(true);
+  });
+
+  test("a working agent stays distinct from a red failure even with a red shard seam", () => {
+    expect(decl('.cl-window .cl-tab__agent > .cl-tab__dot[data-status="running"]', "background")).toBe("var(--moss-color-text)");
+    expect(decl('.cl-tab__agent > .cl-tab__dot[data-status="done"]', "border")).toBe("1.5px solid currentColor");
   });
 
   test("the side panel's + is a tab's height, square, with a tab's corner", () => {
@@ -478,6 +485,22 @@ describe("the panel filling the area", () => {
     for (const part of [".cl-panel-tabs__end", ".cl-panel-tabs__new-wrap"]) {
       expect(Number(decl(tabsCss, part, "z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));
     }
+  });
+  test("a tab without a cross keeps its name as far from its end as its picture is from its start", () => {
+    expect(decl(rules, ".cl-tab__main", "padding")).toBe("0 0 0 var(--moss-control-tab-padding)");
+    expect(decl(rules, ".cl-tab__main:last-child", "padding-right")).toBe("var(--moss-control-tab-padding)");
+  });
+  test("a tab scrolled out at the row's start is covered over the row's side padding and no further, and takes no room for it", () => {
+    const edge = (name: string) => decl(tabsCss, ".cl-panel-tabs::before", name);
+    expect([edge("position"), edge("left"), edge("width"), edge("height")]).toEqual(["sticky", "calc(-1 * var(--moss-space-s))", "var(--moss-space-s)", "var(--moss-control-tab-height)"]);
+    expect(decl(tabsCss, ".cl-panel-tabs", "padding")).toBe("0 var(--moss-space-s) 2px");
+    expect(edge("margin")).toBe(`0 -${decl(tabsCss, ".cl-panel-tabs", "gap")} 0 calc(-1 * var(--moss-space-s))`);
+    expect(Number(edge("z-index"))).toBeGreaterThan(Number(decl(tabsCss, `${BEHIND} .cl-tab__close`, "z-index")));
+    expect(edge("pointer-events")).toBe("none");
+  });
+  test("a tab that goes on under + fades before it while the row can be scrolled on, and the last one beside + is whole", () => {
+    const more = (name: string) => decl(tabsCss, ".cl-panel-tabs__new-wrap::before", name);
+    expect([more("right"), more("opacity"), more("animation-timeline"), more("pointer-events")]).toEqual(["100%", "0", "scroll(nearest inline)", "none"]);
   });
   test("a panel tab is as wide as its name from 120 px: the one in front whole up to a hovered tab's width, another 134 at most; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");

@@ -6,20 +6,18 @@
 // on Windows are the exception (lane WS8, lane W8): their Bash and PowerShell are MOSS's, under the fence's Windows leg.
 import { existsSync } from "node:fs";
 import type { AgentDetection } from "../../contracts/agent-backend";
-import { BwrapCheck, type BwrapState } from "../../fence/linux-host-checks";
+import { hostBwrap, type BwrapState } from "../../fence/linux-host-checks";
 import { runsFromAppImage, usernsRefusal } from "../../fence/linux-userns-hint";
 
 const SEATBELT = "/usr/bin/sandbox-exec";
 
-/** Linux: bubblewrap is installed and can make its namespaces here (the check fenced-process.ts runs for a fenced command, from the same places).
- *  The embedded runtime's own sandbox on Linux is bubblewrap's: with it missing or blocked (Ubuntu's AppArmor can turn user namespaces off) the runtime
- *  refuses each sandboxed tool call and never runs one unsandboxed, so this only tells the person up front, as it does on macOS. Asked at each use:
- *  a bubblewrap installed since, or the AppArmor advice followed, is found without restarting MOSS (a failed check stands for 30 s). */
-const bwrapCheck = new BwrapCheck();
-
-/** Whether the embedded runtime's sandbox can run here. */
-export function inProcessSandboxReady(): boolean {
-  if (process.platform === "linux") return bwrapCheck.state().ok;
+/** Whether the embedded runtime's sandbox can run here. On Linux: bubblewrap is installed and can make its namespaces (`hostBwrap`, the check a bot's
+ *  fenced command asks too, beside the engine's event loop; whoever asks waits for it). The embedded runtime's own sandbox there is bubblewrap's: with
+ *  it missing or blocked (Ubuntu's AppArmor can turn user namespaces off) the runtime refuses each sandboxed tool call and never runs one unsandboxed,
+ *  so this only tells the person up front, as it does on macOS. Asked at each use: a bubblewrap installed since, or the AppArmor advice followed, is
+ *  found without restarting MOSS (a failed check stands for 30 s). */
+export async function inProcessSandboxReady(): Promise<boolean> {
+  if (process.platform === "linux") return (await hostBwrap.look()).ok;
   return process.platform === "darwin" && existsSync(SEATBELT);
 }
 
@@ -43,7 +41,7 @@ export function notAvailableHere(id: string, version?: string, linux?: BwrapStat
   const reason = os === "win32" && (id === "moss-code" || id === "moss")
     ? `${id} runs its commands under MOSS's sandbox, which isn't set up on this environment yet: open MOSS's Settings and press the setup button under Bash for bots`
     : os === "linux"
-      ? linuxSandboxReason(id, linux ?? bwrapCheck.state())
+      ? linuxSandboxReason(id, linux ?? hostBwrap.state())
       : `${id} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available ${where} yet`;
   return {
     installed: false, identityOk: true, versionOk: true, sandboxed: false, ...(version === undefined ? {} : { version }),

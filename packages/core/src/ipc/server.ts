@@ -1,4 +1,6 @@
 import type { CoworkWorkspaceEvents } from "../cowork/workspace-events";
+import { uiLanguage } from "../plugin-host/ui-settings";
+import { claudeInstallCard } from "../registry/ok-cards";
 import { widenSendBuffer } from "../platform/send-buffer";
 import { COWORK_RPC, COWORK_REMOTE_METHODS, type CoworkMethod } from "@waifucave/moss-protocol";
 import { nonHostDirectoryFields } from "./host-paths";
@@ -113,6 +115,7 @@ import type { PlanSwitchOutcome } from "../runtime-sdk/handoff";
 import { recordNamesSelection } from "../runtime-sdk/handoff";
 import type { RuntimeSessionRecords } from "../runtime-state/records";
 import { imagesAcceptedBy, rowForTag, toolSearchSupportedBy } from "../runtime-sdk/provider-selection";
+import { uprightData } from "../agent/upright";
 import { StageImageRefusal, stageSessionImage, stagedPathsNamedBy, validateFileRefs, validateImageRefs } from "../agent/stage-image";
 import { parseModelTag, canonicalizeModelTag, splitTag, UNSTATED_TAG, type ModelTag } from "../runtime-sdk/model-tag";
 import type { CapabilityServerRecord, CapabilitySession } from "../capabilities";
@@ -549,6 +552,7 @@ export interface IpcServerOptions {
   // `{ok:true}` no-op (same precedent as `mcp`/`plans`/`tasks` above).
   registry?: ToolRegistry;
   supervisor?: PluginSupervisor;
+  pluginApprovals?: Pick<import("../contracts/approval-broker").ApprovalBroker, "request">;
   contrib?: PluginContribRegistry;
   // Phase 4f Task 2: the SAME HookRegistry instance daemon.ts builds and wires into the engine's
   // `cfg.hooks` facade — the plugin-lifecycle RPCs below (plugin.enable/disable/remove/setConsent)
@@ -3567,8 +3571,19 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
       case METHODS.pluginInstall: {
         const p = parseParams(PluginInstallParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "plugin.install is not available on this server (no mossHome configured)");
+        const language = await uiLanguage(opts.mossHome);
+        const options = pluginManagerOptionsFor(opts.mossHome, p.cwd);
+        const marketplace = p.spec.slice(p.spec.lastIndexOf("@") + 1);
+        const source = (await listMarketplaces(options)).find(m => m.name === marketplace)?.source;
+        if (!source) throw new RpcFailure(ERR.INVALID_PARAMS, language.startsWith("ja")
+          ? "マーケットプレイスが見つかりません。" : "Marketplace not found.");
+        const decision = await opts.pluginApprovals?.request(claudeInstallCard(p.spec, source, p.scope, p.cwd, language));
+        if (decision?.by !== "card" || !decision.allowed) {
+          throw new RpcFailure(ERR.UNAUTHORIZED, language.startsWith("ja")
+            ? "インストールは承認されませんでした。" : "Installation was not approved.");
+        }
         try {
-          const plugin = await installPlugin(pluginManagerOptionsFor(opts.mossHome, p.cwd), p.spec, p.scope);
+          const plugin = await installPlugin(options, p.spec, p.scope);
           invalidateLivePluginsCache();
           return { ok: true, plugin };
         } catch (err) {
@@ -3931,7 +3946,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           const sessionId = p.sessionId;
           const keep = (): Set<string> => stagedPathsNamedBy(opts.store.readTail(sessionId, STAGED_IMAGE_KEEP_TAIL_BYTES));
           const staging = meta.mode === "dispatch" ? { keep } : {};
-          return { path: stageSessionImage({ sessionId, mediaType: p.mediaType, dataBase64: p.dataBase64 }, staging), imagesOnSend: true as const };
+          return { path: stageSessionImage({ sessionId, mediaType: p.mediaType, dataBase64: await uprightData(p.dataBase64) }, staging), imagesOnSend: true as const };
         } catch (err) {
           if (err instanceof StageImageRefusal) {
             throw new RpcFailure(err.internal ? ERR.INTERNAL : ERR.INVALID_PARAMS, err.message, { code: err.code });
