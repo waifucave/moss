@@ -155,8 +155,12 @@ class HandedTest {
             runCurrent()
             assertEquals(listOf("walk-$stop.mp4"), m.coming.map { it.name })
             assertFalse("nothing is sent without it", m.canSend)
-            if (stop) m.stopComing(m.coming.single())
-            gate.complete(Unit); going.join()
+            if (stop) {
+                m.stopComing(m.coming.single())
+                runCurrent()
+                assertTrue("Send doesn't wait for what was taken out", m.canSend)
+            } else gate.complete(Unit)
+            going.join()
             assertTrue(m.coming.isEmpty())
         }
         assertEquals(listOf("walk-false.mp4"), m.stagedFiles.map { it.name })

@@ -1231,15 +1231,16 @@ class ConversationModel(
     }
 
     /** One still on its way to the environment: its file's name, or null for a picture without one. It stands in the box with a cross. */
-    class Coming(val name: String?)
+    class Coming(val name: String?) { internal var going: kotlinx.coroutines.Job? = null }
     var coming by mutableStateOf(listOf<Coming>()); private set
-    fun stopComing(one: Coming) { coming = coming - one }
+    /** The cross: it leaves the box and stops going, so nothing waits for it. */
+    fun stopComing(one: Coming) { coming = coming - one; one.going?.cancel() }
     /** What [add] puts into the box, unless the cross was pressed while it went. (One goes at a time, so what is new here is its own.) */
     private suspend fun onItsWay(name: String?, add: suspend () -> Unit) {
         val one = Coming(name)
         val had = (staged.map { it.path } + stagedFiles.map { it.path }).toSet()
         coming = coming + one
-        try { add() } finally {
+        try { kotlinx.coroutines.coroutineScope { one.going = launch { add() } } } finally {
             val stopped = one !in coming
             coming = coming - one
             if (stopped) { staged = staged.filter { it.path in had }; stagedFiles = stagedFiles.filter { it.path in had }; dropCopies() }
@@ -1259,8 +1260,10 @@ class ConversationModel(
     }
     /** A photo the person just took, in all its pixels. */
     suspend fun addPhoto(uri: android.net.Uri, from: HandedReader) = addingFiles {
-        val picture = from.picture(uri, FILE_MOST, whole = true)
-        if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
+        onItsWay(null) {
+            val picture = from.picture(uri, FILE_MOST, whole = true)
+            if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
+        }
     }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
     suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { onItsWay(name) { addFile(name, size) { data() } } }

@@ -932,7 +932,10 @@ final class ViewModelTests: XCTestCase {
             await c.uploadIsOnItsWay()
             XCTAssertEqual(m.uploading.map(\.name), [url.lastPathComponent])
             XCTAssertFalse(m.canSend, "nothing is sent without it")
-            if stop { m.stopComing(m.uploading[0]) }
+            if stop {
+                m.stopComing(m.uploading[0])
+                XCTAssertTrue(m.canSend, "Send doesn't wait for what was taken out")
+            }
             await c.letUploadGo()
             await going.value
             XCTAssertTrue(m.uploading.isEmpty)
