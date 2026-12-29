@@ -1,3 +1,4 @@
+import { NO_ANSWER } from "./command-failure";
 import { controllingTtyName } from "./tty-name";
 import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import {
@@ -74,14 +75,22 @@ export interface ConnectOptions {
   tty?: string | null;
   timeoutMs?: number;
   onEvent: (event: SessionEvent) => void;
+  /** The engine went away: the connection ended and this client didn't end it. */
+  onLost?: () => void;
   /** Separate ephemeral stream, never a session/$system event. */
   onWorkspaceWatch?: (frame: CoworkWatchFrame) => void;
   onWorkspaceWatchError?: (subscriptionId: string, error: unknown) => void;
 }
 
+/** Calls for which the engine starts or asks a person's MCP servers before it answers: it gives one 10 s, past this client's usual wait, and
+ *  the command said that nothing answered while the server was being added. */
+const ASKS_MCP_SERVERS: ReadonlySet<string> = new Set([METHODS.mcpAdd, METHODS.mcpRename, METHODS.mcpList]);
+const MCP_WAIT_MS = 30_000;
+
 export class MossClient {
   private decoder = new LineDecoder();
   private disconnected = false;
+  private greeted = false;
   private nextId = 1;
   private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private socket!: Awaited<ReturnType<typeof Bun.connect>>;
@@ -143,10 +152,12 @@ export class MossClient {
           client.writer.onDrain();
         },
         close() {
+          const lost = !client.disconnected && client.greeted;
           client.disconnected = true;
           for (const id of [...client.watchRenewals.keys()]) client.stopWatchRenewal(id);
           for (const p of client.pending.values()) p.reject(new Error("connection closed"));
           client.pending.clear();
+          if (lost) opts.onLost?.();
         },
         error() {}, // close() follows and rejects pending; stub silences Bun's default stderr print
       },
@@ -156,13 +167,21 @@ export class MossClient {
     // (a max-size `session.stageImage` is ~8 MB), and at 4 MiB the writer would end this socket on
     // the request itself.
     client.writer = new ConnWriter(client.socket as unknown as WritableSocket, 16 * 1024 * 1024);
-    const hello = await client.request(METHODS.hello, {
-      protocolVersion: PROTOCOL_VERSION,
-      role: opts.role ?? "harness",
-      token: opts.token,
-      clientName: opts.clientName,
-      ...helloTty(opts),
-    });
+    let hello: unknown;
+    try {
+      hello = await client.request(METHODS.hello, {
+        protocolVersion: PROTOCOL_VERSION,
+        role: opts.role ?? "harness",
+        token: opts.token,
+        clientName: opts.clientName,
+        ...helloTty(opts),
+      });
+    } catch (err) {
+      // Refused, or no answer in time: an open socket would hold the command here after it said so.
+      client.close();
+      throw err;
+    }
+    client.greeted = true;
     const parsed = HelloResult.safeParse(hello);
     client.features = new Set(parsed.success ? (parsed.data.features ?? []) : []);
     return client;
@@ -190,8 +209,8 @@ export class MossClient {
     this.writer.enqueue(encodeLine({ jsonrpc: "2.0", id, method, params: params ?? {} }));
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        if (this.pending.delete(id)) reject(new Error(`request timed out: ${method}`));
-      }, this.timeoutMs);
+        if (this.pending.delete(id)) reject(new Error(NO_ANSWER));
+      }, ASKS_MCP_SERVERS.has(method) ? Math.max(this.timeoutMs, MCP_WAIT_MS) : this.timeoutMs);
       this.pending.set(id, {
         resolve: (v) => { clearTimeout(timer); resolve(v); },
         reject: (e) => { clearTimeout(timer); reject(e); },
