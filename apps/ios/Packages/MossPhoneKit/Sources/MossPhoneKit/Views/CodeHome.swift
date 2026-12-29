@@ -96,8 +96,9 @@ struct CodeHome: View {
                 if let id = model.pendingID, model.note != nil, !sessions.sessions.contains(where: { $0.id == id }) {
                     Button("OK") { model.noted() }.frame(minHeight: 44)
                 } else if let id = model.pendingID {
-                    Button("Open created session") { Task { await finish(id) } }
-                    if model.errorText != nil {
+                    Button("Open created session") { Task { await finish(id, asked: true) } }
+                    // Without its row there is nothing to open either way.
+                    if model.errorText != nil, sessions.sessions.contains(where: { $0.id == id }) {
                         Button("Open without sending") {
                             guard let row = sessions.sessions.first(where: { $0.id == id }) else { return }
                             model.noted()
@@ -283,13 +284,15 @@ struct CodeHome: View {
         .tint(.primary)
     }
 
-    private func finish(_ id: String) async {
+    private func finish(_ id: String, asked: Bool = false) async {
         guard !model.opening else { return }
         model.opening = true
         defer { model.opening = false }
         await sessions.load()
         guard await client.pairedComputer?.id == host.id else { return }
-        guard !Task.isCancelled, let row = sessions.sessions.first(where: { $0.id == id }) else { return }
+        guard !Task.isCancelled else { return }
+        guard let row = sessions.sessions.first(where: { $0.id == id }) else { return model.missing(listRead: !sessions.loadFailed, asked: asked) }
+        model.found()
         if let choice = model.permission {
             do {
                 let result = try await client.setSessionLevel(session: id, level: choice.level, confirmed: choice.needsConfirmation)
