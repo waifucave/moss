@@ -13,7 +13,9 @@ import { spawnPlan } from "../src/agents/process/spawn-plan";
 import { launcherText } from "../src/browser/own-browser";
 import { linkPath, placeLink } from "../src/cli-path/link";
 import { HookRunner } from "../src/plugins/hook-runner";
+import { pluginFenceAvailable } from "../src/registry/plugin-fence";
 import { bunOptions, ensurePluginRunFiles, guardedPluginEnv, pluginBunFlags } from "../src/registry/plugin-run";
+import { onDarwin } from "./helpers/darwin-only"; // so the macOS job runs this file too (scripts/platform-tests.ts)
 
 setDefaultTimeout(120_000);
 const win = process.platform === "win32";
@@ -76,6 +78,8 @@ describe.each(NAMES)("a person called %s", (name) => {
     mkdirSync(join(plugin, "hooks"), { recursive: true });
     writeFileSync(join(user, "other.ts"), "");
     writeFileSync(join(plugin, "hooks", "check.ts"), `const other = await import(${JSON.stringify(join(user, "other.ts"))}).then(() => "loaded", () => "refused");\nconsole.log("the hook ran, another file " + other);\n`);
+    // On a Mac it runs in the plugin sandbox, whose rules name these paths.
+    expect(pluginFenceAvailable()).toBe(onDarwin);
     const runner = new HookRunner({ files, shared: [], fence: { userHome: user } });
     const r = await runner.run({ pluginId: "tarot", command: "bun hooks/check.ts", cwd: plugin }, { event: "e", sessionId: "s", pluginId: "tarot", ts: 0 });
     expect([r.status, r.stdout.trim(), r.reason]).toEqual(["ok", "the hook ran, another file refused", undefined]);
@@ -88,7 +92,7 @@ describe.each(NAMES)("a person called %s", (name) => {
     mkdirSync(join(home, "bin", "daemon"), { recursive: true });
     writeFileSync(script, "console.log(JSON.stringify([process.env.OPENSKY_BROWSER_SOCKET, process.argv.slice(2)]));\n");
     writeFileSync(launcher, launcherText({ bun: process.execPath, script, socket }, process.platform), { mode: 0o755 });
-    // As a browser and a terminal start a .cmd: the whole line in quotes of its own (`/s`), so an "&" in the path is the path's.
+    // As Chromium starts a native messaging host that is a .cmd (launch_context_win.cc: `/d /s /c "<line>"`): an "&" in the path is the path's.
     const run = (file: string, args: string[]) => (win ? spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `""${file}" ${args.map((a) => `"${a}"`).join(" ")}"`], { windowsHide: true, windowsVerbatimArguments: true }) : spawnSync(file, args));
     const r = run(launcher, ["chrome-extension://abc/"]);
     expect([r.stdout.toString().trim(), r.stderr.toString()]).toEqual([JSON.stringify([socket, ["chrome-extension://abc/"]]), ""]);
