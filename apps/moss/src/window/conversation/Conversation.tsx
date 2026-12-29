@@ -55,7 +55,7 @@ import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
 import { ComputerCard, useComputer } from "./ComputerCard";
 import { BubblePace } from "./bubblePace";
-import { shine, writing, written, writtenWidth } from "./writtenStep";
+import { CHANGE, shine } from "./writtenStep";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
@@ -857,44 +857,24 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** Where a step's words are: what they were, how many letters stand and how wide the bubble is drawn, for the step that follows. */
-interface Words { words: string; there: string; widths: number[]; wide: number }
-
-/** The step's words: written once in place of the ones before, with the bubble's edge (writtenStep.ts), then a light runs through them.
- *  The whole words keep the place; the letters, and the light, are drawn over them in a box of their own, so nothing is laid out for
+/** The step's words. New ones take the place of the ones before in a blur, and the bubble's edge goes with them (writtenStep.ts); then a
+ *  light runs through them. The light, and the words that go, are drawn over them in boxes of their own, so nothing is laid out for
  *  either. Out of sight, and with less motion, they simply stand. */
 function WrittenStep({ words }: { words: string }) {
-  const bubble = useRef<HTMLDivElement>(null), over = useRef<HTMLSpanElement>(null);
-  const seen = useRef(true), now = useRef<Words>({ words: "", there: "", widths: [0], wide: 0 });
+  const bubble = useRef<HTMLDivElement>(null), over = useRef<HTMLSpanElement>(null), gone = useRef<HTMLSpanElement>(null);
+  const seen = useRef(true), stood = useRef<{ words: string; wide: number }>({ words: "", wide: 0 });
   const run = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
-    const el = bubble.current, box = over.current;
-    if (el === null || box === null || typeof IntersectionObserver !== "function") return;
-    const text = box.firstChild as Text, line = el.querySelector<HTMLElement>("[data-step]")!;
-    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0;
-    const show = (letters: string): void => { if (letters !== text.data) text.data = letters; };
-    const lettersOf = (s: string): string[] => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].map((x) => x.segment);
-    /** How wide the first letters are. What is cut at the bubble's edge is not written: nobody would see it. */
-    const measure = (letters: string[]): number[] => {
-      const node = line.firstChild!, range = document.createRange(), widths = [0];
-      let end = 0;
-      range.setStart(node, 0);
-      for (const letter of letters) {
-        range.setEnd(node, end += letter.length);
-        const width = range.getBoundingClientRect().width;
-        if (width > line.clientWidth + 1) { widths.push(line.clientWidth); break; }
-        widths.push(width);
-      }
-      return widths;
-    };
-    const stop = (): void => { clearTimeout(timer); cancelAnimationFrame(frame); };
+    const el = bubble.current, box = over.current, old = gone.current;
+    if (el === null || box === null || old === null || typeof IntersectionObserver !== "function") return;
+    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, moves: Animation[] = [];
+    const stop = (): void => { clearTimeout(timer); cancelAnimationFrame(frame); for (const m of moves) m.cancel(); moves = []; };
     const stand = (): void => {
       el.removeAttribute("data-written");
-      el.style.clipPath = el.style.minWidth = "";
-      show(words);
-      now.current = { words, there: words, widths: now.current.words === words ? now.current.widths : [], wide: el.offsetWidth };
+      el.style.minWidth = old.textContent = "";
+      stood.current = { words, wide: el.offsetWidth };
     };
-    const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden";
+    const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden" || typeof el.animate !== "function";
     /** The light is drawn in the frames the faces draw in, and there is none while it is away: it costs no picture of its own. */
     const light = (): void => {
       const since = performance.now(), stands = (at: number): void => box.style.setProperty("--shine", `${(at * 100).toFixed(1)}%`);
@@ -910,35 +890,24 @@ function WrittenStep({ words }: { words: string }) {
       el.setAttribute("data-shines", "");
       frame = requestAnimationFrame(next);
     };
-    const write = (was: Words): void => {
-      const style = getComputedStyle(el), sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight), least = el.offsetHeight, round = style.borderRadius;
-      const full = el.offsetWidth, letters = lettersOf(words), widths = measure(letters), to = widths.length - 1;
-      const before = lettersOf(was.there), all = before.length;
-      const had = was.widths.length > all ? was.widths.slice(0, all + 1) : Array.from({ length: all + 1 }, (_, n) => (was.wide - sides) * n / Math.max(1, all));
-      const from = had.length - 1;
-      const start = all === 0 ? 0 : was.wide - sides, over = writing(from, to), since = performance.now();
+    const change = (was: { words: string; wide: number }): void => {
+      const round = getComputedStyle(el).borderRadius, wide = el.offsetWidth, room = Math.max(wide, was.wide);
       // Wide enough for the old words while they go; it stands at the conversation's edge, so nothing else moves.
-      const room = Math.max(full, (had[from] ?? 0) + sides);
-      if (room > full) el.style.minWidth = `${room}px`;
+      if (room > wide) el.style.minWidth = `${room}px`;
+      old.textContent = was.words;
       el.setAttribute("data-written", "");
-      const step = (): void => {
-        const t = performance.now() - since;
-        if (t >= over) { stand(); now.current.widths = widths; light(); return; }
-        const w = written(t, from, to), wide = Math.min(room, Math.max(least, writtenWidth(t, had, widths, start) + sides));
-        const there = w.old ? before.slice(0, w.letters).join("") : w.letters >= to ? words : letters.slice(0, w.letters).join("");
-        show(there);
-        el.style.clipPath = `inset(0px ${(room - wide).toFixed(2)}px 0px 0px round ${round})`;
-        now.current = w.old ? { words: was.words, there, widths: had, wide } : { words, there, widths, wide };
-        frame = requestAnimationFrame(step);
-      };
-      step();
+      const how = { duration: CHANGE.ms, easing: CHANGE.curve, fill: "both" as const }, edge = (at: number): string => `inset(0px ${room - at}px 0px 0px round ${round})`;
+      const away = { opacity: 0, filter: `blur(${CHANGE.blur}px)`, transform: `scale(${CHANGE.small})` }, there = { opacity: 1, filter: "blur(0px)", transform: "scale(1)" };
+      moves = [el.animate([{ clipPath: edge(was.wide) }, { clipPath: edge(wide) }], how), old.animate([there, away], how), el.querySelector("[data-step]")!.animate([away, there], how)];
+      stood.current = { words, wide };
+      timer = setTimeout(() => { stop(); stand(); light(); }, CHANGE.ms);
     };
     run.current = () => {
       stop();
       el.removeAttribute("data-shines");
-      const was = now.current;
+      const was = stood.current;
       if (calm()) { stand(); return; }
-      if (was.words === words && was.there === words) { stand(); light(); } else write(was);
+      if (was.words === words || was.words === "") { stand(); light(); } else change(was);
     };
     run.current();
     return () => { stop(); el.removeAttribute("data-shines"); el.style.minWidth = ""; };
@@ -957,7 +926,8 @@ function WrittenStep({ words }: { words: string }) {
   return (
     <div className="bubble bubble--bot" ref={bubble}>
       <span className="step" aria-hidden="true" data-step>{words}</span>
-      <span className="step step__letters" aria-hidden="true" ref={over}>{" "}</span>
+      <span className="step step__gone" aria-hidden="true" ref={gone} />
+      <span className="step step__letters" aria-hidden="true" ref={over}>{words}</span>
     </div>
   );
 }

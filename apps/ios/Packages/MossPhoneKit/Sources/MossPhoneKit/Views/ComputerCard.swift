@@ -35,12 +35,19 @@ struct ComputerCard: View {
                 if let picture = computer.picture {
                     Image(uiImage: picture).resizable().aspectRatio(picture.size.width / max(1, picture.size.height), contentMode: .fit)
                 }
-                Rectangle().fill(BubbleRim.colour).frame(height: BubbleRim.width)
                 HStack(spacing: 12) {
                     Text("\(name) is using your computer").font(.body).foregroundStyle(.primary).fadesWhenLong(wrapLines: 1).frame(maxWidth: .infinity, alignment: .leading)
                     Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 26, height: 26)
                 }
                 .padding(.leading, ChatRhythm.horizontal).padding(.trailing, 13).padding(.vertical, 11)
+                .background(Theme.botBubble, in: BubbleRim.shape).bubbleRim()
+                // The bar has the card's own corners at its top too. Beside them the picture goes on, mirrored, so none of it is covered.
+                .background(alignment: .top) {
+                    if let picture = computer.picture {
+                        Image(uiImage: picture).resizable().aspectRatio(picture.size.width / max(1, picture.size.height), contentMode: .fill).scaleEffect(y: -1)
+                    }
+                }
+                .clipped()
             }
             .background(Theme.botBubble).clipShape(BubbleRim.shape).bubbleRim().contentShape(BubbleRim.shape)
         }

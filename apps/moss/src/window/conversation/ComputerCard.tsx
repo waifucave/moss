@@ -29,7 +29,11 @@ export function ComputerCard({ name, picture, onOpen }: { name: string; picture:
   return (
     <button type="button" className="computer-card" data-bubble="card" aria-label={`${name} is using your computer. Open its screen`} onClick={onOpen}>
       <span className="computer-card__view" style={{ aspectRatio: `${picture.width} / ${picture.height}` }}>{frame !== undefined ? <img src={frame} alt="" draggable={false} /> : null}</span>
-      <span className="computer-card__foot"><span>{name} is using your computer</span><img src={OPENSKY_LOGO} alt="OpenSky" width={24} height={24} draggable={false} /></span>
+      {/* The bar has the card's own corners at its top too. Beside them the picture goes on, mirrored, so none of it is covered. */}
+      <span className="computer-card__under">
+        {frame !== undefined ? <img src={frame} alt="" draggable={false} style={{ aspectRatio: `${picture.width} / ${picture.height}` }} /> : null}
+        <span className="computer-card__foot"><span>{name} is using your computer</span><img src={OPENSKY_LOGO} alt="OpenSky" width={24} height={24} draggable={false} /></span>
+      </span>
     </button>
   );
 }

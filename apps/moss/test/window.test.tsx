@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { ConversationPage, MossBridge, MossView } from "../src/shared/view";
 import { THINKING } from "../src/window/conversation/thinkingLine";
 import { PACE } from "../src/window/conversation/bubblePace";
-import { writing } from "../src/window/conversation/writtenStep";
+import { CHANGE } from "../src/window/conversation/writtenStep";
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
@@ -331,39 +331,33 @@ describe("MOSS's window", () => {
 
   const later = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
 
-  test("a step is written once and stands with a light through it; the next one deletes it and is written; out of sight it only stands", async () => {
-    const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"];
+  test("a step stands with a light through it; the next one takes its place with the bubble cut to its width on the way; out of sight it only stands", async () => {
+    const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"], proto = HTMLElement.prototype as unknown as Record<string, unknown>, animate = proto["animate"];
     let see: (on: boolean) => void = () => undefined;
     g["IntersectionObserver"] = class { constructor(fn: (at: { isIntersecting: boolean }[]) => void) { see = (on) => fn([{ isIntersecting: on }]); } observe() { see(true); } disconnect() {} };
+    proto["animate"] = () => ({ cancel: () => undefined });
     try {
       const at = (step: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
       const first = "Comparing two recipes", second = "Checking the cooking time";
       viewTo = [];
       const r = await draw(at(first), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
-      const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line] .bubble")!, letters = () => r.container.querySelector(".step__letters")!.textContent!.trim();
-      const watch = async (ms: number) => { const seen: string[] = []; for (let t = 0; t < ms; t += 20) { await later(20); if (seen.at(-1) !== letters()) seen.push(letters()); } return seen; };
-      const written = await watch(writing(0, first.length) + 200);
-      expect(written.every((s) => first.startsWith(s))).toBe(true);
-      expect(written.at(-1)).toBe(first);
-      // It stands: the same words and the same size, with the light.
+      const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line] .bubble")!, words = (which: string) => bubble().querySelector(which)!.textContent;
+      expect(words("[data-step]")).toBe(first);
       expect(bubble().hasAttribute("data-shines")).toBe(true);
-      expect(bubble().hasAttribute("data-written")).toBe(false);
-      expect(await watch(1_500)).toEqual([first]);
-      expect(bubble().style.clipPath).toBe("");
+      await later(THINKING.reads);
       await act(async () => { for (const f of viewTo) f(at(second)); });
-      expect(bubble().hasAttribute("data-shines")).toBe(false);
-      const changed = await watch(writing(first.length, second.length) + 200), turn = changed.findIndex((s) => !first.startsWith(s));
-      expect(turn).toBeGreaterThan(3);
-      expect(changed.slice(turn).every((s) => second.startsWith(s))).toBe(true);
-      expect(changed.at(-1)).toBe(second);
+      expect([words("[data-step]"), words(".step__gone")]).toEqual([second, first]);
+      expect([bubble().hasAttribute("data-written"), bubble().hasAttribute("data-shines")]).toEqual([true, false]);
+      await later(CHANGE.ms + 100);
+      expect([words("[data-step]"), words(".step__gone")]).toEqual([second, ""]);
+      expect([bubble().hasAttribute("data-written"), bubble().hasAttribute("data-shines")]).toEqual([false, true]);
       see(false);
       expect(bubble().hasAttribute("data-shines")).toBe(false);
+      await later(THINKING.reads);
       await act(async () => { for (const f of viewTo) f(at(first)); });
-      await later(THINKING.reads + writing(first.length, second.length));
-      expect(letters()).toBe(first);
-      expect(bubble().hasAttribute("data-shines")).toBe(false);
+      expect([words("[data-step]"), bubble().hasAttribute("data-written"), bubble().hasAttribute("data-shines")]).toEqual([first, false, false]);
       r.unmount();
-    } finally { g["IntersectionObserver"] = had; }
+    } finally { g["IntersectionObserver"] = had; proto["animate"] = animate; }
   }, 20_000);
 
   test("the answer takes the thinking bubble at once, whatever it says; work after it has its bubble again, a moment later", async () => {
@@ -374,7 +368,7 @@ describe("MOSS's window", () => {
     const words = () => r.container.querySelector("[data-step]")?.textContent;
     await go("Starting OpenCode");
     expect(words()).toBe("Thinking"); // It stands long enough to be read.
-    await later(writing(0, "Thinking".length) + THINKING.reads + 60);
+    await later(THINKING.reads + 60);
     expect(words()).toBe("Starting OpenCode");
     await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
