@@ -171,6 +171,22 @@ describe("session.answer: a bot's AskUserQuestion is an open card, not a wait", 
     await b.shutdown();
   });
 
+  test("words separated by a comma are choices only on a multiple-choice question", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    const canUseTool = b.side.questions.canUseTool("b_alpha", async () => ({ behavior: "allow", updatedInput: {} }));
+    const answer = b.side.methods({ localDevice: "studio" })[SESSIONS_METHODS.sessionAnswer.name]!;
+    await ask(canUseTool, "drinks", { questions: [
+      question.questions[0]!, { ...question.questions[0]!, question: "Which drinks?", multiSelect: true },
+    ] });
+    await answer({ id: "b_alpha", callId: "drinks", answers: { "Which one?": "Tea, Coffee", "Which drinks?": "Tea, Coffee" },
+      notes: { "Which one?": "順番に 🍵" } }, { caller: theUser } as never);
+    await flush();
+    expect(userInputs(b)).toHaveLength(1);
+    expect(userInputs(b)[0]).toContain("their own words: Tea, Coffee (their note: 順番に 🍵)");
+    expect(userInputs(b)[0]).toContain('chose "Tea", "Coffee"');
+    await b.shutdown();
+  });
+
   test("a restart delivers an unsent answer to a question asked long before compaction", async () => {
     const home = tempDir(), plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
     const first = await boot({ home, plugins });

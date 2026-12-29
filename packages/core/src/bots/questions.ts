@@ -72,15 +72,15 @@ const quote = (text: string, max: number): string => JSON.stringify(clip(text.re
  *  notes are marked as theirs. So nothing the bot wrote can read as the person's words. */
 export function answerText(card: Pick<HeldQuestion, "questions">, answers: Readonly<Record<string, string>>, notes: Readonly<Record<string, string>> | undefined, skipped: boolean): string {
   const asked = card.questions.slice(0, 4).flatMap((raw) => {
-    const q = raw as { question?: unknown; options?: unknown };
+    const q = raw as { question?: unknown; options?: unknown; multiSelect?: boolean };
     if (typeof q.question !== "string" || q.question === "") return [];
     const options = (Array.isArray(q.options) ? q.options : []).slice(0, 4).flatMap((o) => (typeof (o as { label?: unknown })?.label === "string" ? [(o as { label: string }).label] : []));
-    return [{ text: q.question, options }];
+    return [{ text: q.question, options, multiSelect: q.multiSelect === true }];
   });
   /** What was given for a question: the stored labels it names (quoted), or the person's own words (marked). */
-  const givenOf = (q: { options: string[] }, given: string): string => {
+  const givenOf = (q: { options: string[]; multiSelect: boolean }, given: string): string => {
     const parts = given.split(", ");
-    const chosen = q.options.includes(given) ? [given] : parts.length > 1 && parts.every((p) => q.options.includes(p)) ? parts : undefined;
+    const chosen = q.options.includes(given) ? [given] : q.multiSelect && parts.length > 1 && parts.every((p) => q.options.includes(p)) ? parts : undefined;
     return chosen !== undefined ? `chose ${chosen.map((c) => quote(c, 80)).join(", ")}` : `their own words: ${clip(given, 2000)}`;
   };
   const lines = asked.map((q) => {
