@@ -472,6 +472,8 @@ data class SessionRow(
     val inputQuestion: InputQuestion? = null,
     val manyAgents: AgentProgress? = null,
     val pinsAt: Long? = null,
+    /** A private chat this phone began: no list, bar or store of the phone's has it, and the environment deletes it when it is closed. */
+    val isPrivate: Boolean = false,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -481,7 +483,7 @@ data class SessionRow(
     /** The session it stands under: where the person put it, else the one it came from. */
     val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
-    val isListed: Boolean get() = bot == null && (parent == null || placed)
+    val isListed: Boolean get() = !isPrivate && bot == null && (parent == null || placed)
     val canDeleteFromCode: Boolean get() = kind == "coding" && isListed && sideOf == null
     /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
     val isBots: Boolean get() = bot != null && kind == "agent"
@@ -591,6 +593,12 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** Whether it asks about writing the file at [path] of [session]'s folder: what a file saved into another environment's folder waits for. */
+    fun asksToWrite(session: String, path: String): Boolean = this.session == session && kind == "tool" && when (val at = fields["paths"]) {
+        is SealedValue.ListOf -> at.items
+        is SealedValue.Code -> listOf(at.code)
+        else -> emptyList()
+    }.singleOrNull()?.endsWith("/$path") == true
     /** The session of the coding agent that asks: a press on the card opens it. */
     val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"

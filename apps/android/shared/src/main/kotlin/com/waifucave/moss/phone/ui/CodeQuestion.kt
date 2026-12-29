@@ -74,6 +74,8 @@ fun CodeQuestion(
     val scope = rememberCoroutineScope()
     fun send(act: suspend () -> Boolean) { if (!run.sending) { run.sending = true; scope.launch { try { act() } finally { run.sending = false } } } }
     fun answer(all: Map<String, String>?) { if (all != null) send { onSubmit(question.callId, all) } }
+    // An answer's letter chooses it, while nobody writes one of their own.
+    if (!run.sending && !run.writing) Shortcuts(phoneText("Answers"), run.part.options.take(26).mapIndexed { i, o -> PhoneKey(o.label, android.view.KeyEvent.KEYCODE_A + i, 0) { answer(run.choose(i)) } })
     val shape = RoundedCornerShape(28.dp)
     Column(
         Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth()
@@ -143,7 +145,7 @@ private fun OwnRow(run: CodeQuestionRun, answer: (Map<String, String>?) -> Unit)
             if (run.own.isEmpty()) Text(if (part.options.isEmpty()) phoneText("Type your answer") else phoneText("Something else"), style = MossType.body, color = c.quiet)
             BasicTextField(run.own, { answer(run.write(it)) }, enabled = !run.sending, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 4,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { answer(run.goOn()) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { writing = it.isFocused }
+                modifier = Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { writing = it.isFocused; run.writing = it.isFocused }
                     .semantics { contentDescription = phoneText("Answer with your own words") }.testTag("code-own"))
         }
         if (has && !part.multiSelect) {

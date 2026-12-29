@@ -35,6 +35,9 @@ class TabWatchModel(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     /** Another environment than the one this phone is connected to, by its name. */
     private val on: String? = null,
+    /** Puts what the person pointed at into their message; none where there is no message box. False: the box has no room for it. */
+    private val into: (suspend (PointedPart) -> Boolean)? = null,
+    private val cut: suspend (PageReading, PageArea) -> BoxPicture = { page, at -> com.waifucave.moss.phone.ui.cutOut(page, at) },
 ) {
     sealed class State {
         data object Starting : State()
@@ -104,6 +107,7 @@ class TabWatchModel(
         watch = null
         val wasHeld = held
         held = false
+        stopPointing()
         if (w == null) return
         if (wasHeld) {
             // Leaving the screen gives the tab back: what was typed is written first, then the bot goes on.
@@ -154,6 +158,73 @@ class TabWatchModel(
     /** The same two, for a button: they run in the model's own scope, so leaving the screen cannot cut a take or a give-back short. */
     fun takeOverNow() { scope.launch { takeOver() } }
     fun giveBackNow() { scope.launch { giveBack() } }
+
+    // Pointing at a part of the page, and the page's size
+
+    /** What this phone's environment offers; the screen follows it. */
+    val offers get() = client.code.controls
+    val canPoint: Boolean get() = into != null && state == State.Live && "browserPoint" in client.code.controls.value.features
+    /** The picture of the page the person points in, while they do. */
+    var pointing by mutableStateOf<PageReading?>(null)
+        private set
+    var chosen by mutableStateOf<PageChoice?>(null)
+        private set
+    var pointBusy by mutableStateOf(false)
+        private set
+    var pointNote by mutableStateOf<String?>(null)
+        private set
+
+    fun startPointing() {
+        if (!canPoint || pointBusy) return
+        pointBusy = true; pointNote = null; chosen = null
+        val g = generation
+        scope.launch {
+            try { client.code.pointAt(tab.id, on).let { if (g == generation) pointing = it } }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { pointNote = "The page couldn't be read. Try again." }
+            finally { pointBusy = false }
+        }
+    }
+    fun choose(what: PageChoice) { if (!pointBusy) { chosen = what; pointNote = null } }
+    fun stopPointing() { pointing = null; chosen = null; pointNote = null }
+
+    /** The chosen part goes into the message, as a picture and the page's words about it. [then]: it is there. */
+    fun addPointed(then: () -> Unit) {
+        val page = pointing ?: return
+        val what = chosen ?: return
+        val put = into ?: return
+        if (pointBusy) return
+        pointBusy = true; pointNote = null
+        scope.launch {
+            try {
+                val part = (what as? PageChoice.Part)?.let { page.parts[it.index] }
+                val at = when (what) { is PageChoice.Part -> page.parts[what.index].at; is PageChoice.Marked -> what.at }
+                val said = client.code.pointed(tab.id, what, on)
+                val picture = cut(page, if (part != null) PagePoints.around(at, page) else at)
+                val there = put(PointedPart(PagePoints.nameOf(part), picture.full, picture.small, phoneText("What the page says.txt"), PagePoints.wordsFile(page, part, at, said)))
+                if (there) { stopPointing(); pointNote = "Added to your message."; then() } else pointNote = "Your message has no room for this. Send it first."
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { pointNote = "This part couldn't be read. Choose it again." }
+            finally { pointBusy = false }
+        }
+    }
+
+    val canResize: Boolean get() = watch != null && state == State.Live && "browserDevice" in client.code.controls.value.features
+    /** What the page is shown as; null: as its environment has it. */
+    var device by mutableStateOf<PageDevice?>(null)
+        private set
+    var deviceNote by mutableStateOf<String?>(null)
+        private set
+    fun show(wanted: PageDevice?) {
+        val w = watch ?: return
+        if (wanted == device) return
+        val had = device
+        device = wanted; deviceNote = null
+        // The picture the person points in is of the page as it was.
+        stopPointing()
+        scope.launch {
+            try { client.code.showAs(tab.id, w.stream, wanted, on) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { if (device == wanted) device = had; deviceNote = "Couldn't change the page's size." }
+        }
+    }
 
     private fun showInputNote(text: String) {
         inputNote = text
@@ -265,6 +336,10 @@ class TabWatchModel(
         if (g != generation) { w.stop(); return }
         watch = w
         relayed = w.relayed
+        // Another watch of the same page shows it as the person chose before.
+        device?.let { d -> scope.launch {
+            try { client.code.showAs(tab.id, w.stream, d, on) } catch (e: CancellationException) { throw e } catch (_: Exception) { if (watch === w && device == d) device = null }
+        } }
         var codec: TabVideoCodec? = null
         while (true) {
             val piece = w.nextPiece() ?: break
@@ -311,6 +386,7 @@ class TabWatchModel(
 
     private fun finish() {
         watch = null
+        stopPointing()
         job = null
         held = false
         inputNote = null

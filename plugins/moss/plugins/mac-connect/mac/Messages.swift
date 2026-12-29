@@ -91,7 +91,8 @@ struct History {
                 switch sqlite3_column_type(s, i) {
                 case SQLITE_INTEGER: return sqlite3_column_int64(s, i)
                 case SQLITE_TEXT: return String(cString: sqlite3_column_text(s, i))
-                case SQLITE_BLOB: return Data(bytes: sqlite3_column_blob(s, i), count: Int(sqlite3_column_bytes(s, i)))
+                // (SQLite gives no pointer for an empty one, and `Data` ends the program on none.)
+                case SQLITE_BLOB: return sqlite3_column_blob(s, i).map { Data(bytes: $0, count: Int(sqlite3_column_bytes(s, i))) } ?? Data()
                 default: return nil
                 }
             })
