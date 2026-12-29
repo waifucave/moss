@@ -9,6 +9,7 @@ import { constants } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { shownText } from "@waifucave/moss-protocol/shown-text";
 import type { FileLook, ShownFile } from "../shared/view";
 import { MADE_PAGE_CSP, MADE_PAGE_MAX } from "../../../desktop/src/main/ui/app-page";
 import { FileGrants, grantMediaType, grantResponse, TOKEN_PREFIX } from "../../../desktop/src/main/ui/file-grants";
@@ -51,7 +52,7 @@ export class FilePreviews {
           if (!bytesRead) return {};
           at += bytesRead;
         }
-        return { page: this.pages.add({ html: new TextDecoder().decode(data), csp: MADE_PAGE_CSP }) };
+        return { page: this.pages.add({ html: shownText(data), csp: MADE_PAGE_CSP }) };
       } finally { await file.close(); }
     }
     if (!plays(path)) return lookAt(path, draw);
@@ -79,7 +80,7 @@ export async function lookAt(path: string, draw: (path: string) => Promise<strin
   const file = await open(path, "r");
   try {
     const { bytesRead, buffer } = await file.read(Buffer.alloc(SHOWN_TEXT), 0, SHOWN_TEXT, 0);
-    return { text: new TextDecoder().decode(buffer.subarray(0, bytesRead), { stream: bytesRead === SHOWN_TEXT }) };
+    return { text: shownText(buffer.subarray(0, bytesRead), bytesRead === SHOWN_TEXT) };
   } finally { await file.close(); }
 }
 

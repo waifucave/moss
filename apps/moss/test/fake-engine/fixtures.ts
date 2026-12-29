@@ -228,7 +228,7 @@ export function networkCard(now: number, which: keyof typeof NETWORK_CARDS): Car
   const r = NETWORK_CARDS[which];
   return sealedCard({
     id: `card_juniper_${which}`, kind: "change", change: "core-setting", computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null, fields: r.fields, options: r.options!,
-    say: cardSay({ card: { kind: "change", change: "core-setting", fields: r.fields, options: r.options! }, effect: r.effect, bot: "juniper", name: "Juniper", computers: [], words: r.words! }),
+    say: cardSay({ card: { kind: "change", fields: r.fields, options: r.options! }, effect: r.effect, bot: "juniper", name: "Juniper", computers: [], words: r.words! }),
   } as Omit<Card, "hash">);
 }
 

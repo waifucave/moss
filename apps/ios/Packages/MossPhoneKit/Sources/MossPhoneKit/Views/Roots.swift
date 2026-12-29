@@ -966,6 +966,7 @@ public struct MossCodeRoot: View {
             ShardLibrary.shared.tabDesign = value
         }
         .environment(sessions)
+        .environment(\.waitingCards, cards.cards)
         .onChange(of: sessions.sessions.first { $0.id == path.last?.id }?.archived) { _, archived in
             if archived == true { path = []; sidebarOpen = true }
         }

@@ -14,6 +14,13 @@ export const panelStories: Story[] = [
     render: () => <SessionView {...SESSION} />,
   },
   {
+    id: "panel/session-no-branch",
+    title: "A folder on no branch",
+    notes: "The folder stands on a commit alone: the row says so, and its menu makes a branch from there or switches to one.",
+    width: 296,
+    render: () => <SessionView environment={{ computer: "Studio", here: true, folders: SESSION.environment!.folders, repositories: ["acme/moss"], branches: { read: async () => [{ name: "main" }], onSwitch: async () => undefined, onCopy: () => undefined } }} />,
+  },
+  {
     id: "panel/session-minimal",
     title: "A session with only its environment",
     notes: "Every part of the column is optional; a session that made nothing shows only where it runs.",

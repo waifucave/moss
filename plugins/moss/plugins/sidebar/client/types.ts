@@ -290,6 +290,8 @@ export interface PlanUse {
   /** The app the plan was read from; it stands for the plan's name where the app says none. */
   source?: string;
   plan?: string;
+  /** The window's name as the engine gives it. */
+  window?: string;
   usedPercent: number;
   resetsAt?: number;
 }

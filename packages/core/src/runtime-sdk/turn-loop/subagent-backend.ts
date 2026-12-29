@@ -38,6 +38,7 @@ import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
 import type { Level } from "@waifucave/moss-protocol";
 import { OPEN_LINE, readRulesBlock } from "./prompt";
+import { isMossBridgeTool } from "../../agents/bridge/own-tools";
 import { mergedHooks } from "./hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import { fileToolRefusal } from "../../agents/file-tool-fence";
@@ -247,7 +248,7 @@ class InProcessSession implements AgentSession {
   constructor(readonly spec: AgentStartSpec, readonly deps: InProcessBackendDeps, id: string) {
     const countTool = deps.countTool;
     if (countTool) this.#calls = new ToolCalls((name, field) => countTool(spec.sessionId, name, field), undefined,
-      (name, failed) => countTool.result?.(spec.sessionId, name, failed));
+      (name, failed) => countTool.result?.(spec.sessionId, name, failed), isMossBridgeTool);
     this.agentSessionId = id;
     this.#level = (spec as AgentStartSpec & { level?: Level }).level;
   }
