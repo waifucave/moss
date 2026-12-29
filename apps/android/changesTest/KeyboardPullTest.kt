@@ -1,0 +1,106 @@
+package com.waifucave.moss.phone.changes
+
+import android.content.Intent
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.random.Random
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The same row in both apps: in a conversation the keyboard is pulled down, closed and brought back by the finger, over and over,
+ * at a person's uneven pace. The app is still there afterwards. (Real touches, and no Compose test rule: that one holds the frames.)
+ */
+@RunWith(AndroidJUnit4::class)
+class KeyboardPullTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    private fun touch(down: Long, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        instrumentation.uiAutomation.injectInputEvent(event, true)
+        event.recycle()
+    }
+
+    private fun tap(x: Float, y: Float) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, x, y)
+        SystemClock.sleep(20)
+        touch(down, MotionEvent.ACTION_UP, x, y)
+    }
+
+    private fun pull(x: Float, from: Float, to: Float, millis: Int) {
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, x, from)
+        val steps = (millis / 10).coerceAtLeast(2)
+        for (step in 1..steps) {
+            SystemClock.sleep(10)
+            touch(down, MotionEvent.ACTION_MOVE, x, from + (to - from) * step / steps)
+        }
+        touch(down, MotionEvent.ACTION_UP, x, to)
+    }
+
+    private fun AccessibilityNodeInfo.field(): AccessibilityNodeInfo? =
+        if (className == "android.widget.EditText") this else (0 until childCount).firstNotNullOfOrNull { getChild(it)?.field() }
+
+    private fun composer(): Rect? = instrumentation.uiAutomation.rootInActiveWindow?.field()?.let { Rect().also(it::getBoundsInScreen) }
+
+    @Test fun pullingTheKeyboardAboutDoesNotEndTheApp() {
+        assumeTrue("the keyboard follows a finger from Android 11", Build.VERSION.SDK_INT >= 30)
+        val repeats = InstrumentationRegistry.getArguments().getString("keyboardPulls")?.toInt() ?: 40
+        val context = instrumentation.targetContext
+        val intent = Intent().setClassName(context, context.packageName + ".MainActivity")
+            // (MOSS Code calls its conversations sessions.)
+            .putExtra("screen", if (".code." in context.packageName) "session" else "conversation").putExtra("scenario", "quiet")
+        ActivityScenario.launch<ComponentActivity>(intent).use { app ->
+            fun keyboardUp(): Boolean {
+                var up = false
+                app.onActivity { up = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+                return up
+            }
+            var width = 0f
+            var height = 0f
+            app.onActivity { width = it.window.decorView.width.toFloat(); height = it.window.decorView.height.toFloat() }
+            val random = Random(repeats)
+            var withKeyboard = 0
+            var found = 0
+            repeat(repeats) { turn ->
+                val box = composer()
+                if (box != null) found++
+                if (box != null && !keyboardUp()) tap(box.exactCenterX(), box.exactCenterY())
+                SystemClock.sleep(random.nextLong(0, 450))
+                if (keyboardUp()) withKeyboard++
+                // Over the conversation, between its title and the box.
+                val top = height * .14f + random.nextFloat() * height * .14f
+                val length = height * (.04f + random.nextFloat() * .36f)
+                pull(width * (.3f + random.nextFloat() * .4f), top, top + length, random.nextInt(20, 220))
+                SystemClock.sleep(random.nextLong(0, 90))
+                when (random.nextInt(4)) {
+                    0 -> tap(6f, top)
+                    1 -> pull(width * .5f, top + length, top, random.nextInt(20, 160))
+                    2 -> pull(width * .5f, top, top + length, random.nextInt(20, 120))
+                }
+                SystemClock.sleep(random.nextLong(0, 160))
+                if (turn % 25 == 0) Log.i("KeyboardPull", "turn $turn of $repeats, keyboard was up in $withKeyboard, box found in $found")
+            }
+            Log.i("KeyboardPull", "done $repeats, keyboard was up in $withKeyboard, box found in $found")
+            instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up in $withKeyboard of $repeats\n") })
+            // A run whose keyboard never came up proves nothing.
+            assertTrue("the keyboard was up in only $withKeyboard of $repeats turns", withKeyboard > repeats / 4)
+        }
+    }
+}
