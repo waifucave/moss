@@ -407,7 +407,7 @@ export class OwnWork {
       this.#warn(`${id}'s look didn't run: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       if (this.#busy === id) this.#busy = undefined;
-      it.endedAt = clock.now();
+      if (it.outcome !== "running") it.endedAt = clock.now();
       this.#save();
     }
   }
@@ -462,18 +462,37 @@ export class OwnWork {
       if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) end(undefined);
     };
     const off = host.subscribe(main, (r) => { if (seq === undefined) seen.push(r); else read(r); });
-    this.#letGo.set(id, () => end(undefined));
+    const release = () => end(undefined);
+    this.#letGo.set(id, release);
+    const close = () => {
+      off();
+      if (this.#letGo.get(id) === release) this.#letGo.delete(id);
+      if (ceiling !== undefined) clock.clearTimeout(ceiling);
+    };
+    const record = (result: TurnEnd | undefined) => {
+      it.outcome = result?.reason === "end_turn" ? "did" : result?.reason === "stopped" ? "stopped" : "failed";
+      if (this.#main(id) !== main) return;
+      const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
+      if (said.length > 0) it.said = begins(said.join(" "));
+    };
+    let following = false;
     try {
       from = host.length(main);
       ({ seq } = await host.deliver(main, { from: "routine", routine: OWN_LOOK, name: "Something to do", sideThread: found.session, text: doText(found.text, full), notify: true, own: "look", at: clock.now(), deliveryId: `own-look:${found.session}` } as DeliveredInput));
       for (const r of seen) read(r);
-      // Bound the look, not the conversation. Reaching the limit isn't success.
-      ceiling = clock.setTimeout(() => end({ reason: "stopped" }), DOING_MS);
-      const ended = await over;
-      it.outcome = ended?.reason === "end_turn" ? "did" : ended?.reason === "stopped" ? "stopped" : "failed";
-      const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
-      if (said.length > 0) it.said = begins(said.join(" "));
-    } finally { off(); this.#letGo.delete(id); if (ceiling !== undefined) clock.clearTimeout(ceiling); }
+      const limit = new Promise<"limit">((resolve) => { ceiling = clock.setTimeout(() => resolve("limit"), DOING_MS); });
+      const ended = await Promise.race([over, limit]);
+      if (ended === "limit" && took && host.turnOrigin(main) !== undefined) {
+        // Release the scheduler now. Only an actual turn still at work keeps
+        // a listener for its eventual outcome, never an input left in line.
+        following = true;
+        void over.then((result) => {
+          record(result);
+          it.endedAt = clock.now();
+          this.#save();
+        }).catch(() => this.#warn(`${id}'s late result couldn't be recorded`)).finally(close);
+      } else record(ended === "limit" ? undefined : ended);
+    } finally { if (!following) close(); }
   }
 
   /** The plan it runs on is nearly used up: no look, and the person is told once for each window. */

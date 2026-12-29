@@ -399,13 +399,13 @@ describe("a bot's looks", () => {
     await w.settle();
     await w.wait(2 * HOUR);
     expect(w.sides(other)).toHaveLength(1);
-    // The look stopped waiting at its limit. The conversation itself wasn't stopped.
-    expect((await w.looks(busy)).looks[0]!.outcome).toBe("stopped");
+    // The scheduler moved on at its limit. The work itself is still running.
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("running");
     expect((await w.looks(busy)).next).toBeGreaterThan(w.clock.now());
     expect(w.main(busy).running).toBe(true);
     w.main(busy).end({ reason: "failed", failure: "error" });
     await w.settle();
-    expect((await w.looks(busy)).looks[0]!.outcome).toBe("stopped");
+    expect((await w.looks(busy)).looks[0]!.outcome).toBe("failed");
     await w.b.shutdown();
   });
 
