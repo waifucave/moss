@@ -1,7 +1,9 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -109,7 +111,9 @@ class KeptThroughRestartTest {
         val client = start.client()
         restart.setContent { MossCodeApp(client, start.launch) }
         compose.onAllNodesWithTag("start-in").onFirst().performClick()
-        compose.onNodeWithTag("start-private").performClick()
+        compose.onNodeWithTag("start-private").performSemanticsAction(SemanticsActions.OnClick)
+        // (The pill under the sheet says it: the box is a private chat's from here.)
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Private chat").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("new-prompt").performTextInput("Only between us")
         restart.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Only between us").assertDoesNotExist()
