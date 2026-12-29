@@ -1,0 +1,25 @@
+{
+  "manifest": 1,
+  "name": "SiliconFlow China",
+  "description": "SiliconFlow China's models, on its openai-chat endpoint. Generated from the SDK's catalog.",
+  "contributes": {
+    "models": [
+      {
+        "provider": "siliconflow-cn",
+        "name": "SiliconFlow China",
+        "catalog": "catalog.json",
+        "auth": [
+          {
+            "method": "api-key",
+            "secret": "api-key",
+            "help": "Your SiliconFlow China API key. MOSS keeps it in your credential store and adds it to SiliconFlow China's requests itself."
+          }
+        ],
+        "endpoint": {
+          "protocol": "openai-chat",
+          "baseUrl": "https://api.siliconflow.cn/v1"
+        }
+      }
+    ]
+  }
+}
