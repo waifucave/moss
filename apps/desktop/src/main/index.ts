@@ -2098,10 +2098,12 @@ function scheduleSurfacesReport(): void {
     const wins = [...[...surfaces.values()].filter((s) => !(s.moves && !s.inPictures && process.platform !== "linux")).map((s) => ({ id: s.ref, win: s.win })), ...[...fallbacks].filter(([, f]) => f.win !== undefined).map(([id, f]) => ({ id: `card:${id}`, win: f.win! }))]
       .filter((w) => !w.win.isDestroyed()).map((w) => ({ id: w.id, visible: w.win.isVisible(), bounds: w.win.getBounds() }));
     const windows = surfacesReport(wins);
-    const said = JSON.stringify(windows);
+    // Named beside them, so that the engine's log has every window that stands there.
+    const apart = [...surfaces.values()].filter((s) => s.moves && !s.inPictures && process.platform !== "linux" && !s.win.isDestroyed() && s.win.isVisible()).map((s) => s.ref.slice(0, 128)).slice(0, 64);
+    const said = JSON.stringify([windows, apart]);
     if (said === lastSurfaces || pair?.client === undefined) return;
     lastSurfaces = said;
-    pair.client.request("host.surfaces", { windows }, 5_000).catch(() => { lastSurfaces = ""; });
+    pair.client.request("host.surfaces", { windows, ...(apart.length > 0 ? { outOfPictures: apart } : {}) }, 5_000).catch(() => { lastSurfaces = ""; });
   }, 200);
   surfacesTimer.unref?.();
 }
@@ -4631,7 +4633,8 @@ function place(s: Surface, [width, height]: number[]): void {
 }
 
 function steerSurface(windowId: number, request: Record<string, unknown>): void {
-  log(`surface: a request ${Object.keys(request).filter((k) => k !== "ref").join(",")}${typeof request.visible === "boolean" ? ` visible=${request.visible}` : ""}${headless ? " (headless)" : ""}`);
+  // (Its shape alone is no line: it comes with every move the figure makes.)
+  if (Object.keys(request).some((k) => k !== "ref" && k !== "mask")) log(`surface: a request ${Object.keys(request).filter((k) => k !== "ref").join(",")}${typeof request.visible === "boolean" ? ` visible=${request.visible}` : ""}${headless ? " (headless)" : ""}`);
   const entry = [...surfaces].find(([, s]) => !s.win.isDestroyed() && s.win.id === windowId);
   if (entry === undefined) return;
   const [, s] = entry;

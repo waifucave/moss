@@ -618,6 +618,10 @@ test("R12: host.surfaces is the ready host's alone, kept as this environment's M
   await t.call(h.c, "host.ready", ready);
   await t.call(h.c, "host.surfaces", { windows: [island] });
   expect(kept).toEqual([[island]]);
+  // One that stands in no picture of the screen is none of what an agent avoids; the log has it.
+  await t.call(h.c, "host.surfaces", { windows: [island], outOfPictures: ["moss/character#on-screen"] });
+  expect(kept.at(-1)).toEqual([island]);
+  expect(t.logs.at(-1)).toContain("1 on the screen (moss#island); and out of every picture of the screen: moss/character#on-screen");
   t.door.closed(h.c);
   expect(kept.at(-1)).toEqual([]);
 });

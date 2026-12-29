@@ -8,7 +8,7 @@
 // * The mouth: MOSS Voice sends `{ bot, frames, cut? }` (levels stamped in epoch milliseconds, ahead of the clock); the
 //   SDK's `TimedSpeech` keeps them by time as the speech feed the lip-sync reads. In a test or acceptance build the feed's
 //   counters show on the document's root (`data-figure-speech`).
-import { TimedSpeech, type TimedSpeechStats, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { shapeHolds, type SurfaceMask, TimedSpeech, type TimedSpeechStats, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export const RENDERER_SPOT = "moss.character.renderer";
@@ -74,7 +74,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
   const api = usePluginApi();
   const listeners = useRef(new Set<(cue: never) => void>());
   const sentNames = useRef<string | undefined>(undefined);
-  const sentShape = useRef<string | undefined>(undefined);
+  const sentShape = useRef<SurfaceMask | undefined>(undefined);
   const failed = useRef<string | undefined>(undefined);
   const picture = useRef<string | undefined>(undefined);
   const box = useRef<{ want: Box | undefined; sent: Box | undefined; at: number; timer: ReturnType<typeof setTimeout> | undefined }>({ want: undefined, sent: undefined, at: -Infinity, timer: undefined });
@@ -135,9 +135,8 @@ export function useFigureControl(mount: string | undefined): LinkControl {
       setPicture: (made) => { picture.current = made; send({ picture: made }); },
       setFailed: (why) => { failed.current = why.slice(0, 300); send({ failed: failed.current }); },
       setShape: (shape) => {
-        const text = `${shape.columns} ${shape.cells}`;
-        if (text === sentShape.current) return;
-        sentShape.current = text;
+        if (shapeHolds(sentShape.current, shape)) return;
+        sentShape.current = shape;
         send({ shape });
       },
     };

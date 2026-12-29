@@ -259,7 +259,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const p = HOST_METHODS.hostSurfaces.params.parse(raw);
       if (host?.connId !== conn.connId) throw new MossRpcError(ERR.RETRY, "the host says it is ready first");
       deps.surfacesAt?.(p.windows);
-      log(`[host] surfaces: ${p.windows.length} on the screen (${p.windows.map((w) => w.id).join(", ").slice(0, 200)})`);
+      log(`[host] surfaces: ${p.windows.length} on the screen (${p.windows.map((w) => w.id).join(", ").slice(0, 200)})${p.outOfPictures !== undefined && p.outOfPictures.length > 0 ? `; and out of every picture of the screen: ${p.outOfPictures.join(", ").slice(0, 200)}` : ""}`);
       return { ok: true };
     },
     [HOST_METHODS.hostStatus.name]: (_conn, raw) => {

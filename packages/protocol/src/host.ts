@@ -181,9 +181,10 @@ export const HOST_METHODS = {
   hostSurfaces: defineMethod({
     /** R12's host half: where the host's surfaces are on this computer's screen now (the island, the pill, its own card,
      *  the parts it shows), sent when they move, show or hide. The engine keeps them as this computer's MOSS windows
-     *  (`computers.mossWindows`), which a computer-use plugin must not act on and blacks out. */
+     *  (`computers.mossWindows`), which a computer-use plugin must not act on and blacks out.
+     *  `outOfPictures`: those that stand there and are in no picture of the screen (a character), for the log alone. */
     name: "host.surfaces", owner: "HS", roles: ["app"],
-    params: z.object({ windows: z.array(MossWindow).max(64) }).strict(),
+    params: z.object({ windows: z.array(MossWindow).max(64), outOfPictures: z.array(z.string().max(128)).max(64).optional() }).strict(),
     result: Ok,
     doc: "The background host's surfaces on the screen now, for the product's own-windows list.",
   }),

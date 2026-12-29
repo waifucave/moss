@@ -26,7 +26,10 @@ export async function characterScreenStep(o: {
   const { until, fail } = o;
   const said = (re: RegExp, from = 0): number => (o.hostLog().slice(from).match(re) ?? []).length;
   const opened = /surface: moss\/character#on-screen opened/g, closed = /surface: moss\/character#on-screen closed/g;
-  const set = async (on: boolean) => { await (await o.c()).request("plugin.settings.set", { id: "moss/character", key: "onScreen", value: on, ...(on ? { byHand: true } : {}) }); };
+  // An engine that has just started may say "try again in a moment": asked again, as MOSS does.
+  const set = (on: boolean) => until(`the switch turned ${on ? "on" : "off"}`, 30_000, async () => {
+    try { await (await o.c()).request("plugin.settings.set", { id: "moss/character", key: "onScreen", value: on, ...(on ? { byHand: true } : {}) }); return true; } catch (e) { if (/try again in a moment/.test(String((e as Error).message))) return undefined; throw e; }
+  }, 500);
 
   if (said(opened) > 0) fail(`the host opened ${REF} while it was off`);
   await set(true);

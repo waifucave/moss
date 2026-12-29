@@ -28,6 +28,27 @@ export function cellsOf(rgba: ArrayLike<number>, columns: number, rows: number, 
   return out;
 }
 
+/** Cells that may stand apart with nothing said of it: a drop of water, a leaf in the air. */
+const LOOSE = 3;
+
+/** Whether a figure still stands as `said` says: what is drawn now lies within a cell of it, and it within a cell of what is drawn, but for `LOOSE` cells. A
+ *  figure that breathes moves the cells along its edge all the time; that is nothing to say again. */
+export function shapeHolds(said: SurfaceMask | undefined, now: SurfaceMask): boolean {
+  if (said === undefined || said.columns !== now.columns || said.rows !== now.rows || said.cells.length !== now.cells.length) return false;
+  if (said.cells === now.cells) return true;
+  const { columns, rows } = now;
+  const near = (cells: string, c: number, r: number): boolean => {
+    for (let y = Math.max(0, r - 1); y <= Math.min(rows - 1, r + 1); y++) for (let x = Math.max(0, c - 1); x <= Math.min(columns - 1, c + 1); x++) if (cells[y * columns + x] === "1") return true;
+    return false;
+  };
+  let loose = 0;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+    const a = said.cells[r * columns + c] === "1", b = now.cells[r * columns + c] === "1";
+    if (a !== b && !near(a ? now.cells : said.cells, c, r) && ++loose > LOOSE) return false;
+  }
+  return true;
+}
+
 let scratch: CanvasRenderingContext2D | null | undefined;
 
 /** The shape of what `canvas` shows now, in the cells of `frame` (the element it stands in). Asked in the same task as the drawing: a

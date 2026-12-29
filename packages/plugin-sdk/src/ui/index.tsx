@@ -55,7 +55,7 @@ export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanva
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { DRAW_FLOOR_FPS, DRAW_SHARE, DrawBudget, DrawMeter } from "./draw-budget";
-export { drawnPicture, drawnShape, shapeGrid, SHAPE_CELLS } from "./drawn-shape";
+export { drawnPicture, drawnShape, shapeGrid, shapeHolds, SHAPE_CELLS } from "./drawn-shape";
 export { useDimmed, useDims } from "./dims";
 export { OverStateContext, OverWaitsLine, useOverWaits, type OverState, type OverWaits } from "./over-waits";
 export { ModelChoice } from "./daybreak/choices";
