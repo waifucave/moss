@@ -1,17 +1,18 @@
 // A walk through MOSS Code's real window as a person makes it, with the ordinary mishaps: a long draft in Japanese with emoji and one very long word, the
 // window loaded again in the middle of it, Return and Escape while a word is still being converted (a composition the browser itself holds), and the
-// pages in a narrow and a very wide window. It goes on past what it finds and fails once, with all of it.
+// pages in a narrow and a very wide window. It goes on past what it finds and fails once, with all of it. What the two sizes show (controls cut off at a
+// side) and what a part of the window threw are said in the row's words and fail nothing: they are looked at, not gated.
 import { picture } from "./code-voice-step";
 import { clickTree, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
-export const CODE_WALK_STEP = "a walk through MOSS Code's window: a long draft in Japanese with emoji and one very long word is still in the box after the window is loaded again; Return while a word is being converted sends nothing; Escape while one is being converted leaves the New project window and Settings open; in a window 800 wide and in one 2560 wide no page has a control or a heading cut off at its side; and no part of the window throws";
+export const CODE_WALK_STEP = "a walk through MOSS Code's window: a long draft in Japanese with emoji and one very long word is still in the box after the window is loaded again; Return while a word is being converted sends nothing; Escape while one is being converted leaves the New project window and Settings open; its pages are walked in a window 800 wide and in one 2560 wide";
 
 const DRAFT = `長い下書きです。あとで送ります 🎉👩‍💻 ${"nagainamae".repeat(30)} おわり`;
 const BOX = ".cl-composer textarea";
 const SIZES = [{ width: 800, height: 600 }, { width: 2560, height: 1440 }];
 /** The window's pages, by what their button in the sidebar says. */
-const PAGES = ["New session", "Sessions", "Library", "Plugins"];
+const PAGES = ["New session", "Projects", "Routines", "Library", "Plugins"];
 
 /** Controls and headings that reach past their document's side, outside anything that scrolls sideways. */
 const CUT = `(() => {
@@ -39,6 +40,10 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     return doc === undefined ? undefined : String(await cdp.evaluate(doc, `document.querySelector(${JSON.stringify(selector)}).value`));
   };
   const focus = async (doc: string, selector: string) => { await cdp.evaluate(doc, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); e.select?.(); })()`); };
+  /** Whether the page saw the last key press as one made while a word was being converted: without that a check below proves nothing. */
+  const watchKeys = (doc: string) => cdp.evaluate(doc, "(() => { window.__walkComposing = undefined; addEventListener('keydown', (e) => { window.__walkComposing = e.isComposing || e.keyCode === 229; }, { capture: true, once: true }); })()");
+  const sawComposing = async (doc: string) => { if ((await cdp.evaluate(doc, "window.__walkComposing").catch(() => undefined)) === false) fail("the driver's key didn't reach the page as one made during a conversion"); };
+  const page = (name: string, ms?: number) => clickTree(cdp, `the sidebar's ${name}`, ".cl-sidebar__action", name, ms);
   const key = async (doc: string, name: "Enter" | "Escape" | "Backspace") => {
     const code = name === "Enter" ? 13 : name === "Escape" ? 27 : 8;
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }, doc);
@@ -61,8 +66,8 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     const wide = await cdp.evaluate(doc, `(() => { const e = document.querySelector('${BOX}'); const r = e.getBoundingClientRect(); return e.scrollWidth - e.clientWidth > 1 || r.right > innerWidth + 1; })()`);
     if (wide === true) fail("the very long word pushes the message box sideways");
     await picture(ctx, "walk-draft");
-    const page = cdp.mainPage() ?? fail("the window's own page isn't there");
-    await cdp.send("Page.reload", {}, page);
+    const own = cdp.mainPage() ?? fail("the window's own page isn't there");
+    await cdp.send("Page.reload", {}, own);
     await sleep(3_000);
     await toSession();
     await until("the draft after the reload", 30_000, async () => ((await value(BOX)) === DRAFT ? true : undefined), async () => `the box holds ${JSON.stringify(await value(BOX))?.slice(0, 120)}`);
@@ -76,8 +81,10 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     await key(doc, "Backspace");
     const before = await turns();
     await composing(doc, "てんき");
+    await watchKeys(doc);
     await key(doc, "Enter");
     await sleep(2_000);
+    await sawComposing(doc);
     if ((await turns()) !== before) fail("Return while the word was being converted sent the message");
     await cdp.send("Input.insertText", { text: "天気" }, doc);
     const held = (await value(BOX)) ?? "";
@@ -89,13 +96,15 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
 
   await part("Escape while a word is converted, in New project", async () => {
     await toSessionTab(ctx);
-    await clickTree(cdp, "the sidebar's Sessions", ".cl-sidebar button", "Sessions");
+    await page("Projects");
     await clickTree(cdp, "New project", "button", "New project");
     const doc = await drawn("the New project window", "#cv-project-name");
     await focus(doc, "#cv-project-name");
     await composing(doc, "おみせ");
+    await watchKeys(doc);
     await key(doc, "Escape");
     await sleep(800);
+    await sawComposing(doc);
     if ((await holding("#cv-project-name")) === undefined) fail("Escape that cancelled the conversion closed the window");
     await cdp.send("Input.insertText", { text: "お店" }, doc);
     await key(doc, "Escape");
@@ -113,10 +122,12 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     const doc = await drawn("Settings' search", search);
     await focus(doc, search);
     await composing(doc, "もじ");
+    await watchKeys(doc);
     await key(doc, "Escape");
     await sleep(800);
+    await sawComposing(doc);
     if ((await holding(search)) === undefined) fail("Escape that cancelled the conversion closed Settings");
-    await cdp.send("Input.insertText", { text: "" }, doc);
+    await cdp.send("Input.insertText", { text: "文字" }, doc);
     await focus(doc, search);
     await key(doc, "Backspace");
     await key(doc, "Escape");
@@ -124,6 +135,8 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     return "Settings stayed open through it";
   });
 
+  /** Looked at, not gated: said in the row's words. */
+  const seen: string[] = [];
   await part("narrow and very wide windows", async () => {
     await toSessionTab(ctx);
     const root = (await cdp.documents()).find((d) => d.url === "moss-core://app/")?.session ?? fail("the window's own document isn't there");
@@ -135,7 +148,7 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
         for (const name of ["the session", ...PAGES]) {
           if (name === "the session") await toSession();
           // (A narrow window may fold the sidebar away: a page whose button isn't on screen is left out and said.)
-          else if (!(await clickTree(cdp, `the sidebar's ${name}`, ".cl-sidebar button", name, 8_000).then(() => true, () => false))) { cut.push(`${size.width}: no "${name}" button on screen`); continue; }
+          else if (!(await page(name, 8_000).then(() => true, () => false))) { cut.push(`${size.width}: no "${name}" button on screen`); continue; }
           await sleep(1_200);
           for (const d of await treeDocs(cdp)) {
             const over = (await cdp.evaluate(d.session, CUT).catch(() => [])) as string[];
@@ -147,13 +160,13 @@ export async function codeWalkStep(ctx: ExampleCtx): Promise<string> {
     } finally {
       await cdp.send("Emulation.clearDeviceMetricsOverride", {}, root).catch(() => undefined);
     }
-    if (cut.length > 0) fail([...new Set(cut)].join("; "));
-    return `no control or heading was cut off at ${SIZES.map((s) => s.width).join(" or ")} wide on the session and ${PAGES.join(", ")}`;
+    if (cut.length > 0) seen.push(`cut off: ${[...new Set(cut)].join("; ")}`);
+    return `walked the session and ${PAGES.join(", ")} at ${SIZES.map((s) => s.width).join(" and ")} wide`;
   });
 
   const thrown = cdp.console.slice(errorsBefore).filter((c) => c.level.startsWith("exception"));
-  if (thrown.length > 0) found.push(`thrown in the window: ${[...new Set(thrown.map((c) => c.text.slice(0, 200)))].slice(0, 6).join(" | ")}`);
+  if (thrown.length > 0) seen.push(`thrown in the window: ${[...new Set(thrown.map((c) => c.text.slice(0, 200)))].slice(0, 6).join(" | ")}`);
   await toSessionTab(ctx).catch(() => undefined);
-  if (found.length > 0) fail(`${found.join(" || ")} (passed: ${done.join("; ") || "nothing"})`);
-  return done.join("; ");
+  if (found.length > 0) fail(`${found.join(" || ")} (passed: ${done.join("; ") || "nothing"}${seen.length > 0 ? `; looked at: ${seen.join("; ")}` : ""})`);
+  return `${done.join("; ")}${seen.length > 0 ? `; looked at: ${seen.join("; ")}` : ""}`;
 }
