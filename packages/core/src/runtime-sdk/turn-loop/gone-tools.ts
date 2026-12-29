@@ -34,7 +34,7 @@ export const GONE_OWN_THREAD: Readonly<Record<string, string>> = { ...GONE_BOT_T
 /** Answers, before anything is asked about it, what a copy of a conversation may not use and what would show a card or cost a start: by its plain name, or the one
  *  it has on the core's server. The rest says so itself when it runs. */
 export const notInACopyHook = (not: Readonly<Record<string, string>>): HookCallbackMatcher =>
-  goneToolsHook(Object.fromEntries(["AskUserQuestion", "Fork", "Agent"].flatMap((name) => (not[name] === undefined ? [] : [[name, not[name]!], [`mcp__moss_core__${name}`, not[name]!]]))));
+  goneToolsHook(Object.fromEntries(["Fork", "Agent"].flatMap((name) => (not[name] === undefined ? [] : [[name, not[name]!], [`mcp__moss_core__${name}`, not[name]!]]))));
 
 /** Answers a call to a tool of `gone` that the session doesn't have (`has`). */
 export function goneToolsHook(gone: Readonly<Record<string, string>>, has: (name: string) => boolean = () => false): HookCallbackMatcher {

@@ -438,6 +438,17 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    func testSkipClosesTheWholeBotQuestion() throws {
+        let app = launch(["-screen", "conversation", "-open", "juniper"])
+        let skip = app.buttons["Skip"].firstMatch
+        XCTAssertTrue(skip.waitForExistence(timeout: 10))
+        scroll(app, up: true, until: { skip.isHittable })
+        skip.tap()
+        XCTAssertTrue(skip.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Done"].firstMatch.exists)
+        app.terminate()
+    }
+
     /// A call of two questions: both are drawn, Submit waits until each has an answer, and then answers both together.
     func testACallOfTwoQuestionsIsAnsweredTogether() throws {
         let app = launch(["-screen", "conversation", "-open", "juniper"])

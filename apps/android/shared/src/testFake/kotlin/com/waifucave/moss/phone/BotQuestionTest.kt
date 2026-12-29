@@ -107,6 +107,20 @@ class QuestionRunTest {
 class BotQuestionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun skipAnswersOnlyTheDrawnCall() {
+        val fake = FakeEngineClient(Scenario.quiet)
+        fake.askQuestion("s_alpha", AskQuestion("ask_day", text = "Which day?", options = listOf(AskQuestion.Option("Friday"), AskQuestion.Option("Saturday"))))
+        val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
+        val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now })
+        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
+        compose.waitUntil(10_000) { model.question != null }
+        compose.onNodeWithText("Skip").assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { model.question == null }
+        compose.onNodeWithText("Skip").assertDoesNotExist()
+        assertEquals(listOf("s_alpha" to "ask_day"), fake.questionsSkipped)
+        assertEquals(0, fake.questionsAnswered.size)
+    }
+
     /** A bot's question stands in the conversation, and the message box stays. */
     @Test fun aPressOnAnOptionAnswersInTheConversation() {
         val fake = FakeEngineClient(Scenario.quiet)

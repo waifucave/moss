@@ -40,7 +40,6 @@ export function notInACopy(kind: CopyKind): Readonly<Record<string, string>> {
   return {
     MessagePerson: nobody, EditMessage: nobody, ReactToMessage: nobody,
     Suggest: `Not proposed: ${HERE[kind]}, and the person isn't here. ${REPORT}`,
-    AskUserQuestion: `Not asked: ${HERE[kind]}, and nobody is here to answer. ${ASK_FROM_BESIDE}`,
     [FORK_NAME]: `Not started: ${HERE[kind]}, and a copy isn't copied again. Do the work here yourself.`,
     // Its report would outlive the task and come to the conversation, which is to hear of the task alone.
     ...(kind === "run" ? {} : { Agent: `Not started: ${HERE[kind]}, which starts no agent. Do the work here yourself, or say in your report what an agent should do.` }),
@@ -56,7 +55,7 @@ export function inACopy(kind: CopyKind): (t: CoreToolDef) => CoreToolDef {
 /** What a run that is a copy is told, after the conversation and before the routine's words. */
 export const copyWords = (name: string): string => [
   `[This is a run of your routine ${JSON.stringify(name)}. You are a copy of yourself as you are at this moment: everything above is your conversation with the person, so you know what it says, and`,
-  "nothing you do from here on is seen there. The person isn't here and reads nothing of this: no message and no question goes out. Don't go on with what was being talked about; do what the routine",
+  "your work stays here. Only a question can go to the person, through your main conversation. Don't go on with what was being talked about; do what the routine",
   `says until it is done or really can't be. ${ASK_FROM_BESIDE}`,
   "End with your report, short and complete. That last text is all that reaches your conversation, where you decide what to tell them.]",
 ].join(" ");
@@ -64,7 +63,7 @@ export const copyWords = (name: string): string => [
  *  reads those out of the cache too: what it is, and that nobody is there, stands here alone. `computer`: where its shell and file tools begin. */
 export const aloneWords = (name: string, computer: string): string => [
   `[This is a run of your routine ${JSON.stringify(name)}, beside your conversation with the person. Nothing of that conversation is here: you know your instructions, your memory and what stands below.`,
-  `The person isn't here and reads nothing of this: no message and no question goes out. You begin on ${computer}, whatever your conversation is attached to. Do what the routine says until it is done or really can't be.`,
+  `Only a question can go to the person, through your main conversation. You begin on ${computer}, whatever your conversation is attached to. Do what the routine says until it is done or really can't be.`,
   `${ASK_FROM_BESIDE} End with your report, short and complete. That last text is all that reaches your conversation, where you decide what to tell them.]`,
 ].join(" ");
 /** What a run is told that was to know the conversation, where this environment doesn't have it. */
@@ -72,8 +71,8 @@ export const NO_CHAT_HERE = "[This run was to know your conversation with the pe
 
 /** What a copy with a task is told, after the conversation and before the task. */
 export const taskWords = (title: string): string => [
-  `[You are the copy of yourself that you just started with ${FORK_NAME}, for the task ${JSON.stringify(title)}. Everything above is your conversation with the person up to that moment, so you know what it says; nothing you do`,
-  "from here on is seen there, and it goes on without you. The person isn't here and reads nothing of this: no message and no question goes out. Don't go on with what was being talked about and answer nothing",
+  `[You are the copy of yourself that you just started with ${FORK_NAME}, for the task ${JSON.stringify(title)}. Everything above is your conversation with the person up to that moment, so you know what it says; it goes on`,
+  "without you. Only a question can go to the person, through your main conversation. Don't go on with what was being talked about and answer nothing",
   `of it. Do the task yourself, until it is done or really can't be. ${ASK_FROM_BESIDE}`,
   "Your last message is your report, beginning with REPORT:, and all that reaches your conversation, where you decide what to tell them: what you found or did, what is",
   "still open, and each file you made: its id where you uploaded it with UploadFiles, else its full path. Keep it under 800 words; what is longer goes into a file you name.]",

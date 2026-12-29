@@ -205,8 +205,9 @@
 .ask .ask__option:is([aria-pressed="true"], [aria-checked="true"]) { color: color-mix(in oklab, var(--user-bg, var(--bot-text)) 86%, #000); }
 @media (prefers-color-scheme: dark) { .ask .ask__option:is([aria-pressed="true"], [aria-checked="true"]) { color: color-mix(in oklab, var(--user-bg, var(--bot-text)) 72%, #FFF); } }
 /* Plain words, their end under the rows' own inset. */
-.ask__send { display: flex; align-items: center; gap: 8px; align-self: flex-end; height: 26px; margin-top: 2px; padding: 0 14px; border: 0; background: none; color: var(--text); font: inherit; }
-.ask__send:enabled:hover { opacity: 0.75; }
+.ask__send, .ask__skip { display: flex; align-items: center; gap: 8px; align-self: flex-end; height: 26px; margin-top: 2px; padding: 0 14px; border: 0; background: none; color: var(--text); font: inherit; }
+.ask__skip { align-self: flex-start; color: var(--muted); }
+.ask__skip:hover, .ask__send:enabled:hover { opacity: 0.75; }
 .ask__send:disabled { color: color-mix(in srgb, var(--text) 40%, transparent); }
 @media (forced-colors: active) { .ask__option { border: 1px solid ButtonText; } }
 /* What a bubble answers: small over it, with an arrow to it. */

@@ -896,14 +896,14 @@ const openLink = (url: string): void => { void bridge().openLink(url); };
 function BotQuestion(props: { m: Message; bot: string; name: string }) {
   const q = props.m.question!;
   const [why, setWhy] = useState<string | undefined>(undefined);
+  const send = async (answers?: Record<string, string>) => {
+    const r = answers === undefined ? await bridge().skipQuestion(props.bot, q.callId) : await bridge().answer(props.bot, q.callId, answers);
+    setWhy(r.ok ? undefined : r.why);
+    if (!r.ok) throw new Error(r.why);
+  };
   return (
     <div className="question" data-question={q.callId} data-question-state={q.state}>
-      <BotQuestionCard question={q} bot={props.bot} name={props.name} answer={async (answers) => {
-        const r = await bridge().answer(props.bot, q.callId, answers);
-        setWhy(r.ok ? undefined : r.why);
-        // The card takes answers again when the answer did not go in (it says so beside the engine's own words).
-        if (!r.ok) throw new Error(r.why);
-      }} />
+      <BotQuestionCard question={q} bot={props.bot} name={props.name} skip={() => send()} answer={send} />
       {why !== undefined ? <p className="composer__why" role="status" data-question-said>{why}</p> : null}
     </div>
   );

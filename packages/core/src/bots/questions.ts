@@ -7,16 +7,15 @@
 // answers back to the model as the tool's `updatedInput.answers`; `question_resolved` follows. `session.answer`
 // resolves the broker. Any other tool call goes on to the session's own `canUseTool`.
 //
-// A BOT'S OWN conversation (kind "bot") is different: its question does not wait. The call returns at once with fixed words (`ASKED_REPLY`),
-// `question_asked` goes in the log, and the card stays open — across turns, a quit, a restart or a crash — until the person answers or
-// skips it (`settleOpen`), which is recorded and then reaches the bot as the person's own message (`answerText`). Nothing is parked in
-// memory, so no 10-minute rule and no long park apply to it; a bot has at most `OPEN_CARDS_MAX` open cards. The blocking bridge below is
-// what a side thread's question (a routine's: nobody is there to answer later) and every coding agent's question still use.
+// A bot asks in its main conversation, also from a helper or a side thread. The call returns at once.
+// The open card outlives the turn and the engine. A reply is a message to the bot and reaches a still
+// running side thread too. Coding sessions still wait on the broker.
 //
 // The 10-minute rule (§5.5, protocol `UNATTENDED_CARD_TIMEOUT_MS`): a question from a turn the user's own message did
 // not start (a routine's, a plugin's, another session's, a relayed one) is denied when nobody answers it in 10 minutes,
 // so the model gets a typed deny and the turn goes on; one from the user's own turn waits for them. The origin is read
 // when the question is asked, as the dispatch child's `dispatchCardTimeoutMs` reads its own.
+import { createHash } from "node:crypto";
 import type { CanUseTool, PermissionResult } from "@waifucave/clover-agent-sdk";
 import { codingRoutineRun } from "../contracts/approval-broker";
 import { PLAN_KEEP, PLAN_QUESTION, PLAN_START, UNATTENDED_CARD_TIMEOUT_MS, type NewSessionEvent, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -97,7 +96,7 @@ export function answerText(card: Pick<HeldQuestion, "questions">, answers: Reado
 /** What `settleOpen` makes of an answer or a skip: recorded (`text` is the message to send the bot, `undo` asks the card again if sending it fails),
  *  or refused (`not_found`: no such open question: answered or skipped already, the losing answerer of a race included; `invalid`: it answers
  *  a question the card didn't ask). */
-export type SettleOutcome = { ok: true; text: string; undo(): void } | { ok: false; code: "not_found" | "invalid"; message: string };
+export type SettleOutcome = { ok: true; text: string; sent(): void; undo(): void } | { ok: false; code: "not_found" | "invalid"; message: string };
 
 /** A finished plan (`SessionView.planning`) is put to the person as a question of two answers, with the plan in it: every client can show and answer it. */
 const PLAN_MAX = 100_000;
@@ -158,7 +157,7 @@ export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: 
 const REPLAY_TAIL = 400;
 
 export function botQuestions(o: {
-  host: Pick<DurableSessionHost, "get" | "recordCore" | "turnOrigin" | "openQuestions"> & Partial<Pick<DurableSessionHost, "history" | "sentAs" | "sendUser" | "length" | "settled">>;
+  host: Pick<DurableSessionHost, "get" | "recordCore" | "turnOrigin" | "openQuestions"> & Partial<Pick<DurableSessionHost, "deliver" | "history" | "sentAs" | "sendUser" | "length" | "settled">>;
   warn?: (message: string) => void;
   /** The 10-minute rule's wait (tests shorten it). */
   unattendedMs?: number;
@@ -168,18 +167,21 @@ export function botQuestions(o: {
   const asked = new Map<string, readonly string[]>();
   const key = (sessionId: string, callId: string) => `${sessionId}:${callId}`;
   const settledLately = new Set<string>();
+  // Only live runs need a second delivery. After a restart the conversation still owns the card.
+  const sideOf = new Map<string, string>();
   const openCardOf = (sessionId: string, callId: string): HeldQuestion | undefined => {
     if (o.host.get(sessionId)?.kind !== "bot" || broker.isPending(sessionId, callId)) return undefined;
     return o.host.openQuestions(sessionId).find((q) => q.callId === callId);
   };
   /** A bot's question: validated as the blocking one is, refused past the cap, put in the log as a card, and answered at once with `ASKED_REPLY`. */
-  const askWithoutWaiting = (sessionId: string, callId: string, input: unknown): PermissionResult => {
+  const askWithoutWaiting = (sessionId: string, callId: string, input: unknown, side?: string): PermissionResult => {
     const asked = askedQuestions(input);
     if (!asked.ok) return { behavior: "deny", message: asked.message };
     const open = o.host.openQuestions(sessionId);
     if (open.some((q) => q.callId === callId)) return { behavior: "deny", message: ASKED_REPLY };
     if (open.length >= OPEN_CARDS_MAX) return { behavior: "deny", message: tooManyOpenReply(open.length) };
     o.host.recordCore(sessionId, { type: "question_asked", callId, questions: asked.questions });
+    if (side !== undefined) sideOf.set(key(sessionId, callId), side);
     return { behavior: "deny", message: ASKED_REPLY };
   };
   const planCards = (sessionId: string) => o.host.openQuestions(sessionId).filter((q) => planOf(q) !== undefined);
@@ -243,8 +245,15 @@ export function botQuestions(o: {
       });
       return (toolName, input, opts) => {
         if (toolName !== ASK_USER_QUESTION_TOOL) return inner(toolName, input, opts);
-        // A bot's own conversation asks without waiting; a side thread's question (and a bot's agent's) is the blocking one.
-        if (o.host.get(sessionId)?.kind === "bot" && opts.agentID === undefined) return Promise.resolve(askWithoutWaiting(sessionId, opts.toolUseID, input));
+        const session = o.host.get(sessionId);
+        if (session?.kind === "bot") return Promise.resolve(askWithoutWaiting(sessionId, opts.toolUseID, input));
+        if (session?.kind === "side-thread") {
+          const parent = session.parent, main = parent === undefined ? undefined : o.host.get(parent);
+          if (parent === undefined || main?.kind !== "bot" || main.bot !== session.bot) return Promise.resolve({ behavior: "deny" as const, message: "There is no conversation to ask in." });
+          // Different runs can use the same tool id. The answer must name exactly one question.
+          const call = "side-" + createHash("sha256").update(JSON.stringify([sessionId, opts.toolUseID])).digest("hex");
+          return Promise.resolve(askWithoutWaiting(parent, call, input, sessionId));
+        }
         return bridge(opts.toolUseID, input, { signal: opts.signal, ...(opts.agentID === undefined ? {} : { agentID: opts.agentID }) });
       };
     },
@@ -299,9 +308,18 @@ export function botQuestions(o: {
         toBot: true,
       });
       const asked = card.questions;
+      const text = answerText(card, answers, notes, given.skipped);
       return {
-        ok: true,
-        text: answerText(card, answers, notes, given.skipped),
+        ok: true, text,
+        sent() {
+          const side = sideOf.get(key(sessionId, callId));
+          if (side === undefined) return;
+          sideOf.delete(key(sessionId, callId));
+          const run = o.host.get(side);
+          if (run?.status !== "prompting" || run.kind !== "side-thread" || run.parent !== sessionId || run.bot === undefined || run.bot !== o.host.get(sessionId)?.bot) return;
+          void o.host.deliver?.(side, { from: "bot", session: sessionId, bot: run.bot, text })
+            .catch(() => o.warn?.("The side thread ended before it received the answer. The conversation has it."));
+        },
         // The message could not be sent: the card is asked again, as it was, so nothing the person chose is lost or counted as sent.
         undo: () => { o.host.recordCore(sessionId, { type: "question_asked", callId, questions: asked }); },
       };

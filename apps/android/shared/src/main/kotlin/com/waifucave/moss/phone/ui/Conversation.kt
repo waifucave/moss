@@ -756,7 +756,7 @@ fun ConversationScreen(
                                 WarningCard(item.m.warning, item.m.text, Modifier.padding(top = item.gapAbove))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
-                                if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
+                                if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent, skip = { scope.launch { model.skip(run) } }) { a -> scope.launch { model.answer(run, a) } } }
                                 else Box(Modifier.seatOf(item.m.id, flight)) { AnsweredQuestion(item.m.question, read.given[item.m.question.callId].orEmpty(), botAccent) }
                             } else if (bot != null) Column(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).fillMaxWidth(), horizontalAlignment = if (item.m.role == MessageRole.user) Alignment.End else Alignment.Start) {
                                 read.line(item.m)?.let { words ->
@@ -810,7 +810,7 @@ fun ConversationScreen(
                             Item.New -> NewLine()
                             is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
                                 val run = model.runOf(item.asked)
-                                BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } }
+                                BotQuestion(run, botAccent, skip = { scope.launch { model.skip(run) } }) { a -> scope.launch { model.answer(run, a) } }
                             }
                             is Item.There -> CardLine(MossIcon.Hand, phoneText("Answer this on {0}.", item.environment), "answer-there", Modifier.padding(vertical = 8.dp))
                             Item.Status -> {

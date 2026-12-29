@@ -1368,6 +1368,11 @@ class ConversationModel(
         question = q
         if (begunAnswers.answer(hostID, draftSessionID)?.let { it.question.callId != q?.callId } == true) begunAnswers.setAnswer(null, hostID, draftSessionID)
     }
+    suspend fun skip(run: QuestionRun) {
+        if (run.sending) return
+        run.sending = true
+        try { skipQuestion(run.question.callId) } finally { run.sending = false }
+    }
     suspend fun answer(run: QuestionRun, answers: Map<String, String>) {
         if (run.sending) return
         run.sending = true
@@ -1388,7 +1393,7 @@ class ConversationModel(
     suspend fun skipQuestion(callId: String): Boolean {
         if (!canSkipQuestion) return false
         val q = drawn(callId) ?: return false
-        return try { client.skipQuestion(sessionID, q); asks(null); errorText = null; true }
+        return try { client.skipQuestion(sessionID, q); if (question?.callId == q.callId) asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }
 

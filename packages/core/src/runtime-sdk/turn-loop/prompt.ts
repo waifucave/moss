@@ -283,7 +283,7 @@ export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is
 export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need (research, going through many files or pages, a long comparison) goes to a copy of yourself with Fork: it knows what was said here, and only its report comes back. Do a quick look yourself, and what needs the user's answer on the way; coding work goes to an agent.";
 
 /** How a side thread asks what only the person knows: they are never written to from there. */
-export const ASK_FROM_BESIDE = "What only the user can know you ask your main conversation with SendMessage (`to`: your own name): it asks them and sends you the answer. Keep working meanwhile.";
+export const ASK_FROM_BESIDE = "AskUserQuestion puts a question in your main conversation. Keep working meanwhile. A reply or skip reaches you there and here if you are still working.";
 
 /** The owner, 2026-12-27, of a routine that looked for a building in a game, moved the map twice and gave up after forty seconds, as its bot did after one
  *  more try: "it may message the user midtask asking for clarification but should keep working while waiting for an answer, if never comes it should only stop if its impossible". */
@@ -297,7 +297,7 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahe
   THROUGH_LINE,
   ...(ahead ? [AHEAD_LINE] : []),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
-  "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
+  "- When a choice is the user's to make, ask with AskUserQuestion. It never waits: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open.",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session (with notifyWhenIdle you hear once when one that doesn't report to you is done), and TaskStop stops a background agent.",
   ...(forks ? [FORK_LINE] : []),
   ...(open ? [OPEN_LINE] : [

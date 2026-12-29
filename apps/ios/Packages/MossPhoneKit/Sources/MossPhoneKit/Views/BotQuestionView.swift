@@ -38,6 +38,11 @@ struct BotQuestionView: View {
                     }
                 }
             }
+            Button(action: run.skip) {
+                Text("Skip").font(.body).foregroundStyle(Theme.subtle)
+                    .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain).disabled(run.sending)
         }
         .accessibilityElement(children: .contain).accessibilityLabel(phoneText("{0} asks", asker))
         .onAppear { QuestionRun.open = run }

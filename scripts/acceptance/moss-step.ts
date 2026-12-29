@@ -2098,6 +2098,7 @@ async function questionRow(s: UnitState): Promise<string> {
   if (!card.words.includes(t)) s.x.fail(`the question reads "${card.words}"`);
   if (JSON.stringify(card.options) !== JSON.stringify(["Codex's default (Recommended)", "Use opus", "Hold off"])) s.x.fail(`the options drawn are ${JSON.stringify(card.options)}`);
   if (!card.open) s.x.fail("an option of the open question can't be pressed");
+  if (!(await s.w.eval<boolean>(`document.querySelector(${JSON.stringify(pendingSel)}).querySelector('.ask__skip:enabled')?.textContent === 'Skip'`))) s.x.fail("the open question has no Skip button");
   if (!card.box) s.x.fail("the message box takes no words of the person's own while the question is open");
   const checkQuestionMood = async (asking: boolean) => {
     const state = `(() => {
@@ -2138,7 +2139,6 @@ async function questionRow(s: UnitState): Promise<string> {
   await checkQuestionMood(false);
 
   // 4. A second question, answered in the person's own words in the message box: she is told in their message, they are their bubble, nothing is open.
-  // (MOSS's window offers no Skip since the design of 2026-12-24; the phones do, and the engine's own rows hold what a skip does.)
   const u = tag("WORDS"), own = `Neither, ${u}`;
   await sendInMoss(s, "MOSS", `${u} ${ask(u)}`);
   await s.w.waitFor("the second question, pending", `[...document.querySelectorAll(${JSON.stringify(pendingSel)})].some((q) => q.textContent.includes(${JSON.stringify(u)}))`, 120_000);

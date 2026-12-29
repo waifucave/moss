@@ -98,7 +98,7 @@ private val NOT_SAID = setOf("Skipped", "No answer")
 
 /** A bot's open question, answered in the conversation: it holds neither the bot nor the message box. [answer]: every question has its own now. */
 @Composable
-internal fun BotQuestion(run: QuestionRun, accent: String?, answer: (Map<String, String>) -> Unit) {
+internal fun BotQuestion(run: QuestionRun, accent: String?, skip: () -> Unit, answer: (Map<String, String>) -> Unit) {
     val c = MossTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         run.question.questions.forEachIndexed { part, q ->
@@ -113,6 +113,9 @@ internal fun BotQuestion(run: QuestionRun, accent: String?, answer: (Map<String,
                     }
                 }
             }
+        }
+        TextButton(onClick = skip, enabled = !run.sending, colors = ButtonDefaults.textButtonColors(contentColor = c.quiet)) {
+            Text(phoneText("Skip"), style = MossType.body)
         }
     }
 }

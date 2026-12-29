@@ -17,7 +17,7 @@ export function forkToolDef(bots: Pick<BotService, "fork">, sessionId: string): 
     description: [
       "Give one task to a copy of yourself. It knows this conversation as it is now and works beside it with your tools, while you go on at once; its report comes to you as a task notification, and nothing",
       "else of its work does. For a large one-time piece of work whose steps aren't needed here: research, many files or pages, a long comparison. Not for a quick look, for what needs the person's answer on",
-      `the way, or for coding work (Agent). It can't message or ask the person, start an agent or fork again. At most ${FORKS_MOST} at once: ListAgents shows them, SendMessage tells one something more, TaskStop ends one.`,
+      `the way, or for coding work (Agent). It can ask through this conversation, but cannot message the person, start an agent or fork again. At most ${FORKS_MOST} at once: ListAgents shows them, SendMessage tells one something more, TaskStop ends one.`,
     ].join(" "),
     inputSchema: {
       type: "object",

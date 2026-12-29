@@ -681,8 +681,7 @@ describe("MOSS's window", () => {
   };
   const press = async (el: Element): Promise<void> => { await act(async () => { (el as HTMLElement).click(); await new Promise((res) => setTimeout(res, 20)); }); };
 
-  // The design of 2026-12-24: a bot's question is a bubble with a row for each option, answered by a press. It has no header, no box and no Skip of its
-  // own: whoever would rather say something else writes it in the message box.
+  // The message box takes the person's own words. Skip applies to the whole call.
   const optionsOf = (r: { container: HTMLElement }) => [...r.container.querySelectorAll<HTMLButtonElement>(".ask__option")];
   const write = async (r: { container: HTMLElement }, words: string) => { await act(async () => { fireEvent.change(r.container.querySelector("textarea")!, { target: { value: words } }); }); };
 
@@ -724,6 +723,19 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-question]")!.getAttribute("data-question-state")).toBe("answered");
     expect(optionsOf(r).filter((o) => o.getAttribute("aria-pressed") === "true").map((o) => o.querySelector("bdi")?.textContent)).toEqual(["Use opus"]);
     expect(optionsOf(r).every((o) => o.disabled)).toBe(true);
+    r.unmount();
+  });
+
+  test("Skip sends no picked answers and leaves a draft alone", async () => {
+    answered = []; answerWhy = undefined;
+    const r = await drawKite(view(), [question()]);
+    await write(r, "Later");
+    const skip = r.container.querySelector(".ask__skip")!;
+    expect(skip?.textContent).toBe("Skip");
+    await press(skip);
+    expect(answered).toEqual([{ bot: "kite", callId: "call_1", answers: {}, skipped: true }]);
+    expect(r.container.querySelector("textarea")!.value).toBe("Later");
+    expect(r.container.querySelector(".ask__skip")).toBeNull();
     r.unmount();
   });
 

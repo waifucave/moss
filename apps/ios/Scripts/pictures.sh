@@ -404,6 +404,7 @@ for AP in light dark; do
   fi
   shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3
   shoot $AP moss $MOSS floating-question -screen conversation -open luna
+  shoot $AP moss $MOSS floating-question-largest -screen conversation -open luna -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE floating-middle -screen session -scenario visualReply -open c2 -scrollTo v3
   shoot $AP code $CODE floating-environments -screen environments -scenario tabBarMany
   shoot $AP moss $MOSS chat-files -screen conversation -scenario replyFiles -open alpha -settingsTab files

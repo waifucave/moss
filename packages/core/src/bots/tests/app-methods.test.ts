@@ -6,6 +6,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { MOSS_ERR, SESSIONS_METHODS, UNATTENDED_CARD_TIMEOUT_MS, USAGE_METHODS, PlanReading as WirePlanReading, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { flush } from "../../contracts/fakes/clock";
 import { SessionStore, type SessionRow } from "../../sessions/store";
 import { archiveMethods, HISTORY_EVENT_MAX_BYTES, HISTORY_PAGE_BYTES } from "../../sessions/archive-rpc";
@@ -201,24 +202,57 @@ describe("session.answer: a bot's AskUserQuestion is an open card, not a wait", 
     await third.shutdown();
   });
 
-  test("a start sends only what the open-card path recorded: an old blocking question the person answered (by user, a tool result, no message) and a blocking agent's question are never sent again", async () => {
+  test("a helper and a routine ask in the bot conversation without parking", async () => {
+    const recorded: string[] = [];
+    const q = botQuestions({ host: {
+      get: id => ({ kind: id === "main" ? "bot" : "side-thread", parent: "main", bot: "alpha" }) as never,
+      turnOrigin: () => "routine", openQuestions: () => [],
+      recordCore: (id, e) => { recorded.push(id + ":" + e.type); return undefined as never; },
+    } });
+    for (const id of ["main", "run"]) {
+      const check = q.canUseTool(id, async () => ({ behavior: "allow", updatedInput: {} }));
+      const pending = check("AskUserQuestion", question, { ...ctx, toolUseID: id, ...(id === "main" ? { agentID: "helper" } : {}) } as never);
+      expect(q.broker.pendingCount()).toBe(0);
+      expect(await pending).toMatchObject({ behavior: "deny", message: expect.stringContaining("Asked.") });
+    }
+    expect(recorded).toEqual(["main:question_asked", "main:question_asked"]);
+  });
+
+  test("a running side thread receives the reply and the conversation keeps it", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    b.host.open({ id: "s_side", kind: "side-thread", bot: "alpha", parent: "b_alpha", computer: "Studio", routine: "r1" }, new FakeSessionDriver());
+    await b.host.deliver("s_side", { from: "bot", bot: "alpha", session: "b_alpha", text: "Check." });
+    await flush();
+    const check = b.side.questions.canUseTool("s_side", async () => ({ behavior: "allow", updatedInput: {} }));
+    expect((await ask(check, "call_1")).message).toBe(ASKED_REPLY);
+    const [card] = b.host.openQuestions("b_alpha");
+    expect(card).toBeDefined();
+    const methods = b.side.methods({ localDevice: "studio" });
+    await methods[SESSIONS_METHODS.sessionAnswer.name]!({ id: "b_alpha", callId: card!.callId, answers: { "Which one?": "Tea" } }, { caller: theUser } as never);
+    await flush();
+    expect(userInputs(b)).toHaveLength(1);
+    expect(b.host.history("s_side").some(r => r.type === "input" && r.input.from === "bot" && r.input.text === userInputs(b)[0])).toBe(true);
+    await b.shutdown();
+  });
+
+  test("a start does not redeliver older blocking answers or an already delivered helper answer", async () => {
     const home = tempDir();
     const plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
     const first = await boot({ home, plugins });
-    const canUseTool = first.side.questions.canUseTool("b_alpha", async () => ({ behavior: "allow", updatedInput: {} }));
-    // A blocking question of the bot's agent (agentID set), answered by the person through the broker: the model got it as a tool result.
-    const pending = canUseTool("AskUserQuestion", question, { ...ctx, toolUseID: "call_agent", agentID: "agent_1" } as never) as Promise<{ behavior: string }>;
+    const check = first.side.questions.canUseTool("b_alpha", async () => ({ behavior: "allow", updatedInput: {} }));
+    expect(await check("AskUserQuestion", question, { ...ctx, toolUseID: "call_agent", agentID: "agent_1" } as never)).toMatchObject({ message: ASKED_REPLY });
+    const methods = first.side.methods({ localDevice: "studio" });
+    await methods[SESSIONS_METHODS.sessionAnswer.name]!({ id: "b_alpha", callId: "call_agent", answers: { "Which one?": "Tea" } }, { caller: theUser } as never);
     await flush();
-    expect(first.side.questions.answer("b_alpha", "call_agent", { "Which one?": "Tea" }, "user")).toEqual({ ok: true });
-    await pending;
     // An old record: a card of before this change, resolved by the user with no `toBot` mark, written straight to the log.
     first.host.recordCore("b_alpha", { type: "question_asked", callId: "call_old", questions: question.questions });
     first.host.recordCore("b_alpha", { type: "question_resolved", callId: "call_old", answers: { "Which one?": "Coffee" }, by: "user" });
-    expect(userInputs(first)).toEqual([]);
+    expect(userInputs(first)).toHaveLength(1);
+    const delivered = userInputs(first);
     await first.shutdown();
     const again = await boot({ home, plugins });
     await flush();
-    expect(userInputs(again)).toEqual([]);
+    expect(userInputs(again)).toEqual(delivered);
     expect(await again.side.questions.replayUnsent("b_alpha")).toBe(0);
     await again.shutdown();
   });

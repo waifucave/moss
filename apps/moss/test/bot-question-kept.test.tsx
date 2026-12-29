@@ -18,7 +18,7 @@ const asks = (over: Partial<QuestionState> = {}): QuestionState => ({
 } as QuestionState);
 async function open(question: QuestionState, answer: (a: Record<string, string>) => Promise<unknown> = async () => undefined, bot = "juniper") {
   cleanup();
-  await act(async () => { render(<BotQuestionCard question={question} bot={bot} name="Juniper" answer={answer} />); });
+  await act(async () => { render(<BotQuestionCard question={question} bot={bot} name="Juniper" answer={answer} skip={async () => {}} />); });
 }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.querySelector("bdi")?.textContent === label || b.firstChild?.textContent === label)!;
 const press = (label: string) => act(async () => button(label).click());

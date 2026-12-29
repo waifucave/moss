@@ -698,6 +698,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           settled.undo();
           throw err;
         }
+        settled.sent();
         return { ok: true as const };
       }
       // A finished plan: starting it is the person's own press. One no turn waits on any more (the engine stopped, or they did) reaches the agent as their message.

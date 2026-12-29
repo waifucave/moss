@@ -126,7 +126,7 @@ describe("a copy with a task", () => {
     expect(inputs(w)[0]!.text).toBe("Row-two is longer.");
   }, LIMIT);
 
-  test("writes nothing to the person, asks them nothing, starts no agent and no copy: each is refused in words, with no card, and what it wanted to say is in its report; its conversation it may write to", async () => {
+  test("asks in the main conversation and finishes without waiting, sends no direct message and starts no agent or copy", async () => {
     const w = await engine();
     await talk(w);
     await start(w, "Look into row-three", [fork("Compare the rows", "Compare them."), { say: "" }], { "Compare the rows": [
@@ -137,12 +137,12 @@ describe("a copy with a task", () => {
     await w.until("the report", () => inputs(w).length === 1);
     await idle(w);
     const got = results(asksOf(w, "Compare the rows").at(-1)!).slice(-5);
-    for (const [i, words] of ["nothing goes out to the person", "isn't copied again", "starts no agent", "nobody is here to answer", "Sent to"].entries()) expect(got[i]).toContain(words);
+    for (const [i, words] of ["nothing goes out to the person", "isn't copied again", "starts no agent", "Asked.", "Sent to"].entries()) expect(got[i]).toContain(words);
     expect(forks(w)).toHaveLength(1);
     expect(inputs(w)[0]!.text).toContain("Straight to you");
     const events = await w.events(w.bot);
     expect(JSON.stringify(events)).not.toContain("Straight to you");
-    expect(events.filter((e) => e.type === "question_asked")).toEqual([]);
+    expect(events.filter((e) => e.type === "question_asked")).toHaveLength(1);
   }, LIMIT);
 
   test("is told something more while it runs, and is stopped", async () => {

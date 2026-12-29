@@ -357,6 +357,7 @@ val PICTURES = listOf(
     moss("chat-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("chat-attached", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(draft = "The numbers for the call", file = true))),
     moss("chat-question", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
+    moss("chat-question-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren"), fontScale = 2f),
     moss("chat-question-answered", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
     moss("kind-command-details", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Details"),
     moss("kind-command-black", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),

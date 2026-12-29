@@ -50,11 +50,12 @@ export function optionsIn(q: QuestionView, answer: string | undefined): string[]
 /** The answers to a question when the person wrote `words` instead of picking on. */
 export const answersWith = (q: QuestionState, words: string, bot: string): Record<string, string> => ({ ...Object.fromEntries(q.questions.map((x) => [x.question, words])), ...picked.get(pickKey(bot, q.callId))?.said });
 
-export function BotQuestionCard({ question, bot, name, answer }: {
+export function BotQuestionCard({ question, bot, name, answer, skip }: {
   question: QuestionState;
   bot: string;
   name: string;
   /** The answers by each question's text; rejects when they did not go in. */
+  skip: () => Promise<unknown>;
   answer: (answers: Record<string, string>) => Promise<unknown>;
 }) {
   const { callId, questions } = question, over = question.state !== "pending";
@@ -131,6 +132,10 @@ export function BotQuestionCard({ question, bot, name, answer }: {
           </section>
         );
       })}
+      {!over && !sent && <button type="button" className="ask__skip" onMouseDown={stay} onClick={() => {
+        setSent(true);
+        skip().then(() => void picked.delete(key), () => setSent(false));
+      }}>{windowText("moss.bots.skip")}</button>}
     </div>
   );
 }
