@@ -272,11 +272,15 @@ describe("what the account says was removed, for all of the person's devices", (
     const [studio, laptop, tower, mini] = [await computer(s, "Studio"), await computer(s, "Laptop"), await computer(s, "Tower"), await computer(s, "Mini")];
     for (const c of [studio, laptop, tower, studio, laptop]) await c.signIn();
     await waitFor(() => studio.has(tower.id) && laptop.has(tower.id) && tower.has(studio.id), "the three to have each other by the account");
+    // Mini is paired with the one, then with the other, by a code each: neither of them brings the other to it.
+    for (const c of [laptop, tower]) await c.off();
     await pair(studio, mini);
-    await pair(tower, mini);
-    await waitFor(() => mini.has(tower.id) && mini.has(studio.id), "Mini to have both");
     await studio.off();
+    await tower.on();
+    await pair(tower, mini);
     await tower.off();
+    expect([mini.has(tower.id), mini.has(studio.id)]).toEqual([true, true]);
+    await laptop.on();
     await remove(laptop, tower.id);
     // Laptop is no computer Mini knows by its own word: Studio hears it from the account, and tells Mini.
     await studio.on();
