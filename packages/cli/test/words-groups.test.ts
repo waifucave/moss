@@ -14,7 +14,9 @@ async function spoken(language: string): Promise<Record<string, string>> {
 test("each command group speaks Japanese under MOSS_LANG=ja, and English otherwise", async () => {
   const [ja, en] = await Promise.all([spoken("ja"), spoken("en")]);
   expect(Object.keys(ja)).toEqual(Object.keys(en));
-  expect(Object.keys(ja).filter((g) => !JAPANESE.test(ja[g]!))).toEqual([]);
+  // Lines that aren't the engine's own whole sentence stay as they are.
+  const stays = ["a card in the bot's words", "a card of a bot named like a sentence", "lines that aren't the engine's"];
+  expect(Object.keys(ja).filter((g) => !JAPANESE.test(ja[g]!))).toEqual(stays);
   // The one group with Japanese titles of its own.
   expect(Object.keys(en).filter((g) => g !== "agents" && JAPANESE.test(en[g]!))).toEqual([]);
   // What a person types to confirm is the same in both, and named in both.
@@ -27,7 +29,12 @@ test("each command group speaks Japanese under MOSS_LANG=ja, and English otherwi
   }
   // Every line of what the engine's code says is Japanese, a line that only names files aside.
   for (const g of ["erase", "quarantine", "doctor", "cards of the chat"]) expect([g, ja[g]!.split("\n").filter((l) => /[a-z]{3}/i.test(l) && !JAPANESE.test(l))]).toEqual([g, []]);
+  for (const g of stays) expect(ja[g]).toBe(en[g]!);
+  expect(ja["a card of a bot named like a sentence"]).toContain("wants to delete this file on Beta.");
+  expect(ja["cards of the chat"]).toContain("未検証のCodexを開始しますか？");
   expect(ja.settings).toContain("外観");
+  // A bot named like a title of the settings keeps its name.
+  expect(ja.settings).toContain("bot:look.name  Appearance: name:");
   // A plugin's own title is shown as it wrote it, and a value typed by its English title is taken.
   expect(ja.settings).toContain("plugin:someone/weather.look  Appearance:");
   expect(ja.settings).toContain("(light)");

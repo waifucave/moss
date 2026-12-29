@@ -42,7 +42,8 @@ export const mainUsage = (version: string): string => `${t("cli.help.title", { v
   migrate [--from <legacyHome>] [--status|--resume|--rollback] [--yes]        ${t("cli.help.migrate")}
   migrate --cowork-schema --rollback [--home <dir>] [--yes]  ${t("cli.help.migrateCowork")}
   migrate-project [dir] [--yes]                   ${t("cli.help.migrateProject")}
-  -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   ${t("cli.help.print")}`;
+  -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   ${t("cli.help.print")}
+  MOSS_LANG=en|ja                                 ${t("cli.help.lang")}`;
 
 export const MCP_USAGE = usageLine("moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]");
 export const CLAUDE_PLUGIN_USAGE = usageLine("moss plugin claude list | install <plugin>[@<marketplace>] [-s user|project|local] | uninstall <plugin>[@<marketplace>] [-s ...] | enable <plugin>[@<marketplace>] [-s ...] | disable <plugin>[@<marketplace>] [-s ...] | update <plugin>[@<marketplace>] | marketplace add|remove|list|update | restart <name>");

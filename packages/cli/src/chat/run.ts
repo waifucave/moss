@@ -53,7 +53,7 @@ export async function chatDoor(conn: DeviceConn, onClosed: (fn: () => void) => v
     // An older engine reads a terminal no card: the count alone says that one waits.
     async cards(bot) {
       const r = await conn.request<{ cards: Event[] }>("card.list", {});
-      return r.cards.filter((c) => c.session === bot.session).flatMap((c) => cardShown(c) ?? []);
+      return r.cards.filter((c) => c.session === bot.session).flatMap((c) => cardShown(c, c.bot === bot.id ? bot.name : undefined) ?? []);
     },
     onCards(changed) { cardsChanged = changed; },
     onLost(lost) { onClosed(lost); },

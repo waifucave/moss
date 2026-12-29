@@ -33,9 +33,18 @@ function savedLanguage(home: string | undefined): string | undefined {
   }
 }
 
-/** `MOSS_LANG`, else the language chosen in the apps, else the system's (`LC_ALL`, `LC_MESSAGES`, `LANG`), else English. */
+/** Whether the system's locale asks for English whatever the apps say: `LC_ALL=C` (or `POSIX`), which scripts set for steady English, and
+ *  a terminal whose letters aren't UTF-8 (`ja_JP.eucJP`, `ja_JP.SJIS`), which would show our Japanese as garbage. */
+function englishOnly(env: Readonly<Record<string, string | undefined>>): boolean {
+  if (/^(?:C|POSIX)(?:\.|$)/.test(env.LC_ALL ?? "")) return true;
+  const letters = /\.([^@]+)/.exec(env.LC_ALL || env.LC_CTYPE || env.LANG || "")?.[1];
+  return letters !== undefined && !/^utf-?8$/i.test(letters);
+}
+
+/** `MOSS_LANG`, else English where the locale asks for it (`englishOnly`), else the language chosen in the apps, else the system's
+ *  (`LC_ALL`, `LC_MESSAGES`, `LANG`), else English. */
 export function pickLang(env: Readonly<Record<string, string | undefined>>, home: string | undefined): Lang {
-  return langOf(env.MOSS_LANG) ?? langOf(savedLanguage(home)) ?? langOf(env.LC_ALL) ?? langOf(env.LC_MESSAGES) ?? langOf(env.LANG) ?? "en";
+  return langOf(env.MOSS_LANG) ?? (englishOnly(env) ? "en" : undefined) ?? langOf(savedLanguage(home)) ?? langOf(env.LC_ALL) ?? langOf(env.LC_MESSAGES) ?? langOf(env.LANG) ?? "en";
 }
 
 /** A lookup over two word files: the second one's sentence where it has the key, else the first one's. */

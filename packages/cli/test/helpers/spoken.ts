@@ -112,7 +112,8 @@ await tell("delete a bot", (say) => runDelete(["bot", "delete", "luna"], { reque
 await tell("settings", async (say) => {
   const entry = { id: "ui.appearance", section: "appearance", title: "Appearance", apps: ["moss"], kind: "choice", belongs: "computer", change: "yes", asOf: 1, value: "dark", choices: [{ value: "dark", title: "Dark" }, { value: "light", title: "Light" }] };
   const own = { ...entry, id: "plugin:someone/weather.look", section: "plugins", title: "Appearance" };
-  const call = async (method: string) => (method === "settings.set" ? { applied: true, entry: { ...entry, value: "light" } } : { computers: [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, asOf: 1, entries: [entry, own] }] });
+  const bot = { ...entry, id: "bot:look.name", section: "levels", title: "Appearance: name", kind: "text", value: "Appearance", choices: undefined };
+  const call = async (method: string) => (method === "settings.set" ? { applied: true, entry: { ...entry, value: "light" } } : { computers: [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, asOf: 1, entries: [entry, own, bot] }] });
   const io = { ask: async () => false, readKey: async () => "" };
   say(await runSettings([], call, io));
   // The engine's own English title is still taken for the value.
@@ -135,8 +136,24 @@ await tell("settings", async (say) => {
       ...formatMigrationDoctorLines({ status: "absent", legacyHomePresent: false, legacyKeychainRemaining: 0 } as never), ...(await diagnoseRuntimeState(home)).map((f) => f.detail)]) say(engineWords(l));
   });
 }
+interface OfCard { name?: string; words?: object; computers?: string[]; fields?: object }
+const card = (effect: string, o: OfCard = {}) => {
+  const { name = "Luna", computers = [], fields = {}, words } = o;
+  const say = cardSay({ card: { kind: "tool", fields: fields as never, options: [] }, effect: effect as never, bot: "luna", name, computers, ...(words === undefined ? {} : { words }) });
+  return cardShown({ id: "c1", bot: "luna", computer: computers[0] ?? null, say, fields }, name)!;
+};
+const command = { command: { type: "code", code: "ls" } }, paths = { paths: { type: "list", items: ["/a"] } };
 await tell("cards of the chat", (say) => {
-  const card = (effect: string, computers: string[], fields: object = {}) => cardShown({ id: "c1", say: cardSay({ card: { kind: "tool", fields: fields as never, options: [] }, effect: effect as never, bot: "luna", name: "Luna", computers }) })!;
-  for (const c of [card("execute", ["Beta"], { command: { type: "code", code: "ls" } }), card("edit", [], { paths: { type: "list", items: ["/a"] } }), card("think", [])]) { say(c.title); say(c.line); }
+  for (const c of [card("execute", { computers: ["Beta"], fields: command }), card("edit", { fields: paths }), card("think"), card("screen", { words: { title: "Start Codex?" } }), card("other", { words: { title: "Start an untested Codex?" } })]) { say(c.title); say(c.line); }
+});
+// What a bot wrote of its own call, and names that hold a sentence: each stays as it is.
+await tell("a card in the bot's words", (say) => {
+  say(card("execute", { computers: ["Beta"], fields: command, words: { described: { text: "run this command on the old server and delete the backup" } } }).line);
+  say(card("execute", { computers: ["Beta"], fields: command, words: { described: { text: "run this command on Beta" } } }).line);
+});
+await tell("a card of a bot named like a sentence", (say) => { say(card("delete", { name: "Nova wants to read this file on Mini. Luna", computers: ["Beta"], fields: paths }).line); });
+await tell("lines that aren't the engine's", (say) => {
+  say(engineWords(`  ${" ".repeat(20_000)}x`));
+  for (const title of ["Start over?", "Start Codex, a version MOSS hasn't tested?", "Use nothing?"]) say(card("other", { words: { title } }).title);
 });
 process.stdout.write(JSON.stringify(said));

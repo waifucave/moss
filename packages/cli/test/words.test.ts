@@ -26,7 +26,15 @@ test("the language: MOSS_LANG, then the apps' own setting, then the system's loc
     expect(pickLang({ LC_MESSAGES: "ja_JP", LANG: "en_US.UTF-8" }, home)).toBe("ja");
     expect(pickLang({ MOSS_LANG: "", LC_ALL: "", LANG: "fr_FR.UTF-8" }, home)).toBe("en");
     expect(pickLang({}, home)).toBe("en");
+    // Letters such a terminal can't show.
+    for (const letters of ["eucJP", "SJIS"]) expect(pickLang({ LANG: `ja_JP.${letters}` }, home)).toBe("en");
   }
+  // A script's steady English, and a terminal that isn't UTF-8, come before what the apps say; `MOSS_LANG` before both.
+  for (const env of [{ LC_ALL: "C" }, { LC_ALL: "POSIX" }, { LC_ALL: "C.UTF-8" }, { LANG: "ja_JP.eucJP" }, { LC_CTYPE: "ja_JP.SJIS", LANG: "ja_JP.UTF-8" }]) {
+    expect(pickLang(env, japanese)).toBe("en");
+    expect(pickLang({ ...env, MOSS_LANG: "ja" }, english)).toBe("ja");
+  }
+  for (const env of [{ LANG: "C" }, { LC_ALL: "", LANG: "ja_JP.utf8" }, { LC_CTYPE: "UTF-8" }]) expect(pickLang(env, japanese)).toBe("ja");
 });
 
 test("a run other programs read is English; one a person reads is not", () => {
