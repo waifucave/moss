@@ -187,6 +187,8 @@
     "moss.core.automatic.session": "このセッションを「{choice}」に変更しますか？",
     "moss.core.automatic.session-detail": "事前に確認せずに作業します。メッセージ入力欄の下で承認レベルを下げられます。",
     "moss.core.automatic.here": "この環境",
+    "moss.core.automatic.start": "{where}で新しいコーディングセッションを「{choice}」で開始しますか？",
+    "moss.core.automatic.start-detail": "既存のセッションとボットの承認レベルは変わりません。",
     "moss.core.automatic.environment": "{where}を「{choice}」に変更しますか？",
     "moss.core.automatic.environment-detail": "{where}のエージェントは事前に確認せずに作業します。「設定」で承認レベルを下げられます。",
     "moss.core.dialog.cancel": "キャンセル",

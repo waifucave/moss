@@ -29,6 +29,7 @@ const ENTRIES: ListedSetting[] = [
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents at once", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
   entry("bots.helperLimit", { title: "Helpers across bot sessions", kind: "number", min: 1, max: 200, value: 60 }),
+  entry("coding.startLevel", { title: "New coding sessions start at", kind: "choice", value: "ask", choices: [{ value: "ask", title: "Ask before every action" }, { value: "automatic", title: "Fully automatic" }] }),
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
   entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),

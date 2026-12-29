@@ -99,6 +99,8 @@ The first time Claude Code or Codex needs the adapter MOSS downloads for it from
 
 Each coding agent runs as its own program, with its own sign-in. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, read by the safety reviewer where it checks, otherwise shown to you as a card. MOSS Code keeps all five session levels. Its own coding agent uses a sandbox at **Read only** and **Ask before every action**.
 
-A session goes by its environment's level until you give it one of its own: choose **Permission mode** in its menu, or type `/permissions` in its message box. It counts for that session alone.
+In MOSS Code, open **Settings** → **Approval level** → **New coding sessions start at** to choose any of the five levels. The first value is the environment’s original choice. Changing it leaves existing sessions and bots alone. Use **Permission mode** or `/permissions` to change one session.
+
+A bot working on another environment uses the stricter bot level. An older MOSS still applies its own saved level until you update it.
 
 An agent that has no sandbox on an environment starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.

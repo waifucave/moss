@@ -299,7 +299,11 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     const level = here.level === "automatic" ? "automatic" : "ask-risky";
     if (p.level === undefined) return { level };
     if (p.level !== "ask-risky" && p.level !== "automatic") throw new Error("Review this level in Settings.");
-    if (level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });
+    if (level !== p.level) {
+      const result = await client.request<{ applied: boolean; card?: string }>("computer.setLevel", { name: here.name, level: p.level });
+      if (!result.applied) return { ok: false, waiting: true, card: result.card, level,
+        message: deps.lang().startsWith("ja") ? "カードでの承認を待っています。" : "Waiting for your answer on the approval card." };
+    }
     return { ok: true };
   }
   if (name === "welcome.setup") {

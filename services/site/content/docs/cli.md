@@ -105,6 +105,8 @@ Use `--agent moss-code` (or `--agent moss`) for MOSS Code's built-in agent. An u
 
 An agent task runs on this environment when it is your only one. With several, name one with `--environment <name>` (also `--computer <name>`) or give the folder as `home/<Name>/…`. Without either, the command lists their names.
 
+Use `moss settings get computer.level` for bots and `moss settings get coding.startLevel` for new coding sessions. For example, `moss settings set coding.startLevel read-only` changes the starting level without changing existing sessions or bots.
+
 Choose `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` with `--level`. Fully automatic needs your confirmation in the session's level control in MOSS. If you request it with `start`, the task starts at its existing level. With `edit`, the command leaves the level alone and sends nothing. A bot uses its main environment and that environment's level.
 
 Each command takes `--json` and then prints one JSON object. Both `start` and `edit` read from standard input when you give `-` as the text. A task waiting for a card waits until you answer it in MOSS or on your phone.

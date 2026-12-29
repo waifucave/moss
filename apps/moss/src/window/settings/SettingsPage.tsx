@@ -1,6 +1,6 @@
 import { fieldText } from "../../../../../plugins/moss/plugins/settings/client/local";
 import { voiceSettings } from "../../shared/voice-settings";
-import { listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
+import { botLevelView, listedEnvironment } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { LanguageChooser, languageOf } from "../../../../../plugins/moss/plugins/settings/client/LanguageChooser";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
@@ -240,7 +240,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     language: { id: active.id, name: active.native },
-    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level === "automatic" ? "automatic" : "ask-risky", legacy: c.level !== "automatic" && c.level !== "ask-risky", ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
+    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), ...botLevelView(c.level, door?.environments.find(e => e.computer === c.name)?.entries.find(e => e.id === "computer.level")), ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       ...filesOf(space, d.name), id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
       ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),

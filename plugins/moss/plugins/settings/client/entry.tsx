@@ -1,4 +1,4 @@
-import { listedEnvironment } from "./listed-words";
+import { botLevelView, listedEnvironment } from "./listed-words";
 import { windowText } from "./window-text";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
@@ -503,7 +503,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     // A level is the settings list's own entry: read, changed and offered as the list says (off or older: said, not offered).
     levels: computers.map((c) => {
       const entry = environments?.find((e) => e.computer === c.name)?.entries.find((e) => e.id === "computer.level");
-      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: (entry?.value ?? c.level) === "automatic" ? "automatic" : "ask-risky", legacy: c.level !== "automatic" && c.level !== "ask-risky", ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
+      return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), ...botLevelView(c.level, entry), ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
     }),
     levelOptions: [
       { id: "ask-risky", label: windowText("moss.settings.ui.askBeforeRiskyActions") },

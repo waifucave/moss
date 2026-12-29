@@ -49,7 +49,8 @@ function localFilesRow(at: LocalFiles): FakeEntry {
 
 export class FakeSettings {
   readonly here: FakeEntry[];
-  readonly laptop: FakeEntry[] = own("Laptop", "ask-risky");
+  readonly laptop: FakeEntry[] = own("Laptop", "ask-risky").map(e => e.id === "computer.level"
+    ? { ...e, help: "The previous level is no longer available for bots. They now use Ask if risky." } : e);
   rules = ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"];
   secrets = [{ name: "calendar", purpose: "Read the calendar", lastUsedHere: 1_780_000_000_000 as number | null }];
   muted: string[] = [];

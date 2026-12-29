@@ -1493,6 +1493,7 @@ MOSS’s own paths (memory, scratch, copies, saved output, received files, trans
 * **Fully automatic** (`automatic`). Commands run without asking. Raising the level requires the person’s approval. A bot never answers its own card.
 * At both levels, commands run as the person on macOS, Linux and Windows, with their network and signed-in tools and without a command sandbox. MOSS’s own tools honor the person’s read rules and Always block at both levels.
 * An older bot level is read as Ask if risky. Opening settings shows one explanation and leaves the saved choice intact until the person changes it. A routine may lower a fully automatic environment to Ask if risky, never raise it.
+* **New coding sessions start at** (`coding.startLevel`) is an independent per-environment choice. Its initial value is the original saved `computer.level`. The two settings compare raises with the saved choice, even when the displayed bot level differs. A coding agent cannot raise either setting.
 * **Coding sessions** keep their own levels, including read only, ask and accept edits, and their sandbox and approval rules. Operations on another environment still follow the holder’s rules.
 
 * The reviewer chooses its model by Winter's `reviewer.model` rules, and asks the user when no model can run.

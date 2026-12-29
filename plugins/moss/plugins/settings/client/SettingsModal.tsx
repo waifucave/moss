@@ -918,12 +918,13 @@ function Page({ props }: { props: SettingsModalProps }) {
                 {props.onRequestLevel && !l.fixed ? (
                   <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
                 ) : (
-                  <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
+                  <span className="cl-settings__level" data-level={l.level}>{l.oldTitle ?? name(l.level)}</span>
                 )}
                 {watch}
               </Row>
             );
           })}
+          {props.app !== "moss" ? <OwnRow door={props.door} id="coding.startLevel" item={props.item} /> : null}
           {/* How many agents work at once, for a bot and for a coding session with many of them. */}
           <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} />
           <OwnRow door={props.door} id="bots.helperLimit" item={props.item} />

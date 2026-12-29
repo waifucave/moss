@@ -219,6 +219,8 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.automatic.session": "Set this session to {choice}?",
   "moss.core.automatic.session-detail": "It will act without asking first. You can lower it again under its message box.",
   "moss.core.automatic.here": "this environment",
+  "moss.core.automatic.start": "Start new coding sessions on {where} at {choice}?",
+  "moss.core.automatic.start-detail": "Existing sessions and bot approvals stay the same.",
   "moss.core.automatic.environment": "Set {where} to {choice}?",
   "moss.core.automatic.environment-detail": "Agents on {where} will act without asking first. You can lower it again in Settings.",
   "moss.core.dialog.cancel": "Cancel",
