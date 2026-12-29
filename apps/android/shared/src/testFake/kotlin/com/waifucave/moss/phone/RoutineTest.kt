@@ -458,4 +458,12 @@ class RoutineTest {
         assertEquals("83e38dfb", builtLine(null, "83e38dfb"))
         assertNull(builtLine(null, ""))
     }
+
+    @Test fun whoMadeItAndWhen() {
+        val r = com.waifucave.moss.phone.model.PhoneRoutine("r", "alpha", "Parcel", "active", listOf("every 6h"))
+        assertEquals(null, r.madeWords)
+        assertEquals("Made on its own", r.copy(madeBy = "itself").madeWords)
+        assertEquals(true, r.copy(madeBy = "itself", madeAt = 1_798_358_400_000).madeWords!!.startsWith("Made on its own, "))
+        assertEquals(true, r.copy(madeBy = "conversation", madeAt = 1_798_358_400_000).madeWords!!.startsWith("Made while you talked, "))
+    }
 }

@@ -1567,6 +1567,8 @@ describe("the side panel's routines", () => {
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`);
     expect(row("juniper-ferry")!.querySelector("[data-routine-lately]")?.textContent).toBe("2 of 9 runs brought something");
     expect(row("juniper-prices")!.querySelector("[data-routine-lately]")).toBeNull();
+    // Who made each, and when, as far as that is known.
+    expect(["ferry", "prices", "visa"].map((n) => row(`juniper-${n}`)!.querySelector("[data-routine-made]")?.textContent?.replace(/, .*/, ""))).toEqual(["Made on its own", "Made while you talked", undefined]);
     expect(row("juniper-passport")!.querySelector(".routine__when")?.textContent).toMatch(/^Once, .*\d/);
     // Its moment is edited as a person writes it, and goes back as the moment itself.
     await click(row("juniper-passport")!.querySelector("[data-routine-edit]"));
