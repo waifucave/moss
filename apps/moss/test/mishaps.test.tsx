@@ -2,9 +2,11 @@
 // they are in the middle of.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { MossBridge, SettingsView } from "../src/shared/view";
+import type { MossBridge, ProviderRow, SettingsView } from "../src/shared/view";
 
 GlobalRegistrator.register();
+const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
+(HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
@@ -12,6 +14,7 @@ const { createElement: h } = await import("react");
 const { PluginsPage } = await import("../src/window/plugins/PluginsPage");
 const { PairDevice } = await import("../src/window/settings/PairDevice");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
+const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 afterEach(cleanup);
 
 const settle = async (ms = 30): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -92,4 +95,20 @@ test("Bring back pressed twice brings the bot back once and says so", async () =
   await settle();
   expect(r.container.textContent).toContain("Nova is back");
   expect(asked).toEqual(["nova"]);
+});
+
+test("the setup guide keeps a key being typed when the providers can't be read again", async () => {
+  let away = false;
+  const rows: ProviderRow[] = [{ pluginId: "moss/model-tides", name: "Tides", auth: [{ index: 0, method: "api-key", state: "signed-out" }] }];
+  bridge({ setupProviders: async () => (away ? { waiting: true as const } : rows), setup: async () => ({ waiting: true as const }) });
+  const guide = (providers: string[]) => h(SetupGuide, { setup: { ready: false, missing: [], providers, dismissed: false }, botName: "MOSS", initialStep: "providers" as const, onClose() {}, onDone() {}, reaskMs: () => 60_000 });
+  const r = render(guide([]));
+  await settle();
+  const head = r.container.querySelector("[data-setup-provider] .setup__provider-head")!;
+  if (r.container.querySelector("[data-key-field]") === null) await press(head);
+  await act(async () => { fireEvent.change(r.container.querySelector("[data-key-field]")!, { target: { value: "half a key" } }); });
+  away = true;
+  r.rerender(guide(["elsewhere"]));
+  await settle();
+  expect(r.container.querySelector<HTMLInputElement>("[data-key-field]")?.value).toBe("half a key");
 });
