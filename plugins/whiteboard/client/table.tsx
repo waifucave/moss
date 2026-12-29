@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { windowLanguage, MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { shownText } from "@waifucave/moss-plugin-sdk/shift-jis";
 import type { EditProps } from "../../../vendor/craft/edit";
 import type { ViewProps } from "../../../vendor/craft/view";
 import { readFromPage } from "../../creative/client/large";
@@ -22,6 +23,12 @@ export function DataPanel({ props }: { props?: PageProps }) { return <Editor {..
 export function DataEdit({ props }: { props: EditProps }) { return <Editor key={props.id} edit={props} />; }
 export function DataOpen({ props }: { props: { path: string } }) { return <Open path={props.path} kind="datapage" title={L.data} />; }
 export function DataView({ props }: { props: ViewProps }) {
+  if (["csv", "json"].includes(extension(props.name))) {
+    return <Preview key={props.id} props={props} parse={bytes => shownText(bytes)}>{text => {
+      try { return <Report d={fromText({ name: props.name }, String(text))} />; }
+      catch { return <pre>{String(text)}</pre>; }
+    }}</Preview>;
+  }
   return <Preview key={props.id} props={props}>{v => <Report d={dataPage(v)} />}</Preview>;
 }
 

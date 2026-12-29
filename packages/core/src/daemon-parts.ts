@@ -1149,7 +1149,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
       // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once. Linux: bubblewrap is
-      // asked ahead for the first command, which waits for the answer itself; the start doesn't (a bubblewrap that hangs takes its whole limit).
+      // asked meanwhile, and the bot side starts when it has answered (below).
       const looked = bashSpawner?.look?.().catch(() => undefined);
       if (hostOs() !== "linux") await looked;
       const s = blocking("parts: the bot side made", () => createBotSide({
@@ -1319,6 +1319,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           closers.push(() => live.close());
         }
       });
+      // The start leaves no check running behind it; a bubblewrap that hangs (its limit is 10 s) isn't waited out: a command waits for the answer itself.
+      if (hostOs() === "linux") await Promise.race([looked, Bun.sleep(2_000)]);
       await during("parts: the bot side started", () => s.start(() => input.sessionsRestored?.(s.host)));
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {

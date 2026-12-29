@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { fakeApi, fakeFiles, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { disk } from "../../creative/test/world";
-import { DataEdit } from "../client";
+import { DataEdit, DataView } from "../client";
 import { csv, dataPage, emptyPage, fromTable, fromText, query, records, refreshed, whetherBehind } from "../shared/data";
 import { bytesOf, decode } from "../shared/files";
 import { runTool } from "../host/tools";
@@ -203,4 +203,27 @@ test("a person edits an agent's saved page in the Library and sees the table, fi
   expect(rows()[1]?.textContent).toContain("Trees");
   press("Undo");
   expect(rows()[1]?.textContent).toContain("Coast");
+});
+
+for (const [ext, text] of [["csv", input], ["json", '[{"Title":"Coast","Copies":12}]']] as const) {
+  test("a kept " + ext + " is readable without a writable file", async () => {
+    let ask = 0;
+    const props = { id: "kept", name: "Books." + ext, extension: ext, onNeed: (_: string, n: number) => { ask = n; } };
+    const view = render(<DataView props={props} />);
+    view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: btoa(text) } }} />);
+    await act(() => settle());
+    expect(view.container.textContent).toContain("Coast");
+  });
+}
+
+test("a kept CSV from a Japanese Excel shows its words", async () => {
+  // 月,金額 / 1月,1200 in Shift_JIS.
+  const excel = new Uint8Array([0x8c, 0x8e, 0x2c, 0x8b, 0xe0, 0x8a, 0x7a, 0x0d, 0x0a, 0x31, 0x8c, 0x8e, 0x2c, 0x31, 0x32, 0x30, 0x30, 0x0d, 0x0a]);
+  let ask = 0;
+  const props = { id: "kept", name: "売上.csv", extension: "csv", onNeed: (_: string, n: number) => { ask = n; } };
+  const view = render(<DataView props={props} />);
+  view.rerender(<DataView props={{ ...props, piece: { id: "kept", ask, at: 0, dataBase64: btoa(String.fromCharCode(...excel)) } }} />);
+  await act(() => settle());
+  for (const word of ["月", "金額", "1月"]) expect(view.container.textContent).toContain(word);
+  expect(view.container.textContent).not.toContain("\ufffd");
 });

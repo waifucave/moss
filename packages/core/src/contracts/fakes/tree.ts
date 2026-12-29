@@ -2,7 +2,7 @@
 // and an on/off switch. It never touches the real disk. A peer's change is judged as the computer holding the files
 // would judge it (review N2), with signed answers checked by `verifySignedAnswer`.
 import { createHash } from "node:crypto";
-import { DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, type Caller, type FileStat, type Level } from "@waifucave/moss-protocol";
+import { DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, type Caller, type FileStat, type Level, type TreeWas } from "@waifucave/moss-protocol";
 import { type AnswerDevices, type AnswerLedger, type CallCardRenderer, verifySignedAnswer } from "../approval-broker";
 import type { Clock } from "../clock";
 import { ContractError, isInside, normalizePosix, type Unsubscribe } from "../common";
@@ -156,12 +156,17 @@ export class FakeTree implements Tree {
     return opts.encoding === "base64" ? { encoding: "base64", data: b64(bytes) } : { encoding: "utf8", text: dec.decode(bytes) };
   }
 
-  async write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean }): Promise<void> {
+  async write(path: string, data: TreeData, opts: TreeCallOptions & { executable?: boolean; was?: TreeWas }): Promise<void> {
     const loc = this.#reach(path, { op: "write", path: "" }, opts);
     await this.#peerJudged([loc.computer], treeCallBinding("tree.write", { path, data }), "edit", opts);
     const fs = this.#fs.get(loc.computer)!;
     const existing = fs.get(loc.path);
     if (existing?.type === "dir") throw new ContractError("invalid", `${path} is a folder`);
+    const was = opts.was, there = existing?.data ?? new Uint8Array();
+    if (was !== undefined && ((was.absent === true) !== (existing === undefined) || (existing !== undefined && ((was.size !== undefined && was.size !== there.length)
+      || (was.modifiedAt !== undefined && was.modifiedAt !== existing.modifiedAt) || (was.sha256 !== undefined && was.sha256 !== createHash("sha256").update(there).digest("hex")))))) {
+      throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
+    }
     this.#mkdirs(fs, parentPath(loc.path));
     const bytes = data.encoding === "utf8" ? enc.encode(data.text) : unb64(data.data);
     fs.set(loc.path, { type: "file", data: bytes, executable: opts.executable ?? existing?.executable ?? false, modifiedAt: this.#clock.now() });

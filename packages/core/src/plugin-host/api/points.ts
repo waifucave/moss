@@ -34,7 +34,7 @@ import { assetPath } from "../paths";
 import { listenerArg, stringArg, type ApiCallContext, type ApiHandlers } from "./router";
 import { activeOne, mayReadActive, refOf } from "../../registry/active-one";
 
-/** An entry the core fills in itself, for a reader it names (the engine's notice as an `island.line` entry, engine-notices/island.ts):
+/** An entry the core fills in itself, for the active declarer (the engine's notice as an `island.line` entry, engine-notices/island.ts):
  *  it is listed beside the point's contributed entries for that reader alone, `points.call` of its handler field answers from
  *  the core, and a change tells that reader's watch. No plugin's worker runs for it and no other reader sees it. */
 export interface CoreLineEntry {
@@ -43,8 +43,6 @@ export interface CoreLineEntry {
   entryId: string;
   /** The handler name its entry carries (never run: the core answers). */
   handler: string;
-  /** The one plugin (its id, as the router has it) that sees the entry. */
-  reader: string;
   call(): unknown;
   watch(listener: () => void): Unsubscribe;
 }
@@ -57,7 +55,7 @@ export interface PointsApiOptions {
   assetUrl: (pluginId: string, path: string) => string;
   /** The streams hub (`points.stream`); without it that call is refused. */
   streams?: Pick<StreamHub, "openPoint" | "producerFinished">;
-  /** Entries the core answers itself, each for the one reader it names. */
+  /** Entries the core answers itself, each for its point's active declarer. */
   coreEntries?: readonly CoreLineEntry[];
 }
 
@@ -198,15 +196,17 @@ export function pointsApi(o: PointsApiOptions): ApiHandlers {
   const readerRuns = (ctx: ApiCallContext) => {
     if (!contributorRuns(o.registry, ctx.pluginId)) throw new ContractError("refused", `${ctx.pluginId} isn't running, so it reads no point's entries`);
   };
+  const declares = (point: string, pluginId: string) => o.registry.points().some(p =>
+    p.name === point && p.active && p.declaredBy !== "core" && p.declaredBy.pluginId === pluginId);
   const entriesFor = (ctx: ApiCallContext, point: string): PointEntry[] => {
     readerRuns(ctx);
     const own = visibleEntries(o, platformPointFor(point, ctx.record.granted) ?? declaredPointFor(o.registry, point, ctx.pluginId));
-    const core = (o.coreEntries ?? []).filter((c) => c.point === point && c.reader === ctx.pluginId);
+    const core = (o.coreEntries ?? []).filter((c) => c.point === point && declares(point, ctx.pluginId));
     return core.length === 0 ? own : [...own, ...core.map((c): PointEntry => ({ pluginId: c.pluginId, entryId: c.entryId, value: { id: c.entryId, handler: c.handler } }))];
   };
   /** The core's own entry a call names, for a reader it is meant for. */
   const coreEntryOf = (ctx: ApiCallContext, point: string, ref: unknown): CoreLineEntry | undefined =>
-    !isObject(ref) ? undefined : (o.coreEntries ?? []).find((c) => c.point === point && c.pluginId === ref.pluginId && c.entryId === ref.entryId && c.reader === ctx.pluginId);
+    !isObject(ref) ? undefined : (o.coreEntries ?? []).find((c) => c.point === point && c.pluginId === ref.pluginId && c.entryId === ref.entryId && declares(point, ctx.pluginId));
   /** `points.call`'s and `points.stream`'s checks: the point, its entry and the handler field's export. */
   const resolveCall = (ctx: ApiCallContext, args: readonly unknown[]) => {
     const point = stringArg(args, 0, "the point");
@@ -250,7 +250,7 @@ export function pointsApi(o: PointsApiOptions): ApiHandlers {
         listener(now);
       };
       const offRegistry = o.registry.watch(check);
-      const offCore = (o.coreEntries ?? []).filter((c) => c.point === point && c.reader === ctx.pluginId).map((c) => c.watch(check));
+      const offCore = (o.coreEntries ?? []).filter((c) => c.point === point && declares(point, ctx.pluginId)).map((c) => c.watch(check));
       return () => { offRegistry(); for (const off of offCore) off(); };
     },
     "points.active": (ctx, args) => activeFor(ctx, stringArg(args, 0, "the point")),
@@ -272,7 +272,7 @@ export function pointsApi(o: PointsApiOptions): ApiHandlers {
       });
     },
     "points.call": async (ctx, args) => {
-      // The core's own entry (engine-notices/island.ts): answered here, no worker run, only for the reader it names.
+      // The core's own entry (engine-notices/island.ts): answered here, no worker run, only for the active declarer.
       const point = typeof args[0] === "string" ? args[0] : "";
       const core = coreEntryOf(ctx, point, args[1]);
       if (core !== undefined && args[2] === "handler") {

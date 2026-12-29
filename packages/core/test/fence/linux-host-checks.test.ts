@@ -8,13 +8,22 @@ import { BWRAP_FAILURE_MS, BWRAP_PATHS, BwrapCheck, findBwrap, sessionBusAddress
 import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { unixBusPath } from "../../src/fence/linux-secret-broker";
-import { linuxSandboxReason, notAvailableHere } from "../../src/agents/sandbox/in-process";
+import { inProcessSandboxReady, linuxSandboxReason, notAvailableHere } from "../../src/agents/sandbox/in-process";
 import { USERNS_DOCS } from "../../src/fence/linux-userns-hint";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 // A short folder: a unix socket's path is limited to about 100 bytes.
 const temp = (): string => { const d = realpathSync.native(mkdtempSync(join(tmpdir(), "mq-hc-"))); temps.push(d); return d; };
+
+describe("one check for this computer", () => {
+  test.skipIf(process.platform !== "linux" || findBwrap(BWRAP_PATHS) === null)("what the in-process agents asked, the bots' commands know without asking again", async () => {
+    const ready = await inProcessSandboxReady();
+    const home = temp(), moss = join(home, ".moss"), tmp = join(home, "tmp");
+    for (const d of [join(moss, "run"), tmp]) mkdirSync(d, { recursive: true });
+    expect(fencedSpawner({ fence: new MossFence({ os: "linux", home, mossHome: moss, temp: tmp }) }).available).toBe(ready);
+  });
+});
 
 describe("where bubblewrap is looked for", () => {
   test("the three places of the mount launcher and the runtime, in their order, the first that exists", () => {

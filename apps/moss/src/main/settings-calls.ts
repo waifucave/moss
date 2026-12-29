@@ -13,6 +13,8 @@ export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "plugin.settings.set": "press",
   "plugin.setEnabled": "press",
   "plugin.remove": "press",
+  "plugin.update": "press",
+  "plugin.pin": "press",
   "notify.mutes": "read",
   "notify.setMuted": "press",
   "point.active.list": "read",
@@ -48,5 +50,6 @@ export function settingsParams(method: string, raw: unknown): Record<string, unk
   // A key goes through the settings list's own entry, never as a plain field; a removal always asks on its card.
   if (method === "plugin.settings.set") p.noSecret = true;
   if (method === "plugin.remove") p.card = true;
+  if (method === "plugin.update") return p.list === true || typeof p.id !== "string" ? { list: true } : { id: p.id, card: true };
   return p;
 }

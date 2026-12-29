@@ -300,11 +300,13 @@ describe("Mochi Maker's save journal", () => {
   test("a save of the desktop app cut short: the project opens with all of it, the person is told, and MOSS's next save finishes it and takes the record away", async () => {
     // Large, as a real one is: no size keeps it from being seen.
     const long = `{"v":2,"note":"${"x".repeat(2_500_000)}"}`;
-    files.tree.set(at, record(["mochi-project.json", '{"v":1}', long], ["meshes/a.json", "old mesh", null], ["meshes/b.json", null, "new mesh"]));
+    files.tree.set(at, record(["mochi-project.json", '{"v":1}', long], ["meshes/a.json", "old mesh", null], ["glues.json", "[1]", null], ["meshes/b.json", null, "new mesh"]));
+    // A file at the folder's top that this save takes out: it goes too, or it would be back in the project the next time.
+    files.tree.set("grant:g1/glues.json", bytes("[1]"));
     // One of its changes had been made already.
     files.tree.set("grant:g1/meshes/b.json", bytes("new mesh"));
     const got = await opened();
-    expect([got["mochi-project.json"] === long, got["meshes/a.json"], got["meshes/b.json"], ".mochi-save.json" in got]).toEqual([true, undefined, "new mesh", false]);
+    expect([got["mochi-project.json"] === long, got["glues.json"], got["meshes/a.json"], got["meshes/b.json"], ".mochi-save.json" in got]).toEqual([true, undefined, undefined, "new mesh", false]);
     expect(told).toEqual([expect.stringContaining("was cut short. It is opened with everything")]);
     expect(files.tree.has(at)).toBe(true);
     await desktop.saveProject("Hana", "Hana", Object.entries(got).filter(([p]) => p !== "notes.txt").map(([p, t]) => [p, bytes(t)]), "k");
@@ -487,7 +489,7 @@ describe("recent projects, autosave and recovery", () => {
     const big = new Uint8Array(40 * 1024 * 1024);
     for (let i = 0; i < big.length; i += 4093) big[i] = i % 251;
     await desktop.autosave("p4", "Large", null, [["mochi-project.json", bytes("{}")], [assetName("d"), big], ["notes.txt", new Uint8Array()]]);
-    expect(requests.filter((r) => r.method === "autosavePart")).toHaveLength(1 + 3 + 1);
+    expect(requests.filter((r) => r.method === "autosavePart")).toHaveLength(1 + 5 + 1);
     const back = new Map(await desktop.readAutosave("p4", (await desktop.recovery())[0]!.time));
     expect([[...back.keys()].sort(), back.get("notes.txt")!.length, Buffer.compare(back.get(assetName("d"))!, big)]).toEqual([["mochi-project.json", "notes.txt", assetName("d")].sort(), 0, 0]);
     const send = channel.request.bind(channel);

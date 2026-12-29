@@ -18,7 +18,7 @@
 // review), in brackets that can't come from the text. A long path goes whole into code, and a long name shows its beginning and its end with
 // its length.
 import {
-  TREE_TRANSFER, UNSHOWN_CHAR, callBindingInput, canonicalJson, cutText,
+  TREE_TRANSFER, UNSHOWN_CHAR, callBindingInput, canonicalJson, cutText, insideEmoji,
   type CallBinding, type CardContent, type CardOption, type Level, type SealedValue, type TreeTransferParams,
 } from "@waifucave/moss-protocol";
 import { hides, plainOf } from "../approvals/strings";
@@ -81,9 +81,6 @@ const LATIN = /\p{Script=Latin}/u;
 /** Letters of scripts with look-alikes of Latin ones; of Greek only the look-alikes. */
 const LOOKS_LATIN = /[\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Cherokee}ΑΒΕΖΗΙΚΜΝΟΡΤΥΧανορυϲϳ]/u;
 
-/** An emoji of several characters as Unicode lists them: its joiners and marks are part of what shows (a flag's tag characters stay codes, as the
- *  phones draw them). */
-const EMOJI = /\p{RGI_Emoji}/gv;
 /** The signs that make the Indian scripts' letters join, where a joiner chooses how they do. */
 const JOINS_LETTERS = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0C4D\u0CCD\u0D4D\u0DCA]/;
 const ARABIC = /[\u0620-\u063F\u0641-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FC\u06FF\u0750-\u077F]/;
@@ -106,8 +103,8 @@ function joinerShows(chars: readonly string[], i: number): boolean {
  *  emoji, of a Han character or of a joined word), a half of a pair, one with no meaning, a blank that isn't a space, the card's own brackets, and in a
  *  word with Latin letters one of a script that has look-alikes of them. */
 function unsafeIn(chars: readonly string[]): boolean[] {
-  const inEmoji = new Set<number>();
-  for (const m of chars.join("").matchAll(EMOJI)) for (let at = m.index; at < m.index + m[0].length; at++) inEmoji.add(at);
+  // (A flag's tag characters stay codes inside one, as the phones draw them.)
+  const inEmoji = insideEmoji(chars.join(""));
   let offset = 0;
   const out = chars.map((c, i) => {
     const at = c.codePointAt(0)!, start = offset;
