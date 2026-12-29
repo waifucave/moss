@@ -391,7 +391,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     let on = true;
     void stands.files(id).then((came) => {
       if (!on) return;
-      bringFiles(id, came, (name) => pictureMediaType(name));
+      // One too large to go as a picture stood as a file (`take`), and stands as one again.
+      bringFiles(id, came, (name, size) => (size > MAX_PICTURE_BYTES ? undefined : pictureMediaType(name)));
       bringing.files = 0;
       drawFiles();
     });

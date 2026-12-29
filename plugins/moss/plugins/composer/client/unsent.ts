@@ -67,11 +67,11 @@ export function bringBack(session: string, words: string | undefined): void {
 }
 
 /** The files that stood there, read again where they lie: before any that were attached meanwhile, each once. */
-export function bringFiles(session: string, came: readonly { id: string; file: { name: string; data: Uint8Array } }[], typeOf: (name: string) => PictureMediaType | undefined): void {
+export function bringFiles(session: string, came: readonly { id: string; file: { name: string; data: Uint8Array } }[], typeOf: (name: string, size: number) => PictureMediaType | undefined): void {
   const has = unsentOf(session).files, news = came.filter((c) => !has.some((f) => f.at === c.id));
   if (news.length === 0) return;
   keepUnsent(session, { files: [...news.map(({ id, file }): HeldFile => {
-    const mediaType = typeOf(file.name);
+    const mediaType = typeOf(file.name, file.data.length);
     return {
       id: nextFileId(), name: file.name, at: id, data: file.data, bytes: Promise.resolve(file.data),
       ...(mediaType !== undefined ? { mediaType, previewUrl: URL.createObjectURL(new Blob([file.data as Uint8Array<ArrayBuffer>], { type: mediaType })) } : {}),

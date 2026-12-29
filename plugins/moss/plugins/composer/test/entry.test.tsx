@@ -1789,6 +1789,16 @@ describe("what stood in the box when the window closed", () => {
     expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "notes.txt" }] } }]);
   });
 
+  test("a picture too large to go as one stands as a file again, and goes as one", async () => {
+    const data = new Uint8Array(MAX_PICTURE_BYTES + 1);
+    const { stands } = store({ s_code: { words: "read this", files: 1 } }, { s_code: [{ id: "f1", file: { name: "scan.png", data } }] });
+    const { sends } = await mount(CODE, { stands });
+    expect(await screen.findByText("scan.png")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); await settle(); });
+    const sent = sends[0]!.message as { files?: { name: string }[]; images?: unknown[] };
+    expect([sent.files?.map((f) => f.name), sent.images]).toEqual([["scan.png"], undefined]);
+  });
+
   test("sent, nothing is kept of it", async () => {
     const { stands, told } = store({ s_code: { words: "go on", files: 0 } });
     const { sends } = await mount(CODE, { stands });
