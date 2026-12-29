@@ -1,3 +1,4 @@
+import { saidWords } from "../shared/said-words";
 import { windowText } from "../shared/window-words";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import japanese from "../window/locales/ja.json" with { type: "json" };
@@ -671,7 +672,7 @@ async function hardenSession(ses: Session): Promise<void> {
       ...((card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
       ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
-      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
+      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: saidWords(OWN_KEY_CARD_WORDS) } : {}),
       ...(stands !== undefined ? { stands } : {}), answers: answerColours(bot),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });

@@ -108,6 +108,12 @@ for (const [app, pages] of [["MOSS", moss], ["MOSS Code", code]] as const) {
     expect(pages.fieldPage({ ...page, field: "reason", value: { type: "text", text: "Delete" } })).toContain("Delete");
   });
 
+  test(`${app}: what a setting is and would be is said in Japanese beside Now and To; the same word is a name in any other row`, () => {
+    const rows = { type: "rows", rows: [{ label: "Now", value: "Ask before risky actions" }, { label: "To", value: "Fully automatic" }, { label: "Plugin", value: "Ask" }, { label: "To", value: "Fern's own" }] } as const;
+    const drawn = pages.fieldPage({ ...page, field: "detail", value: rows as never }).replace(/<[^>]+>/g, " ");
+    for (const t of ["リスクのある操作の前に確認", "変更後", "全自動", "Ask", "Fern's own"]) expect(drawn.replaceAll("&#39;", "'")).toContain(t);
+  });
+
   test(`${app}: an answer that didn't go through, a cut preview and the boxes to tick are said in Japanese`, () => {
     const whole = pages.ownCardPage({ ...page, origin: "bot", issuedAt: 0, expiresAt: null, computer: null, fields, options: answers });
     expect(whole).toContain("確認できませんでした。もう一度お試しください。");

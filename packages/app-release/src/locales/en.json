@@ -509,6 +509,20 @@
     "moss.card.w.theFourWords": "The four words",
     "moss.card.w.passwordForComputer": "Password for {computer}",
     "moss.card.w.keepItOnComputerForNextTime": "Keep it on {computer} for next time",
-    "moss.card.w.enterComputersPasswordFirst": "Enter {computer}'s password first."
+    "moss.card.w.enterComputersPasswordFirst": "Enter {computer}'s password first.",
+    "moss.card.v.readOnly": "Read only",
+    "moss.card.v.ask": "Ask before every action",
+    "moss.card.v.askRisky": "Ask before risky actions",
+    "moss.card.v.acceptEdits": "Ask before risky actions, edits allowed",
+    "moss.card.v.automatic": "Fully automatic",
+    "moss.card.v.on": "On",
+    "moss.card.v.off": "Off",
+    "moss.card.v.none": "None",
+    "moss.card.v.askFirst": "Ask",
+    "moss.card.v.always": "Always",
+    "moss.card.v.whenNeeded": "When needed",
+    "moss.card.v.oneByOne": "Set one by one",
+    "moss.card.v.alwaysBlock": "Always block",
+    "moss.card.v.allowed": "Always allow"
   }
 }

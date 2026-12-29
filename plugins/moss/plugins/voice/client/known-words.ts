@@ -22,7 +22,7 @@ export function knownWords(text: string): string {
   if (key !== undefined) return windowText(key);
   for (const { key, shape, names } of shaped) {
     const m = shape.exec(text);
-    if (m !== null) return windowText(key, Object.fromEntries(names.map((n, i) => [n, m[i + 1]!])));
+    if (m !== null) return windowText(key, Object.fromEntries(names.map((n, i) => [n, n === "why" ? knownWords(m[i + 1]!) : m[i + 1]!])));
   }
   return text;
 }

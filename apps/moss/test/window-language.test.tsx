@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
+import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { MossEngine } from "../src/main/engine";
 import { SealedFrames } from "../src/main/sealed";
 
@@ -121,4 +122,24 @@ test("the bell says a waiting card's question in the window's language", async (
     expect(said).toEqual(["設定を変更しますか？", "Use Notes?"]);
     view.unmount();
   } finally { showLanguage("en-US"); }
+});
+
+test("what MOSS's main process says to its window is Japanese there: a press that didn't count, a pairing, voice, a paste; the engine's own words stay", async () => {
+  const { refusalWords, writeRefusalWords } = await import("../src/main/press");
+  const { KEY_LOST_WORDS, KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS } = await import("../src/main/answer-key");
+  const { HOST_DOWN_NOTICE } = await import("../src/main/engine");
+  const { talkCommandOf } = await import("../src/main/voice");
+  const { saidWords } = await import("../src/shared/said-words");
+  const ja = (await import("../src/window/locales/ja.json")).default;
+  const why = (t: { why: string } | object): string => ("why" in t ? t.why : "");
+  try {
+    setWindowStrings({ lang: "ja", strings: ja.strings });
+    expect(refusalWords({ reason: "the press didn't come to this button" })).toBe("このボタンが押されたことを確認できませんでした。");
+    expect(writeRefusalWords({ check: "no press seen" })).toBe("自分でキーを押すかクリックした直後にだけ送信できます。");
+    expect(saidWords("The pairing didn't finish: the words differ")).toBe("ペアリングを完了できませんでした：the words differ");
+    expect(saidWords("Paired with Fern's phone")).toBe("Fern's phoneとペアリングしました");
+    const said = [KEY_LOST_WORDS, KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS, HOST_DOWN_NOTICE, why(talkCommandOf(undefined, undefined)), why(talkCommandOf([], []))];
+    expect(said.filter((t) => !/[ぁ-んァ-ヶ一-龠]/.test(saidWords(t)))).toEqual([]);
+    expect(saidWords("A sentence of the engine's.")).toBe("A sentence of the engine's.");
+  } finally { setWindowStrings({ lang: "en", strings: {} }); }
 });

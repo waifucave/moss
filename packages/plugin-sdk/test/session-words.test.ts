@@ -77,7 +77,7 @@ test("how a session ended, a private chat's line and a watched screen's numbers 
   try {
     setWindowStrings({ lang: "ja", strings: {} });
     expect([END_LABEL.finished, END_LABEL["sign-in"], END_LABEL.failed]).toEqual(["完了", "ログインが必要", "失敗"]);
-    expect([privateLine(), projectLeadHint("moss-code"), modelEnds("2027-02-18")]).toEqual(["保存されません。閉じると消えます。", "作業を割り振り、結果を確認します。プラグインはそのまま使えます。", "2月18日に終了"]);
+    expect([privateLine(), projectLeadHint("moss-code"), modelEnds("2027-02-18")]).toEqual(["保存されません。閉じると消えます。", "作業を割り振って結果を確認します。プラグインは引き続き利用できます。", "2月18日に終了"]);
     expect(numbersLine(numbers)).toBe("毎秒31枚 · 45 ms · 2880 × 1800 · 直接接続");
     expect([limitLine(numbers), inControl(), sessionLine("locked", false), relayLine()].every((t) => /[ぁ-ん]/.test(t!))).toBe(true);
   } finally { setWindowStrings({ lang: "en", strings: {} }); }

@@ -1,4 +1,4 @@
-import { cardWord } from "../../../../packages/app-release/src/card-language";
+import { cardValue, cardWord } from "../../../../packages/app-release/src/card-language";
 // MOSS's own copy of MOSS Code's sealed-pages.ts (apps/desktop/src/main/sealed-pages.ts), unchanged but for its own name in WINDOW_OVER_TEXTS.this: the sealed pages MOSS's window places
 // are the same core pages (spec §5.5); the spine's lane map gives MOSS its own copy so the two apps' lanes never meet.
 /** What a sealed frame's own page says. Each card's field and each button is a frame of its own from the app's sealed
@@ -237,7 +237,7 @@ export function fieldPage(input: { language?: string; cardId: string; token: str
     if (input.value.type === "text") return `<p class="text">${esc(sealedEscape(asks(field) ? cardWord(input.value.text, language) : input.value.text))}</p>`;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
-    return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(cardWord(r.label, language)))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
+    return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(cardWord(r.label, language)))}</dt><dd>${valueHtml(sealedEscape(cardValue(r.label, r.value, language), r.name === true))}</dd>`).join("")}</dl>`;
   })(drawn);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
@@ -504,7 +504,7 @@ export function ownCardPage(input: {
         ? `<pre class="code"><code>${esc(sealedNow(value.code))}</code></pre>`
         : value.type === "list"
           ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
-          : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(cardWord(r.label, input.language)))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
+          : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(cardWord(r.label, input.language)))}</dt><dd>${valueHtml(sealedEscape(cardValue(r.label, r.value, input.language), r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };
   const bits = fields.map((name) => bit(name, at(name))).join("\n");

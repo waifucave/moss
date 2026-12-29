@@ -26,6 +26,7 @@
 //
 // §5.5 also names a hardware check (an event no other process posted: `eventSourceUnixProcessID`, `LLMHF_INJECTED`,
 // XTEST). Neither app has it yet; it is not built here either (the report says so).
+import { saidWords } from "../shared/said-words";
 import { pressMatchesPlacement, type CardPlacement } from "@waifucave/moss-protocol";
 import type { SealedFrames, AnswerSigner } from "./sealed";
 import { PRESS_BOUND_MS, type PressRef } from "./press-bound";
@@ -249,8 +250,8 @@ export class PressRecord {
 
 /** What to tell the person when a write was refused: a press that was theirs and only late is a busy machine, with their text kept. */
 export function writeRefusalWords(r: { check: WriteCheck; late?: true }): string {
-  if (r.late === true || r.check === "two presses close together on a stalled machine") return "Your environment was too busy to confirm that press in time. Nothing was lost: press again.";
-  return "Words go only right after your own key press or click.";
+  if (r.late === true || r.check === "two presses close together on a stalled machine") return saidWords("Your environment was too busy to confirm that press in time. Nothing was lost: press again.");
+  return saidWords("Words go only right after your own key press or click.");
 }
 
 export interface WindowStanding {
@@ -292,8 +293,10 @@ export type PressResult = { accepted: true } | { accepted: false; reason: string
 
 /** A refusal in the plain words MOSS shows beside the card. */
 export function refusalWords(r: { reason: string; covered?: true }): string {
+  const known = saidWords(r.reason.trim());
+  if (known !== r.reason.trim()) return known;
   const said = r.reason.trim();
-  const sentence = said.length === 0 ? "The press didn't count: press again." : `${said[0]!.toUpperCase()}${said.slice(1)}`;
+  const sentence = said.length === 0 ? saidWords("The press didn't count: press again.") : `${said[0]!.toUpperCase()}${said.slice(1)}`;
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 

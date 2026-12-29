@@ -34,6 +34,7 @@
 // passing) is dropped: the microphone closes (every track ends), the stream is aborted, the turn is let go, and nothing is sent.
 //
 // A test or acceptance build marks its counters on the document's root (`data-voice-talk-*`).
+import { knownWords } from "./known-words";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { MossIcon, useOpen, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
@@ -134,7 +135,8 @@ export interface TalkProps {
 }
 
 /** The button where nobody writes it down: dimmed; a press says why, and from there one more opens Settings, Voice. */
-function Off({ why }: { why: string }) {
+function Off({ why: reason }: { why: string }) {
+  const why = knownWords(reason);
   const api = usePluginApi();
   const open = useOpen();
   const [said, setSaid] = useState(false);
@@ -548,7 +550,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       </button>
       {phase !== "idle" && <span className="cl-voice-talk__status" role="status" data-words={words !== "" ? "" : undefined}>{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
       {phase !== "idle" && words !== "" && <span className="cl-voice-talk__words" aria-hidden="true"><span>{words.slice(-300)}</span></span>}
-      {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{note}</span>}
+      {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{knownWords(note)}</span>}
     </span>
   );
 }
