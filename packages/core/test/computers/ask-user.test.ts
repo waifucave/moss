@@ -3,7 +3,7 @@
 // hands back the device's signed approve, which the holder takes (`verifySignedAnswer`). Nothing else gives an answer.
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cardAnswerSigningInput, cardContentInput, type Caller, type Card, type CardContent } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
@@ -16,6 +16,9 @@ import { callCardRenderer } from "../../src/computers/call-cards";
 import { computerMethods } from "../../src/computers/rpc";
 import { nodeParts } from "../../src/computers/node-parts";
 import type { NeedsAnswer } from "../../src/tree/judge";
+import { FakeSessionDriver } from "../../src/contracts/fakes/session-host";
+import { DurableSessionHost } from "../../src/sessions/durable-host";
+import { sessionPanelMethods } from "../../src/sessions/panel-reads";
 import { Cluster } from "../tree/cluster-support";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -232,5 +235,33 @@ describe("through two computers: Studio's bot writes on Laptop1, which asks; the
     w.set("deny");
     const refused = await studio.node.tree.write("home/Laptop1/y.txt", utf8("no"), { as: BOT }).catch((e: { code?: string }) => e);
     expect(refused).toMatchObject({ code: "refused" });
+  }, 30_000);
+
+  test("a file the person saves on their phone into a session's folder on Laptop1: its card is counted on that session, names the file, and the yes saves it", async () => {
+    const w = await world("real");
+    w.set("none");
+    cluster = new Cluster();
+    const opts = {
+      answers: () => ({ devices: w.registry, ledger: new MemoryAnswerLedger(), render }),
+      askUser: (name: string) => (name === "Studio" ? brokerAsker({ broker: w.broker }) : undefined),
+    };
+    const studio = await cluster.add("Studio", opts), laptop = await cluster.add("Laptop1", opts);
+    await laptop.node.registry.setLevel("Laptop1", "ask", { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "work"));
+    writeFileSync(join(laptop.home, "work", "notes.md"), "Ready for review");
+    const host = new DurableSessionHost({ home: join(studio.home, "sessions-home"), clock: w.clock, approvals: w.broker, warn: () => {} });
+    host.open({ id: "s_code", kind: "coding", computer: "Studio", root: "home/Laptop1/work", backend: "claude-code" }, new FakeSessionDriver());
+    const save = sessionPanelMethods({
+      home: studio.home, view: (id) => host.get(id), history: () => [], length: () => 0, localFolder: () => ({ reason: "on Laptop1" }),
+      access: { self: "Studio", tree: studio.node.tree, refused: async () => undefined },
+    })["session.saveFile"]!({ id: "s_code", path: "notes.md", data: Buffer.from("Draft. Ready").toString("base64") }, { caller: { kind: "user", client: "android", device: w.phone.id } });
+    for (let i = 0; i < 200 && w.shown.length === 0; i++) await Bun.sleep(10);
+    expect(host.get("s_code")?.needsYou).toEqual({ cards: 1, questions: 0 });
+    expect(w.shown[0]).toMatchObject({ kind: "tool", computer: "Laptop1", session: "s_code", fields: { paths: { type: "list", items: ["home/Laptop1/work/notes.md"] } } });
+    await respond(w.broker, w.phone, w.clock, w.shown[0]!, "approve");
+    expect(await save).toMatchObject({ saved: true, size: 12 });
+    expect(readFileSync(join(laptop.home, "work", "notes.md"), "utf8")).toBe("Draft. Ready");
+    expect(host.get("s_code")?.needsYou).toEqual({ cards: 0, questions: 0 });
   }, 30_000);
 });
