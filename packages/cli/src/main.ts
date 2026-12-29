@@ -1947,7 +1947,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     setUpAccountProfile,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
-    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, NO_NOTES_YET, removeLauncherStore, removeEntriesArgs, removeAccountProfile, recordsNotSetups, sandboxPlaces, markerToRemove, takeMarker, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
+    otherOwners, LAUNCHER_KEY, launcherFolder, launcherRecordPath, parseLauncherRecord, launcherKeyRemoveArgs, removeEmptyFolders, launcherStore, NO_NOTES_YET, removeLauncherStore, removeEntriesArgs, removeAccountProfile, recordsNotSetups, notSetupsReason, sandboxPlaces, markerToRemove, takeMarker, shutFoldersQuery, parseShutFolders, shutFoldersNeeded, shutFoldersArgs,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
@@ -2340,7 +2340,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // Only records MOSS's setup wrote are acted on: its folders are owned as setup leaves them, else nothing is read and nothing removed.
         const foreign = recordsNotSetups(sandboxPlaces(process.env.ProgramFiles ?? "C:\\Program Files", programData, ownerSid));
         if (foreign !== undefined) {
-          console.error(`sandbox remove refused: ${foreign.path} isn't owned by this environment's administrators, as MOSS's setup leaves it; nothing was removed`);
+          console.error(`sandbox remove refused: nothing was removed: ${notSetupsReason(foreign)}`);
           process.exitCode = 1;
           return;
         }
@@ -2408,7 +2408,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // on it leases no account (it refuses every command, "set up Bash"), and no account is leased after it is
         // deleted. Its contents stay in the pool's folder until the end, for a later run if this one stops part way.
         const poolDir = poolStateDir(programData, ownerSid);
-        try { await takeMarker(markerFile, poolDir, toRemove); } catch (e) {
+        // The launcher's list of the system folders it shuts to its accounts: it takes one account's entries off them and empties the list, so the list is
+        // given back before each account, or the entries of all but the first would stay. Kept with the marker's contents: a removal that is cut
+        // while the list is empty has it at its next run.
+        const shut = [...new Set([...parseShutFolders((await runT(shutFoldersQuery)).out), ...toRemove.shut])];
+        try { await takeMarker(markerFile, poolDir, { ...toRemove, shut }); } catch (e) {
           console.error(`sandbox remove: the install marker couldn't be taken away (${(e as Error).message}); nothing removed`);
           process.exitCode = 1;
           return;
@@ -2455,9 +2459,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           for (const slot of pool) console.error(`sandbox remove: ${slot.principal}: ended ${accountPids(list.out, slot.principal).length}`);
         };
         await endAll();
-        // The launcher's list of the system folders it shuts to its accounts: it takes one account's entries off them and empties the list, so
-        // the list is given back after each account but the last, or the entries of all but the first would stay.
-        const shut = parseShutFolders((await runT(shutFoldersQuery)).out);
         // With the accounts of an earlier setup that a removal took without finishing: their profiles and entries go at the end too.
         const accounts: { principal: string; sid: string; live: boolean }[] = toRemove.earlier.map((m) => ({ principal: m.principal, sid: m.principalSid!, live: false }));
         for (const slot of pool) {
@@ -2497,6 +2498,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           // The wait stays inside this member's lock: let go, a reset still running from before the task was
           // unregistered could take the account and start a process as it, which would have to be ended again; the
           // marker is gone, so no daemon can lease it either way. Before each try this account is checked once more.
+          if (principalExists && shut.length > 0) await runT([...shutFoldersArgs(shut)]);
           let { code, out } = await runT([...removeArgs(launcher, sublayer, principal)]);
           let retries = 0;
           for (let i = 0; code === SRT_SESSIONS_RUNNING_EXIT && i < 12; i++) {
@@ -2506,7 +2508,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             if (!(await endAccount(principal))) break;
             ({ code, out } = await runT([...removeArgs(launcher, sublayer, principal)]));
           }
-          if (shut.length > 0 && slot !== pool.at(-1)) await runT([...shutFoldersArgs(shut)]);
           step(retries === 0 ? "srt-win uninstall" : `srt-win uninstall (${retries} retries)`);
           if (code !== 0) {
             // Ended at its bound (lane WS8, the reviewer's nit): srt-win may have taken part of the account (its filters, or
