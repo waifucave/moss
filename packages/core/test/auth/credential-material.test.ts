@@ -350,7 +350,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.162 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.162 → 0.0.163 (a provider that stalls, refuses or answers in pieces is always reported, and the file, search and command tools keep files whole): checked 2026-12-29 with
     // `git diff v0.0.132 v0.0.163 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.163");
+    // 0.0.163 → 0.0.164 (a turn whose reader leaves ends its retries on the OpenAI adapters too): checked 2026-12-29 with
+    // `git diff v0.0.132 v0.0.164 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.164");
   });
 
 
