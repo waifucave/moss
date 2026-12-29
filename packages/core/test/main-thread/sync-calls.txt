@@ -139,7 +139,6 @@ agent/tools/sheets.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agent/trust.ts | existsSync | 1 | NOT YET JUDGED (LS)
 agent/trust.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 agent/trust.ts | realpathSync | 1 | NOT YET JUDGED (LS)
-agent/trust.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
 agent/worktree.ts | Bun.spawnSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 agent/worktree.ts | existsSync | 2 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 agents/acp/selections.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -261,7 +260,7 @@ approvals/app-access.ts | openSync | 2 | kept sync: the answers' file (200 rows 
 approvals/app-access.ts | readFileSync | 1 | kept sync: one icon of at most 48 KB, when a card or the list in Settings shows it
 approvals/app-access.ts | readSync | 1 | kept sync: the answers' file, once at start
 approvals/app-access.ts | unlinkSync | 1 | kept sync: a write that failed, its temporary file
-approvals/app-access.ts | writeSync | 1 | kept sync: the answers' file when the person answers, or one icon the first time
+approvals/app-access.ts | writeFileSync | 1 | kept sync: the answers' file when the person answers, or one icon the first time
 approvals/bot-check.ts | lstatSync | 2 | TO FIX (LS)
 approvals/bot-check.ts | realpathSync | 2 | TO FIX (LS)
 approvals/edit-folders.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -290,7 +289,7 @@ approvals/rule-store.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 approvals/rule-store.ts | openSync | 2 | NOT YET JUDGED (LS)
 approvals/rule-store.ts | readSync | 1 | NOT YET JUDGED (LS)
 approvals/rule-store.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-approvals/rule-store.ts | writeSync | 1 | NOT YET JUDGED (LS)
+approvals/rule-store.ts | writeFileSync | 1 | kept sync: the saved rules' temporary file in the MOSS home, when the person saves or removes a rule
 approvals/sandbox-grants.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 approvals/sandbox-grants.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 approvals/sandbox-grants.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -333,7 +332,8 @@ bots/approved-run.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 bots/approved-run.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 bots/approved-run.ts | openSync | 4 | NOT YET JUDGED (LS)
 bots/approved-run.ts | readSync | 4 | NOT YET JUDGED (LS)
-bots/approved-run.ts | writeSync | 3 | NOT YET JUDGED (LS)
+bots/approved-run.ts | writeFileSync | 1 | kept sync: the copy of an approved command's log into its bot's folder, once as the command ends, as the writeSync it replaces
+bots/approved-run.ts | writeSync | 2 | NOT YET JUDGED (LS)
 bots/default-bot-refresh.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 bots/default-bot.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bots/default-bot.ts | lstatSync | 1 | NOT YET JUDGED (LS)
@@ -530,7 +530,7 @@ computer-use/browser/upload-paths.ts | readSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/upload-paths.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 computer-use/browser/upload-paths.ts | rmSync | 2 | NOT YET JUDGED (LS)
 computer-use/browser/upload-paths.ts | statSync | 1 | NOT YET JUDGED (LS)
-computer-use/browser/upload-paths.ts | writeSync | 1 | NOT YET JUDGED (LS)
+computer-use/browser/upload-paths.ts | writeFileSync | 1 | kept sync: each piece of a file staged for an upload, as the writeSync it replaces
 computer-use/helper-client.ts | existsSync | 1 | NOT YET JUDGED (LS)
 computer-use/recent-apps.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 computer-use/recent-apps.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1634,8 +1634,7 @@ routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | rmSync | 7 | kept sync: once per press of Delete or once as a one-time routine is over, or as one goes to the main environment, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
-routines/engine.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
-routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)
+routines/engine.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | closeSync | 2 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | existsSync | 4 | NOT YET JUDGED (LS)
 routines/migrate-winter.ts | fstatSync | 1 | NOT YET JUDGED (LS)
@@ -1841,7 +1840,7 @@ sdk-files.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | statSync | 1 | NOT YET JUDGED (LS)
 sdk-files.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-sdk-files.ts | writeSync | 1 | NOT YET JUDGED (LS)
+sdk-files.ts | writeFileSync | 1 | kept sync: the temporary file of the sdk's small settings files in the MOSS home, when a setting or a grant is saved
 secrets/moss-secret-store.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 secrets/moss-secret-store.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 secrets/moss-secret-store.ts | readFileSync | 2 | NOT YET JUDGED (LS)
@@ -1858,12 +1857,15 @@ secrets/private-file.ts | rmSync | 5 | NOT YET JUDGED (LS)
 secrets/private-file.ts | statSync | 3 | NOT YET JUDGED (LS)
 secrets/private-file.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 secrets/secret-service-state.ts | existsSync | 1 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | chmodSync | 1 | kept sync: the mode of settings.json or the trust list put back after a save
 sessions/atomic-file.ts | closeSync | 2 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | existsSync | 2 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | openSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | realpathSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
 sessions/atomic-file.ts | rmSync | 2 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | statSync | 1 | kept sync: the mode of settings.json or the trust list, once per save
 sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)
@@ -1929,11 +1931,13 @@ sessions/work-labels.ts | readFileSync | 1 | kept sync: one small file (at most 
 sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
+settings-watcher.ts | lstatSync | 1 | kept sync: whether settings.json is a link, once as the watch starts
+settings-watcher.ts | realpathSync | 1 | kept sync: where a linked settings.json leads, once as the watch starts
 settings-watcher.ts | statSync | 1 | NOT YET JUDGED (LS)
 settings.ts | existsSync | 4 | NOT YET JUDGED (LS)
 settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 settings.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-settings.ts | writeFileSync | 5 | NOT YET JUDGED (LS)
+settings.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 startup-guard.ts | existsSync | 1 | NOT YET JUDGED (LS)
 startup-guard.ts | ffi CloseHandle | 1 | NOT YET JUDGED (LS)
 startup-guard.ts | readFileSync | 1 | NOT YET JUDGED (LS)
