@@ -49,7 +49,7 @@ export const CALLS: Readonly<Record<string, readonly Call[]>> = {
 export const DRAWS: Readonly<Record<string, (text: string) => string[][]>> = {
   wordcraft: (text) => [["run", "--cmd", cmd("edit.pasteText", { text }), "--save", "one.docx"], ["render", "one.docx", "out.png", "--strict"]],
   deckcraft: (text) => [["run", "--cmd", cmd("slide.new", { layout: "titleOnly", title: text }), "--export", "out.png"]],
-  photocraft: (text) => [["run", "--new", JSON.stringify({ width: 96, height: 96 }), "--cmd", cmd("type.create", { text, x: 16, y: 64, size: 48 }), "--out", "out.png"]],
+  photocraft: (text) => [["run", "--new", JSON.stringify({ width: 96, height: 96 }), "--cmd", "type.create", "--params", JSON.stringify({ text, x: 16, y: 64, size: 48 }), "--out", "out.png"]],
 };
 
 /** Kanji, hiragana and katakana, and a space for a page with nothing on it. */
