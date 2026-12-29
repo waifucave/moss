@@ -22,7 +22,7 @@ import { runnableModeOf } from "../sessions/session-mode";
 import { AutomationFailure } from "./errors";
 import {
   computerUseAllowAllAppsFrom, computerUseAppsFrom, computerUseEnabledFrom, computerUseHeadlessEnabledFrom, computerUseLegacyComputerFrom,
-  computerUseMirrorFrom, computerUsePrivateEventPathFrom, computerUseScreenshotMaxDimFrom, computerUseWakesFrom, computerUseWebMcpFrom, loadSettings, saveSettings,
+  computerUseMirrorFrom, computerUsePrivateEventPathFrom, computerUseScreenshotMaxDimFrom, computerUseWakesFrom, computerUseWebMcpFrom, loadSettingsToChange, saveSettings,
   setComputerUseApp, setComputerUseFlags, type ComputerUseAccess, type ComputerUseFlagsPatch, type Settings,
 } from "../settings";
 import { AppAdapters, type AppAdapter } from "./adapters";
@@ -263,7 +263,7 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
   const writeSettings = (transform: (s: Settings) => Settings): void => {
     let next: Settings;
     try {
-      next = transform(loadSettings(deps.settingsPath));
+      next = transform(loadSettingsToChange(deps.settingsPath));
       saveSettings(deps.settingsPath, next);
     } catch (err) {
       throw new ComputerUseControlError("settings_write_refused", `settings.json could not be written: ${err instanceof Error ? err.message : "error"}`);

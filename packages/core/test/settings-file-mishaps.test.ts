@@ -1,12 +1,13 @@
 // The settings file as a person can leave it: empty, half written, one wrong value in it, removed. The engine starts, says what is wrong
 // with it, and never makes it worse.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, linkSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSecretStore } from "../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
-import { addLocalDir, loadSettings, saveSettings } from "../src/settings";
+import { mossCall } from "../src/ipc/moss-client";
+import { addLocalDir, loadSettings, loadSettingsToChange, saveSettings } from "../src/settings";
 import { SettingsWatcher, watchWhereItIs } from "../src/settings-watcher";
 
 setDefaultTimeout(60_000);
@@ -89,4 +90,38 @@ describe("a settings file that can't be read says so in words a person can act o
       expect(readFileSync(file, "utf8")).toBe(text);
     });
   }
+});
+
+describe("a settings file removed while the engine runs", () => {
+  test("the next change brings it back as it was, with a newer version's own fields, and the change in it", () => {
+    const { file } = home('{"schemaVersion":3,"talks":{"enabled":true},"later":{"a":1}}');
+    loadSettings(file);
+    rmSync(file);
+    saveSettings(file, { ...loadSettingsToChange(file), smallWindow: false });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schemaVersion: 3, talks: { enabled: true }, later: { a: 1 }, smallWindow: false });
+  });
+
+  test("one never read here starts fresh; in a home that is gone, nothing is made", () => {
+    const { dir, file } = home();
+    expect(loadSettingsToChange(file)).toEqual({ schemaVersion: 3 });
+    rmSync(dir, { recursive: true });
+    expect(() => loadSettingsToChange(file)).toThrow("settings file not found");
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  test("one that can't be read is left alone, and the change is refused", () => {
+    const { file } = home("{");
+    expect(() => loadSettingsToChange(file)).toThrow("fix or delete");
+    expect(readFileSync(file, "utf8")).toBe("{");
+  });
+
+  test("a running engine takes a change", async () => {
+    const { dir, file } = home('{"schemaVersion":3,"talks":{"enabled":true}}');
+    const daemon = await startDaemon({ home: dir, secrets: new FileSecretStore(join(dir, "test-secrets.json")), agentProvider: null, appPeer: "none" });
+    try {
+      rmSync(file);
+      await mossCall(daemon.socketPath, { role: "cli", token: daemon.tokens.harness, clientName: "test" }, "setup.dismiss", { dismissed: true });
+      expect(loadSettings(file)).toMatchObject({ talks: { enabled: true }, setup: { dismissed: true } });
+    } finally { await daemon.stop(); }
+  });
 });

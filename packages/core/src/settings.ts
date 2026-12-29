@@ -1966,6 +1966,17 @@ function writeSettingsFile(path: string, value: unknown): void {
   let at = path, mode = 0o600;
   try { at = realpathSync(path); mode = statSync(at).mode & 0o777; } catch { /* not there yet */ }
   writeJsonAtomic(at, value, { mode });
+  lastDocument.set(path, value);
+}
+
+/** Each settings file's document as this process last read or wrote it. */
+const lastDocument = new Map<string, unknown>();
+
+/** The settings to change and save. A file that was removed while the engine runs comes back first as it was last (the engine still works
+ *  by it, and the lists still show it); one never read here starts fresh. One that can't be read is refused, and stays as it is. */
+export function loadSettingsToChange(path: string): Settings {
+  if (!existsSync(path) && existsSync(dirname(path))) writeSettingsFile(path, lastDocument.get(path) ?? { schemaVersion: 3 });
+  return loadSettings(path);
 }
 
 /** A settings file's text. A leading UTF-8 byte-order mark is dropped: Windows PowerShell 5's `Set-Content -Encoding UTF8`
@@ -2051,6 +2062,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     if (!parsed.success) {
       throw new Error(`settings.json is invalid: ${renderSettingsIssues(parsed.error.issues)} — fix or delete ${path}`);
     }
+    lastDocument.set(path, raw);
     opts?.document?.(raw);
     return parsed.data;
   }

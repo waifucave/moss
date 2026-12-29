@@ -333,7 +333,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, attachedPointerFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, attachedPointerFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, loadSettingsToChange, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -3998,7 +3998,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // provider is one the person has, else the one provider's recommended model, else none ("") — never the old fixed
   // default, and never a provider the person doesn't have.
   const writeSettings = (change: (s: Settings) => Settings): void => {
-    const next = change(loadSettings(dirs.settingsPath));
+    const next = change(loadSettingsToChange(dirs.settingsPath));
     saveSettings(dirs.settingsPath, next);
     settings = liveSettingsView(next);
     advanceAuthorityRevision(mossHome);
@@ -4970,7 +4970,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // offered, the approval check for a call to a tool turned off, and the rows below for Settings.
   const toolSettings = new EngineToolSettings({
     read: () => settings,
-    load: () => loadSettings(dirs.settingsPath),
+    load: () => loadSettingsToChange(dirs.settingsPath),
     save: (next) => { saveSettings(dirs.settingsPath, next); connectorPermissions.noteWritten(next); },
     listing: () => pluginMcp?.toolListing() ?? [],
     emit: (event) => void mossServer?.coreEvent({ ...event }),
@@ -4992,7 +4992,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     unconnected: () => connectorsWithoutTools(partsRegistry?.registry.list() ?? [], pluginMcp?.toolListing() ?? []),
     toolSettings,
     pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
-    loadSettings: () => loadSettings(dirs.settingsPath),
+    loadSettings: () => loadSettingsToChange(dirs.settingsPath),
     saveSettings: (next) => { saveSettings(dirs.settingsPath, next); connectorPermissions.noteWritten(next); },
     savedFor: (hash) => daemonParts?.broker?.savedFor(hash) ?? [],
     forgetSaved: (hash, bot) => daemonParts?.broker?.forgetSaved(hash, bot) ?? 0,

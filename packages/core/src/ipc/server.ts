@@ -148,7 +148,7 @@ import { withProblemsForRoles, type RoleHealthRegistry } from "../providers/role
 import type { InternalRouter } from "../providers/internal-router";
 import { internalRoleProblemsFor } from "../providers/internal-role-problems";
 import { catalogRoleProblemsFor } from "../providers/catalog-role-problems";
-import { usageTrackingFrom, pinsFor, addLocalDir, effortRefusalFor, loadSettings, saveSettings, setAdvisorModel, Settings, modelRolesFor, setModelRole, setSkillDenied, skillDenyRule, setMcpServerDisabled, setConnectorToolPermission, connectorPermissionTable, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, stripCredentialShapedMcpHeaders, sdkDenyRules, sdkUserMcpServers, liveSettingsView, computerUseMirrorFrom, type McpServerSettingsEntry } from "../settings";
+import { usageTrackingFrom, pinsFor, addLocalDir, effortRefusalFor, loadSettings, loadSettingsToChange, saveSettings, setAdvisorModel, Settings, modelRolesFor, setModelRole, setSkillDenied, skillDenyRule, setMcpServerDisabled, setConnectorToolPermission, connectorPermissionTable, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, stripCredentialShapedMcpHeaders, sdkDenyRules, sdkUserMcpServers, liveSettingsView, computerUseMirrorFrom, type McpServerSettingsEntry } from "../settings";
 import { addMcpServerInScope, mcpServerInScope, McpRenameRefusal, removeMcpServerForgettingPermissions, renameMcpServerCarryingSettings, type McpScope, type McpScopeTarget } from "../agent/mcp/mcp-write";
 import { saveAnswerEverywhere, saveAnswerInProject, SavedAnswerRefused } from "../agent/saved-answers";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../runtime-sdk/run-home-input";
@@ -2984,7 +2984,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         const p = parseParams(McpDisableParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "mcp.disable is not available on this server (no mossHome configured)");
         const settingsPath = join(opts.mossHome, "settings.json");
-        saveSettings(settingsPath, setMcpServerDisabled(loadSettings(settingsPath), p.name, true));
+        saveSettings(settingsPath, setMcpServerDisabled(loadSettingsToChange(settingsPath), p.name, true));
         // MEDIUM (fix wave, pre-merge review, finding 3): drop the name's recorded probe status now, so
         // `mcp.list` reports it from the settings overlay ("disabled"). WS-24: the daemon keeps no copy
         // of the server running (a session's child connects its own and honours `mcp.disabled` at its next
@@ -2996,7 +2996,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         const p = parseParams(McpEnableParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "mcp.enable is not available on this server (no mossHome configured)");
         const settingsPath = join(opts.mossHome, "settings.json");
-        const next = setMcpServerDisabled(loadSettings(settingsPath), p.name, false);
+        const next = setMcpServerDisabled(loadSettingsToChange(settingsPath), p.name, false);
         saveSettings(settingsPath, next);
         // MEDIUM (fix wave, pre-merge review, finding 3, symmetry): `mcp.disable` drops a server's
         // recorded status — so re-enabling re-probes it, or a disable/enable round trip would need a
@@ -3094,7 +3094,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           throw new RpcFailure(ERR.INVALID_PARAMS, "resetTools applies only to the all-actions value (tool \"*\")");
         }
         const settingsPath = join(opts.mossHome, "settings.json");
-        const next = setConnectorToolPermission(loadSettings(settingsPath), p.server, p.tool, p.permission === "default" ? undefined : p.permission, { resetTools: p.resetTools === true });
+        const next = setConnectorToolPermission(loadSettingsToChange(settingsPath), p.server, p.tool, p.permission === "default" ? undefined : p.permission, { resetTools: p.resetTools === true });
         saveSettings(settingsPath, next);
         opts.onConnectorPermissionsSaved?.(next);
         return { ok: true, server: p.server, tool: p.tool, permission: p.permission };
@@ -3465,7 +3465,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         const p = parseParams(SettingsSetModelRoleParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "settings.setModelRole is not available on this server (no mossHome configured)");
         const settingsPath = join(opts.mossHome, "settings.json");
-        const settings = loadSettings(settingsPath);
+        const settings = loadSettingsToChange(settingsPath);
         let next: Settings;
         try {
           // `p.effort` is `.nullable().optional()`: forwarded VERBATIM, because the transform
@@ -3606,7 +3606,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           // spec at all" case, where there is no install left to fingerprint against.
           try {
             const settingsPath = join(opts.mossHome, "settings.json");
-            saveSettings(settingsPath, stripPluginConsents(loadSettings(settingsPath), p.spec));
+            saveSettings(settingsPath, stripPluginConsents(loadSettingsToChange(settingsPath), p.spec));
           } catch { /* best effort — a consent-clear failure never unwinds the already-committed uninstall */ }
         }
         return { ok: true, spec: p.spec, scope: p.scope };
@@ -3763,7 +3763,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           const p = parseParams(UsageSetTrackingParams, params);
           if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "usage.setTracking is not available on this server (no mossHome configured)");
           const settingsPath = join(opts.mossHome, "settings.json");
-          const settings = loadSettings(settingsPath);
+          const settings = loadSettingsToChange(settingsPath);
           const next: Settings = {
             ...settings,
             usage: {
@@ -4853,7 +4853,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         // openai-compatible BYOK arm below.
         if (!opts.secrets) throw new RpcFailure(ERR.INTERNAL, "provider.configure is not available on this server (no secret store configured)");
         const settingsPath = join(opts.mossHome, "settings.json");
-        const settings = loadSettings(settingsPath);
+        const settings = loadSettingsToChange(settingsPath);
         // WS-20: the BYO endpoint is `providers.openai.baseUrl` now (never `provider.baseUrl`,
         // which no longer exists on `ProviderSettings`) and the model is a tag — `"openai/…"`,
         // never a bare id. `p.model` is already `ModelTagSchema`-validated at the params door.
@@ -4886,7 +4886,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         const p = parseParams(SettingsSetAdvisorModelParams, params);
         if (!opts.mossHome) throw new RpcFailure(ERR.INTERNAL, "settings.setAdvisorModel is not available on this server (no mossHome configured)");
         const settingsPath = join(opts.mossHome, "settings.json");
-        const settings = loadSettings(settingsPath);
+        const settings = loadSettingsToChange(settingsPath);
         let next: Settings;
         try {
           next = setAdvisorModel(settings, p.model ?? undefined);
@@ -5226,7 +5226,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         if (fingerprint === undefined) return { code: "stale_disclosure" };
         const settingsPath = join(opts.mossHome, "settings.json");
         const classes = p.classes.filter((c): c is "exec" | "tcc" | "hardware" => c === "exec" || c === "tcc" || c === "hardware");
-        const settings = loadSettings(settingsPath);
+        const settings = loadSettingsToChange(settingsPath);
         const consents = { ...(settings.plugins?.consents ?? {}), [p.spec]: { classes, fingerprint } };
         saveSettings(settingsPath, { ...settings, plugins: { ...settings.plugins, consents } });
         invalidateLivePluginsCache();
