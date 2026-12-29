@@ -243,6 +243,7 @@ describe("the screen panel", () => {
       await sleep();
       expect(bar.querySelector("[data-screen-session]")?.getAttribute("data-screen-session")).toBe(locked ? "locked" : undefined);
       expect(box.querySelector("[data-screen-session]")).toBeNull();
+      expect(bar.firstElementChild?.className).toBe("cl-screen__numbers");
       expect(view.container.querySelector("[data-screen-view] canvas")).toBe(canvas);
       expect(view.container.querySelector("[data-screen-bar] [data-screen-stop]")).toBe(stop);
     }

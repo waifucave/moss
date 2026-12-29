@@ -83,6 +83,6 @@ function story(id: string, title: string, width: number, theme: string, notices 
 export const SCREEN_STORIES: ScreenStory[] = [
   story("screen-view/watching-narrow", "Another environment's screen, driven, in a narrow panel: the buttons first, what runs under them", 420, "base-light"),
   story("screen-view/watching-wide", "The same in a wide panel: what runs beside the buttons", 860, "base-dark"),
-  story("screen-view/notices-narrow", "What is said while a screen is watched, over the picture's lower edge, in a narrow panel; the relay's line above it", 420, "base-light", true),
+  story("screen-view/notices-narrow", "What is said while a screen is watched, over the picture's lower edge, in a narrow panel; the relay's line above it, that it is locked beside the buttons", 420, "base-light", true),
   story("screen-view/notices-wide", "The same in a wide panel", 860, "base-dark", true),
 ];

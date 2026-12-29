@@ -194,6 +194,7 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* Whatever stands here (that it is watched, the numbers, that it is locked) has the same place, so the buttons beside it have theirs. */
 .cl-screen__numbers {
   display: flex;
   flex: 1 1 12em;
