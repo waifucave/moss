@@ -76,7 +76,7 @@ describe("the property: ListSessions is the rule, and SendMessage delivers exact
       const rr = rng(seed * 7919);
       const wrote = new Map(all.map((t) => [t.id, new Set(["moss", "luna", "sora"].filter(() => rr.next() < 0.3))]));
       const world: EngineMessengerWorld = { sessions: () => all, deliver: (to, input) => void delivered.push({ to, input }), botsThatWrote: (id) => [...(wrote.get(id) ?? [])] };
-      const m = new EngineSessionMessenger(world, { take: () => true });
+      const m = new EngineSessionMessenger(world);
       for (const s of all) {
         const me = { id: s.id, kind: s.kind, bot: botOf(all, s) };
         const has = (b: string) => wrote.get(s.id)!.has(b);

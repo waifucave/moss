@@ -211,7 +211,7 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
   }
   return counted(input);
 }
-const counted = (input: DeliveredInput): DeliveredInput => (input.from === "bot" || input.from === "agent" || input.from === "session" ? { ...input, depth: 0 } as DeliveredInput : input);
+const counted = (input: DeliveredInput): DeliveredInput => (input.from === "bot" || input.from === "agent" || input.from === "session" ? { ...input, depth: 0 } as unknown as DeliveredInput : input);
 /** And the count such a MOSS sends goes nowhere here. */
 function uncounted(input: DeliveredInput): DeliveredInput {
   const { depth: _d, ...rest } = input as DeliveredInput & { depth?: unknown };

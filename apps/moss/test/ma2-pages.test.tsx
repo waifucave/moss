@@ -1306,9 +1306,9 @@ describe("Settings", () => {
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "kite")!, onClose: () => {} }));
     // Each plugin has its own tab, under the line, named by the plugin; a tab draws only its own plugin's rows.
-    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 8);
+    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 7);
     const tabs = [...r.container.querySelectorAll("[data-bot-panel] [role=tab]")];
-    expect(tabs.slice(6).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
+    expect(tabs.slice(5).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
     await botTab(r, "plugin:zeta/lamp");
     expect([...r.container.querySelectorAll("[data-plugin-settings]")].map((g) => g.getAttribute("data-plugin-settings"))).toEqual(["zeta/lamp"]);
     expect(r.container.querySelector("[data-bot-panel] .cl-settings__page-title")?.textContent).toBe("Zeta Lamp");
@@ -1930,10 +1930,10 @@ describe("a bot's own settings panel", () => {
 
   test("the tabs as Settings draws them: MOSS's own tabs, then a thin line and one tab per plugin with the plugin's mark", async () => {
     const { r } = await panelWith();
-    await until(() => tabsOf(r).length === 7);
+    await until(() => tabsOf(r).length === 6);
     const tabs = tabsOf(r);
     expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive", "plugin:moss/voice"]);
-    expect(tabs.slice(0, 6).map((t) => t.textContent)).toEqual(["Model", "Visual answers", "On its own", "Instructions", "Memory", "Archive and delete"]);
+    expect(tabs.slice(0, 5).map((t) => t.textContent)).toEqual(["Model", "Visual answers", "Instructions", "Memory", "Archive and delete"]);
     // Settings' own list: the same classes, a list of tabs for assistive tech, the line under MOSS's last tab only.
     const list = r.container.querySelector("[data-bot-panel] [role=tablist]")!;
     expect(list.classList.contains("cl-settings__sections")).toBe(true);
@@ -1980,13 +1980,13 @@ describe("a bot's own settings panel", () => {
 
   test("the keyboard: only the open tab is in the Tab order; the arrow keys, Home and End move to a tab and open it", async () => {
     const { r } = await panelWith();
-    await until(() => tabsOf(r).length === 7);
-    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+    await until(() => tabsOf(r).length === 6);
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
     tabsOf(r)[0]!.focus();
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=visual-answers]") !== null);
     expect(document.activeElement?.getAttribute("data-section")).toBe("visual-answers");
-    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1, -1]);
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "End" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });

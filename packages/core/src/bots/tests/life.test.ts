@@ -452,7 +452,7 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     let r = await send!.run({ to: "luna", message: "Can you take the deploy?" });
     expect(r).toEqual({ text: "Sent to Luna (b_luna): it starts their next turn now.", isError: false });
     await flush();
-    expect(b.drivers.for("b_luna").turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "b_alpha", text: "Can you take the deploy?", depth: 1 });
+    expect(b.drivers.for("b_luna").turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "b_alpha", text: "Can you take the deploy?" });
     expect(b.drivers.for("b_luna").turns[0]!.origin).toBe("bot");
     r = await send!.run({ to: "LUNA", message: "And the release notes." });
     expect(r.text).toContain("joins their running turn after its next tool call");
@@ -472,7 +472,7 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain("agent of Alpha");
     await flush();
-    expect(agent.turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "s_side", text: "Also run the linter.", depth: 1 });
+    expect(agent.turns[0]!.input).toEqual({ from: "bot", bot: "alpha", session: "s_side", text: "Also run the linter." });
     await b.shutdown();
   });
 

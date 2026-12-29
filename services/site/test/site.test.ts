@@ -639,7 +639,7 @@ describe("removing MOSS, as the page says", () => {
     // The look and the name are a page of their own since the design of 2026-12-24.
     expect(page).toContain("Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.");
     expect(page).toContain("Each open starts on **Model**");
-    expect(page).toContain("**Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
+    expect(page).toContain("**Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
     expect(readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8")).toContain("the **Archive and delete** tab");
   });
 

@@ -64,11 +64,11 @@ describe("a notice's approval field and an older environment", () => {
       const withLine = { ...input, summary: "A greeting" } as DeliveredInput;
       const newer = peer([LINK_FEATURE_SUMMARY]);
       await newer.sender.deliver("Laptop", "b_alpha", withLine, { deliveryId: "delivery-4" });
-      expect(newer.sent[0]!.params["input"]).toEqual(withLine);
+      expect(newer.sent[0]!.params["input"]).toEqual({ ...withLine, depth: 0 });
       expect(DEVICES_METHODS.linkSessionDeliver.params.safeParse(newer.sent[0]!.params).error).toBeUndefined();
       const before = peer([LINK_FEATURE_SAID]);
       await before.sender.deliver("Laptop", "b_alpha", withLine, { deliveryId: "delivery-5" });
-      expect(before.sent[0]!.params["input"]).toEqual(input);
+      expect(before.sent[0]!.params["input"]).toEqual({ ...input, depth: 0 });
       expect(older.safeParse(before.sent[0]!.params["input"]).success).toBe(true);
     }
   });
@@ -119,7 +119,7 @@ describe("a notice's approval field and an older environment", () => {
     expect(inputForPeer(plain, [])).toBe(plain);
     // (A MOSS from before 2026-12-29 takes a message between sessions that says no count as the last one it lets through.)
     const bot: DeliveredInput = { from: "bot", bot: "alpha", session: "b_alpha", text: "hi" };
-    expect(inputForPeer(bot, undefined)).toEqual({ ...bot, depth: 0 } as DeliveredInput);
+    expect(inputForPeer(bot, undefined)).toEqual({ ...bot, depth: 0 } as unknown as DeliveredInput);
     expect(inputForPeer(notice, [LINK_FEATURE_APPROVAL_NOTE])).toBe(notice);
   });
 });
