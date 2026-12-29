@@ -1523,7 +1523,7 @@ export class MossEngine {
     const session = this.records.get(bot)?.mainSession;
     const { id, method } = (message ?? {}) as { id?: unknown; method?: unknown };
     const failed = () => ((typeof id === "number" || typeof id === "string") && typeof method === "string"
-      ? { messages: [{ jsonrpc: "2.0", id, error: { code: -32000, message: "This page can't be answered now." } }] }
+      ? { messages: [{ jsonrpc: "2.0", id, error: { code: -32000, message: "The request wasn't completed." } }] }
       : undefined);
     if (this.client === undefined || session === undefined) return failed();
     return this.client.request<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string }>("mcpApp.request", { session, callId, message, ...(pressed ? { pressed: true } : {}) }, 70_000)

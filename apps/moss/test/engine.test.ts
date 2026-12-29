@@ -112,7 +112,7 @@ describe("a connector's page in a message", () => {
     const { engine } = await setup();
     const ask = (m: Record<string, unknown>) => engine.requestPage("juniper", "call_gone", { jsonrpc: "2.0", ...m }, false);
     expect(await ask({ id: 7, method: "tools/call", params: { name: "week", arguments: {} } }))
-      .toEqual({ messages: [{ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "This page can't be answered now." } }] });
+      .toEqual({ messages: [{ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "The request wasn't completed." } }] });
     expect(await ask({ method: "ui/notifications/initialized" })).toBeUndefined();
   });
 });
