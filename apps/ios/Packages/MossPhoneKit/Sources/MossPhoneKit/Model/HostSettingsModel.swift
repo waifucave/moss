@@ -25,11 +25,12 @@ public final class HostSettingsModel {
     public private(set) var notes: [String: String] = [:]
     /// The engine's card for the last change, until it is answered or put away.
     public var raisedCard: String?
+    /// The rows whose line says to look for the card.
+    @ObservationIgnored private var cardRows: Set<String> = []
 
     public static let cardNote = "Look for the card to confirm."
-    /// The environment's line for a place it can't take, as the phone says it: it has its words for the sentence with its full stop.
-    static func said(_ words: String) -> String { words == "Type a folder or file, like ~/Private" ? words + "." : words }
-    public static func notChanged(_ what: String) -> String { phoneText("{0} wasn't changed. Try again.", phoneText(what)) }
+    /// (A time-out, or a link lost after sending: it may have been kept.)
+    public static func notChanged(_ what: String) -> String { phoneText("{0} may not have been changed. Look before you try again.", phoneText(what)) }
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored let app: PhoneApp
@@ -49,7 +50,7 @@ public final class HostSettingsModel {
         checked = false; offered = false
         plugins = []; devices = []; rules = []; bots = [:]
         muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
-        busy = []; notes = [:]; raisedCard = nil
+        busy = []; notes = [:]; cardRows = []; raisedCard = nil
     }
 
     // MARK: Reading
@@ -140,16 +141,17 @@ public final class HostSettingsModel {
         let mine = turn
         busy.insert(row)
         notes[row] = nil
+        cardRows.remove(row)
         do {
             let outcome = try await work()
             guard mine == turn else { return false }
             busy.remove(row)
-            if case .card(let id) = outcome { notes[row] = phoneText(Self.cardNote); raisedCard = id }
+            if case .card(let id) = outcome { notes[row] = phoneText(Self.cardNote); cardRows.insert(row); raisedCard = id }
             return true
         } catch {
             guard mine == turn else { return false }
             busy.remove(row)
-            notes[row] = (error as? SettingsRefused).map { phoneText(Self.said($0.words)) } ?? Self.notChanged(what)
+            notes[row] = (error as? SettingsRefused).map { engineWords($0.words) } ?? (error is HostSettingsNotOffered ? phoneText(HostSettingsNotOffered.line) : Self.notChanged(what))
             return false
         }
     }
@@ -257,7 +259,8 @@ public final class HostSettingsModel {
     }
     func cardSettled() {
         raisedCard = nil
-        notes = notes.filter { $0.value != phoneText(Self.cardNote) }
+        for row in cardRows { notes[row] = nil }
+        cardRows = []
     }
     public func clearNote(_ row: String) { notes[row] = nil }
 

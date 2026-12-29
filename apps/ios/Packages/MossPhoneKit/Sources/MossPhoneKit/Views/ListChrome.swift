@@ -98,6 +98,13 @@ struct NewBotSheet: View {
     var body: some View {
         NavigationStack {
             CardList {
+                // Nothing on the sheet answers until the environment does: it says what is going on.
+                if model.creating {
+                    Section {
+                        HStack(spacing: 10) { ProgressView(); Text("Making the bot") }
+                            .accessibilityElement(children: .combine).accessibilityIdentifier("new-bot-making")
+                    }
+                }
                 Section {
                     TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(Theme.subtle)).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
                 } footer: { Text(phoneText("The bot is made on {0} and its conversation opens here.", computer ?? phoneText("your environment"))).foregroundStyle(Theme.subtle).cardNote() }

@@ -525,7 +525,7 @@ public final class SettingsModel {
         } catch is SettingsNotOffered {
             rowErrors[key] = phoneText("Update MOSS on this environment to change this here.")
         } catch {
-            rowErrors[key] = phoneText("It wasn't saved. Try again.")
+            rowErrors[key] = phoneText("That may not have been saved. Look before you try again.")
         }
     }
 

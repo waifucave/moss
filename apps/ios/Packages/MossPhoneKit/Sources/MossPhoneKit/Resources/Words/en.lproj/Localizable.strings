@@ -1021,6 +1021,11 @@
 "Files and pictures" = "Files and pictures";
 "Files can't be added here." = "Files can't be added here.";
 "Files in your working folders will stay." = "Files in your working folders will stay.";
+"Fill in {0} first: the steps on {1}'s page say where it comes from." = "Fill in {0} first: the steps on {1}'s page say where it comes from.";
+"Fill in %@ first: the steps on %@'s page say where it comes from." = "Fill in %1$@ first: the steps on %2$@'s page say where it comes from.";
+"Fill in %@ first: the steps on %lld's page say where it comes from." = "Fill in %1$@ first: the steps on %2$lld's page say where it comes from.";
+"Fill in %lld first: the steps on %@'s page say where it comes from." = "Fill in %1$lld first: the steps on %2$@'s page say where it comes from.";
+"Fill in %lld first: the steps on %lld's page say where it comes from." = "Fill in %1$lld first: the steps on %2$lld's page say where it comes from.";
 "Fill the window" = "Fill the window";
 "Film: " = "Film: ";
 "Filter" = "Filter";
@@ -1479,6 +1484,7 @@
 "Make a plan?" = "Make a plan?";
 "Make a service account in the same project and give it the role Agent Platform User." = "Make a service account in the same project and give it the role Agent Platform User.";
 "Make main" = "Make main";
+"Making the bot" = "Making the bot";
 "Manage" = "Manage";
 "Manage connectors" = "Manage connectors";
 "Many agents" = "Many agents";
@@ -2786,6 +2792,8 @@
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "That folder can't be used. Choose a folder outside the MOSS directory on your environment.";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "That isn't a MOSS pairing code. Scan the code your environment shows.";
 "That may not have been saved. Close this and look before you try again." = "That may not have been saved. Close this and look before you try again.";
+"That may not have been saved. Look before you try again." = "That may not have been saved. Look before you try again.";
+"That may not have been saved. Pull down to see how it stands." = "That may not have been saved. Pull down to see how it stands.";
 "That message isn't waiting any more." = "That message isn't waiting any more.";
 "That name is too long." = "That name is too long.";
 "That picture couldn't be added." = "That picture couldn't be added.";
@@ -3757,6 +3765,9 @@
 "{0} may have gone on with it. You can go on with a copy." = "{0} may have gone on with it. You can go on with a copy.";
 "%@ may have gone on with it. You can go on with a copy." = "%1$@ may have gone on with it. You can go on with a copy.";
 "%lld may have gone on with it. You can go on with a copy." = "%1$lld may have gone on with it. You can go on with a copy.";
+"{0} may not have been changed. Look before you try again." = "{0} may not have been changed. Look before you try again.";
+"%@ may not have been changed. Look before you try again." = "%1$@ may not have been changed. Look before you try again.";
+"%lld may not have been changed. Look before you try again." = "%1$lld may not have been changed. Look before you try again.";
 "{0} messages" = "{0} messages";
 "%@ messages" = "%1$@ messages";
 "%lld messages" = "%1$lld messages";
@@ -3894,9 +3905,6 @@
 "{0} unseen" = "{0} unseen";
 "%@ unseen" = "%1$@ unseen";
 "%lld unseen" = "%1$lld unseen";
-"{0} wasn't changed. Try again." = "{0} wasn't changed. Try again.";
-"%@ wasn't changed. Try again." = "%1$@ wasn't changed. Try again.";
-"%lld wasn't changed. Try again." = "%1$lld wasn't changed. Try again.";
 "{0} working" = "{0} working";
 "%@ working" = "%1$@ working";
 "%lld working" = "%1$lld working";

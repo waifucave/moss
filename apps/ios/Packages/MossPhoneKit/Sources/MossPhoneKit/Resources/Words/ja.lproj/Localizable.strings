@@ -1021,6 +1021,11 @@
 "Files and pictures" = "ファイルと画像";
 "Files can't be added here." = "ここにはファイルを追加できません。";
 "Files in your working folders will stay." = "作業フォルダ内のファイルは残ります。";
+"Fill in {0} first: the steps on {1}'s page say where it comes from." = "先に{0}を入力してください。取得方法は{1}のページの手順にあります。";
+"Fill in %@ first: the steps on %@'s page say where it comes from." = "先に%1$@を入力してください。取得方法は%2$@のページの手順にあります。";
+"Fill in %@ first: the steps on %lld's page say where it comes from." = "先に%1$@を入力してください。取得方法は%2$lldのページの手順にあります。";
+"Fill in %lld first: the steps on %@'s page say where it comes from." = "先に%1$lldを入力してください。取得方法は%2$@のページの手順にあります。";
+"Fill in %lld first: the steps on %lld's page say where it comes from." = "先に%1$lldを入力してください。取得方法は%2$lldのページの手順にあります。";
 "Fill the window" = "ウィンドウ全体に表示";
 "Film: " = "動画：";
 "Filter" = "絞り込み";
@@ -1479,6 +1484,7 @@
 "Make a plan?" = "計画を立てますか？";
 "Make a service account in the same project and give it the role Agent Platform User." = "同じプロジェクトでサービス アカウントを作り、「Agent Platform User」のロールを付けます。";
 "Make main" = "メインにする";
+"Making the bot" = "ボットを作成しています";
 "Manage" = "管理";
 "Manage connectors" = "コネクタを管理";
 "Many agents" = "複数のエージェント";
@@ -2786,6 +2792,8 @@
 "That folder can't be used. Choose a folder outside the MOSS directory on your environment." = "このフォルダは使用できません。環境のMOSSディレクトリの外にあるフォルダを選んでください。";
 "That isn't a MOSS pairing code. Scan the code your environment shows." = "MOSSのペアリングコードではありません。環境に表示されたコードを読み取ってください。";
 "That may not have been saved. Close this and look before you try again." = "保存できていない可能性があります。画面を閉じて結果を確認してから、もう一度お試しください。";
+"That may not have been saved. Look before you try again." = "保存できていない可能性があります。結果を確認してから、もう一度お試しください。";
+"That may not have been saved. Pull down to see how it stands." = "保存できていない可能性があります。下に引いて状態を確認してください。";
 "That message isn't waiting any more." = "このメッセージはもう送信待ちではありません。";
 "That name is too long." = "名前が長すぎます。";
 "That picture couldn't be added." = "画像を追加できませんでした。";
@@ -3757,6 +3765,9 @@
 "{0} may have gone on with it. You can go on with a copy." = "{0}で作業が続いている可能性があります。コピーで続けられます。";
 "%@ may have gone on with it. You can go on with a copy." = "%1$@で作業が続いている可能性があります。コピーで続けられます。";
 "%lld may have gone on with it. You can go on with a copy." = "%1$lldで作業が続いている可能性があります。コピーで続けられます。";
+"{0} may not have been changed. Look before you try again." = "{0}を変更できていない可能性があります。結果を確認してから、もう一度お試しください。";
+"%@ may not have been changed. Look before you try again." = "%1$@を変更できていない可能性があります。結果を確認してから、もう一度お試しください。";
+"%lld may not have been changed. Look before you try again." = "%1$lldを変更できていない可能性があります。結果を確認してから、もう一度お試しください。";
 "{0} messages" = "メッセージ{0}件";
 "%@ messages" = "メッセージ%1$@件";
 "%lld messages" = "メッセージ%1$lld件";
@@ -3894,9 +3905,6 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
-"{0} wasn't changed. Try again." = "{0}を変更できませんでした。もう一度お試しください。";
-"%@ wasn't changed. Try again." = "%1$@を変更できませんでした。もう一度お試しください。";
-"%lld wasn't changed. Try again." = "%1$lldを変更できませんでした。もう一度お試しください。";
 "{0} working" = "作業中{0}件";
 "%@ working" = "作業中%1$@件";
 "%lld working" = "作業中%1$lld件";

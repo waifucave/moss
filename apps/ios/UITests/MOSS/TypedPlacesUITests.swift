@@ -63,7 +63,10 @@ final class TypedPlacesUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(app.navigationBars["Keys and sign-ins"].waitForExistence(timeout: 10), "a taken key closes its page")
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "and the provider has its key")
+        // Looked at again: the others are still asked for, and this one no more.
+        HostSettingsChecks.open(app, "settings-add-provider", "Add a provider")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-provider-moss/model-xai'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(row.exists, "and the provider has its key")
     }
 
     func testASecretKeepsWhatWasTypedWhenTheAppIsLeftAndTheSecretItselfIsAskedFor() {
@@ -167,7 +170,7 @@ final class TypedPlacesUITests: XCTestCase {
         let line = app.staticTexts["先に8,192文字以内で貼り付けてください。"]
         XCTAssertTrue(line.waitForExistence(timeout: 5))
         for _ in 0..<4 where !line.isHittable { app.swipeUp() }
-        XCTAssertLessThanOrEqual(line.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(app.frame.contains(line.frame), "the whole of it is on the screen: \(line.frame) in \(app.frame)")
         picture("key-empty-save-ja-largest-dark")
     }
 
@@ -189,6 +192,7 @@ final class TypedPlacesUITests: XCTestCase {
         name.tap(); name.typeText("Cook")
         app.buttons["Create"].tap()
         XCTAssertFalse(app.buttons["Cancel"].firstMatch.isEnabled)
+        XCTAssertTrue(element(app, "new-bot-making").waitForExistence(timeout: 5), "the sheet says why nothing answers")
         swipeAway(app, "New bot", while: name)
         XCTAssertTrue(name.exists)
         picture("new-bot-being-made")

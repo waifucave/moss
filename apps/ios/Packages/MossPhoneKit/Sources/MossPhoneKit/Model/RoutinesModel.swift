@@ -241,6 +241,9 @@ public final class RoutineEditModel: Identifiable {
         closed = true
         if checking, !isNew { list.checks(id) }
     }
+    private var unsureSave: String {
+        closed ? "That may not have been saved. Pull down to see how it stands." : "That may not have been saved. Close this and look before you try again."
+    }
     /// True once it is kept and the form is there to be closed.
     public func save() async -> Bool {
         guard canSave else { return false }
@@ -257,7 +260,7 @@ public final class RoutineEditModel: Identifiable {
             do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return !closed }
             catch let e as SettingsRefused { why = Sealed.visible(e.words) }
             catch is HostSettingsNotOffered { why = phoneText("Update MOSS on {0} to make a routine here. Until then, ask {1}.", list.place, list.bot.name) }
-            catch { why = "That may not have been saved. Close this and look before you try again." }
+            catch { why = unsureSave }
             return false
         }
         let patch = patch
@@ -266,7 +269,7 @@ public final class RoutineEditModel: Identifiable {
         do { list.keep(try await list.client.host(.editRoutine(id, bot: list.bot.id, patch))); return !closed }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch is HostSettingsNotOffered { why = HostSettingsNotOffered.line }
-        catch { why = "That may not have been saved. Close this and look before you try again." }
+        catch { why = unsureSave }
         return false
     }
 }

@@ -41,7 +41,7 @@ final class TypedPlacesTests: XCTestCase {
         await client.setFail(FakeEngineClient.Failure("lost"))
         let kept = await model.host.addPrivate("~/Journal")
         XCTAssertFalse(kept)
-        XCTAssertEqual(model.host.notes["reads.add"], "Private files wasn't changed. Try again.")
+        XCTAssertEqual(model.host.notes["reads.add"], "Private files may not have been changed. Look before you try again.")
         let again = await model.host.addPrivate("Journal")
         XCTAssertFalse(again)
         XCTAssertEqual(model.host.notes["reads.add"], "Type a folder or file, like ~/Private.", "a place the environment can't take is still said as that")
@@ -53,7 +53,7 @@ final class TypedPlacesTests: XCTestCase {
         let units = try XCTUnwrap(model.entry(id: "plugin:weather.units"))
         await client.setFail(FakeEngineClient.Failure("The operation couldn’t be completed. (error 5.)"))
         await model.choose(units, value: .text("imperial"))
-        XCTAssertEqual(model.error(for: units), "It wasn't saved. Try again.")
+        XCTAssertEqual(model.error(for: units), "That may not have been saved. Look before you try again.")
     }
 
     // MARK: Japanese
@@ -64,16 +64,28 @@ final class TypedPlacesTests: XCTestCase {
         let weather = try XCTUnwrap(model.host.plugins.first { $0.id == "weather" })
         await client.setFail(FakeEngineClient.Failure("lost"))
         await model.host.setPlugin(weather, enabled: false)
-        XCTAssertEqual(model.host.notes["plugin:weather"], "Weatherを変更できませんでした。もう一度お試しください。")
+        XCTAssertEqual(model.host.notes["plugin:weather"], "Weatherを変更できていない可能性があります。結果を確認してから、もう一度お試しください。")
         await model.host.remove(weather)
         XCTAssertEqual(model.host.notes["remove:weather"], "カードで確認してください。")
+        PhoneWords.current.choose("en")
         await model.cardSettled()
-        XCTAssertNil(model.host.notes["remove:weather"], "an answered card takes its line away in either language")
+        XCTAssertNil(model.host.notes["remove:weather"], "an answered card takes its line away, also after the language changed")
     }
 
     func testACardsOwnLinesAreSaidInJapanese() {
         japanese()
         XCTAssertEqual(CardNote.refused("No.").text, "環境がその回答を受け付けませんでした：No.")
+    }
+
+    /// The environment says it in English alone, with the field's and the plugin's names in it.
+    func testWhyAPluginCantBeTurnedOnIsSaidInJapanese() async throws {
+        let model = SettingsModel(client: FakeEngineClient(scenario: .connectToken), app: .moss, version: "1.0 (1)")
+        await model.load()
+        await model.host.refresh()
+        japanese()
+        let github = try XCTUnwrap(model.host.plugins.first { $0.id == "moss/github" })
+        await model.host.setPlugin(github, enabled: true)
+        XCTAssertEqual(model.host.notes["plugin:moss/github"], "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
     }
 
     // MARK: Routines
@@ -116,6 +128,6 @@ final class TypedPlacesTests: XCTestCase {
         await fake.setFail(FakeEngineClient.Failure("lost"))
         await fake.holdHost(false)
         _ = await saving.value
-        XCTAssertEqual(m.notes[m.routines![0].id], "That may not have been saved. Close this and look before you try again.")
+        XCTAssertEqual(m.notes[m.routines![0].id], "That may not have been saved. Pull down to see how it stands.")
     }
 }
