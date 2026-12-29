@@ -148,6 +148,11 @@ const ARCHIVED_PARTS = [
   { part: "routines", root: (home: string) => join(home, "routines") },
 ] as const;
 
+/** Whether something is at `path`, or the disk can't say now: only a plain "not there" is no. */
+function mayBeThere(path: string): boolean {
+  try { lstatSync(path); return true; } catch (err) { return !["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? ""); }
+}
+
 /** Writes a text file whole: a temp file beside it, flushed, renamed over it (a link at the name is replaced, never
  *  followed), and the folder flushed. */
 function writeTextAtomic(path: string, text: string): void {
@@ -220,6 +225,8 @@ export class BotRecordStore implements BotRecords {
   readonly #home: string;
   readonly #records = new Map<string, Held>();
   readonly #unreadable = new Set<string>();
+  /** The bots' folder is there and couldn't be listed at the start: which bots there are isn't known. */
+  #unlisted = false;
   readonly #archive = new Map<string, ArchiveMark>();
   readonly #proposals = new Map<string, BotProposal>();
   readonly #listeners = new Listeners<{ bot: BotRecordView } | { removed: string }>();
@@ -241,7 +248,12 @@ export class BotRecordStore implements BotRecords {
     this.#recoverArchives();
     const bots = join(this.#home, "bots");
     let names: string[] = [];
-    try { names = readdirSync(bots); } catch { names = []; }
+    try { names = readdirSync(bots); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        this.#unlisted = true;
+        this.#warn(`the bots' folder can't be listed now (${(err as NodeJS.ErrnoException).code ?? "error"}); its bots are left as they are`);
+      }
+    }
     for (const name of names) {
       const file = join(bots, name, BOT_RECORD_FILE);
       // A second name for a record (planted elsewhere): the core rewrites it as its own file first (copy and rename),
@@ -250,7 +262,7 @@ export class BotRecordStore implements BotRecords {
       const record = readRecordFile(file);
       if (record === undefined) {
         // A plugin bot's folder (its memory) the move hasn't reached, or a half-made bot: not a record.
-        if (existsSync(join(bots, name, BOT_RECORD_FILE))) {
+        if (mayBeThere(join(bots, name, BOT_RECORD_FILE))) {
           this.#unreadable.add(name);
           this.#warn(`bots/${name}/bot.json isn't a bot's record; it is left as it is`);
         }
@@ -371,7 +383,7 @@ export class BotRecordStore implements BotRecords {
   storedRecord(id: string): StoredBot | undefined {
     const held = this.#records.get(id);
     // A definition we cannot open isn't an archive. Never originate a removal for it.
-    if (!held && this.#unreadable.has(botSegment(id))) throw new ContractError("failed", "unreadable bot record");
+    if (!held && (this.#unlisted || this.#unreadable.has(botSegment(id)))) throw new ContractError("failed", "unreadable bot record");
     return held === undefined ? undefined : structuredClone(held.record);
   }
 
