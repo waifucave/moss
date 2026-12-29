@@ -48,6 +48,7 @@ import { ownerTold, tabHandback } from "./browser/handback";
 import type { VisitingSessions } from "./browser/visitors";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
+import { DeviceViews } from "./browser/device-view";
 import { RemoteTake } from "./browser/remote-take";
 import { ThroughHere } from "./links/through-here";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
@@ -1605,12 +1606,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           .map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" || d.os === "android" ? { os: d.os } : {}) })), log: (line) => log(line) });
         phoneBrowsers = () => br.service.phoneEnvironments();
         phoneBrowsers(); // Start the app check for links that came up before the browser service.
-        const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
-        closers.push(() => take.dispose());
-        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));
+        // A tab they watch shown as a phone's or a tablet's page (`browser/device-view.ts`).
+        const views: DeviceViews = new DeviceViews(br.service, (tab) => take.holder(tab), (line) => log(line));
+        const take: RemoteTake = new RemoteTake({ service: br.service, transport: live!.transport, asDevice: (tab) => views.shows(tab), ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
+        closers.push(() => { views.dispose(); take.dispose(); });
+        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, views, service: br.service, self: nameNow }));
       }
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
-      if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"], takeHandlers?.["browser.point"]));
+      if (takeHandlers !== undefined) for (const name of ["browser.take", "browser.device"]) input.handlers[name] = takeHandlers[name]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service, self: nameNow, ...(live === undefined ? {} : { relayed: (viewer, on) => live.relayed(viewer, on) }) })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
       // The built-in browser attach for OpenSky (the owner's one-browser ruling): the broker connects
       // into the plugin process's listener in its data folder and serves this same service's tabs, so

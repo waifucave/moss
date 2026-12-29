@@ -830,6 +830,10 @@ export type OpenQuestion = z.infer<typeof OpenQuestion>;
  *  own line. */
 const LevelNotes = z.object({ "read-only": utf16(200, 1), ask: utf16(200, 1), "ask-risky": utf16(200, 1), "accept-edits": utf16(200, 1), automatic: utf16(200, 1) }).partial();
 
+/** The largest file a phone saves in one call (`session.saveFile`): what `session.files` reads in one piece. */
+export const SESSION_SAVE_FILE_MAX_BYTES = 512 * 1024;
+export const SESSION_SAVE_FILE_B64_MAX_LENGTH = Math.ceil(SESSION_SAVE_FILE_MAX_BYTES / 3) * 4;
+
 export const SESSIONS_METHODS = {
   ...MESSAGES_METHODS,
   ...TALK_METHODS,
@@ -1102,6 +1106,23 @@ export const SESSIONS_METHODS = {
       modified: z.number().int().nonnegative().optional(),
     }),
     doc: "Lists one folder or reads one bounded part of a file under a coding session root for a paired phone. Paths are relative to the session. No links are followed.",
+  }),
+  sessionSaveFile: defineMethod({
+    name: "session.saveFile", owner: "D", roles: ["remote"], userOnly: true,
+    chat: { not: "The person's own edit of a file, not a setting." },
+    params: z.strictObject({
+      id: SessionId, path: utf16(4096, 1),
+      /** The whole file, base64: at most `SESSION_SAVE_FILE_MAX_BYTES`. */
+      data: utf16(SESSION_SAVE_FILE_B64_MAX_LENGTH),
+      /** The file as `session.files` gave it when it was opened. Left out: what is there now is replaced (the person was told that it changed, and chose so). */
+      was: z.strictObject({ size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }).optional(),
+    }),
+    /** `changed`: the file isn't as it was opened any more, and nothing was written; `gone`: it isn't there. After a save, its size and time now. */
+    result: z.union([
+      z.object({ saved: z.literal(true), size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }),
+      z.object({ saved: z.literal(false), why: z.enum(["changed", "gone"]) }),
+    ]),
+    doc: "Writes a file under a coding session's folder that the person changed on a paired phone, with the same access as session.files. A file that changed since it was opened is not written over unless the person chose it.",
   }),
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",

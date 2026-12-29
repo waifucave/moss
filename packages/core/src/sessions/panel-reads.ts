@@ -127,6 +127,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return sessionFolder(deps.access, viewOf(id), caller).read(path, offset);
     }),
 
+    [M.sessionSaveFile.name]: handler(M.sessionSaveFile, async ({ id, path, data, was }, ctx) => {
+      const caller = requireUser(ctx, "change a file");
+      if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
+      return sessionFolder(deps.access, viewOf(id), caller).save(path, data, was);
+    }),
+
     // Its changes, branches, pull requests and tasks (`work/rpc.ts`), `session.diff` among them.
     ...work.handlers,
 

@@ -21,7 +21,9 @@ import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { pointInWindow, rectInWindow } from "../text-size";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
-import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
+import { LayerError, isInstanceId, type FrameRef, type PartEnd, type Starting, type UiRuntime } from "./runtime";
+import { HANG_PING_MS } from "../hang";
+import { liveFrames } from "../live-frames";
 import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
@@ -1423,24 +1425,92 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   };
 }
 
-/** S9: Electron 45 raises nothing when a subframe's renderer is killed, so the runtime counts processes. A census runs
- *  every few seconds while windows exist, and at once when any child process goes. */
-export function startCensus(runtime: UiRuntime, intervalMs = 5_000): () => void {
+/** What the watch over the windows' pages needs of the app. */
+export interface PageWatch {
+  /** Ends the process of a page that answers nothing (the same way as for one that hangs later, index.ts). */
+  stop(pid: number): void;
+  /** The processes the app ended so. */
+  stopped: ReadonlySet<number>;
+  /** Ends a window's own page that never answered: its `render-process-gone` has it loaded again. */
+  endPage(windowId: number): void;
+  intervalMs?: number;
+  /** How long a page may answer nothing after it was loaded. */
+  silentMs?: number;
+}
+
+/** How long a page that was just loaded may answer nothing (no look of twelve in a row): then its process is ended and it is loaded again. */
+export const SILENT_START_MS = 60_000;
+/** A frame that isn't there is looked for again after this. A panel's frame goes from the page before the app hears that it was closed, and a window's page
+ *  that loads anew takes its parts' frames with it: neither is a part that stopped. */
+const LOOK_AGAIN_MS = 500;
+
+/** Whether the page in a frame answers; undefined for a frame that isn't there. */
+async function answers(frame: { processId: number; routingId: number }): Promise<boolean | undefined> {
+  const f = webFrameMain.fromId(frame.processId, frame.routingId);
+  if (f === undefined || f === null || f.detached) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const quiet = new Promise<boolean>((r) => { timer = setTimeout(() => r(false), HANG_PING_MS); });
+  return Promise.race([f.executeJavaScript("0").then(() => true, () => true), quiet]).finally(() => clearTimeout(timer));
+}
+
+/** The census: which frames lost their page, every few seconds while windows exist and at once when a process Electron does tell of goes. S9: it raises
+ *  nothing when a subframe's renderer is gone, and says no reason, so the processes are counted. In the same look, each page that was just loaded is
+ *  asked whether it answers. */
+export function startCensus(runtime: UiRuntime, watch: PageWatch, log: (line: string) => void): () => void {
+  const intervalMs = watch.intervalMs ?? 5_000;
+  const silentLooks = Math.ceil((watch.silentMs ?? SILENT_START_MS) / intervalMs);
+  /** Each process' memory at the last look that saw it. */
+  let memory = new Map<number, number>();
+  const processes = () => new Map(app.getAppMetrics().map((m) => [m.pid, Math.round(m.memory.workingSetSize / 1024)]));
+  const look = (f: { processId: number; routingId: number; osPid?: number }, now: ReadonlyMap<number, number>): true | PartEnd => {
+    const wf = webFrameMain.fromId(f.processId, f.routingId);
+    const there = f.osPid === undefined || now.has(f.osPid);
+    if (there && wf !== undefined && wf !== null && !wf.detached) return true;
+    if (f.osPid !== undefined && watch.stopped.has(f.osPid)) return { why: "stopped" };
+    const mb = f.osPid === undefined ? undefined : memory.get(f.osPid);
+    return there ? { why: "left" } : { why: "ended", ...(mb !== undefined ? { memoryMb: mb } : {}) };
+  };
+  const again = new Set<ReturnType<typeof setTimeout>>();
+  const later = (fn: () => void, ms: number) => { const t = setTimeout(() => { again.delete(t); fn(); }, ms); again.add(t); };
+
   const run = () => {
     if (BrowserWindow.getAllWindows().length === 0) return;
-    const pids = new Set(app.getAppMetrics().map((m) => m.pid));
-    runtime.census((f) => {
-      const wf = webFrameMain.fromId(f.processId, f.routingId);
-      if (wf === undefined || wf === null || wf.detached) return false;
-      return f.osPid === undefined || pids.has(f.osPid);
-    });
+    const now = processes();
+    const key = (f: { processId: number; routingId: number }) => `${f.processId}:${f.routingId}`;
+    /** The parts that aren't there, but for those of a window whose page is just being loaded: they went with the one before. */
+    const gone = (at: ReadonlyMap<number, number>) => new Set(runtime.documents().filter((d) => d.layer !== "core" && look(d.frame, at) !== true && BrowserWindow.fromId(d.windowId)?.webContents.isLoadingMainFrame() !== true).map((d) => key(d.frame)));
+    const missing = gone(now);
+    if (missing.size > 0) later(() => { const then = processes(), still = gone(then); runtime.census((f) => !missing.has(key(f)) || !still.has(key(f)) || look(f, then)); }, LOOK_AGAIN_MS);
+    // One that is missing keeps what it had: its line says it.
+    memory = new Map([...[...memory].filter(([pid]) => !now.has(pid) && runtime.documents().some((d) => d.frame.osPid === pid)), ...now]);
+    for (const p of runtime.starting()) void ask(p).catch(() => undefined);
+  };
+  const ask = async (p: Starting) => {
+    const win = BrowserWindow.fromId(p.windowId);
+    // One that stands still in the developer tools answers nothing either.
+    if (win === null || win.isDestroyed() || win.webContents.isDevToolsOpened()) return;
+    const answered = p.frame === undefined ? false : await answers(p.frame);
+    if (answered === undefined || !runtime.looked(p, answered, silentLooks)) return;
+    if (p.layer === "core") return watch.endPage(p.windowId);
+    // The process it runs in, or its last page ran in when this one never said a word, unless another page answers there or it is a window's own.
+    const shown = p.frame === undefined ? liveFrames(win.webContents, log).find((f) => f.url.startsWith(`${LAYER_SCHEME}:`) && f.url.includes(p.load))?.frame.osProcessId : p.frame.osPid;
+    const pid = shown ?? p.before;
+    // Ended already, for another page in it.
+    if (pid !== undefined && p.frame !== undefined && watch.stopped.has(pid)) return;
+    const others = runtime.documents().filter((d) => d.mount !== p.mount && d.frame.osPid === pid);
+    const ends = pid !== undefined && pid !== process.pid && processes().has(pid) && !others.some((d) => d.layer === "core") && !(await Promise.all(others.map((d) => answers(d.frame)))).includes(true);
+    if (ends) watch.stop(pid);
+    // A page that said what it is: the census finds its process gone, and has it loaded again.
+    if (ends && p.frame !== undefined) return;
+    later(() => runtime.silent(p), ends ? 1_000 : 0);
   };
   const timer = setInterval(run, intervalMs);
-  const soon = () => setTimeout(run, 50);
+  const soon = () => later(run, 50);
   app.on("render-process-gone", soon);
   app.on("child-process-gone", soon);
   return () => {
     clearInterval(timer);
+    for (const t of again) clearTimeout(t);
     app.removeListener("render-process-gone", soon);
     app.removeListener("child-process-gone", soon);
   };

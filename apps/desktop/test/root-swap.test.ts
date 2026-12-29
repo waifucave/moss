@@ -110,3 +110,20 @@ test("the old document stays until the new one has drawn, a second load takes th
   tell({ type: "child-drawn", child: "m-1" });
   expect([frames(), document.activeElement === card, said.at(-1)]).toEqual([["seventh"], true, "moss:here"]);
 });
+
+test("a shell whose page is gone is replaced at once: nothing of the one that stopped stays on the screen until the new one has drawn", async () => {
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(readFileSync(join(import.meta.dir, "../src/core/index.html"), "utf8"))![1]!;
+  let tell: (m: unknown) => void = () => {};
+  const w = window as unknown as Record<string, unknown>;
+  w.mossLayer = {
+    describe: async () => ({ mount: "root", spot: "app.root", tokens: {}, context: { os: "linux", material: "none" } }),
+    resolve: async () => ({ items: [{ kind: "frame", mount: "shell", url: "about:blank?first", ref: "moss/shell", layer: "moss" }] }),
+    onMessage: (cb: typeof tell) => { tell = cb; },
+  };
+  w.mossRoot = { call: async () => ({ notices: [] }) };
+  await import(`../src/core/root${"?gone"}`);
+  await new Promise((done) => setTimeout(done, 20));
+  tell({ type: "child-reload", child: "shell", url: "about:blank?fresh", gone: true });
+  const frames = [...document.querySelectorAll<HTMLIFrameElement>("#moss-stage iframe")];
+  expect(frames.map((f) => [f.src, f.inert, f.style.opacity, f.dataset.mossMount])).toEqual([["about:blank?fresh", false, "", "shell"]]);
+});

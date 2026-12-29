@@ -58,6 +58,14 @@ one, Android 12 and newer); `android.permission.RECORD_AUDIO` is asked for once,
 MOSS Code also declares the foreground-service permissions and the notification permission of its tab bar's keep-current service
 (below).
 
+A session's terminal (`TerminalView`) takes the keyboard while it has the focus: each key goes to the program at once, as on the desktop
+(`TerminalKeys`). The row under it has the keys a phone's keyboard lacks; Ctrl and Alt go with the next key. What the program writes is read by
+`TerminalScreen`: colours, the cursor, and programs that draw the whole screen. A paste of several lines is asked about first.
+
+A text file of a session's folder can be changed where it is shown (`FileEditor`, `FileEdit`; at most 512 KiB). A save names the file as it was
+opened: one that changed on the environment meanwhile isn't written over, and the person replaces it, loads the new one or goes on editing.
+Unsaved words are asked about before the file is left.
+
 ## Sharing and the icon's shortcuts
 
 On a hardware keyboard in either composer, Ctrl+Enter sends and Enter adds a line. While a coding agent takes

@@ -237,7 +237,8 @@ export function QuestionCardContent(props: QuestionCardContentProps): ReactEleme
               value={draft.others[index] ?? ""}
               onChange={(event) => onType?.(index, event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") onAdvance?.();
+                // The Return that takes a word from an input method isn't the person's answer, and Return waits for one as ✓ does.
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229 && answered && !sending) onAdvance?.();
               }}
             />
           </div>
