@@ -67,6 +67,29 @@ describe("a sign-in in the browser", () => {
     g.host.remove();
   });
 
+  test("one that ends while a key is half typed for another provider is noticed: the row says Added, Next opens, and the half typed key stays with its caret", async () => {
+    const w: World = { chat: "signed-out", calls: [] };
+    const g = await open(w);
+    openRow(g.host, "moss/model-keyed");
+    g.one<HTMLInputElement>("[data-moss-terms]")!.click();
+    const field = () => g.one<HTMLInputElement>("[data-moss-key]")!;
+    field().value = "half";
+    openRow(g.host, "moss/model-chat");
+    g.one<HTMLButtonElement>("[data-moss-signin]")!.click();
+    await tick();
+    field().focus();
+    field().setSelectionRange(2, 2);
+    w.chat = "signed-in";
+    g.host.dispatchEvent(new Event("moss-keys-changed"));
+    await tick();
+    expect(g.one("[data-moss-provider='moss/model-chat']")!.textContent).toContain("Added");
+    expect(g.one("[data-moss-signin-state]")).toBeNull();
+    expect(g.one<HTMLButtonElement>("[data-moss-welcome=next]")!.disabled).toBe(false);
+    expect([field().value, field().selectionStart, document.activeElement === field()]).toEqual(["half", 2, true]);
+    unmountCreator(g.host);
+    g.host.remove();
+  });
+
   test("one that ended without a sign-in says so and can be tried again", async () => {
     const w: World = { chat: "failed", calls: [] };
     const g = await open(w);

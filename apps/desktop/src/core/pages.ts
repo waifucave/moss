@@ -243,12 +243,16 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       const typed = [...node.querySelectorAll<HTMLInputElement>("[data-moss-key]")].filter((f) => f.value !== "").map((f) => [f.dataset.mossKey, f.value] as const);
       const at = node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
       const focused = at?.dataset.mossOpen !== undefined ? "[data-moss-open]" : at?.dataset.mossKey !== undefined ? `[data-moss-key="${at.dataset.mossKey}"]` : at?.dataset.mossTerms !== undefined ? "[data-moss-terms]" : undefined;
+      const caret = at instanceof HTMLInputElement && at.type === "password" ? [at.selectionStart, at.selectionEnd] as const : undefined;
       node.replaceChildren(row);
       for (const [key, value] of typed) {
         const field = node.querySelector<HTMLInputElement>(`[data-moss-key="${key}"]`);
         if (field !== null) field.value = value;
       }
-      if (focused !== undefined) node.querySelector<HTMLElement>(focused)?.focus();
+      if (focused === undefined) return;
+      const now = node.querySelector<HTMLElement>(focused);
+      now?.focus();
+      if (caret !== undefined && now instanceof HTMLInputElement) now.setSelectionRange(caret[0], caret[1]);
     };
     const show = () => {
       if (!host.contains(list)) return;
@@ -462,10 +466,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       }
       return row;
     };
-    // A key's origin or a sign-in changed (key sync): the rows read again, unless a key is being typed (it would be lost).
+    // A key's origin or a sign-in changed (key sync): the rows read again; what is being typed stays (`redrawRow`).
     const keysChanged = () => {
       if (!list.isConnected) { host.removeEventListener("moss-keys-changed", keysChanged); return; }
-      if ([...host.querySelectorAll<HTMLInputElement>("input")].some((i) => i.type === "password" && i.value !== "")) return;
       void draw();
     };
     host.addEventListener("moss-keys-changed", keysChanged);
