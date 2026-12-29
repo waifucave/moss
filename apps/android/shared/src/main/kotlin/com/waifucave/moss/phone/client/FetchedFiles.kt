@@ -68,15 +68,27 @@ class FetchedFiles(private val folder: File, private val now: () -> Long = Syste
         /** What would make a path, what another disk refuses, and what draws nothing but changes how a name reads (the two joiners stay: emoji and
          *  several scripts are written with them). */
         private val NOT_IN_A_NAME = Regex("""[/\\:*?"<>|\p{Cc}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}""")
+        /** A joiner at an end or beside a dot or a space means nothing, and one inside the ending would hide what a name ends in. */
+        private val LOOSE_JOINERS = Regex("""(?<![^. ])[\u200C\u200D]+|[\u200C\u200D]+(?![^. ])""")
+        private val JOINERS = Regex("""[\u200C\u200D]""")
+        private val PLAIN_ENDING = Regex("""\.[A-Za-z0-9_-]+""")
+        private fun heldJoiners(s: String): String {
+            val out = s.replace(LOOSE_JOINERS, "")
+            val dot = out.lastIndexOf('.')
+            if (dot < 0) return out
+            val ending = out.substring(dot).replace(JOINERS, "")
+            return if (PLAIN_ENDING.matches(ending)) out.substring(0, dot) + ending else out
+        }
         /** A file's name as one of a folder's, otherwise as it is written: it is the one the person opens, shares and saves. An engine's words never
          *  make a path. A long one loses the end of its stem, never its ending. */
         fun safe(name: String): String {
-            val plain = name.replace(NOT_IN_A_NAME, "_").trim('.', ' ')
+            val plain = heldJoiners(name.replace(NOT_IN_A_NAME, "_")).trim('.', ' ')
             val dot = plain.lastIndexOf('.')
             val ending = if (dot > 0 && plain.length - dot <= 20) plain.substring(dot) else ""
             var stem = plain.dropLast(ending.length)
             while ((stem + ending).toByteArray().size > NAME_BYTES) stem = stem.dropLast(if (stem.last().isLowSurrogate()) 2 else 1)
-            return (stem + ending).ifBlank { "file" }
+            // (A cut can leave a joiner at an end.)
+            return heldJoiners(stem + ending).ifBlank { "file" }
         }
     }
 }
