@@ -75,6 +75,8 @@ export interface ConnectOptions {
   tty?: string | null;
   timeoutMs?: number;
   onEvent: (event: SessionEvent) => void;
+  /** The engine went away: the connection ended and this client didn't end it. */
+  onLost?: () => void;
   /** Separate ephemeral stream, never a session/$system event. */
   onWorkspaceWatch?: (frame: CoworkWatchFrame) => void;
   onWorkspaceWatchError?: (subscriptionId: string, error: unknown) => void;
@@ -88,6 +90,7 @@ const MCP_WAIT_MS = 30_000;
 export class MossClient {
   private decoder = new LineDecoder();
   private disconnected = false;
+  private greeted = false;
   private nextId = 1;
   private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private socket!: Awaited<ReturnType<typeof Bun.connect>>;
@@ -149,10 +152,12 @@ export class MossClient {
           client.writer.onDrain();
         },
         close() {
+          const lost = !client.disconnected && client.greeted;
           client.disconnected = true;
           for (const id of [...client.watchRenewals.keys()]) client.stopWatchRenewal(id);
           for (const p of client.pending.values()) p.reject(new Error("connection closed"));
           client.pending.clear();
+          if (lost) opts.onLost?.();
         },
         error() {}, // close() follows and rejects pending; stub silences Bun's default stderr print
       },
@@ -176,6 +181,7 @@ export class MossClient {
       client.close();
       throw err;
     }
+    client.greeted = true;
     const parsed = HelloResult.safeParse(hello);
     client.features = new Set(parsed.success ? (parsed.data.features ?? []) : []);
     return client;

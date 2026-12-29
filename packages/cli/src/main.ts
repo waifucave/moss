@@ -2,7 +2,7 @@ import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld,
 import { makeV1CliCall } from "./v1-call";
 import { askLine, askYes } from "./ask";
 import { BG_USAGE, CLAUDE_PLUGIN_USAGE, DOCTOR_USAGE, helpAsked, mainUsage, MCP_USAGE, ROUTINES_USAGE, TRUST_USAGE, usageOf } from "./usage";
-import { nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
+import { LOST, nobodyListens, NOT_RUNNING, sayFailuresPlainly, TOKEN_UNREADABLE } from "./command-failure";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
@@ -354,15 +354,21 @@ async function runBotsChat(): Promise<number> {
   }
 }
 
-async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
+async function connect(name: string, onEvent: (e: any) => void = () => {}, onLost?: () => void): Promise<MossClient> {
   if (await reachEngine() === "no-app") throw new Error(NOT_RUNNING);
   const token = await getToken();
   try {
-    return await MossClient.connect({ socketPath: socketPath(), token, clientName: name, onEvent });
+    return await MossClient.connect({ socketPath: socketPath(), token, clientName: name, onEvent, ...(onLost ? { onLost } : {}) });
   } catch (err) {
     // An engine that crashed leaves its socket file: nothing answers on it.
     throw nobodyListens(err) ? new Error(NOT_RUNNING) : err;
   }
+}
+
+/** For a command that waits on what the engine sends: with the engine gone nothing more comes, and it stood there for good. */
+function stopLost(): void {
+  console.error(LOST);
+  process.exit(1);
 }
 
 /** Phase 4b Task 2: connect + call `plugin.revokeToken` + close, for
@@ -990,6 +996,13 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
         void endHeadlessTurn(e.stopReason === "end_turn" ? 0 : 1);
       }
     }
+  }, inkMode ? undefined : () => {
+    // The turn's end will never come: said, with the terminal given back, instead of standing there.
+    if (exiting) return;
+    exiting = true;
+    eraseBlockIfPinned();
+    keyListener.destroy();
+    stopLost();
   });
 
   const cwd = process.cwd();
@@ -4512,7 +4525,7 @@ if (import.meta.main) {
       if (e.type === "user_message" && e.clientName === COMPUTER_WAKE_CLIENT_NAME) console.log(`${DIM}↻ [${e.clientName}] a wake trigger ended — MOSS continues${RESET}`);
       else if (e.type === "user_message") console.log(`${AQUA}❯${RESET} [${e.clientName}] ${e.text}`);
       else console.log(`${DIM}· ${e.type}${"clientName" in e ? ` (${e.clientName})` : ""}${RESET}`);
-    });
+    }, stopLost);
     // Plan-immunity Task 2: CLIENT-side mode gate, same reasoning as `case "send"` above (product-
     // surface rule, not a security boundary — session-mode.ts's file doc).
     const { sessions } = (await c.listSessions()) as { sessions: Array<{ sessionId: string; mode?: string }> };

@@ -45,3 +45,25 @@ test("adding an MCP server waits for the engine to have started it; another call
     await expect(client.request(METHODS.sessionList)).rejects.toThrow("MOSS did not answer in time");
   } finally { client.close(); engine.stop(true); }
 });
+
+// Each engine answers what the command asks and is then gone, as one that quits or crashes.
+test("a client is told that its engine went away, and not when it left itself", async () => {
+  const at = `${path}-gone`;
+  const sockets: { end(): void }[] = [];
+  const engine = Bun.listen<{ lines: LineDecoder }>({ unix: at, socket: {
+    open(s) { s.data = { lines: new LineDecoder() }; sockets.push(s); },
+    data(s, chunk) { for (const line of s.data.lines.push(chunk)) s.write(encodeLine({ jsonrpc: "2.0", id: (JSON.parse(line) as { id: number }).id, result: {} })); },
+  } });
+  let lost = 0;
+  const open = () => MossClient.connect({ socketPath: at, token: "t", clientName: "test", onEvent: () => {}, onLost: () => { lost++; } });
+  try {
+    (await open()).close();
+    await Bun.sleep(100);
+    expect(lost).toBe(0);
+    await open();
+    sockets.at(-1)!.end();
+    const until = Date.now() + 2_000;
+    while (lost === 0 && Date.now() < until) await Bun.sleep(10);
+    expect(lost).toBe(1);
+  } finally { engine.stop(true); }
+});

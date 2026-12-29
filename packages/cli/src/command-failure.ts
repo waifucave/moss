@@ -7,6 +7,9 @@ export const TOKEN_UNREADABLE = "this terminal can't reach MOSS: its token isn't
 /** An engine that is there and says nothing: stopped, or busy past the wait. */
 export const NO_ANSWER = "MOSS did not answer in time";
 
+/** The engine stopped, or let this command go, while the command was following it. */
+export const LOST = "MOSS closed the connection";
+
 /** A connection refused because no engine is behind the socket (or the pipe): there is none, or it crashed and left its file. */
 export function nobodyListens(err: unknown): boolean {
   const code = (err as { code?: unknown } | undefined)?.code;
