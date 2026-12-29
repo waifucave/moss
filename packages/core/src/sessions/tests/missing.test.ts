@@ -1,9 +1,9 @@
 // A session whose folder or files the drive refuses isn't gone (`DurableSessionHost.unsure`, missing.ts): nothing of it is deleted or given up, nobody is told
 // that it is gone, and it goes on once the drive answers. What the person deleted meanwhile stays deleted.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { pairedPhone } from "../../agents/tests/phone";
 import { boot as bootSide, removeTemps, tempDir } from "../../bots/tests/fixtures";
@@ -157,7 +157,7 @@ describe("the list another environment is told", () => {
     await lists.up("Laptop");
     expect([...(told.at(-1)?.all ?? [])].sort()).toEqual(["s_one", "s_two"]);
     // One the person deletes is off the whole list, as ever.
-    await deleteKeptHere({ home: h, host, openCard: (async () => ({ allowed: Promise.resolve(false) })) as never }, "s_two");
+    await deleteKeptHere({ home: h, host, computer: () => "Studio", openCard: (async () => ({ allowed: Promise.resolve(false) })) as never }, "s_two");
     told.length = 0;
     await lists.up("Laptop");
     expect(told.at(-1)?.all).toEqual(["s_one"]);
@@ -189,7 +189,7 @@ describe("a watched session that can't be read", () => {
 
 describe("the bot side at a start the drive refuses", () => {
   const USER: Caller = { kind: "user", client: "app" };
-  const side = (h: string, clock: FakeClock) => bootSide({ home: h, clock, plugins: [], botSource: "records", modelOffer: () => "offered" });
+  const side = (h: string, clock: FakeClock) => bootSide({ home: h, userHome: dirname(h), clock, plugins: [], botSource: "records", modelOffer: () => "offered" });
   type Side = Awaited<ReturnType<typeof side>>;
   const call = (b: Side, name: string, params: unknown) => b.side.methods({ localDevice: "studio0000000000000" })[name]!(params, { caller: USER } as never) as Promise<Record<string, unknown>>;
   const settle = async () => { for (let i = 0; i < 40; i++) { await flush(); await Bun.sleep(1); } };
@@ -212,7 +212,9 @@ describe("the bot side at a start the drive refuses", () => {
   });
 
   test("the files a phone sent to a coding session stay while the session can't be read, and once it is back", async () => {
-    const h = tempDir(), clock = new FakeClock();
+    // (Its files lie beside MOSS's home, in the person's.)
+    const h = join(tempDir(), ".moss"), clock = new FakeClock();
+    mkdirSync(h);
     let b = await side(h, clock);
     b.host.open(spec("c_phone0000001"), new FakeSessionDriver());
     const bytes = Buffer.from("tea, bread");
@@ -221,7 +223,6 @@ describe("the bot side at a start the drive refuses", () => {
     const folder = join(receivedRootOf(h), "c_phone0000001"), file = join(folder, (readdirSync(folder, { recursive: true }) as string[]).find((n) => n.endsWith("notes.txt"))!);
     expect(readFileSync(file, "utf8")).toBe("tea, bread");
     await b.shutdown();
-    undo.push(() => rmSync(receivedRootOf(h), { recursive: true, force: true }));
     const answer = refusing(sessionFolder(h, undefined));
     b = await side(h, clock);
     await call(b, "session.list", {});
