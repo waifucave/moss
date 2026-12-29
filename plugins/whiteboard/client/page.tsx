@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openChannel, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
+import { KeptWork } from "../../office/client/kept";
+import { keptBack, KeptOffer } from "../../office/client/kept-offer";
 import { FileView, type ViewProps } from "../../../vendor/craft/view";
 import { QuietTop, type QuietItem } from "../../creative/client/quiet";
 import { heldBy, readFromPage, writeFromPage } from "../../creative/client/large";
@@ -38,15 +40,44 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const dirty = state.value !== state.saved;
   const name = state.file?.name ?? untitled;
   useTabTitle(name);
-  useHoldAwake(dirty);
-  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty }); }, [dirty]);
+  const publishing = useRef<(next: State<T>) => void>(() => {});
+  const [, drawn] = useState(0);
+  // A copy of what isn't saved (plugins/office/client/kept.ts).
+  const work = useMemo(() => new KeptWork({
+    app: ext, doc: document,
+    unsaved: () => latest.current.value !== latest.current.saved,
+    empty: () => !edit.current?.path && !edit.current?.place?.path && !latest.current.file && latest.current.value === latest.current.saved && !working.current,
+    ready: () => !working.current,
+    async take() {
+      const { value, saved, file } = latest.current;
+      if (value === saved) return undefined;
+      return { name: file?.name ?? untitled + "." + ext, ...(file ? { file: file.path, was: file.hash, target: file } : {}), bytes: bytesOf(value), tookMs: 0 };
+    },
+    async restore(copy) {
+      publishing.current({ value: parse(decode(copy.bytes)), saved: format.empty(), past: [], future: [], file: copy.target as File | undefined, fit: latest.current.fit + 1, version: latest.current.version + 1 });
+      return undefined;
+    },
+    ask: (m, bytes) => channel.current ? channel.current.request(m, bytes) : Promise.reject(new Error("no channel")),
+    changed: () => drawn(n => n + 1),
+  }), [props.edit?.id]);
+  useEffect(() => () => work.dispose(), [work]);
+  work.place(props.edit ? undefined : props.tab ?? [props.session, props.documentId ?? ext].join("/"), !!props.edit || props.privateChat === false);
+  const [away, putAway] = useState(false);
+  const closing = props.closing || props.edit?.closing;
+  useEffect(() => { if (closing) void work.forget().then(() => { putAway(true); const p = edit.current; p?.onState?.(p.id, { dirty: false }); }); }, [closing]);
+  const [failed, fails] = useState<string>();
+  const holds = dirty && !away;
+  useHoldAwake(holds, { kept: work.kept });
+  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty: holds, ...(holds && work.kept ? { kept: true } : {}) }); }, [holds, work.kept]);
   const files = (): FilesApi => {
     if (!api.files) throw new Error(L.files);
     return api.files;
   };
-  const publish = (next: State<T>) => {
+  const publish = publishing.current = (next: State<T>) => {
     latest.current = next;
     set(next);
+    work.touched();
+    work.look();
   };
   const commit = (value: T, fit = false) => {
     const s = latest.current;
@@ -93,6 +124,7 @@ export function usePage<T>(format: Format<T>, props: Props) {
     const hash = await heldBy(bytes);
     if (latest.current !== s) throw new Error(L.finish);
     publish({ value, saved: value, past: [], future: [], file: { ...file, hash }, fit: s.fit + 1, version: s.version + 1 });
+    void work.opened(file.path);
     return true;
   });
   const save = (as = false) => run(L.busy, async () => {
@@ -133,13 +165,12 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const tell = () => void channel.current?.send({ op: "front", front: front.current !== false }).catch(() => undefined);
   useEffect(tell, [props.usedLast]);
   useEffect(() => {
-    if (props.edit) return;
     let ended = false, timer: ReturnType<typeof setTimeout>;
     const connect = async () => {
       try {
         await api.host.call("hello", {});
         if (ended) return;
-        const ch = await openChannel(api, CHANNEL, { session: props.session, documentId: props.documentId, kind: ext });
+        const ch = await openChannel(api, CHANNEL, props.edit ? { aside: true } : { session: props.session, documentId: props.documentId, kind: ext });
         if (ended) { void ch.close(); return; }
         channel.current = ch;
         ch.on(async (msg, bytes, reply) => {
@@ -148,14 +179,15 @@ export function usePage<T>(format: Format<T>, props: Props) {
           if (m.op === "open") await open({ path: m.path, name: base(m.path) });
           if (m.op === "read" && reply) await reply({ version: s.version }, bytesOf(s.value));
           if (m.op === "edit" && bytes && reply) {
-            if (s.version !== m.version || working.current) return reply.fail(L.changed);
+            if (s.version !== m.version || working.current || work.offer) return reply.fail(L.changed);
             commit(parse(decode(bytes)), true);
             await reply({ ok: true });
           }
         });
         tell();
+        void work.connected().then(at => { if (at !== undefined) say({ text: keptBack(at) }); });
         ch.onClose(() => { if (!ended) timer = setTimeout(connect, 2000); });
-      } catch (e) { if (!ended) fail(e); }
+      } catch (e) { if (!ended && !props.edit) fail(e); }
     };
     void connect();
     return () => { ended = true; clearTimeout(timer); void channel.current?.close(); channel.current = undefined; };
@@ -170,7 +202,8 @@ export function usePage<T>(format: Format<T>, props: Props) {
     redo={{ id: "redo", label: L.redo, run: () => history(true) }}
     main={{ id: "save", label: L.save, run: () => save() }}
     state={{ left: false, right: false, ink: dark ? "light" : "dark", redo: !!state.future.length }} />;
-  return { ...state, api, channel, top, name, files, dark, busy, commit, save, history, fail, say, run };
+  const offer = <KeptOffer offer={work.offer} why={failed} onKeep={() => void work.keep().then(fails)} onDiscard={() => { fails(undefined); work.discard(); }} />;
+  return { ...state, api, channel, offer, held: !holds ? undefined : work.current ? "current" : "behind", top, name, files, dark, busy, commit, save, history, fail, say, run };
 }
 
 export function Open({ path, kind, title }: { path: string; kind: string; title: string }) {

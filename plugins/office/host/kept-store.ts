@@ -1,0 +1,203 @@
+// Copies of unsaved work, in a plugin's own data folder on this computer (`<home>/plugin-data/<id>/kept`: never synced, and gone with "Erase
+// everything"): a folder for each document with what it is of and its newest copy, as Mochi Maker's, written beside the old one and put in its place
+// whole, as the Photo library's backup. One of a private chat stays in memory. Used by the host halves of the editors (Office, Creative, Media,
+// Whiteboard). The person's own file is only ever read here.
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import type { Channel, FilesApi } from "@waifucave/moss-plugin-sdk";
+import { KEPT_MAX, type KeptFound, type KeptOf, type KeptToHost } from "../shared/kept-wire";
+
+/** How long a copy waits for the person. */
+export const KEPT_MS = 14 * 24 * 60 * 60_000;
+/** All of a plugin's copies together, and how many: the oldest go first. */
+export const KEPT_TOTAL = 256 * 1024 * 1024;
+export const KEPT_MOST = 40;
+/** How long one in memory outlives its panel: a page that stopped is back sooner. */
+export const PRIVATE_MS = 60_000;
+
+/** A file as it is now: what it holds (as `was` says it) and when it was last written. Undefined: there is none, or it can't be read. */
+export type FileNow = (file: string) => Promise<{ held: string; at: number } | undefined>;
+
+/** The same through MOSS's files, a piece at a time. */
+export const fileNow = (files: () => Pick<FilesApi, "stat" | "readBytes">, piece = 4 * 1024 * 1024): FileNow => async (file) => {
+  const st = await files().stat(file);
+  if (st === null || st.type !== "file") return undefined;
+  const hash = createHash("sha256");
+  for (let at = 0; at < st.size; ) {
+    const part = await files().readBytes(file, { offset: at, length: Math.min(piece, st.size - at) });
+    if (part.length === 0) break;
+    hash.update(part);
+    at += part.length;
+  }
+  return { held: hash.digest("hex"), at: st.modifiedAt };
+};
+
+interface Kept extends KeptFound { size: number; copy?: string; bytes?: Uint8Array }
+
+const ID = /^[a-z0-9-]{8,64}$/;
+/** Two spellings of one place (the disks here are case-insensitive). */
+const placeKey = (file: string): string => file.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
+const text = (v: unknown, max = 4096): string | undefined => (typeof v === "string" && v !== "" && v.length <= max ? v : undefined);
+
+export class KeptCopies {
+  readonly #kept = new Map<string, Kept>();
+  /** The panel each copy is of, while it is there. */
+  readonly #owner = new Map<string, Channel>();
+  #read?: Promise<void>;
+  #line: Promise<unknown> = Promise.resolve();
+  readonly #dir?: string;
+
+  constructor(dataFolder: string | undefined, private readonly o: { now?: () => number; later?: (fn: () => void, ms: number) => void; total?: number; most?: number } = {}) {
+    if (dataFolder !== undefined) this.#dir = join(dataFolder, "kept");
+  }
+
+  #now(): number { return (this.o.now ?? Date.now)(); }
+
+  /** One after another: a drop never overtakes the copy before it. */
+  #serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.#line.then(job, job);
+    this.#line = run.catch(() => undefined);
+    return run;
+  }
+
+  /** What an earlier run left. A copy cut short is no copy. */
+  #load(): Promise<void> {
+    return (this.#read ??= (async () => {
+      const dir = this.#dir;
+      if (dir === undefined) return;
+      for (const id of await readdir(dir).catch(() => [] as string[])) {
+        try {
+          if (!ID.test(id)) throw new Error("not a copy");
+          const m = JSON.parse(await readFile(join(dir, id, "meta.json"), "utf8")) as Kept;
+          if (typeof m.at !== "number" || typeof m.size !== "number" || text(m.app) === undefined || text(m.name) === undefined || !/^copy-\d+$/.test(m.copy ?? "")) throw new Error("not a copy");
+          this.#kept.set(id, { ...m, id });
+        } catch {
+          await rm(join(dir, id), { recursive: true, force: true }).catch(() => undefined);
+        }
+      }
+      await this.#prune();
+    })());
+  }
+
+  async #forget(id: string): Promise<void> {
+    this.#owner.delete(id);
+    if (this.#kept.delete(id) && this.#dir !== undefined) await rm(join(this.#dir, id), { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  /** Old ones go, then the oldest until the rest fits; one a panel is working on stays. */
+  async #prune(but?: string): Promise<void> {
+    const now = this.#now();
+    for (const k of [...this.#kept.values()]) if (now - k.at > KEPT_MS && !this.#owner.has(k.id)) await this.#forget(k.id);
+    const oldest = [...this.#kept.values()].sort((a, b) => a.at - b.at);
+    let total = oldest.reduce((n, k) => n + k.size, 0), count = oldest.length;
+    for (const k of oldest) {
+      if (total <= (this.o.total ?? KEPT_TOTAL) && count <= (this.o.most ?? KEPT_MOST)) return;
+      if (k.id === but || this.#owner.has(k.id)) continue;
+      total -= k.size;
+      count--;
+      await this.#forget(k.id);
+    }
+  }
+
+  async save(id: string, of: KeptOf, bytes: Uint8Array, disk: boolean): Promise<number> {
+    if (!ID.test(id)) throw new Error("not a copy's name");
+    if (bytes.length === 0 || bytes.length > KEPT_MAX) throw new Error("this document is too large to keep a copy of");
+    await this.#load();
+    const dir = this.#dir, was = this.#kept.get(id), at = Math.max(this.#now(), (was?.at ?? 0) + 1);
+    const of_: KeptOf = { app: of.app, name: of.name, ...(of.tab !== undefined ? { tab: of.tab } : {}), ...(of.file !== undefined ? { file: of.file } : {}), ...(of.was !== undefined ? { was: of.was } : {}), ...(of.target !== undefined ? { target: of.target } : {}) };
+    const next: Kept = { ...of_, id, at, size: bytes.length };
+    if (!disk || dir === undefined) {
+      if (was?.copy !== undefined) await this.#forget(id);
+      this.#kept.set(id, { ...next, bytes });
+      await this.#prune(id);
+      return at;
+    }
+    const own = join(dir, id), copy = `copy-${at}`;
+    await mkdir(own, { recursive: true });
+    try {
+      await writeFile(join(own, `${copy}.part`), bytes, { mode: 0o600 });
+      await rename(join(own, `${copy}.part`), join(own, copy));
+      await writeFile(join(own, "meta.json.part"), JSON.stringify({ ...next, copy }), { mode: 0o600 });
+      await rename(join(own, "meta.json.part"), join(own, "meta.json"));
+    } catch (e) {
+      // The one before it stays whole.
+      for (const f of [`${copy}.part`, copy, "meta.json.part"]) await rm(join(own, f), { force: true }).catch(() => undefined);
+      throw e;
+    }
+    this.#kept.set(id, { ...next, copy });
+    if (was?.copy !== undefined) await rm(join(own, was.copy), { force: true }).catch(() => undefined);
+    await this.#prune(id);
+    return at;
+  }
+
+  /** The newest copy that may be offered. One that is older than its file goes: the file moved on without it. */
+  async find(by: { app: string; tab?: string; file?: string; fresh?: true }, who: Channel | undefined, now: FileNow): Promise<KeptFound | undefined> {
+    await this.#load();
+    await this.#prune();
+    const there = (k: Kept) => { const o = this.#owner.get(k.id); return o !== undefined && o !== who; };
+    const file = by.file === undefined ? undefined : placeKey(by.file);
+    const of = [...this.#kept.values()].filter((k) => k.app === by.app && (by.tab !== undefined ? k.tab === by.tab
+      : !there(k) && (file !== undefined ? k.file !== undefined && placeKey(k.file) === file : by.fresh === true && k.file === undefined && k.tab === undefined)));
+    for (const k of of.sort((a, b) => b.at - a.at)) {
+      const is = k.file === undefined ? undefined : await now(k.file).catch(() => undefined);
+      if (is !== undefined && is.held !== k.was && is.at > k.at) {
+        await this.#forget(k.id);
+        continue;
+      }
+      const { size: _s, copy: _c, bytes: _b, ...found } = k;
+      return found;
+    }
+    return undefined;
+  }
+
+  async read(id: string): Promise<Uint8Array> {
+    await this.#load();
+    const k = this.#kept.get(id);
+    if (k?.bytes !== undefined) return k.bytes;
+    if (k?.copy === undefined || this.#dir === undefined) throw new Error("this copy isn't there any more");
+    return new Uint8Array(await readFile(join(this.#dir, id, k.copy)));
+  }
+
+  /** `id` is this panel's document from now on. When the panel goes, a copy in memory goes too, a while later. */
+  #own(id: string, channel: Channel): void {
+    if (this.#owner.get(id) === channel) return;
+    this.#owner.set(id, channel);
+    channel.onClose(() => {
+      if (this.#owner.get(id) !== channel) return;
+      this.#owner.delete(id);
+      const later = this.o.later ?? ((fn: () => void, ms: number) => { (setTimeout(fn, ms) as { unref?(): void }).unref?.(); });
+      if (this.#kept.get(id)?.copy === undefined) later(() => { if (!this.#owner.has(id) && this.#kept.get(id)?.copy === undefined) this.#kept.delete(id); }, PRIVATE_MS);
+    });
+  }
+
+  /** A panel's own request over its channel. */
+  serve(channel: Channel, m: KeptToHost, bytes: Uint8Array | undefined, reply: { (msg: unknown, bytes?: Uint8Array): Promise<void>; fail(text: string): Promise<void> }, now: FileNow): Promise<void> {
+    return this.#serial(async () => {
+      try {
+        switch (m.op) {
+          case "kept-save": {
+            const app = text(m.of?.app, 64), name = text(m.of?.name, 512);
+            if (bytes === undefined || app === undefined || name === undefined) throw new Error("no copy came");
+            const at = await this.save(m.id, { ...m.of, app, name }, bytes, m.disk === true);
+            this.#own(m.id, channel);
+            return void (await reply({ at }));
+          }
+          case "kept-find":
+            return void (await reply({ kept: (await this.find(m, channel, now)) ?? null }));
+          case "kept-read": {
+            const got = await this.read(m.id);
+            this.#own(m.id, channel);
+            return void (await reply({ ok: true }, got));
+          }
+          case "kept-drop":
+            await this.#load();
+            await this.#forget(m.id);
+            return void (await reply({ ok: true }));
+        }
+      } catch (e) {
+        await reply.fail(e instanceof Error ? e.message : String(e));
+      }
+    });
+  }
+}

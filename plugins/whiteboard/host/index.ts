@@ -1,4 +1,6 @@
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi, type McpServerTransport } from "@waifucave/moss-plugin-sdk";
+import { fileNow, KeptCopies } from "../../office/host/kept-store";
+import { isKeptMessage } from "../../office/shared/kept-wire";
 import { serveMcp } from "../../creative/host/mcp";
 import { board } from "../shared/board";
 import { bytesOf, CHANNEL, decode } from "../shared/files";
@@ -10,9 +12,11 @@ const front = new Set<Channel>();
 const pending = new Map<string, string>();
 
 export function start(api: HostPluginApi) {
+  const kept = new KeptCopies(api.storage?.dataFolder), now = fileNow(() => api.files!);
   accepting = acceptChannels(api, CHANNEL, (channel, meta) => {
     channel.onClose(() => front.delete(channel));
     channel.on(async (message, bytes, reply) => {
+      if (isKeptMessage(message)) return void (reply && await kept.serve(channel, message, bytes, reply, now));
       const m = message as { op: string; front?: boolean; name: string; table?: string };
       if (m.op === "front") {
         if (m.front) front.add(channel);

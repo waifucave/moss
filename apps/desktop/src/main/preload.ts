@@ -121,7 +121,7 @@ if (isRoot && location.pathname === "/menu.html") {
     callback: (id, args) => ipcRenderer.send("moss:callback", { id, args }),
     reportSize: (height) => ipcRenderer.send("moss:size", { height }),
     reportDrawn: () => ipcRenderer.send("moss:drawn", {}),
-    holdAwake: (held, opts) => ipcRenderer.send("moss:hold", { held, ...(opts?.survivesQuit === true ? { survivesQuit: true } : {}) }),
+    holdAwake: (held, opts) => ipcRenderer.send("moss:hold", { held, ...(opts?.survivesQuit === true ? { survivesQuit: true } : opts?.kept === true ? { kept: true } : {}) }),
     typing: (on) => ipcRenderer.send("moss:typing", { on }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
     reload: (child) => ask("moss:reload", { child }),

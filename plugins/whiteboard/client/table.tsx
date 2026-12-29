@@ -80,7 +80,7 @@ function Editor(props: Props) {
     else return;
     e.preventDefault(); e.stopPropagation();
   };
-  return <div className="work-page dp" data-datapage="" onKeyDown={key}>
+  return <div className="work-page dp" data-datapage="" data-kept={page.held} onKeyDown={key}>
     {page.top([{ id: "change", label: L.change, run: () => read() }, { id: "paste", label: L.enter, run: () => paste(true) }])}
     {input ? <div className="dp-empty">
       <textarea ref={field} autoFocus aria-label={L.paste} placeholder={L.paste} onKeyDown={e => { if (e.key === "Escape") paste(false); }} />
@@ -91,6 +91,7 @@ function Editor(props: Props) {
       <span>{L.sourceTypes}</span>
       <button onClick={() => paste(true)}>{L.enter}</button>
     </div> : <Report d={d} commit={page.commit} busy={!!page.busy} read={t => void read(true, t)} />}
+    {page.offer}
   </div>;
 }
 

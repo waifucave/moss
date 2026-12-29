@@ -9,14 +9,14 @@ import { Component, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { S } from "./strings";
 
-type Held = { current: Set<string> };
+type Held = { current: Map<string, { kept: boolean }> };
 
 /** Hears the core's hold notices into `held`. Draws nothing. */
 function HeldFeed({ held }: { held: Held }) {
   useLayerMessage((m) => {
     if (m.type === "child-hold") {
       // A hold whose work comes back by itself (`survivesQuit`) keeps its frame awake but is nothing to ask about.
-      if (m.held && m.survivesQuit !== true) held.current.add(m.child);
+      if (m.held && m.survivesQuit !== true) held.current.set(m.child, { kept: m.kept === true });
       else held.current.delete(m.child);
     } else if (m.type === "child-gone" || m.type === "child-reload") held.current.delete(m.child);
   });
@@ -37,18 +37,18 @@ class NoRuntime extends Component<{ children: ReactNode }, { failed: boolean }> 
 
 /** The shell's frames that hold unsaved work now, from the core's notices. A frame reloading or gone holds nothing.
  *  `feed` is what to render once, beside the part that asks. */
-export function useHeldFrames(): { holdsUnder(el: Element | null | undefined): boolean; feed: ReactNode } {
-  const held = useRef(new Set<string>());
+export function useHeldFrames(): { holdsUnder(el: Element | null | undefined, kept?: true): boolean; feed: ReactNode } {
+  const held = useRef(new Map<string, { kept: boolean }>());
   return {
     feed: (
       <NoRuntime>
         <HeldFeed held={held} />
       </NoRuntime>
     ),
-    holdsUnder(el) {
+    holdsUnder(el, kept) {
       if (el === null || el === undefined || held.current.size === 0) return false;
       const frames = [...(el.hasAttribute("data-moss-mount") ? [el] : []), ...el.querySelectorAll("[data-moss-mount]")];
-      return frames.some((f) => held.current.has(f.getAttribute("data-moss-mount") ?? ""));
+      return frames.some((f) => { const h = held.current.get(f.getAttribute("data-moss-mount") ?? ""); return h !== undefined && (kept === undefined || h.kept); });
     },
   };
 }
@@ -94,7 +94,8 @@ export function CloseConfirm({ title, leave = false, words, onKeep, onClose }: {
  *  `request` goes ahead at once when nothing under `el` holds; else it shows the question, and "Close anyway" goes ahead
  *  (the frame's removal clears its hold in the core). `dialog` is what to render, once, beside the part that asks. */
 export function useCloseGuard(): {
-  holds(el: Element | null | undefined): boolean;
+  /** `kept`: work that has its copy (`useHoldAwake`'s `kept`), which its part lets go when it is told that the person closes it. */
+  holds(el: Element | null | undefined, kept?: true): boolean;
   request(title: string, el: Element | null | undefined, proceed: () => void, opts?: { leave?: boolean }): void;
   /** The question stands over the window now. */
   asking: boolean;

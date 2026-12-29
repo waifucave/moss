@@ -432,6 +432,18 @@ describe("the UI API in a layer", () => {
     expect(holds()).toEqual([true, false]);
   });
 
+  test("useHoldAwake with kept tells that a copy is there, and that none is while any part holds without one", async () => {
+    const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
+    const before = holds().length;
+    const Holder = ({ on, kept }: { on: boolean; kept: boolean }) => { ui.useHoldAwake(on, { kept }); return null; };
+    const one = render(h(Holder, { on: true, kept: false }));
+    one.rerender(h(Holder, { on: true, kept: true }));
+    const other = render(h(Holder, { on: true, kept: false }));
+    other.unmount();
+    one.unmount();
+    expect(holds().slice(before)).toEqual([[true], [true, { kept: true }], [true], [true, { kept: true }], [false]]);
+  });
+
   test("useHoldAwake with survivesQuit tells a hold that asks nothing, and one that asks while any part holds without it", async () => {
     const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args);
     const before = holds().length;

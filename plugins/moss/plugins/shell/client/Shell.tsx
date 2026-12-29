@@ -907,6 +907,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const termControl = (tabId: string) => { let c = termControls.current.get(tabId); if (c === undefined) termControls.current.set(tabId, (c = { current: null })); return c; };
   /** A tab's name: its panel's, and its place among the tabs of its kind when the kind has several. */
   const nameOf = (t: T.PanelTab, base: string) => { const same = T.tabsOfKind(model, t.kind); return same.length > 1 && !shared(t.kind) ? `${base} ${same.findIndex((x) => x.id === t.id) + 1}` : base; };
+  /** The view whose tab the person closes with changes in it. */
+  const [closingView, setClosing] = useState<string | undefined>(undefined);
   const views: PanelView[] = kind
     ? [...new Set(model.tabs.map(viewOf))]
         .map((id) => {
@@ -928,7 +930,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               id,
               title: tabTitles.titleOf(id) ?? title,
               content: (header: HTMLElement | null, usedLast: boolean) => (
-                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
+                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, ...(session !== undefined ? { tab: `${tabSession}/${id}`, privateChat: isPrivate(tabSession) } : {}), ...(closingView === id ? { closing: true } : {}), sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
               ),
             };
           }
@@ -1000,7 +1002,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.closeTab(m, id));
     };
     const el = shared(tab.kind) ? null : elOfView(vid);
-    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, done);
+    // "Close anyway" is the person's word that the changes may go: the part lets its copy of them go first (it holds nothing then), or a second is up.
+    const putAway = () => {
+      if (!guard.holds(el, true)) return done();
+      setClosing(vid);
+      const until = Date.now() + 1_000;
+      const look = () => { if (guard.holds(el) && Date.now() < until) return void setTimeout(look, 30); setClosing(undefined); done(); };
+      setTimeout(look, 30);
+    };
+    if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, putAway);
     else done();
   };
   /** What a side chat's tab says of a question on its way, or one that didn't go. */

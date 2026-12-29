@@ -107,6 +107,9 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [place, setPlace] = useState<{ ask: number; path?: string; name?: string } | undefined>(undefined);
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
+  /** "Leave" was pressed over changes: the editor lets its copy of them go first. */
+  const [going, setGoing] = useState(false);
+  const copied = useRef(false);
   const [saved, setSaved] = useState(0);
   /** Deleted from the library here: out of the list at once, also while the list still has it from before. */
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
@@ -117,7 +120,9 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const [saving, setSaving] = useState<number | undefined>(undefined);
   const [save, setSave] = useState<number | undefined>(undefined);
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
-  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
+  const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setGoing(false); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
+  // (An editor that says nothing is left all the same.)
+  useEffect(() => { if (!going) return; const t = setTimeout(() => leaving?.(), 1_000); return () => clearTimeout(t); }, [going]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = query.trim();
   const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : from === "sessions" || from === "own" ? { from } : { by: from.slice(3) }), ...(bot === null ? {} : { bot }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, bot, sort]);
   const of = JSON.stringify(ask);
@@ -292,8 +297,10 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const shownItems = useMemo(() => renamedItems.flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [renamedItems, gone]);
   const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
-  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
+  const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), ...(going ? { closing: true } : {}), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number; kept?: boolean }) => {
+    copied.current = s.kept === true;
     setDirty(s.dirty);
+    if (going && !s.dirty) return leaving?.();
     if (!s.dirty) setSaved((n) => n + 1);
     if (s.saved === undefined || s.saved !== saving) return;
     setSaving(undefined);
@@ -319,7 +326,7 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
         setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(fieldText(e?.fields.title) ?? "file"), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
       })}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
-      {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: leaving, onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
+      {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: () => (copied.current ? setGoing(true) : leaving()), onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
       {...(space === undefined ? {} : { space })}
       onAskDelete={() => { if (beside !== undefined) { setProblem(undefined); setDeleting({ id: beside.id }); } }}
       {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {

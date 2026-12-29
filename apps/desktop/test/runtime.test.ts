@@ -334,6 +334,20 @@ describe("one of MOSS's own parts that stops comes back by itself", () => {
       expect([none.lost, kept.lost, none.said(), kept.said()]).toEqual([[], [], [], []]);
     });
 
+    test("work that has its copy isn't told as lost, though Quit still names it; the parents hear of the copy", () => {
+      const e = editing();
+      e.s.sent.length = 0;
+      e.s.rt.holdAwake(e.editor, true);
+      e.s.rt.holdAwake(e.editor, true, false, true);
+      expect(e.s.sent.filter((x) => x.m.type === "child-hold" && x.m.child === e.item.mount).map((x) => x.m)).toEqual([
+        { type: "child-hold", child: e.item.mount, held: true }, { type: "child-hold", child: e.item.mount, held: true, kept: true }]);
+      expect(e.s.rt.heldTitles()).toEqual(["Fixture composer"]);
+      e.ends(e.editor);
+      expect([e.lost, e.said()]).toEqual([[], []]);
+      // The page that comes back holds nothing yet, and a hold of its own is one without a copy.
+      expect(e.s.rt.heldTitles()).toEqual([]);
+    });
+
     test("another plugin's part that stops says so in its place, and its lost work is said too", () => {
       const e = editing("installed");
       e.s.rt.holdAwake(e.editor, true);

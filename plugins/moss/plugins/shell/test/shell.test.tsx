@@ -131,6 +131,11 @@ const COMPONENTS: Record<string, EntryComponent> = {
     }, []);
     return <div data-stub="panel:browser-pages" />;
   },
+  // An editor whose changes have a copy: told that the person closes it, it lets the copy go and holds nothing any more.
+  KeptSheets: ({ props }) => {
+    useEffect(() => { if (props.closing === true) setTimeout(() => emitLayerMessage({ type: "child-hold", child: "m-kept", held: false }), 20); }, [props.closing]);
+    return <iframe data-moss-mount="m-kept" title="an editor" data-tab={String(props.tab)} data-private={String(props.privateChat)} data-closing={props.closing === true || undefined} />;
+  },
   Notes: stub("panel:notes"),
   StartPage: stub("main:start"),
   NewPage: stub("main:new"),
@@ -1195,6 +1200,21 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(tabRow()).toEqual([]);
     await opened.send({ act: { n: 5, act: { kind: "panel", view: "terminal", to: "toggle" } } });
     expect(tabRow()).toEqual(["Terminal"]);
+  });
+
+  test("an editor hears which tab it is in and whether its chat is private; \"Close anyway\" tells it before it goes, so that its copy of the changes goes too", async () => {
+    const chats = SESSIONS.map((x) => (x.id === "code-1" ? { ...x, private: true } : x)) as SessionView[];
+    const opened = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" })], chats);
+    await opened.send({ act: { n: 1, act: { kind: "panel", view: "sheets#sheets", to: "open" } } });
+    const editor = () => document.querySelector<HTMLElement>('[data-moss-mount="m-kept"]');
+    expect({ ...editor()!.dataset }).toMatchObject({ tab: "code-1/sheets#sheets", private: "true" });
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-kept", held: true, kept: true }));
+    await opened.send({ act: { n: 2, act: { kind: "panel", view: "sheets#sheets", to: "closed" } } });
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Sheets? It has changes that aren't saved.");
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect([editor()?.dataset.closing, tabRow()]).toEqual(["true", ["Sheets"]]);
+    await act(() => Bun.sleep(120));
+    expect([editor(), tabRow()]).toEqual([null, []]);
   });
 
   test("a panel hidden with the panel button comes back with its tabs; a hidden panel whose tab holds unsaved work asks before it goes", async () => {

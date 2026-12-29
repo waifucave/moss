@@ -237,7 +237,7 @@ export function BoardEditor(props: Props) {
   const grouped = items.some(i => i.group);
   const selectedBox = items.length ? bounds(items) : undefined;
   const step = 22 * Math.max(.5, camera.z);
-  return <div className="work-page wb" data-whiteboard="" onKeyDown={keys} onKeyUp={e => { if (e.key === " ") space.current = false; }} onBlur={() => { space.current = false; }}>
+  return <div className="work-page wb" data-whiteboard="" data-kept={page.held} onKeyDown={keys} onKeyUp={e => { if (e.key === " ") space.current = false; }} onBlur={() => { space.current = false; }}>
     {page.top([{ id: "png", label: L.exportPng, run: () => exportAs("png") }, { id: "svg", label: L.exportSvg, run: () => exportAs("svg") }])}
     <svg ref={surface} className="wb-plane" aria-label={L.whiteboard} role="application" tabIndex={0} data-tool={tool}
       style={{ backgroundSize: step + "px " + step + "px", backgroundPosition: camera.x + "px " + camera.y + "px" }}
@@ -275,6 +275,7 @@ export function BoardEditor(props: Props) {
       <Button icon="plus" label={L.zoomIn} act={() => scale(1.25)} />
     </div>
     <div className="wb-help"><Button icon="question" label={L.help} on={showHelp} act={() => help(!showHelp)} /></div>
+    {page.offer}
   </div>;
 }
 
