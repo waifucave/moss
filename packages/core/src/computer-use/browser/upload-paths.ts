@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { localReadRefusal } from "../local-reads";
 import { AutomationFailure } from "../errors";
+import { writeAll } from "../../sessions/durable-io";
 
 export const UPLOAD_MAX_FILES = 10;
 export const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
@@ -166,7 +167,7 @@ export function stageUploads(files: readonly CheckedUpload[], home: string, sess
         if (n === 0) break;
         total += n;
         if (total > UPLOAD_MAX_BYTES) throw new AutomationFailure("NotAllowed", `upload() takes at most ${UPLOAD_MAX_BYTES / (1024 * 1024)} MiB of files at once`);
-        for (let at = 0; at < n;) at += writeSync(dst, buf, at, n - at);
+        writeAll(n, (at) => writeSync(dst!, buf, at, n - at));
       }
       out.push(dest);
     } catch (err) {

@@ -41,6 +41,8 @@ import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
 import { triggerForm } from "./trigger-form";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
+import { renameOverSync } from "../platform/rename-retry";
+import { writeAll } from "../sessions/durable-io";
 
 export { untrusted, WEBHOOK_LATE_MS };
 
@@ -81,15 +83,16 @@ function replaceFile(path: string, text: string): void {
   const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
-    // (All of it or an error: one `writeSync` may write a part of it on a full disk, which the rename would keep.)
-    const data = Buffer.from(text);
-    for (let at = 0; at < data.length;) at += writeSync(fd, data, at, data.length - at);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    renameSync(tmp, path);
+    try {
+      // (All of it or an error: one `writeSync` may write a part of it on a full disk, which the rename would keep.)
+      const data = Buffer.from(text);
+      writeAll(data.length, (at) => writeSync(fd, data, at, data.length - at));
+    } finally {
+      closeSync(fd);
+    }
+    renameOverSync(tmp, path);
   } catch (err) {
+    // (What a full disk leaves of it goes too: every later run of the routine would leave another.)
     try { unlinkSync(tmp); } catch { /* best effort */ }
     throw err;
   }

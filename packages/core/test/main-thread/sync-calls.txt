@@ -1630,7 +1630,6 @@ routines/engine.ts | mkdirSync | 5 | NOT YET JUDGED (LS)
 routines/engine.ts | openSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | readFileSync | 6 | NOT YET JUDGED (LS)
 routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
-routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | rmSync | 7 | kept sync: once per press of Delete or once as a one-time routine is over, or as one goes to the main environment, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)

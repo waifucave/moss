@@ -26,6 +26,7 @@ import { advanceAuthorityRevision } from "./authority-revision";
 import { lockToPersonSync } from "./fence/win-home-registry";
 import { sdkGlobalConfigPath, sdkSettingsPath } from "./agent/paths";
 import { blocking } from "./loop-watch";
+import { writeAll } from "./sessions/durable-io";
 
 /** claude `Settings`, as far as the daemon reads or writes it. Every other key is preserved verbatim. */
 export interface SdkSettingsFile {
@@ -106,7 +107,7 @@ export function writeTextAtomic(path: string, body: string, o: { privateOnWindow
     if (o.privateOnWindows === true && process.platform === "win32" && !lockToPersonSync(tmp)) throw new Error(`${path}: its new copy couldn't be given an access list of its own (the person alone)`);
     // (All of it or an error: one `writeSync` may write a part of it on a full disk, which the rename would keep.)
     const data = Buffer.from(body);
-    for (let at = 0; at < data.length;) at += writeSync(fd, data, at, data.length - at);
+    writeAll(data.length, (at) => writeSync(fd!, data, at, data.length - at));
     blocking("sdk file flush", () => fsyncSync(fd!));
     closeSync(fd);
     fd = undefined;

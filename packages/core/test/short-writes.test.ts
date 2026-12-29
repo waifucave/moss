@@ -88,3 +88,54 @@ test("an allowed command's long output is copied whole into its bot's folder", a
     spy.mockRestore();
   }
 });
+
+/** Runs `write` against a disk with no room: every `writeSync` of the file takes nothing, then (were it asked for ever) throws. */
+function full(write: () => unknown): { thrown: unknown; asked: number } {
+  let asked = 0;
+  const spy = spyOn(fs, "writeSync").mockImplementation((() => {
+    if (++asked > 3) throw new Error("asked again and again");
+    return 0;
+  }) as typeof fs.writeSync);
+  try { write(); return { thrown: undefined, asked }; } catch (thrown) { return { thrown, asked }; } finally { spy.mockRestore(); }
+}
+
+/** The four files the engine replaces by a temporary file of its own, each in a folder of its own. */
+function saves(): { name: string; at: string; save: () => void }[] {
+  const routine = dir(), rules = dir(), apps = dir(), sdk = dir();
+  writeFileSync(join(routine, "old.md"), "old\n");
+  const store = fileRuleStore(rules);
+  store.load();
+  return [
+    { name: "a routine", at: routine, save: () => moveRoutineFile(join(routine, "old.md"), join(routine, "new.md"), LONG) },
+    { name: "the saved rules", at: rules, save: () => store.save([{ keyHash: "a".repeat(64), display: "Run the tests", computers: ["Studio"], cardId: "card_one", savedAt: 1 }]) },
+    { name: "the answers for apps", at: apps, save: () => writeOwnerOnly(apps, join(apps, "app-access.json"), LONG) },
+    { name: "the runtime's settings", at: sdk, save: () => writeTextAtomic(join(sdk, "settings.json"), LONG) },
+  ];
+}
+
+test("a write that takes nothing ends the save with an error", () => {
+  for (const { name, save } of saves()) {
+    const { thrown, asked } = full(save);
+    expect([name, (thrown as NodeJS.ErrnoException | undefined)?.code, asked]).toEqual([name, "ENOSPC", 1]);
+  }
+});
+
+test("a save that fails leaves nothing of its own beside the file", () => {
+  for (const { name, at, save } of saves()) {
+    const spy = spyOn(fs, "writeSync").mockImplementation((() => { throw Object.assign(new Error("no room"), { code: "ENOSPC" }); }) as typeof fs.writeSync);
+    try { expect(save).toThrow("no room"); } finally { spy.mockRestore(); }
+    expect([name, fs.readdirSync(at, { recursive: true }).filter((n) => String(n).includes(".tmp"))]).toEqual([name, []]);
+  }
+});
+
+test("a routine's run history that can't be written leaves nothing beside it, however often it is tried", () => {
+  const at = dir();
+  writeFileSync(join(at, "old.md"), "old\n");
+  const spy = spyOn(fs, "writeSync").mockImplementation((() => { throw Object.assign(new Error("no room"), { code: "ENOSPC" }); }) as typeof fs.writeSync);
+  try {
+    for (let i = 0; i < 3; i++) expect(() => moveRoutineFile(join(at, "old.md"), join(at, "new.md"), LONG)).toThrow("no room");
+  } finally {
+    spy.mockRestore();
+  }
+  expect(fs.readdirSync(at)).toEqual(["old.md"]);
+});

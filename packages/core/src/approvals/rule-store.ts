@@ -9,6 +9,7 @@ import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openS
 import { renameOverSync } from "../platform/rename-retry";
 import { join } from "node:path";
 import type { RuleStore, StoredRule } from "./broker";
+import { writeAll } from "../sessions/durable-io";
 
 /** The file's format; a file of another version is read as unreadable (no rules). */
 export const SAVED_RULES_VERSION = 2;
@@ -90,12 +91,12 @@ export function fileRuleStore(mossHome: string): RuleStore {
       const tmp = join(dir, `.saved-rules.${randomBytes(6).toString("hex")}.tmp`);
       const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
       try {
-        const data = Buffer.from(`${JSON.stringify(doc, null, 2)}\n`);
-        for (let at = 0; at < data.length;) at += writeSync(fd, data, at, data.length - at);
-      } finally {
-        closeSync(fd);
-      }
-      try {
+        try {
+          const data = Buffer.from(`${JSON.stringify(doc, null, 2)}\n`);
+          writeAll(data.length, (at) => writeSync(fd, data, at, data.length - at));
+        } finally {
+          closeSync(fd);
+        }
         if (process.platform !== "win32") chmodSync(tmp, 0o600);
         renameOverSync(tmp, path);
       } catch (err) {

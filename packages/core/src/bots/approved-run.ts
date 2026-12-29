@@ -29,6 +29,7 @@ import { openEnv } from "../fence/open-env";
 import { OPEN_SPAWNER, type FencedRun, type FencedSpawner } from "../fence/spawn";
 import { sessionFileStem } from "../sessions/ids";
 import { botPaths } from "./paths";
+import { writeAll } from "../sessions/durable-io";
 
 /** The most of a run's output the bot's message carries: the Bash tool's inline size (the agent runtime's `INLINE_CAP`). */
 export const OUTPUT_MAX = 30_000;
@@ -294,7 +295,7 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       dst = openSync(path, "wx", 0o600);
       const buf = Buffer.alloc(1 << 20);
       for (let n = readSync(src, buf, 0, buf.length, null); n > 0; n = readSync(src, buf, 0, buf.length, null)) {
-        for (let at = 0; at < n;) at += writeSync(dst, buf, at, n - at);
+        writeAll(n, (at) => writeSync(dst!, buf, at, n - at));
       }
       return path;
     } catch (err) {
@@ -333,7 +334,7 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
           return;
         }
         try {
-          for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at, bytes.length - at);
+          writeAll(bytes.length, (at) => writeSync(fd!, bytes, at, bytes.length - at));
           written += bytes.length;
         } catch { /* as above */ }
       };
