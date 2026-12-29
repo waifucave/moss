@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +74,10 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
     private var port: WebMessagePort? = null
     private var maxHeight = 1_200
     private var colours: MossColors? = null
+    private var language: String? = null
+
+    /** The language the app speaks: the one picked in it, else the phone's own with its way of writing dates. */
+    private fun locale(): Locale = if (PhoneWords.choice == "system") Locale.getDefault() else PhoneWords.locale
     private var modes: List<String>? = null
     private var sampling = false
     private var generation = 0
@@ -243,8 +248,10 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
     }
 
     fun themed(colours: MossColors) {
-        if (this.colours == colours) return
+        val speaks = locale().toLanguageTag()
+        if (this.colours == colours && language == speaks) return
         this.colours = colours
+        language = speaks
         changed()
     }
     private fun changed() {
@@ -255,7 +262,7 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
         .put("styles", JSONObject().put("variables", colours?.pageVariables()))
         .put("displayMode", if (larger) "fullscreen" else "inline")
         .put("availableDisplayModes", JSONArray().put("inline").apply { if (canGrow) put("fullscreen") })
-        .put("locale", Locale.getDefault().toLanguageTag()).put("timeZone", TimeZone.getDefault().id)
+        .put("locale", locale().toLanguageTag()).put("timeZone", TimeZone.getDefault().id)
         .put("containerDimensions", JSONObject().apply {
             if (!larger) put("maxHeight", maxHeight)
             web?.let {
@@ -335,7 +342,7 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
     page.open = { runCatching { uri.openUri(it) } }
     DisposableEffect(page) { page.inSight++; onDispose { page.inSight-- } }
     LaunchedEffect(page) { page.start(context, c) }
-    LaunchedEffect(page, c) { page.themed(c) }
+    LaunchedEffect(page, c, PhoneWords.choice, LocalConfiguration.current) { page.themed(c) }
     if (!page.larger) page.review?.let { ReviewSheet(it) }
     Column(Modifier.fillMaxWidth().onSizeChanged { pages.stands(sent.call, it.height) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (page.state == OpenPage.State.Gone) {
