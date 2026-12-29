@@ -483,7 +483,7 @@ export class MossCodeBackend implements AgentBackend {
       const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: this.#sandboxReady() }) : undefined;
       if (missing !== undefined) return { stopReason: "error", text: missing, said: missing };
       let away = false;
-      if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
+      if (idle && own !== undefined && !isLocal()) {
         const without = await own.withoutInternet(model ?? this.#deps.defaultModel(), { session: spec.sessionId, asks: input.byUser === true });
         if (without === "wait") {
           for (const fn of listeners) fn({ type: "notice", warning: WAITING_NOTE, text: WAITING_TEXT });

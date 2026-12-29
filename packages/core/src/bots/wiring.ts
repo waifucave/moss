@@ -177,7 +177,7 @@ export interface BotSideOptions {
   updateGate?: UpdateGateLike;
   /** What holds a session's messages while there is no internet (`local-model/offline.ts`). `routines`: whether they run on the local model then, and whether a
    *  bot's own model can't be reached now. */
-  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; routines: { local(): boolean; none(bot: string): Promise<boolean> } };
+  offline?: Pick<Offline, "mayStart"> & { waits?: Offline["waits"]; tryNow?: Offline["tryNow"]; routines: { local(): boolean; none(bot: string): Promise<boolean> } };
   userHome?: string;
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
@@ -433,6 +433,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates) && o.offline?.mayStart(view.id) !== false,
     ...(o.offline?.waits === undefined ? {} : { waits: (view) => o.offline!.waits!(view.id) }),
+    ...(o.offline?.tryNow === undefined ? {} : { tryNow: (view) => o.offline!.tryNow!(view.id) }),
     // A bot's conversation lives on the runner: what arrives here for it goes there (review S1).
     runsHere: () => main.runsHere(),
     ...(relay === undefined ? {} : {

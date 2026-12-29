@@ -252,10 +252,12 @@ describe("who answers a bot's turn", () => {
     }
   });
 
-  test("turned off or not possible here: a bot with its own model fails as before, and one on the local model says why", async () => {
+  test("turned off or not possible here: with no internet a message to a bot with its own model waits, and one to the local model says why it can't", async () => {
     const mine = own(async () => ({ reason: "failed", failure: "error", text: "Unable to connect" }));
     const off = aware({ own: mine, home: temp(), ctx: context(temp(), "anthropic/claude"), reach: () => false, local: false });
-    expect(await off.driver.turn(user("hello"), control())).toMatchObject({ reason: "failed", text: "Unable to connect" });
+    const waits = control();
+    expect(await off.driver.turn(user("hello"), waits)).toMatchObject({ reason: "interrupted", held: true });
+    expect(waits.records.map((r) => r["warning"] ?? r.type)).toEqual(["waiting_for_internet"]);
     const ctl = control();
     const on = aware({ own: mine, home: temp(), ctx: context(temp(), "local/small"), local: false });
     expect((await on.driver.turn(user("hello"), ctl)).reason).toBe("failed");

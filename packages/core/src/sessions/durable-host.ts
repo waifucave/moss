@@ -419,6 +419,8 @@ export interface DurableSessionHostOptions {
   /** What a bot's conversation says of a further message of the person's that has to wait too while the gate is shut (no internet, an allowance used
    *  up). It said so before, but any message takes that card away (the owner, 2026-12-27), and it still holds. */
   waits?: (view: SessionView) => { warning: string; text: string } | undefined;
+  /** The person presses Send now on a message the gate holds, or writes another: looked at again at once. Why it still waits, or nothing when it doesn't. */
+  tryNow?: (view: SessionView) => Promise<string | undefined>;
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
@@ -1243,6 +1245,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #epoch: (() => number | undefined) | undefined;
   readonly #mayStart: ((view: SessionView) => boolean) | undefined;
   readonly #waits: DurableSessionHostOptions["waits"];
+  readonly #tryNow: DurableSessionHostOptions["tryNow"];
   readonly #computer: string | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
   readonly #forward: DurableSessionHostOptions["forward"];
@@ -1298,6 +1301,7 @@ export class DurableSessionHost implements SessionHost {
     this.#epoch = opts.epoch;
     this.#mayStart = opts.mayStart;
     this.#waits = opts.waits;
+    this.#tryNow = opts.tryNow;
     this.#computer = opts.computer;
     this.#runsHere = opts.runsHere;
     this.#forward = opts.forward;
@@ -1668,7 +1672,11 @@ export class DurableSessionHost implements SessionHost {
   async sendWaiting(id: string, seq: number): Promise<void> {
     const s = this.#live(id);
     const item = this.#waitingItem(s, seq);
-    if (!s.running) return this.#pump(s);
+    if (!s.running) {
+      const why = await this.#tryNow?.(this.#viewOf(s));
+      if (why !== undefined) throw new ContractError("refused", why);
+      return this.#pump(s);
+    }
     if (!s.running.stoppedByUser && s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       // A restart must know that the agent may already have this message before we hand it over.
       this.#record(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: [seq] } }, true);
@@ -3850,6 +3858,7 @@ export class DurableSessionHost implements SessionHost {
       const waits = startsNow || input.from !== "user" || s.meta.kind !== "bot" ? undefined : this.#waits?.(this.#viewOf(s));
       if (waits !== undefined) this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", threadId: s.meta.id, ...waits } });
       this.#pump(s);
+      if (!startsNow && input.from === "user") void this.#tryNow?.(this.#viewOf(s)).catch(() => {});
       return { disposition, seq: record.seq };
     }
     if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {
