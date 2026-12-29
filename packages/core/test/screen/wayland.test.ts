@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScreenHost } from "../../src/screen";
+import { WAITING_OVER } from "../../src/screen/host";
 import type { ScreenHelperStart } from "../../src/screen/helper";
 import { fileRestoreTokenStore, memoryRestoreTokenStore, restoreTokenPath, validRestoreToken, RESTORE_TOKEN_MAX } from "../../src/screen/restore-token";
 import { FakeHelper, FakeTransport, until } from "./fakes";
@@ -136,6 +137,9 @@ describe("a watch while the desktop's dialog is up", () => {
     r.f.event({ ev: "started", display: 0, width: 1920, height: 1080, scale: 1, fps: 60, maxKbps: 6000, window: 8, encoder: "openh264", hardware: false });
     await until(() => r.store.read() === "tok-3");
     expect(r.h.sessions().length).toBe(1);
+    // It waits no longer: the line doesn't stay.
+    await until(() => c.lines().filter((l) => l.ev === "notice").length === 2);
+    expect(c.lines().filter((l) => l.ev === "notice")[1]).toEqual({ ev: "notice", text: WAITING_OVER, brief: true });
     expect(r.logged.some((l) => l.includes("tok-"))).toBe(false);
   });
 

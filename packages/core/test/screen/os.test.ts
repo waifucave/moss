@@ -193,9 +193,10 @@ describe("a notice the helper sends while the watch goes on", () => {
       await h.watch({ device: d, display: 1 });
       controls.push(transport.openFromViewer("screen.control", { stream: `sc_${i + 1}` }, d));
     }
-    const say = (text: unknown) => f.event({ ev: "notice", text });
+    const say = (text: unknown, brief = false) => f.event({ ev: "notice", text, ...(brief ? { brief } : {}) });
+    const lines = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice"));
     const notices = () => controls.map((c) => c.lines().filter((l) => l.ev === "notice").map((l) => l.text));
-    return { say, notices, advance: (ms: number) => { t += ms; } };
+    return { say, lines, notices, advance: (ms: number) => { t += ms; } };
   }
 
   test("one notice event is one line on each viewer's control stream", async () => {
@@ -218,6 +219,21 @@ describe("a notice the helper sends while the watch goes on", () => {
     r.say("a\u0007b");
     await until(() => r.notices()[0]!.length === 4);
     expect(r.notices()[0]).toEqual(["locked", "an administrator window can't be controlled", "locked", "a b"]);
+  });
+
+  test("a line that is over is taken back by a brief one each time, and said again when it holds again, however soon", async () => {
+    const r = await rig(1);
+    for (let i = 0; i < 2; i++) { r.say("locked"); r.say("the view is back", true); }
+    await until(() => r.lines()[0]!.length >= 4);
+    const locked = { ev: "notice", text: "locked" }, back = { ev: "notice", text: "the view is back", brief: true };
+    expect(r.lines()[0]).toEqual([locked, back, locked, back]);
+    // With nothing left to take back, the same words again soon are one line.
+    r.say("the view is back", true);
+    r.say("a window that takes no presses", true);
+    r.say("a window that takes no presses", true);
+    await until(() => r.lines()[0]!.length >= 5);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(r.notices()[0]!.slice(4)).toEqual(["a window that takes no presses"]);
   });
 
   test("with no viewer nothing is written, and an empty, non-text or too long notice is dropped with one log line", async () => {

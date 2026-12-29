@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 
 /// Said when Windows shows its secure desktop (the lock screen, a UAC prompt) or changes the display mode.
 pub const LOCKED_LINE: &str = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
+/// Said when the screen can be read again after `LOCKED_LINE`, in its place.
+pub const BACK_LINE: &str = "the view is back";
 /// Said when there is no H.264 encoder and the screen goes as still pictures.
 pub const NO_H264_LINE: &str = "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video";
 /// Said when an encoder exists but would not start.
@@ -36,7 +38,7 @@ pub const RESIZE_FAILED_LINE: &str = "the display changed size and the video enc
 
 /// Every sentence the helper sends as a notice or as the ready's video note. All are the helper's own fixed text, none longer
 /// than the engine accepts (200 characters).
-pub const FIXED_SENTENCES: [&str; 5] = [LOCKED_LINE, NO_H264_LINE, ENCODER_FAILED_LINE, RESIZE_FAILED_LINE, crate::injector::REFUSED];
+pub const FIXED_SENTENCES: [&str; 6] = [LOCKED_LINE, BACK_LINE, NO_H264_LINE, ENCODER_FAILED_LINE, RESIZE_FAILED_LINE, crate::injector::REFUSED];
 
 /// What the engine never passes: switches for the CI harness.
 #[derive(Debug, Clone, Copy, Default)]
@@ -78,6 +80,12 @@ impl Out {
     /// A line for the person (the `notice` event) and the same line in the log (an `error` event).
     fn notice(&mut self, text: &str) {
         self.event(&Notice::event(text));
+        self.event(&ErrorMessage::event(text));
+    }
+
+    /// One that is shown for a moment.
+    fn brief_notice(&mut self, text: &str) {
+        self.event(&Notice::brief(text));
         self.event(&ErrorMessage::event(text));
     }
 
@@ -146,7 +154,6 @@ struct Helper {
     stream: Option<Stream>,
     refused_at: Option<Instant>,
     /// The administrator-window line has been sent in this watch.
-    refused_said: bool,
     clipboard: Clipboard,
     clipboard_looked: Instant,
 }
@@ -168,7 +175,6 @@ impl Helper {
                 self.out.event(&Event::Encoders(EncoderList::new(list)));
             }
             Op::Start(start) => {
-                self.refused_said = false;
                 // What is there from now on is not a change.
                 self.clipboard.changed();
                 self.start(&start)
@@ -203,10 +209,9 @@ impl Helper {
                 if let Err(why) = self.injector.handle(&input) {
                     // The same refusal over and over is said once every few seconds.
                     let quiet = self.refused_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
-                    if why == crate::injector::REFUSED && !self.refused_said {
-                        // Once per watch the person is told; the log keeps the rest.
-                        self.refused_said = true;
-                        self.out.notice(&why);
+                    if why == crate::injector::REFUSED && !quiet {
+                        // For a moment: it is about that window, and the next one may take his presses.
+                        self.out.brief_notice(&why);
                         self.refused_at = Some(Instant::now());
                     } else if !(quiet && why == crate::injector::REFUSED) {
                         self.out.error(&why);
@@ -423,7 +428,8 @@ impl Stream {
                 }
                 self.follow_size(out, clock);
             }
-            Step::Idle | Step::Restored => {}
+            Step::Idle => {}
+            Step::Restored => out.brief_notice(BACK_LINE),
             Step::Lost => out.notice(LOCKED_LINE),
             Step::Failed(why) => return Err(why),
         }
@@ -697,7 +703,6 @@ pub fn run(opts: Options) -> i32 {
         injector: Injector::new(WinInput::new()),
         stream: None,
         refused_at: None,
-        refused_said: false,
         clipboard: Clipboard::default(),
         clipboard_looked: Instant::now(),
     };
@@ -768,5 +773,7 @@ mod tests {
         let j = serde_json::to_value(&e).unwrap();
         assert_eq!(j["ev"], "notice");
         assert_eq!(j["text"], LOCKED_LINE);
+        assert!(j.get("brief").is_none(), "it stays until it is over");
+        assert_eq!(serde_json::to_value(Notice::brief(BACK_LINE)).unwrap(), serde_json::json!({"ev": "notice", "text": BACK_LINE, "brief": true}));
     }
 }

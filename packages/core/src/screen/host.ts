@@ -31,7 +31,7 @@ import { CLIPBOARD_ASKED, type Clip, ClipReader, clipBytes, clipParts, clipProbl
 import { ScreenAckReader } from "./ack";
 import { DEFAULT_HELPER_TIMEOUTS, HelperClient, HelperError, type HelperTimeouts, type ScreenHelperStart } from "./helper";
 import { NO_DESKTOP_SESSION } from "./desktop-session";
-import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
+import { ACCESSIBILITY_OFF, ACCESSIBILITY_ON, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
 import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
@@ -188,6 +188,8 @@ interface Control {
   noticed: boolean;
   /** The helper's own notices written to this stream, by text, and when: the same text is not written again within `NOTICE_REPEAT_MS`. */
   said: Map<string, number>;
+  /** The line that stands at the viewer until another takes its place. */
+  stands?: string;
 }
 
 interface Viewer {
@@ -337,6 +339,8 @@ type HeldInput = ScreenInput | { kind: "clip"; clip: Clip };
 const HELD_INPUT_MAX = 64;
 /** The person is at work while their last input is no older than this. */
 const INPUT_RECENT_MS = 10_000;
+/** Said once someone at that computer allowed the watch, in the place of the helper's waiting line. */
+export const WAITING_OVER = "It was allowed there.";
 /** The same helper notice is not written again to one control stream within this long. */
 export const NOTICE_REPEAT_MS = 10_000;
 
@@ -609,10 +613,18 @@ export class ScreenHost {
       }
     }
     if (this.helper === helper) {
-      this.grants = grants;
-      this.grantsReadAt = this.now();
+      this.tookGrants(grants);
     }
     return { helper, grants };
+  }
+
+  /** What macOS allows now, as just read. Who was told that control isn't allowed hears it once it is. */
+  private tookGrants(grants: ScreenGrants): void {
+    this.grants = grants;
+    this.grantsReadAt = this.now();
+    if (!grants.accessibility || this.capture === undefined) return;
+    this.noticeOver(this.capture, ACCESSIBILITY_OFF, ACCESSIBILITY_ON);
+    for (const v of this.capture.viewers) if (v.control !== undefined) v.control.noticed = false;
   }
 
   private retireHelper(): void {
@@ -690,7 +702,7 @@ export class ScreenHost {
     const raw = this.helper?.videoNote;
     if (raw !== undefined) {
       const note = helperNotice(raw);
-      if (note !== undefined) this.writeLine(control, JSON.stringify({ ev: "notice", text: note } satisfies ScreenControlNotice));
+      if (note !== undefined) this.noticeTo(control, note);
       else this.noticeDropped();
     }
   }
@@ -915,6 +927,7 @@ export class ScreenHost {
     };
     return helper.start(args, onWaiting).then(
       () => {
+        if (cap.waiting !== undefined) this.noticeOver(cap, cap.waiting, WAITING_OVER);
         cap.waiting = undefined;
         return true;
       },
@@ -1061,7 +1074,7 @@ export class ScreenHost {
         if (text === undefined) { this.noticeDropped(); return; }
         const cap = this.capture;
         if (cap === undefined) return;
-        for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text);
+        for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, text, ev.brief === true);
         return;
       }
       case "clipboardChanged": {
@@ -1591,8 +1604,7 @@ export class ScreenHost {
     return helper.permissions().then(
       (g) => {
         if (this.helper !== helper || this.capture !== cap) return;
-        this.grants = g;
-        this.grantsReadAt = this.now();
+        this.tookGrants(g);
         this.kept = undefined;
         if (!g.screenRecording) for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
       },
@@ -1600,11 +1612,14 @@ export class ScreenHost {
     );
   }
 
-  /** While input comes, the grants are read again before they are too old for it: the read then runs beside the person's input, not in front of it. */
+  /** While input comes, the grants are read again before they are too old for it: the read then runs beside the person's input, not in front of it. While
+   *  someone reads that control isn't allowed they are read too, so that line goes once it is. */
   private keepGrantsFresh(cap: Capture): void {
     const now = this.now();
-    if (this.helper === undefined || this.grants?.accessibility !== true || this.inputAwaitingGrants !== undefined) return;
-    if (now - this.inputAt > INPUT_RECENT_MS || now - this.grantsReadAt < GRANTS_REREAD_MS / 4) return;
+    if (this.helper === undefined || this.inputAwaitingGrants !== undefined) return;
+    if (this.grants?.accessibility === false && [...cap.viewers].some((v) => v.control?.stands === ACCESSIBILITY_OFF)) {
+      if (now - this.grantsReadAt < GRANTS_REREAD_MS) return;
+    } else if (this.grants?.accessibility !== true || now - this.inputAt > INPUT_RECENT_MS || now - this.grantsReadAt < GRANTS_REREAD_MS / 4) return;
     void this.rereadGrants(this.helper, cap);
   }
 
@@ -1647,7 +1662,7 @@ export class ScreenHost {
     if (this.grants?.accessibility === false) {
       if (!c.noticed) {
         c.noticed = true;
-        this.writeLine(c, JSON.stringify({ ev: "notice", text: ACCESSIBILITY_OFF } satisfies ScreenControlNotice));
+        this.noticeTo(c, ACCESSIBILITY_OFF);
       }
       return;
     }
@@ -1740,14 +1755,22 @@ export class ScreenHost {
     this.opts.log?.("helper notice dropped: too long, empty or not text");
   }
 
-  /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). */
-  private noticeTo(c: Control, text: string): void {
+  /** A notice line on `c`, unless the same text went there in the last `NOTICE_REPEAT_MS` (a condition that flaps says itself once). A brief one takes the
+   *  place of the one that stands there, which may then be said again; so one that is over never stays. */
+  private noticeTo(c: Control, text: string, brief = false): void {
     const now = this.now();
-    const last = c.said.get(text);
-    if (last !== undefined && now - last < NOTICE_REPEAT_MS) return;
+    const last = c.said.get(text), over = brief ? c.stands : undefined;
+    if (over !== undefined) c.said.delete(over);
+    else if (last !== undefined && now - last < NOTICE_REPEAT_MS) return;
+    c.stands = brief ? undefined : text;
     c.said.set(text, now);
     if (c.said.size > 16) c.said.delete(c.said.keys().next().value as string);
-    this.writeLine(c, JSON.stringify({ ev: "notice", text } satisfies ScreenControlNotice));
+    this.writeLine(c, JSON.stringify({ ev: "notice", text, ...(brief ? { brief } : {}) } satisfies ScreenControlNotice));
+  }
+
+  /** What `text` said is no longer so: every viewer where it stands hears `now` for a moment instead. */
+  private noticeOver(cap: Capture, text: string, now: string): void {
+    for (const v of cap.viewers) if (v.control?.stands === text) this.noticeTo(v.control, now, true);
   }
 
   private writeLine(c: Control, line: string): void {

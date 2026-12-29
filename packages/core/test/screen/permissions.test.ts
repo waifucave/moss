@@ -9,7 +9,7 @@ import { createMossServer, laneMethodHandlers } from "../../src/ipc/moss";
 import { ScreenHost, ScreenError, mountScreen } from "../../src/screen";
 import { grantsNow, openGuide } from "../../src/screen/binary";
 import type { HelperIo, ScreenHelperStart } from "../../src/screen/helper";
-import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF } from "../../src/screen/permissions";
+import { ACCESSIBILITY_OFF, ACCESSIBILITY_ON, PERMISSION_STOPPED, SCREEN_RECORDING_OFF } from "../../src/screen/permissions";
 import { FakeTransport, configFrame, flush, until } from "./fakes";
 import { grantingHelper } from "./permissions-fake";
 
@@ -162,7 +162,20 @@ describe("Accessibility is off", () => {
     c.send({ kind: "move", x: 7, y: 7 });
     expect(m.g.helper.ops("input")).toHaveLength(3);
     expect(m.g.helper.ops("permissions")).toHaveLength(2);
-    expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
+    expect(c.lines().filter((l) => l.ev === "notice")).toEqual([{ ev: "notice", text: ACCESSIBILITY_OFF }, { ev: "notice", text: ACCESSIBILITY_ON, brief: true }]);
+  });
+
+  test("who only watches after reading that control isn't allowed is told once it is, with no input", async () => {
+    const m = midSession();
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "move", x: 5, y: 5 });
+    m.state.grants = { screenRecording: true, accessibility: true };
+    m.clock.t += 2_000;
+    m.g.helper.event({ ev: "stats", kbps: 1, maxKbps: 1, sent: 1, bytes: 1 });
+    await until(() => c.lines().filter((l) => l.ev === "notice").length === 2);
+    expect(c.lines().filter((l) => l.ev === "notice")[1]).toEqual({ ev: "notice", text: ACCESSIBILITY_ON, brief: true });
+    expect(m.g.helper.ops("input")).toEqual([]);
   });
 
   test("while input comes the grants are read again beside it, so the next input goes at once; a withdrawal seen there refuses it", async () => {

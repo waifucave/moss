@@ -36,10 +36,17 @@ function desktop(): void {
   for (const [colour, x, y, w, h] of [["#c9d6cf", 0, 0, 1024, 768], ["#20262b", 90, 80, 560, 400], ["#f4f1ea", 480, 230, 440, 380], ["#8d9a93", 250, 690, 524, 62]] as const) { c.fillStyle = colour; c.fillRect(x, y, w, h); }
 }
 
-/** `notices`: what is said while it is watched, one after the other and both at once; the picture and the buttons stay where they are. */
-function story(id: string, title: string, width: number, theme: string, notices = false): ScreenStory {
+/** What the computer says while it is watched: a line that lasts, or one for a moment. */
+interface Said { notice: string; noticeStays?: true }
+const LOCKED: Said = { notice: "this computer is locked or showing a Windows security prompt; the view comes back when it closes", noticeStays: true };
+const BACK: Said = { notice: "the view is back" };
+const NO_ENCODER: Said = { notice: "this Windows has no H.264 video encoder (an N edition without the Media Feature Pack); install the Media Feature Pack for smooth video", noticeStays: true };
+
+/** `said`: what is said while it is watched, the last of it in the picture; the watched picture and the buttons stay where they are, and what lasts covers
+ *  none of the picture. `relayed`: with the relay's line too. */
+function story(id: string, title: string, width: number, theme: string, said?: Said, relayed = false): ScreenStory {
   let hooks: SessionHooks | undefined;
-  const viewer = { state: { phase: "live", relayed: notices, stills: false, sound: "on" }, setSound() {}, hide() {}, show() {}, releaseAll() {}, releaseButtons() {} } as unknown as SessionView["viewer"];
+  const viewer = { state: { phase: "live", relayed, stills: false, sound: "on" }, setSound() {}, hide() {}, show() {}, releaseAll() {}, releaseButtons() {} } as unknown as SessionView["viewer"];
   const sources: ScreenSources = {
     computers: async () => [{ name: "Studio", state: "online", hasDisplay: true }],
     start: async (_computer, _display, h) => { hooks = h; return { ok: true, display: DISPLAY, view: { viewer, session: "sr_1", close: async () => {} } }; },
@@ -52,16 +59,19 @@ function story(id: string, title: string, width: number, theme: string, notices 
       element("[data-computer=Studio]").click();
       await frame();
       desktop();
-      if (notices) {
-        const live = { phase: "live", relayed: true, stills: false, sound: "on" } as const, notice = "Control needs Accessibility for MOSS Screen on that Mac.";
+      if (said !== undefined) {
+        const live = { phase: "live", relayed, stills: false, sound: "on" } as const;
+        hooks!.onNumbers!(NUMBERS);
         const at: string[] = [];
-        for (const said of [{}, { session: "locked" }, { notice }, { session: "locked", notice }] as const) {
-          hooks!.onState!({ ...live, ...said });
+        for (const line of [{}, { session: "locked" }, LOCKED, BACK, NO_ENCODER, {}, said] as const) {
+          hooks!.onState!({ ...live, ...line });
           await frame();
           at.push([".cl-screen__view", "[data-screen-stop]"].map((e) => { const r = element(e).getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; }).join(" "));
+          const over = document.querySelector(".cl-screen__view [data-screen-notice]") !== null;
+          if (over !== ("notice" in line && !("noticeStays" in line))) throw new Error(`${JSON.stringify(line)} ${over ? "covers" : "doesn't stand over"} the picture`);
         }
-        const foot = element("[data-screen-stop]").getBoundingClientRect().bottom, end = element("[data-screen-panel]").getBoundingClientRect().bottom;
-        if (foot > end) throw new Error(`The buttons end at ${foot}, the panel at ${end}`);
+        const foot = element("[data-screen-bar]").getBoundingClientRect().bottom, end = element("[data-screen-panel]").getBoundingClientRect().bottom;
+        if (foot > end) throw new Error(`What stands under the picture ends at ${foot}, the panel at ${end}`);
         if (new Set(at).size !== 1) throw new Error(`A notice moves the picture or the buttons: ${at.join(" | ")}`);
         return;
       }
@@ -83,6 +93,8 @@ function story(id: string, title: string, width: number, theme: string, notices 
 export const SCREEN_STORIES: ScreenStory[] = [
   story("screen-view/watching-narrow", "Another environment's screen, driven, in a narrow panel: the buttons first, what runs under them", 420, "base-light"),
   story("screen-view/watching-wide", "The same in a wide panel: what runs beside the buttons", 860, "base-dark"),
-  story("screen-view/notices-narrow", "What is said while a screen is watched, over the picture's lower edge, in a narrow panel; the relay's line above it, that it is locked beside the buttons", 420, "base-light", true),
-  story("screen-view/notices-wide", "The same in a wide panel", 860, "base-dark", true),
+  story("screen-view/notices-narrow", "A brief line over the picture's lower edge, in a narrow panel; the relay's line above it", 420, "base-light", BACK, true),
+  story("screen-view/notices-wide", "The same in a wide panel", 860, "base-dark", BACK, true),
+  ...([["locked", "That it is locked, for as long as it is: beside the buttons, nothing over the picture", LOCKED], ["back", "Once it is no longer: said for a moment, in that line's place", BACK], ["stills", "A computer without a video encoder: its line stays beside the buttons and the taskbar there is free", NO_ENCODER]] as const)
+    .flatMap(([id, title, said]) => ([["narrow", 420], ["wide", 860]] as const).flatMap(([size, width]) => (["light", "dark"] as const).map((theme) => story(`screen-view/${id}-${size}-${theme}`, title, width, `base-${theme}`, said)))),
 ];

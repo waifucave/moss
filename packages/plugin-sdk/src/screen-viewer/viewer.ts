@@ -61,8 +61,10 @@ export interface ViewerState {
   stills: boolean;
   /** Why it ended (the computer's message, or ours). */
   message?: string;
-  /** The computer's one plain line for the person, said once when input reached it and it couldn't act on it (control needs Accessibility there). */
+  /** The computer's one plain line for the person (control needs Accessibility there; that it is locked). */
   notice?: string;
+  /** That line lasts as long as what it says does: a view stands it where it covers none of the picture. Without it the line goes by itself. */
+  noticeStays?: true;
   /** What is on that screen now, when it is not the person's desktop: its lock screen, or another user's session. */
   session?: "locked" | "otherUser";
   /** Whether the computer is heard here; absent when it can't send its sound. */
@@ -247,11 +249,11 @@ export class ScreenViewer {
     if (session !== this.#state.session) this.#set({ session });
   }
 
-  /** A line for the person; one about what he just did goes by itself. */
+  /** A line for the person; one about what he just did, or that something is over, goes by itself. */
   #notice(notice: string, brief: boolean): void {
     clearTimeout(this.#noticeTimer);
     this.#noticeTimer = brief ? setTimeout(() => this.#set({ notice: undefined }), NOTICE_BRIEF_MS) : undefined;
-    this.#set({ notice });
+    this.#set({ notice, noticeStays: brief ? undefined : true });
   }
 
   /** Hears the computer, or no longer; asked before the computer said that it can be heard, it is done once it does. */

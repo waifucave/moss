@@ -269,11 +269,18 @@ impl ErrorMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     pub text: String,
+    /// Said for a moment: about what the person just did, or that a condition said before is over (it takes that line's place).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brief: bool,
 }
 
 impl Notice {
     pub fn event(text: impl Into<String>) -> Event {
-        Event::Notice(Notice { text: text.into() })
+        Event::Notice(Notice { text: text.into(), brief: false })
+    }
+
+    pub fn brief(text: impl Into<String>) -> Event {
+        Event::Notice(Notice { text: text.into(), brief: true })
     }
 }
 
@@ -318,6 +325,7 @@ mod tests {
         assert_eq!(as_json(&Notice::event("hello")), json!({"ev": "notice", "text": "hello"}));
         let back: Event = serde_json::from_value(json!({"ev": "notice", "text": "x"})).unwrap();
         assert_eq!(back, Notice::event("x"));
+        assert_eq!(as_json(&Notice::brief("over")), json!({"ev": "notice", "text": "over", "brief": true}));
     }
 
     #[test]

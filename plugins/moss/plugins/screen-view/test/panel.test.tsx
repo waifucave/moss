@@ -217,17 +217,26 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([1n]);
   });
 
-  test("the environment's one plain line (control needs Accessibility there) lies over the picture's lower edge as a status line", async () => {
+  test("a line that lasts stands beside the buttons and covers none of the picture; a brief one takes its place, over the picture's lower edge", async () => {
     const r = rig();
     const view = await watching(r);
-    expect(view.container.querySelector("[data-screen-notice]")).toBeNull();
-    const line = "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings. Viewing works without it.";
-    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text: line })))])); });
+    const said = async (line: Record<string, unknown>) => { await act(async () => { r.push(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", ...line })))); }); await sleep(); };
+    const note = () => view.container.querySelector("[data-screen-notice]");
+    await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(1n)])); });
     await sleep(30);
-    const note = view.container.querySelector("[data-screen-notice]");
-    expect(note?.textContent).toBe(`Studio — ${line}`);
-    expect(note?.getAttribute("role")).toBe("status");
-    expect(note?.closest("[data-screen-view] .cl-screen__notices")).not.toBeNull();
+    expect(note()).toBeNull();
+    const stop = view.container.querySelector("[data-screen-stop]");
+    const locked = "this computer is locked or showing a Windows security prompt; the view comes back when it closes";
+    await said({ text: locked });
+    expect(note()?.textContent).toBe(`Studio — ${locked}`);
+    expect(note()?.getAttribute("role")).toBe("status");
+    expect(note()?.closest("[data-screen-bar] .cl-screen__numbers")).not.toBeNull();
+    expect(view.container.querySelector("[data-screen-view] [data-screen-notice]")).toBeNull();
+    await said({ text: "the view is back", brief: true });
+    expect(view.container.querySelectorAll("[data-screen-notice]")).toHaveLength(1);
+    expect(note()?.textContent).toBe("Studio — the view is back");
+    expect(note()?.closest("[data-screen-view] .cl-screen__notices")).not.toBeNull();
+    expect(view.container.querySelector("[data-screen-stop]")).toBe(stop);
   });
 
   test("that the screen is locked is said beside the buttons and covers nothing of it, where its password field may be; picture and buttons stay", async () => {

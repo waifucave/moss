@@ -315,6 +315,14 @@ describe("the computer's one plain line", () => {
     expect(other.viewer.state.notice).toBeUndefined();
   });
 
+  test("a line that lasts says so; a brief one takes its place and says nothing of the kind", () => {
+    const r = rig();
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", text: "locked" })));
+    expect([r.viewer.state.notice, r.viewer.state.noticeStays]).toEqual(["locked", true]);
+    r.viewer.feed(frame(5, 0, 0n, json({ ev: "notice", text: "the view is back", brief: true })));
+    expect([r.viewer.state.notice, r.viewer.state.noticeStays]).toEqual(["the view is back", undefined]);
+  });
+
   test("a notice is cut at the protocol's 256 and is not a cursor", () => {
     const seen: unknown[] = [];
     const r = rig({ onCursor: (c) => seen.push(c) });
