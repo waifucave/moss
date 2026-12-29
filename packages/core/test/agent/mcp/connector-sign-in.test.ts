@@ -110,6 +110,7 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
     doors: () => doors, store, refresh: (r) => refreshMcpOAuthToken({ ...r, fetch: outside as typeof fetch }), nameOf: () => "Notes",
     changed: (id, server) => { void auth.announceConnector(id, server); cards.asks(id, server); }, relist: (id, servers) => void mcp?.relist(id, servers),
     ended: (id, server, why) => cards.ended(id, server, why),
+    dropped: (id, server) => cards.dropped(id, server),
   });
   const doors = new McpOAuthDoors({
     home, store: () => store, fetch: outside as typeof fetch, log,
@@ -379,6 +380,18 @@ describe("the session's card", () => {
     await until("signed in", async () => ((await w.auth.list(ID))[0]?.state === "signed-in" ? true : undefined));
     await w.auth.signOut(ID, 0);
     await until("asked again", async () => { await w.call().catch(() => undefined); return w.card(); });
+  }, 60_000);
+
+  test("signed out while the page it opened still waits, the next call asks again", async () => {
+    const w = await world({ open: ["initialize", "notifications/initialized", "tools/list"] });
+    await w.call().catch(() => undefined);
+    await press(w, "sign-in");
+    await until("its page", () => w.opened[0]);
+    await w.auth.signOut(w.id, 0);
+    await Bun.sleep(100);
+    expect(w.card()).toBeUndefined();
+    await w.call().catch(() => undefined);
+    await until("asked again", () => w.card(), 3_000);
   }, 60_000);
 
   test("a sign-in that can't start is said on the next card", async () => {

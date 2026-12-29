@@ -64,7 +64,7 @@ import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HE
 
 /** Whether a server's words say that a tool it listed isn't there any more. A remote server is listed once while the engine runs, for
  *  weeks, and its maker changes its tools when they like: that answer is the moment to ask it for its list again. */
-const saysToolGone = (words: string): boolean => /unknown tool|no such tool|\btool\b[^.\n]{0,120}?\b(not found|has been removed|does not exist)\b/i.test(words.slice(0, 2_000));
+const saysToolGone = (words: string): boolean => /unknown tool|no such tool|\btool \S{1,80} (not found|does not exist)\b|\b\S{1,80} tool has been removed\b/i.test(words.slice(0, 2_000));
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";

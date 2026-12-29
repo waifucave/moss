@@ -50,6 +50,8 @@ export interface ConnectorSignInDeps {
   changed?(pluginId: string, server: string): void;
   /** A sign-in that was started ended; `why` when it wasn't made. */
   ended?(pluginId: string, server: string, why?: string): void;
+  /** The person signed out: a sign-in still waiting for its page is over, and reports no ending. */
+  dropped?(pluginId: string, server: string): void;
   /** These servers can be listed again: a sign-in was made or taken back. */
   relist?(pluginId: string, servers: string[]): void;
   now?(): number;
@@ -272,6 +274,7 @@ export class ConnectorSignIns {
     k.failed = undefined;
     // It wanted one before, so it does again; its next answer says otherwise if not.
     k.waits = "sign-in";
+    this.#o.dropped?.(pluginId, server);
     await doors.logout({ name: this.#o.nameOf(pluginId), scope: "user", type: "http", url: k.url }, { forgetClient: true });
   }
 

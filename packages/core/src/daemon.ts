@@ -2925,6 +2925,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     changed: (id, name) => { void pluginAuth?.announceConnector(id, name).catch(() => undefined); connectorCards.asks(id, name); if (connectorSignIns.waits(id, name) !== undefined) connectThrough.asks(id, name); },
     relist: (id, names) => void pluginMcp?.relist(id, names).catch(() => undefined),
     ended: (id, name, why) => { connectorCards.ended(id, name, why); if (why === undefined) suggestions?.ready(id); },
+    dropped: (id, name) => connectorCards.dropped(id, name),
   });
   oauthStoreForThisDaemon.onChange((account) => connectorSignIns.synced(account));
   const connectorCards = new ConnectorSignInCards({

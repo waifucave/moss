@@ -90,6 +90,11 @@ export class ConnectorSignInCards {
     if (session !== undefined && this.offer(session, pluginId, server)) this.#addedFrom.delete(pluginId);
   }
 
+  /** A sign-in was given up with no ending of its own (a sign-out): the session it was started in may be asked again. */
+  dropped(pluginId: string, server: string): void {
+    this.#started.delete(connectorOf(pluginId, server));
+  }
+
   /** The connector is gone: its cards go (a "Sign in" for it would do nothing), and nothing of it is remembered. */
   removed(pluginId: string): void {
     for (const [key, o] of [...this.#open]) {
