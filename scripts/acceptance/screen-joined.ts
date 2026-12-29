@@ -19,6 +19,7 @@
 // Beta away the card says so. The person talks with it aloud from there too, and with Beta away the talk says so and ends. Before that, a bot: it runs on the main environment of the two, and its card is shown and pressed in MOSS's window on the other one.
 // A chat moves through the window with its files. Once Beta is off, another goes on here in a copy with only its words.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
+import { personName } from "./person";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -99,9 +100,9 @@ const logOf = (name: string): string => { try { return readFileSync(join(logs, `
 interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][]; /** Its engine's process, which leads a group of its own: its link and what it runs are in it. */ proc: ChildProcess; /** Starts it again on the same home, once it ended. */ again(): Promise<void> }
 
 async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
-  const user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
+  const user = join(root, name, personName()), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
   // Chats have their folders beside MOSS's home, inside the person's.
-  const home = SESSIONS && !OUTPUT ? join(user, ".moss") : join(root, name, "home");
+  const home = SESSIONS && !OUTPUT ? join(user, ".moss") : join(root, name, `${personName()} home`);
   for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);

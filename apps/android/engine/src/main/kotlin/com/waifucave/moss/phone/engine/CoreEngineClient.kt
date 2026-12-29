@@ -516,8 +516,9 @@ class CoreEngineClient(
                     scope.launch { learnEnvironments() }
                 }
                 if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
-                    if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
-                    if (feedback.activity(it, live = true)) events.tryEmit(EngineEvent.AnswerFinished)
+                    val finished = feedback.activity(it, live = true)
+                    events.tryEmit(EngineEvent.Activity(it, activityKind))
+                    if (finished) events.tryEmit(EngineEvent.AnswerFinished)
                 }
             }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
@@ -563,7 +564,7 @@ class CoreEngineClient(
             val rows = calls.botActivity(activityKind)
             if (generation == activeGeneration) rows.forEach {
                 feedback.activity(it, live = false)
-                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+                events.tryEmit(EngineEvent.Activity(it, activityKind))
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
@@ -1236,6 +1237,7 @@ class CoreEngineClient(
     override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
     override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
     override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
+    override fun sessionActivity(): List<BotActivity> = if (app == PhoneApp.code) feedback.snapshot() else emptyList()
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }

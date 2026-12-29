@@ -561,6 +561,57 @@ test.skipIf(process.platform === "win32")("with a git from before 2.31, which sa
   } finally { process.env.PATH = path; }
 });
 
+// (These three not on Windows: its files have no such mark.)
+test.skipIf(process.platform === "win32")("a private file of a turn comes back private from the point made as the person went back, though no message ever read it", async () => {
+  // (Also in a folder of very many files, where only what a reading finds new is known.)
+  for (const aloneMax of [undefined, 0]) for (const settled of [true, false]) {
+    const s = setup(), points = new FolderPoints({ ...s.points.deps, ...(aloneMax === undefined ? {} : { aloneMax }) });
+    await points.keep("s_1", s.dir, "Make a key");
+    s.write("key.env", "PLACE=garden\n");
+    chmodSync(join(s.dir, "key.env"), 0o600);
+    if (settled) await points.settle("s_1", s.dir);
+    const to = async (at: number) => { const p = (await points.list("s_1", s.dir))!.at(at)!; await points.back("s_1", s.dir, p.id, (await points.look("s_1", s.dir, p.id)).now); };
+    await to(-1);
+    expect(s.read("key.env")).toBeUndefined();
+    await to(0);
+    expect([s.read("key.env"), statSync(join(s.dir, "key.env")).mode & 0o777]).toEqual(["PLACE=garden\n", 0o600]);
+  }
+});
+
+test.skipIf(process.platform === "win32")("whose a file is comes from the point gone back to, not from older ones: a committed private one, and one after the point that first had it is gone", async () => {
+  for (const aloneMax of [undefined, 0]) {
+    const s = setup(), points = new FolderPoints({ ...s.points.deps, ...(aloneMax === undefined ? {} : { aloneMax }) });
+    s.write("new.env", "PLACE=garden\n");
+    chmodSync(join(s.dir, "new.env"), 0o600);
+    // (In a folder of very many files only those a reading finds new are known.)
+    const files = aloneMax === undefined ? ["a.txt", "new.env"] : ["new.env"];
+    if (aloneMax === undefined) chmodSync(join(s.dir, "a.txt"), 0o600);
+    await points.keep("s_1", s.dir, "One");
+    await points.keep("s_1", s.dir, "Two");
+    const kept = join(s.points.deps.home, "run", "points", "s_1", "points.json");
+    writeFileSync(kept, JSON.stringify((JSON.parse(readFileSync(kept, "utf8")) as unknown[]).slice(1)));
+    for (const f of files) rmSync(join(s.dir, f));
+    const [point] = (await points.list("s_1", s.dir))!, look = await points.look("s_1", s.dir, point!.id);
+    await points.back("s_1", s.dir, point!.id, look.now);
+    for (const f of files) expect([f, statSync(join(s.dir, f)).mode & 0o777]).toEqual([f, 0o600]);
+  }
+});
+
+test.skipIf(process.platform === "win32")("a file the person opened to others stays open, changed or gone meanwhile; one they closed stays closed", async () => {
+  const s = setup(), files = ["changed", "gone", "closed"], mode = (f: string) => (statSync(join(s.dir, f)).mode & 0o077) === 0;
+  for (const f of files) s.write(f, "then\n");
+  for (const f of ["changed", "gone"]) chmodSync(join(s.dir, f), 0o600);
+  await s.points.keep("s_1", s.dir, "One");
+  for (const f of ["changed", "gone"]) chmodSync(join(s.dir, f), 0o644);
+  chmodSync(join(s.dir, "closed"), 0o600);
+  await s.points.keep("s_1", s.dir, "Two");
+  for (const f of ["changed", "closed"]) s.write(f, "now\n");
+  rmSync(join(s.dir, "gone"));
+  const point = (await s.points.list("s_1", s.dir))!.at(-1)!, look = await s.points.look("s_1", s.dir, point.id);
+  await s.points.back("s_1", s.dir, point.id, look.now);
+  expect(files.map((f) => [s.read(f), mode(f)])).toEqual([["then\n", false], ["then\n", false], ["then\n", true]]);
+});
+
 // (Not on Windows: no name there holds a colon.)
 test.skipIf(process.platform === "win32")("a folder with a colon in its name goes back as any other", async () => {
   const s = setup(), dir = join(s.userHome, "A:B");

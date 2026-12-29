@@ -58,11 +58,14 @@ export async function switchBranch(dir: string, branch: string, create = false):
     if (branch.startsWith("-") || (await readGit(dir, ["check-ref-format", "--branch", branch])) === undefined) throw refuse("git doesn't take that as a branch name.");
     args = ["-c", branch];
   } else {
-    if (listed === undefined) throw refuse(`${branch} isn't there any more.`);
-    if (listed.elsewhere) throw refuse(switchRefusal("already used by", branch));
-    if (repo.branch === undefined && repo.head !== undefined && (await readGit(dir, ["rev-list", "--max-count=1", repo.head, "--not", "--exclude=HEAD", "--all"]))?.out.trim()) {
-      throw refuse("The commits made here are on no branch: to keep them, make a new branch here first, then switch.");
+    if (repo.branch === undefined && repo.head !== undefined) {
+      // (Not a stash: it is let go once its changes are taken out, and its commits with it.)
+      const alone = await readGit(dir, ["rev-list", "--max-count=1", repo.head, "--not", "--exclude=HEAD", "--exclude=refs/stash", "--all"]);
+      if (alone === undefined) throw refuse("git couldn't say whether a branch holds the commits made here, so the folder stays where it is. Make a new branch here first, then switch.");
+      if (alone.out.trim() !== "") throw refuse("The commits made here are on no branch: to keep them, make a new branch here first, then switch.");
     }
+    if (listed === undefined) throw refuse(repo.unread ? "git couldn't read this repository's branches: one of them is broken, perhaps. Nothing changed. git fsck there says which." : `${branch} isn't there any more.`);
+    if (listed.elsewhere) throw refuse(switchRefusal("already used by", branch));
     // git writes the files first and finds only then that it can't make the branch.
     if (listed.remote && beside !== undefined) throw refuse(`There is a branch called ${beside} here, and git can't keep ${branch} beside it. Nothing changed. Rename or remove ${beside} first.`);
     const remote = listed.remote ? repo.refs.find((r) => r.remote !== undefined && r.branch === branch) : undefined;
@@ -74,8 +77,9 @@ export async function switchBranch(dir: string, branch: string, create = false):
     // A program the repository runs after a switch may fail or never end: git has switched by then.
     if ((await repoOf(dir))?.branch === branch) return { branch };
     const why = switchRefusal(done.err, branch);
-    // (Where the folder couldn't be read before, only a reason git doesn't know leaves it open what it did.)
-    if (before === undefined ? why === unknown(branch) : await stateOf(dir) !== before) {
+    // What it was before isn't known: then neither is whether it is still so.
+    if (before === undefined) throw refuse(`${why.replace(" Nothing changed.", "")} The folder couldn't be read before, so look at its changes before you go on.`);
+    if (await stateOf(dir) !== before) {
       throw refuse(`git stopped on the way to ${branch}: the folder is still ${repo.branch === undefined ? "where it was" : `on ${repo.branch}`}, and files of ${branch} may be among its changes. git stash -u there puts all changes aside, where nothing is lost.`);
     }
     throw refuse(why);

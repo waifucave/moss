@@ -29,7 +29,11 @@ export function toMethodError(err: unknown): MethodError {
     const where = err.code === "invalid_args" ? { path: err.detail?.path, keyword: err.detail?.keyword } : {};
     // What a refused start is about (`START_ABOUT`), so a page says it at the right place.
     const about = typeof err.detail?.about === "string" ? { about: err.detail.about } : {};
-    return new MethodError(code, err.message, { code: err.code, ...where, ...about });
+    // A call that had gone out when the link was lost: what it asked for may be done.
+    const flight = err.detail?.lostInFlight === true ? { lostInFlight: true } : {};
+    // The same failure in MOSS's words alone ("": it has none), where the message ends in what something else threw.
+    const said = typeof err.detail?.said === "string" ? { said: err.detail.said } : {};
+    return new MethodError(code, err.message, { code: err.code, ...where, ...about, ...flight, ...said });
   }
   return new MethodError(ERR.INTERNAL, err instanceof Error ? err.message : String(err));
 }

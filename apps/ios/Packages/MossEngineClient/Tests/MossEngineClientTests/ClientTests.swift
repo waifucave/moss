@@ -711,6 +711,28 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(conn.answered.first?.0 === back)
     }
 
+    func testCodeForwardsSessionActivityAndKeepsTheLatestStateForNewTabs() async throws {
+        let conn = FakeConnection()
+        let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
+        let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code)
+        let stream = await client.events()
+        _ = await client.pairedComputer
+        conn.push(.up)
+        for (index, state) in ["done", "idle"].enumerated() {
+            let json = #"{"subject":{"kind":"sessions","id":"one"},"state":"\#(state)","since":\#(index)}"#
+            conn.push(.activity(try JSONDecoder().decode(PhoneActivity.self, from: Data(json.utf8))))
+        }
+        conn.push(.sessionRemoved(id: "other"))
+        var states: [String] = []
+        for await event in stream {
+            if case .activity(let item) = event { states.append(item.state) }
+            if case .sessionRemoved = event { break }
+        }
+        XCTAssertEqual(states, ["done", "idle"])
+        let latest = await client.sessionActivity()
+        XCTAssertEqual(latest.map(\.state), ["idle"])
+    }
+
     func testOnlyOneCompletionPerLiveTurnEvenWithDuplicateActivityAndLogEvents() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
