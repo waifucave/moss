@@ -679,7 +679,21 @@ async function messageRow(s: UnitState): Promise<string> {
   if (page.session !== a.mainSession) s.x.fail(`bot.conversation is session ${page.session}, not her record's main session ${a.mainSession}`);
   if (!page.events.some((e) => e.type === "user_message" && (e.text ?? "").includes(t))) s.x.fail("the message isn't in her conversation's events");
   if (!page.events.some((e) => e.type === "assistant_message" && (e.text ?? "").includes(t))) s.x.fail("her reply isn't in her conversation's events");
-  return `sent from MOSS's composer (a click on Send), in her main session ${a.mainSession}; her reply "${said.slice(0, 60)}" drawn; the message's <b> drawn as text`;
+  const copied = await copyFromMenu(s, t);
+  return `sent from MOSS's composer (a click on Send), in her main session ${a.mainSession}; her reply "${said.slice(0, 60)}" drawn; the message's <b> drawn as text; ${copied}`;
+}
+
+/** Her reply's Copy, in the menu a right click on it opens. Whether the text was written is asked of the write itself
+ *  (reading the clipboard stays refused, to this walk too). */
+async function copyFromMenu(s: UnitState, holds: string): Promise<string> {
+  await s.w.eval("(() => { window.__walkWrote = []; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => window.__walkWrote.push('written: ' + t), (e) => window.__walkWrote.push('refused: ' + String(e))); return p; }; return true; })()");
+  const at = await s.w.waitFor<{ x: number; y: number }>("her reply's place", `(() => { const b = [...document.querySelectorAll('.messages [data-bubble=bot]')].find((x) => x.textContent.includes(${JSON.stringify(holds)})); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const main = await s.w.main();
+  for (const type of ["mousePressed", "mouseReleased"]) await s.w.cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 }, main);
+  await s.w.click(".held__menu [role=menuitem]", "Copy");
+  const wrote = await s.w.waitFor<string>("what her reply's Copy wrote", "window.__walkWrote[0] ?? null", 15_000);
+  if (!wrote.startsWith("written") || !wrote.includes(holds)) s.x.fail(`her reply's Copy wrote nothing: ${wrote.slice(0, 200)}`);
+  return "her reply's Copy, from its menu, wrote its words";
 }
 
 /** The card's Approve option. */

@@ -269,15 +269,34 @@ export async function codeTurnsStep(ctx: ExampleCtx): Promise<string> {
     await chord(doc, "c", "KeyC", 67, ["copy"]);
     await until("the copy command carrying the selected table", 10_000, async () => (String(await cdp.evaluate(doc, "window.__walkCopied")).includes("cell-30-11") ? true : undefined), async () => `the copy carried ${JSON.stringify(String(await cdp.evaluate(doc, "window.__walkCopied")).slice(0, 80))}`);
     await cdp.evaluate(doc, "getSelection().removeAllRanges()");
-    // The code block's own button: it says Copied whatever happened, so the write itself is asked.
-    await cdp.evaluate(doc, "(() => { window.__walkWrote = 'not asked'; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => { window.__walkWrote = 'written ' + t.length; }, (e) => { window.__walkWrote = 'refused: ' + e; }); return p; }; })()");
-    const at = await until("the code block's Copy", 10_000, () => cdp.centerOf(doc, ".cl-conv-code__bar .cl-conv-copy"));
-    await cdp.click(doc, at.x, at.y);
-    const wrote = await until("what the write answered", 10_000, async () => { const w = String(await cdp.evaluate(doc, "window.__walkWrote")); return w === "not asked" ? undefined : w; });
-    // Looked at, not gated: the app's permission handler refuses a frame the write (every permission but the microphone), so what the button
-    // says is not true yet. Whether the app's own parts are handed it is the owner's; make this a failure once that is settled.
-    if (!wrote.startsWith("written")) seen.push(`a code block's Copy says Copied and nothing is written (${wrote.slice(0, 120)})`);
-    return `a selected table goes with the copy command; a code block's Copy was asked what its write answered (${wrote.slice(0, 60)})`;
+    // Every Copy says Copied only once the text is written, so each is pressed and the write itself is asked (reading the
+    // clipboard stays refused, to this walk too).
+    const record = (at: string) => cdp.evaluate(at, "(() => { window.__walkWrote = []; if (window.__walkWraps !== true) { window.__walkWraps = true; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => window.__walkWrote.push('written: ' + t), (e) => window.__walkWrote.push('refused: ' + String(e))); return p; }; } return true; })()");
+    const written = async (at: string, what: string, holds: string) => {
+      const wrote = await until(`what ${what} wrote`, 15_000, async () => { const w = String(await cdp.evaluate(at, "window.__walkWrote[0] ?? ''")); return w === "" ? undefined : w; });
+      if (!wrote.startsWith("written") || !wrote.includes(holds)) fail(`${what} wrote nothing: ${wrote.slice(0, 200)}`);
+    };
+    const button = async (what: string, selector: string) => {
+      await record(doc);
+      const at = await until(what, 10_000, () => cdp.centerOf(doc, selector));
+      await cdp.click(doc, at.x, at.y);
+      await written(doc, what, "");
+    };
+    await button("the code block's Copy", ".cl-conv-code__bar .cl-conv-copy");
+    await button("an answer's Copy", ".cl-conv-bot__actions .cl-conv-copy");
+    // A command in the box reads the chat first, then writes.
+    const box = await inBox();
+    await record(box);
+    await type("/copy");
+    await written(box, "/copy", "");
+    // An item of a menu drawn in the window.
+    const side = await drawn("the sidebar", ".cl-sidebar");
+    await record(side);
+    await clickTree(cdp, "the session's menu", `[data-session-menu="${session}"]`);
+    await clickTree(cdp, "More in the session's menu", '[role="menuitem"]', "More");
+    await clickTree(cdp, "Copy session ID", '[role="menuitem"]', "Copy session ID");
+    await written(side, "the sidebar's Copy session ID", session);
+    return "a selected table goes with the copy command; a code block's Copy, an answer's Copy, /copy and the session menu's Copy session ID each wrote their text";
   });
 
   await part("keys from the message box, and with its menu open", async () => {
