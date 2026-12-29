@@ -5757,6 +5757,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       grants: (pluginId) => grantsInForce(opened.registry.get(pluginId)),
       approvals: { pending: () => daemonParts?.broker?.pending() ?? [], watch: (fn) => pluginsBroker.watch(fn) },
       desktop: desktopPort, log: (line) => console.error(line),
+      inSight: ({ bot, session }) => { const r = mossServer?.surfaces.router; return r !== undefined && ((bot !== undefined && r.botInSight(bot)) || (session !== undefined && r.inSight(session))); },
     });
     notifyService = notify;
     // What the plugin processes left in their temp folders before this start is cleared first, before any process starts.
@@ -6448,7 +6449,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
-          if (e.type === "session_removed") { talks.sessionRemoved(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          // The notices of what the person read, archived or deleted go with it.
+          if (letGo || e.type === "bot_deleted") notifyService?.answered(e.id);
+          if (e.type === "bot_summary_changed" && !e.summary.unread) coreNotices?.read(e.summary.id);
+          if (e.type === "session_removed") { coreNotices?.gone(e.id); talks.sessionRemoved(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }

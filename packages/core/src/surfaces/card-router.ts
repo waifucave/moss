@@ -152,6 +152,12 @@ export class EngineCardRouter implements CardRouter {
     return showing?.kind === "session" && showing.id === session;
   }
 
+  /** Whether the window in front shows this bot's conversation. */
+  botInSight(bot: string): boolean {
+    const showing = this.#focused()?.w.showing;
+    return showing?.kind === "bot" && showing.id === bot;
+  }
+
   /** Whether the program has a window at all, in front, behind another or minimized. */
   open(program: WindowProgram): boolean { return [...this.#reports.values()].some((r) => r.program === program && r.report.windows.length > 0); }
 
