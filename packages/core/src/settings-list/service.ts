@@ -391,7 +391,7 @@ export class SettingsList {
       const info = this.#o.sources.jobs.get(job[1]);
       const allowed = new Set(info.permitted.flatMap(p => p.models));
       const models = (await this.choicesHere("models")).filter(c => allowed.has(String(c.value)));
-      if (job[1] !== "reviewer.model") models.unshift({ value: "auto", title: "Automatic" });
+      models.unshift({ value: "auto", title: "Automatic" });
       return models.slice(0, 10_000);
     }
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);

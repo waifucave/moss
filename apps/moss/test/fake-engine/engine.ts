@@ -997,7 +997,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (params.list === "plugin:moss/voice.provider@juniper") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
         if (params.list === "plugin:moss/voice.model@juniper") return { choices: [{ value: "", title: "The provider's default" }, { value: "s3-pro-free", title: "S3 Pro Free", detail: "free", help: "68 languages, not Swahili." }] };
         return { choices: [
-          ...(String(params.list).startsWith("model.") && params.list !== "model.reviewer" ? [{ value: "auto", title: "Automatic" }] : []),
+          ...(String(params.list).startsWith("model.") ? [{ value: "auto", title: "Automatic" }] : []),
           ...((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })),
         ] };
       case "settings.set": {
