@@ -33,7 +33,7 @@ export function mockSealedKit(fixtures: SealedFixtures, onAnswer?: (cardId: stri
       ? { display: "block", maxBlockSize: lines + "lh", overflow: "hidden", animation: "cl-pill-fade-below linear both", animationTimeline: "scroll(self block)" }
       : {};
     return (
-      <span className={className} data-sealed="field" data-field={name}>
+      <span className={className} data-sealed="field" data-field={name} style={lines ? { display: "block" } : undefined}>
         {lines ? <span style={style}>{text}</span> : text}
       </span>
     );

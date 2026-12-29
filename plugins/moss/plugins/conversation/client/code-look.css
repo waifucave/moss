@@ -562,6 +562,17 @@
   white-space: nowrap;
 }
 
+/* Use the text's direction even in a left-to-right window. */
+.cl-conv__column .cl-conv-event-line__name:dir(rtl) {
+  animation-name: cl-conv-fade-left;
+}
+
+@keyframes cl-conv-fade-left {
+  from, to {
+    mask-image: linear-gradient(to left, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+}
+
 .cl-conv__column .cl-conv-event-line__failed {
   color: color-mix(in srgb, var(--moss-color-danger) 80%, var(--moss-color-text-muted));
 }
