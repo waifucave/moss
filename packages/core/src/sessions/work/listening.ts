@@ -108,12 +108,13 @@ async function onLinux(folder: string): Promise<Listening[]> {
   return out;
 }
 
+// (PowerShell writes a pipe in the console's code page unless told UTF-8: a folder named outside that page read back as "?" and matched nothing.)
 async function onWindows(folder: string, ask: Run): Promise<Listening[]> {
   const all = listenersOfNetstat(await ask("netstat", ["-ano", "-p", "TCP"]).catch(() => ""));
   if (all.length === 0) return [];
   const pids = [...new Set(all.map((l) => l.pid))].filter((p) => Number.isInteger(p) && p > 4);
   const said = await ask("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    `Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${p}`).join(" OR ")}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`]).catch(() => "");
+    `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${p}`).join(" OR ")}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`]).catch(() => "");
   let rows: { ProcessId?: number; Name?: string; CommandLine?: string | null }[] = [];
   try { rows = [JSON.parse(said)].flat() as typeof rows; } catch { /* nothing to go by */ }
   const plain = (s: string) => s.replace(/\//g, "\\").toLowerCase();
