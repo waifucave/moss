@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import { b64u, sha256, utf8 } from "../../shared/encoding";
 import { REVOCATION_KEEP_MS, type PushDO } from "../src/push-do";
-import { apnsToken, call, callWith, device, fakeLog, subscriptions, uniqueAccount } from "./helpers";
+import push from "../src/index";
+import { apnsToken, call, callWith, device, fakeLog, ORIGIN, subscriptions, uniqueAccount } from "./helpers";
 import { StepLimiter } from "../../shared/testing/step-limiter";
 import type { FakeLogEntry } from "./fake-log";
 
@@ -18,6 +19,15 @@ async function since(before: number): Promise<FakeLogEntry[]> {
 async function logLength(): Promise<number> {
   return (await fakeLog()).length;
 }
+
+describe("the account service's keys", () => {
+  it("while they can't be had, a call says so with when to ask again, and no device is told its token is bad", async () => {
+    const d = await device(uniqueAccount(), "main");
+    const away = { ...env, ACCOUNT_JWKS: undefined, ACCOUNT_JWKS_URL: "https://accounts.test/away.json" } as unknown as typeof env;
+    const response = await push.fetch(new Request(`${ORIGIN}/v1/targets`, { headers: { authorization: `Bearer ${d.token}` } }), away);
+    expect([response.status, await response.json(), response.headers.get("retry-after")]).toEqual([503, { error: "auth_unavailable" }, "10"]);
+  });
+});
 
 describe("targets", () => {
   it("serves the VAPID public key browsers subscribe with", async () => {
