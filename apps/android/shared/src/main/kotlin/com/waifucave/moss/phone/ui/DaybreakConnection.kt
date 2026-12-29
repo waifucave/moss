@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui
 
+import android.graphics.drawable.ColorDrawable
+import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
@@ -30,7 +32,12 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
     // The activity stays when the phone turns dark or light: the system bars' own marks follow here.
     val window = LocalContext.current as? ComponentActivity
     val mode = LocalConfiguration.current.uiMode
-    LaunchedEffect(window, mode) { window?.enableEdgeToEdge() }
+    LaunchedEffect(window, mode) {
+        window?.enableEdgeToEdge()
+        // And the window's own ground, which shows while a turned phone has not drawn yet: the theme gave it once, at the start.
+        val dark = mode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        window?.window?.setBackgroundDrawable(ColorDrawable(if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE))
+    }
     MossTheme(dark) {
         CompositionLocalProvider(LocalDestination provides destination) { StartCover(destination.app) {
             val host = destination.host
