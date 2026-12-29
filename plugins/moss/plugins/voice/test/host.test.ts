@@ -919,7 +919,7 @@ describe("an answer that can't be said aloud", () => {
 
 describe("the voices of a bot's provider", () => {
   const eleven = { pluginId: "moss/elevenlabs", entryId: "elevenlabs", value: { name: "ElevenLabs", speak: "speak", ownVoice: true, voices: "voices" } };
-  const OWN = { reset: true };
+  const OWN = { reset: true } as const;
   const list = { voices: [{ id: "v1", name: "Clara", description: "warm,\n calm" }, { id: "v2", name: "" }, { name: "no id" }], more: false };
   const settings = { "provider@alpha": "elevenlabs", "model@alpha": "flash" };
 
