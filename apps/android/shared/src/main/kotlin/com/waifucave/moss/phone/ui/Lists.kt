@@ -42,6 +42,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawBehind
@@ -157,9 +159,11 @@ private fun ListWithTop(bottom: @Composable () -> Unit, top: @Composable ColumnS
 }
 
 @Composable
-internal fun BottomSearch(query: String, prompt: String, change: (String) -> Unit) {
+internal fun BottomSearch(query: String, prompt: String, /** The keys asked for it: the cursor goes in. */ asked: Int = 0, change: (String) -> Unit) {
+    val field = remember { FocusRequester() }
+    LaunchedEffect(asked) { if (asked > 0) { withFrameNanos { }; field.requestFocus() } }
     OutlinedTextField(query, change, singleLine = true, shape = CircleShape,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("panel-search"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).focusRequester(field).testTag("panel-search"),
         placeholder = { NameText(prompt, MossType.body, MossTheme.colors.secondary) },
         leadingIcon = { Icon(MossIcon.Search.vector, null) },
         trailingIcon = if (query.isBlank()) null else ({ IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, phoneText("Clear search")) } }))
@@ -664,6 +668,12 @@ fun SessionsScreen(
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
     startOpen: Boolean = false,
+    /** Another number: the list comes with its search open. */
+    searchAsked: Int = 0,
+    /** Another number: the list goes away. */
+    closeAsked: Int = 0,
+    /** Another number: the library opens. */
+    libraryAsked: Int = 0,
     selectedSession: String? = null,
     returnTo: ((com.waifucave.moss.phone.model.CodeVisit) -> Unit)? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
@@ -694,7 +704,10 @@ fun SessionsScreen(
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    LaunchedEffect(closeAsked) { if (closeAsked > 0) drawer.close() }
+    LaunchedEffect(searchAsked) { if (searchAsked > 0) { archived = false; showSearch = true; drawer.open() } }
     var library by remember { mutableStateOf(false) }
+    LaunchedEffect(libraryAsked) { if (libraryAsked > 0) library = true }
     var workspace by remember { mutableStateOf<CodePage?>(null) }
     var selectedRoutine by remember { mutableStateOf<com.waifucave.moss.phone.model.CodingRoutine?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -764,7 +777,7 @@ fun SessionsScreen(
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
-                        if (showSearch) BottomSearch(query, phoneText("Search sessions")) { query = it }
+                        if (showSearch) BottomSearch(query, phoneText("Search sessions"), asked = searchAsked) { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ProfileButton(onSettings)

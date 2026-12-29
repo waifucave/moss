@@ -8,6 +8,7 @@ import { isFilmName } from "../film-still";
 import { findFile, openNamed, pieceOf, previewOf, type NamedFilesDeps } from "../named-files";
 import { namedBy, ownId, type Library } from "./index";
 import { freeName, makeBlank, makeOwnFolder } from "./own";
+import { shownText } from "./text";
 import { extOf, isText, libraryKind, SHOWN_AS } from "./kinds";
 
 const TEXT_MAX = 1024 * 1024;
@@ -57,7 +58,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
       try {
         // (One a message carries may be asked for before the list has it.)
         const name = id.startsWith("o.") ? id : deps.library.nameOf(id) ?? (await findFile(deps.files(), f.session, f.name))?.name ?? "";
-        if (isText(name) && libraryKind(name) !== "page") { const got = await read(f, 4 * PREVIEW_TEXT); return got === undefined ? {} : { text: new TextDecoder().decode(got.bytes).slice(0, PREVIEW_TEXT) }; }
+        if (isText(name) && libraryKind(name) !== "page") { const got = await read(f, 4 * PREVIEW_TEXT); return got === undefined ? {} : { text: shownText(got.bytes, got.size > got.bytes.length).slice(0, PREVIEW_TEXT) }; }
         const picture = SHOWN_AS[extOf(name)]?.startsWith("image/") || /\.(heic|tiff?)$/i.test(name) || isFilmName(name) ? await previewOf(deps.files(), f.session, f.name) : undefined;
         return picture === undefined ? {} : { picture };
       } catch (err) { said(err); return {}; }
@@ -72,7 +73,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         const files = deps.files();
         const found = await findFile(command ? { ...files, history: () => [command.record] } : files, f.session, f.name);
         if (found === undefined) return { name, why: `${name} isn't there any more.` };
-        if (text) { const got = (await read(f, TEXT_MAX))!; return { name, size: got.size, text: new TextDecoder().decode(got.bytes), ...(got.size > TEXT_MAX ? { cut: true as const } : {}) }; }
+        if (text) { const got = (await read(f, TEXT_MAX))!; return { name, size: got.size, text: shownText(got.bytes, got.size > TEXT_MAX), ...(got.size > TEXT_MAX ? { cut: true as const } : {}) }; }
         if (whole === true && most === undefined && found.size > LIBRARY_VIEW_MAX) return { name, size: found.size, why: `${name} is too large to show here. Open it instead.` };
         if (whole !== true && (mediaType === undefined || found.size > LIBRARY_READ_MAX)) return { name, size: found.size };
         const piece = await pieceOf(files, f.session, f.name, found, offset, whole === true ? most ?? LIBRARY_PIECE : LIBRARY_PIECE), next = offset + piece.length;

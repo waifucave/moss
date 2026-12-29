@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { registry } from "@waifucave/moss-core";
 import { PLUGIN_TEMPLATES } from "@waifucave/moss-plugin-sdk/templates";
 import { CLAUDE_PLUGIN_VERBS, MOSS_PLUGIN_VERBS, movedVerbHint, runPluginCommand, runPluginDev, runPluginList, runPluginLogs, runPluginNew } from "../src/moss-plugin-cli";
@@ -371,5 +371,26 @@ describe("moss plugin review", () => {
     expect(await runReview(["card_abcdef"], call as never, { everyMs: 1 })).toEqual({ code: 0, output: "tarot:\nIt draws cards.\nNothing odd found." });
     const none = await runReview(["card_abcdef"], (async () => ({ state: "unavailable", pluginId: "tarot", why: "No model is set for reviews." })) as never);
     expect([none.code, none.output]).toEqual([1, "No model is set for reviews."]);
+  });
+});
+
+describe("moss plugin install and index add, with what isn't there", () => {
+  const io = { cwd: import.meta.dir, confirm: async () => false };
+  const none = async (): Promise<never> => { throw new Error("the engine was asked"); };
+  test("a path to nothing says so, and is never asked of an index", async () => {
+    for (const path of ["./nowhere", "../no where", join(import.meta.dir, "nowhere")]) {
+      const r = await runPluginCommand("install", [path], none, io);
+      expect(r).toEqual({ code: 1, output: `${resolve(import.meta.dir, path)} doesn't exist` });
+    }
+  });
+  test("--index and --version with no value are refused, not passed over", async () => {
+    for (const args of [["x", "--index"], ["x", "--version"], ["x", "--index", "--version", "1"]]) {
+      const r = await runPluginCommand("install", args, none, io);
+      expect(r.code).toBe(2);
+      expect(r.output).toContain(`${args[1]} needs a value`);
+    }
+  });
+  test("an index that isn't an address is refused in words", async () => {
+    expect(await runPluginCommand("index", ["add", "plugins"], none, io)).toEqual({ code: 2, output: "plugins isn't an index's address: it starts with https://" });
   });
 });

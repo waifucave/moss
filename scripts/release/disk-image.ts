@@ -7,9 +7,9 @@
 // not, one line of why (`<tool> exit <n>: <its first line of complaint>`).
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type Runner = (cmd: string[]) => { ok: boolean; why: string };
@@ -90,6 +90,20 @@ export const mountDmg = (dmg: string, mountpoint: string, run: Runner): Attached
 
 const plain = (path: string): string => path.replace(/^\/private(?=\/(?:var|tmp|etc)\/)/, "");
 
+/** The one path a file or folder has, however it was given (relative, through a link): what the table says and what a caller says are held against each other
+ *  by it. What is gone goes by the folder it was in. */
+function placeOf(path: string): string {
+  const at = resolve(plain(path)), up = dirname(at);
+  try { return plain(realpathSync(at)); } catch { return up === at ? at : plain(join(placeOf(up), basename(at))); }
+}
+
+/** Whether a path of the table's is `given`, by where both are. Only one that ends in the same name is looked up: the table has every image of the machine,
+ *  and the others are none of ours. */
+function isPlace(listed: string, given: string): boolean {
+  const place = placeOf(given);
+  return listed === place || ([basename(place), basename(given)].includes(basename(listed)) && placeOf(listed) === place);
+}
+
 /** The images attached now, from `hdiutil info`: each one's file, its own device (`/dev/disk4`), and where its volumes are mounted. */
 export function attachedImages(info: string): { image: string; device: string; mounts: string[] }[] {
   return info.split(/^=+$/m).flatMap((part) => {
@@ -104,7 +118,7 @@ const readTable = (): string => String(spawnSync("hdiutil", ["info"], { encoding
  *  the disk leaves it so, and so does an attach that mounts nothing: no mount point names it any more, only its device does. One with a volume
  *  mounted somewhere is somebody else's. */
 export function detachLeftover(image: string, run: Runner, options: { force?: boolean } = {}, table: () => string = readTable): { ok: boolean; why: string } {
-  const left = (): string[] => attachedImages(table()).flatMap((a) => a.image === plain(image) && a.mounts.length === 0 ? [a.device] : []);
+  const left = (): string[] => attachedImages(table()).flatMap((a) => isPlace(a.image, image) && a.mounts.length === 0 ? [a.device] : []);
   let why = "";
   for (const device of left()) {
     if (options.force !== true && run(["hdiutil", "detach", device]).ok) continue;
@@ -131,7 +145,7 @@ export function detachDmg(mountpoint: string, run: Runner, options: { force?: bo
 /** `detachDmg` and `detachLeftover`, asked again while the volume or its disk is busy: done when the image itself is no longer attached, not only when its
  *  volume is gone from the mount point. The image is read from the table while the mount point still names it, unless the caller gives it. */
 export function unmountDmg(mountpoint: string, run: Runner, options: { force?: boolean; image?: string } = {}, table: () => string = readTable, deviceAt = device): { ok: boolean; why: string; tries: number } {
-  const at = plain(mountpoint), image = options.image ?? attachedImages(table()).find((a) => a.mounts.includes(at))?.image;
+  const image = options.image ?? attachedImages(table()).find((a) => a.mounts.some((m) => isPlace(m, mountpoint)))?.image;
   return whileBusy(`letting go of ${basename(mountpoint)}`, () => {
     const gone = detachDmg(mountpoint, run, options, deviceAt);
     return gone.ok && image !== undefined ? detachLeftover(image, run, options, table) : gone;

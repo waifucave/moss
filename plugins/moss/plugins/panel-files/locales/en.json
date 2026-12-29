@@ -20,6 +20,8 @@
     "moss.panel-files.loading": "Listing…",
     "moss.panel-files.reading": "Reading file",
     "moss.panel-files.failed": "This file couldn’t be read.",
+    "moss.panel-files.unreadFolder": "This folder couldn’t be read.",
+    "moss.panel-files.searchFailed": "The search didn’t run.",
     "moss.panel-files.retry": "Try again",
     "moss.panel-files.first": "First page",
     "moss.panel-files.previous": "Previous page",

@@ -67,6 +67,8 @@ interface TabWatching {
     suspend fun nextPiece(): TabPiece?
     /** The link to the computer goes through a slow relay: the computer sends no video, only pictures at a low rate. */
     val relayed: Boolean
+    /** The stream's own id: the page's size is chosen for this watch. */
+    val stream: String
     fun ack(timestamp: Long)
     /** A frame couldn't be decoded: ask the computer for a keyframe (acknowledge that frame with [ack] as usual). */
     fun requestKeyframe()

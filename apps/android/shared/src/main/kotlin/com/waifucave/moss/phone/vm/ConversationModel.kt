@@ -1131,7 +1131,19 @@ class ConversationModel(
     }
 
     /** The watching of the conversation's tab, for the Browser screen. */
-    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn) }
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn, into = ::stagePointed) }
+
+    /** A part of a page the person pointed at: its picture and the page's words, both or neither. */
+    internal suspend fun stagePointed(part: PointedPart): Boolean {
+        if (offers?.let { it.pictures && it.files } == false || staged.size >= PICTURES_MOST || stagedFiles.size >= minOf(offers?.fileCount ?: FILES_MOST, FILES_MOST)) return false
+        val pictures = staged; val files = stagedFiles
+        stage(part.picture, part.thumbnail)
+        if (staged.size == pictures.size) error("not added")
+        val words = part.words.encodeToByteArray()
+        stageFile(part.file, words.size.toLong()) { words }
+        if (stagedFiles.size == files.size) { staged = staged.filter { s -> pictures.any { it.path == s.path } }; error("not added") }
+        return true
+    }
 
     // Composer
 
@@ -1228,6 +1240,11 @@ class ConversationModel(
             keepCopy(image.path, if (com.waifucave.moss.phone.ui.gifBytes(data)) "picture.gif" else "picture", data)
         }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That picture couldn't be added." }
+    }
+    /** A photo the person just took, in all its pixels. */
+    suspend fun addPhoto(uri: android.net.Uri, from: HandedReader) = addingFiles {
+        val picture = from.picture(uri, FILE_MOST, whole = true)
+        if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
     }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
     suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { addFile(name, size) { data() } }

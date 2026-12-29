@@ -2,7 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.saveable.rememberSaveable
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -62,9 +61,9 @@ import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.vm.CodeQuestionRun
-import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.HandedReader
 import com.waifucave.moss.phone.vm.PICTURES_MOST
+import com.waifucave.moss.phone.vm.TakenPhoto
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
 
@@ -163,14 +162,16 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = (if (twoRow) MossType.body else MossType.chat).copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onPreviewKeyEvent { event ->
-                    // A hardware keyboard on a tablet. Plain Return and composing text stay with the editor.
+                    // An attached keyboard: Return sends, with Shift it is a line, Escape stops. The keys on the screen stay with the editor.
                     val k = event.nativeKeyEvent
-                    if ((k.keyCode != android.view.KeyEvent.KEYCODE_ENTER && k.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) ||
-                        !(k.isCtrlPressed || k.isMetaPressed) || k.isAltPressed || box.value.composition != null) return@onPreviewKeyEvent false
-                    val queue = k.isShiftPressed
+                    val does = BoxKey.of(k, PhoneKeys.attached(k), box.value.composition != null, model.isRunning) ?: return@onPreviewKeyEvent false
+                    if (k.action != android.view.KeyEvent.ACTION_DOWN || k.repeatCount != 0) return@onPreviewKeyEvent true
                     val working = model.isRunning && model.box != null
-                    if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0 && !pickerOpen &&
-                        model.canSend && (!twoRow || !model.isRunning || working) && (!queue || working)) send(queue)
+                    when (does) {
+                        BoxKey.stop -> scope.launch { model.stop() }
+                        BoxKey.line -> { dictation.off(); box.value = box.value.let { v -> androidx.compose.ui.text.input.TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, "\n"), androidx.compose.ui.text.TextRange(v.selection.min + 1)) } }
+                        BoxKey.send, BoxKey.queue -> if (!pickerOpen && model.canSend && (!twoRow || !model.isRunning || working) && (does == BoxKey.send || working)) send(does == BoxKey.queue)
+                    }
                     true
                 }.onFocusChanged {
                     focused = it.isFocused
@@ -398,10 +399,6 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     var page by remember(open) { mutableStateOf(Page.rows) }
     val camera = remember { hasCamera(context) } || LocalStill.current
 
-    fun stage(bmp: Bitmap) {
-        val picture = BoxPicture.of(bmp)
-        scope.launch { model.stage(picture.full, picture.small) }
-    }
     fun picked(uris: List<android.net.Uri>, media: Boolean) {
         if (uris.isNotEmpty()) scope.launch { model.pick(uris, HandedReader(context.contentResolver), media) }
     }
@@ -409,12 +406,23 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     fun pickMedia() = photos.launch(PickVisualMediaRequest(
         if (offers.files) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly
     ))
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
+    // The camera app writes the whole photo into this file: named here so that it is found again when this app was ended behind the camera.
+    var taking by rememberSaveable { mutableStateOf<String?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val photo = taking?.let { TakenPhoto.file(context, it) }
+        taking = null
+        if (photo != null) scope.launch { try { if (taken) model.addPhoto(android.net.Uri.fromFile(photo), HandedReader(context)) } finally { photo.delete() } }
+    }
+    fun openCamera() {
+        val name = TakenPhoto.name()
+        taking = name
+        try { takePicture.launch(TakenPhoto.uri(context, name)) } catch (_: android.content.ActivityNotFoundException) { taking = null }
+    }
     // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
     // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) takePicture.launch(null) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) openCamera() }
     fun takePhoto() {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera()
         else askCamera.launch(android.Manifest.permission.CAMERA)
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it, false) }

@@ -64,7 +64,7 @@ export function CardAnswers({ item, session, first, folded, lead, more, onMore }
     <>
       {noting && !folded && (
         <textarea ref={noteField} className="cl-conv-approval__note" rows={1} maxLength={4_000} value={note} placeholder={S.approvalNoteHint} aria-label={S.approvalNote} onChange={(e) => write(e.target.value)} onBlur={(e) => stay(e.currentTarget, e.relatedTarget)}
-          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); write(""); setNoting(false); } }} />
+          onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.stopPropagation(); write(""); setNoting(false); } }} />
       )}
       {noting && !folded && !kept && <p className="cl-conv-approval__note-lost" role="alert">{S.approvalNoteNotKept}</p>}
       <div ref={box} className="cl-conv-approval__buttons" data-answer-key={keyed || undefined}>

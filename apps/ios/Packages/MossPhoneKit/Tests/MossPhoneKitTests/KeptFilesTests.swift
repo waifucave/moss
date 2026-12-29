@@ -256,6 +256,14 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertThrowsError(try FetchedFiles.add(Data(count: 100), to: "none", at: 100))
     }
 
+    /// A long name from another computer is cut by the bytes a folder takes, and keeps its ending.
+    func testAVeryLongNameIsStillKept() throws {
+        try FetchedFiles.add(Data(count: 3), to: "long", at: 0)
+        let url = try FetchedFiles.whole("long", name: String(repeating: "あ", count: 120) + ".pdf", size: 3)
+        XCTAssertTrue(url.lastPathComponent.hasPrefix("あ") && url.pathExtension == "pdf" && url.lastPathComponent.utf8.count <= 200)
+        XCTAssertEqual(FetchedFiles.safe("見積書 2.pdf"), "見積書 2.pdf")
+    }
+
     /// The file just fetched stays, however large; one nobody opened for a day goes first.
     func testAFileJustFetchedNeverGivesWay() throws {
         let old = try { () -> URL in try FetchedFiles.add(Data(count: 10), to: "old", at: 0); return try FetchedFiles.whole("old", name: "old", size: 10) }()

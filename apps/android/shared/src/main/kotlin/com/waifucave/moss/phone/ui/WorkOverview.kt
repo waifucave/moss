@@ -42,7 +42,7 @@ internal object OverviewOrder {
 }
 
 @Composable
-internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsListModel, open: (SessionRow) -> Unit) {
+internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsListModel, close: () -> Unit, open: (SessionRow) -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("code.overview", 0)
     var order by remember { mutableStateOf(OverviewOrder.sections(prefs.getString("sections", null).orEmpty())) }
     val op = rememberSheetOperation()
@@ -65,7 +65,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
     var panel by remember { mutableStateOf<CodeAction?>(null) }
     val groups = board.list?.tasks.orEmpty().filter { it.many != null }
     val agents = sessions.rows.filter { (it.parent == board.id || it.startedBy == board.id) && it.archived != true && it.sideOf == null }
-    SessionActionPanel(row, sessions, panel, {}) { panel = null }
+    SessionActionPanel(row, sessions, panel, {}, toSession = { panel = null; close() }) { panel = null }
     LaunchedEffect(board, panel) {
         if (panel == null) options = workReply { sessions.options(row.id) }
     }

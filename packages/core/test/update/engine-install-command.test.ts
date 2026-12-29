@@ -166,6 +166,15 @@ describe("the home's engine is checked before the app starts it, and engine rese
     expect(placedChecks.length).toBeGreaterThan(second);
   });
 
+  test("a reset on a home that never had an engine takes nothing out and makes nothing", async () => {
+    const home = join(root, "never");
+    const out: string[] = [], err: string[] = [];
+    expect(await runEngineReset({ home, platform: "linux", engineRunning: async () => false, out: (l) => out.push(l), err: (l) => err.push(l) })).toBe(0);
+    expect(JSON.parse(out[0]!)).toEqual({ reset: true, removed: [] });
+    expect(err).toEqual([]);
+    expect(existsSync(home)).toBe(false);
+  });
+
   test("engine reset takes out the engine, its sidecars, tree, marker and records, refuses while an engine answers, and touches nothing else", async () => {
     const home = join(root, "h9");
     await run(home, app("1.0.0"), "1.0.0");

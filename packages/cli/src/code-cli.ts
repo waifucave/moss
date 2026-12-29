@@ -43,7 +43,7 @@ export function parseCodeArgs(argv: readonly string[]): { kind: "ok"; args: Code
       return { kind: "usage", message: `one folder only\n${CODE_USAGE}` };
     }
   }
-  if (!out.backend) return { kind: "usage", message: `name the agent with --backend (moss agents backends lists them)\n${CODE_USAGE}` };
+  if (!out.backend) return { kind: "usage", message: `name the agent with --backend, like moss-code\n${CODE_USAGE}` };
   return { kind: "ok", args: out as CodeArgs };
 }
 
@@ -70,6 +70,16 @@ export interface CodeDeps {
   cwd?: string;
   home?: string;
   env?: Record<string, string | undefined>;
+}
+
+/** The agents a person can start, after a refusal of the one named; nothing where the engine can't say. */
+export async function choices(message: string, call: (method: string, params?: unknown) => Promise<unknown>): Promise<string> {
+  if (!/no agent backend named|not an agent a person opens/.test(message)) return "";
+  try {
+    const { backends } = await call("agent.backends", {}) as { backends: { id: string; userStartable: boolean }[] };
+    const names = backends.filter((b) => b.userStartable).map((b) => b.id);
+    return names.length > 0 ? `. Choose one of ${names.join(", ")}` : "";
+  } catch { return ""; }
 }
 
 /** Runs `moss code`; resolves with the exit code. */
@@ -99,7 +109,8 @@ export async function runCodeCommand(argv: readonly string[], deps: CodeDeps): P
     deps.log(`Started coding session ${r.session ?? "?"} (${a.backend}) in ${root.root}.`);
     return 0;
   } catch (err) {
-    deps.error(`moss code: ${err instanceof Error ? err.message : String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    deps.error(`moss code: ${message}${await choices(message, deps.call)}`);
     return 1;
   }
 }

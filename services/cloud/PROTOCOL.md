@@ -11,6 +11,7 @@ This file is the contract between the service (`services/cloud/`) and MOSS (`plu
 | `POST /v1/messages` | a device's account token | the Anthropic messages dialect, as a stream |
 | `GET /v1/allowance` | a device's account token | `{"model","usedPercent","resetsAt","reduced","everyone"?}` |
 | `DELETE /v1/account` | the account service's erase token alone | 204: the account's amounts are gone |
+| `DELETE /v1/devices/<id>` | the account service's revoke token for that device alone | 204: a device the person removed; its tokens are refused |
 | `GET /v1/status` | `STATUS_KEY` | what everybody together used (README.md) |
 
 An account token is the account service's (`services/accounts/PROTOCOL.md`), minted for this service's own host and living 5 minutes. The allowance counts per account, over all its devices.
@@ -48,7 +49,7 @@ A request longer than 100,000 tokens, all of it counted, costs five times as muc
 | Status | Code | What it means | Asked again? |
 | :- | :- | :- | :- |
 | 400 | `bad_request`, `context_length_exceeded` | the second makes MOSS shorten the conversation | once, shorter |
-| 401 | `unauthorized` | no account token, or one that has ended | once, with a new one |
+| 401 | `unauthorized` | no account token, one that has ended, or one of a device the person removed | once, with a new one |
 | 403 | `not_served` | the account isn't on the list | no |
 | 404 | `model_not_found`, `not_found` | | no |
 | 410 | `account_deleted` | | no |
@@ -77,4 +78,4 @@ Amounts are whole billionths of a dollar; the prices are settings. A person is n
 
 ## What is kept
 
-By a hash of the account's id: the day and the amounts, for 60 days at most. For everybody together: the day's amounts and how many people came, and of the last 50 answers their tokens, with no account. No message, no answer, no file name, no conversation's name, in no log and in no error. Deleting the MOSS account deletes its amounts at once.
+By a hash of the account's id: the day and the amounts, for 60 days at most. For everybody together: the day's amounts and how many people came, and of the last 50 answers their tokens, with no account. No message, no answer, no file name, no conversation's name, in no log and in no error. Deleting the MOSS account deletes its amounts at once. Of a device the person removed: its id and the time, for a day or two, until no token of it can be good any more.

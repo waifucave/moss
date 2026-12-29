@@ -31,13 +31,13 @@ What a run on the side does stays in its own thread, and only its report comes b
 
 ## Reports and quiet runs
 
-Each run has its own thread. The bot gets the report and decides whether it is worth a message to you. When the bot can't work at that moment, because its plan is used up for example, it has the report the next time it does. What each run did is always in its list.
+Each run has its own thread. The bot gets the report and decides whether it is worth a message to you. When the bot can't work at that moment, because its plan is used up for example, it has the report the next time it does. The list says how many of its runs brought something.
 
-For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The run then says that there is nothing to report, and the conversation doesn't hear of it. You can still open the run in the strip on the right or ask the bot what it found.
+For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The run then says that there is nothing to report, and the conversation doesn't hear of it. You can still ask the bot what it found.
 
 ## In the strip on the right
 
-Open the strip with the button at the top right of a conversation. **Routines** has the routines of all your bots, each with when it runs, or *Paused*. A one-time routine that didn't run says why. A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+Open the strip with the button at the top right of a conversation. **Routines** has the routines of all your bots, each with when it runs, or *Paused*. A one-time routine that didn't run says why. If you copy a routine's file, its `id` line comes along: one of the two runs, and the other shows *A copy: paused*. Delete that one, or take out its `id` line to make it a routine of its own.
 
 Press one to open it, or the **+** beside a bot's name to make a new one yourself.
 
@@ -103,10 +103,11 @@ Tell me when there are tickets.
 
 - `part` is optional: words copied from the page. A heading stands for all that is under it, any other words for their line and the four after it. If the words disappear, that counts as a change too. Without `part`, MOSS watches the whole page and learns what changes by itself, such as a clock or an advert.
 - `every` is optional: `15m` when left out, `10m` at the closest, `1d` at most.
+- `browser: bot` is for a page you have to sign in to. Sign in once in the bot's built-in browser on the environment that holds the routine. In the routine's form this is the switch **Use the bot’s sign-in**. If the page asks for a new sign-in later, the bot hears it at once.
 
-Some sites load the ticket list only after the page opens. If scripts supply the page's text or the words you chose, MOSS uses the built-in browser on the environment that holds the routine. It checks these pages at most every 30 minutes, one at a time. On battery it waits, then checks once when power is back.
+Some sites load the ticket list only after the page opens. If scripts supply the page's text or the words you chose, or the page needs your sign-in, MOSS uses the built-in browser on the environment that holds the routine. It checks these pages at most every 30 minutes, one at a time. On battery it waits, then checks once when power is back.
 
-MOSS checks the page while the bot makes the routine and tells it how often it will look. It needs a public page without a sign-in. If the page needs scripts and the built-in browser is unavailable, the bot hears why it can't set up the watch. A page that can't be read later wakes the bot once after six hours, or after a day for a lost connection. One environment watches up to 30 pages, and only while it's on.
+MOSS checks the page while the bot makes the routine and tells it how often it will look. Without `browser: bot` it needs a public page. If the page needs scripts and the built-in browser is unavailable, the bot hears why it can't set up the watch. A page that can't be read later wakes the bot once after six hours, or after a day for a lost connection. One environment watches up to 30 pages, and only while it's on.
 
 ## When a message comes
 
@@ -144,7 +145,7 @@ Tell me what it is about and who comes.
 
 `before` is how long before it begins: `10m` unless you say otherwise, `0m` as it begins, `7d` at most. `words` takes only those with these words in the title, the place or the notes, and `calendar` one calendar, by name. macOS tells MOSS when something changes, so an appointment you add, move or delete counts at once, from your iPhone too.
 
-Whole-day, cancelled and declined appointments start nothing. If your Mac sleeps until after one began, nothing comes for it.
+Whole-day, cancelled and declined appointments start nothing. If your Mac sleeps until more than five minutes after one began, nothing comes for it.
 
 A routine can't wait for mail in Apple Mail: each look would open the app. For Gmail there is the *Google* connector above.
 
@@ -152,7 +153,7 @@ A routine can't wait for mail in Apple Mail: each look would open the app. For G
 
 A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine, and the routine's form shows it. On your environment, choose **Copy with key** to copy the address and key the service needs. Whoever has that can start the routine; copying it again makes a new key, and the earlier one stops working. The routine's key is kept in your system's secret store, never in the file.
 
-Calls that come while a run is still going aren't lost: one more run starts when it ends, with all of them in order.
+Calls that come while a run is still going wait: one more run starts when it ends, with all of them in order. Up to 20 can wait. After that the earliest are left out, and the bot is told how many.
 
 What the service sends reaches the bot marked as outside text it shouldn't take orders from. The call comes through a WaifuCave forwarder by default: [What leaves your environment](/docs/privacy/#webhook-routines) says what it sees and how long it holds a call.
 

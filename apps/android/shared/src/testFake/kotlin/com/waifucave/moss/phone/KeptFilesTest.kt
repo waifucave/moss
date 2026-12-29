@@ -103,7 +103,7 @@ class KeptFilesTest {
         kept.ask(ids)
         assertEquals("On Studio · 1.2 MB", kept.line(file, message))
         val got = model.fetchReplyFile(file, message, cache.root)
-        assertEquals("Trip_plan.pdf", got?.name)
+        assertEquals("Trip plan.pdf", got?.name)
         assertEquals("On this phone · 1.2 MB", kept.line(file, message))
         client.keptStates[ids[0]] = KeptFile(ids[0], KeptFile.State.away, "Studio")
         kept.ask(ids)
@@ -260,6 +260,22 @@ class KeptFilesTest {
         assertEquals(true, first.exists())
     }
 
+    /** A fetched file keeps its name as it is written; nothing in it makes a path, and a long one keeps its ending. */
+    @Test fun aFetchedFileKeepsItsName() {
+        for (name in listOf("見積書.pdf", "Übersicht 2.pdf", "report #3 (50%).csv", "family 👨\u200D👩\u200D👧.jpg", "Makefile")) assertEquals(name, FetchedFiles.safe(name))
+        assertEquals("a_b_c_d.txt", FetchedFiles.safe("a/b\\c:d.txt"))
+        assertEquals("_.._up", FetchedFiles.safe("../../up"))
+        assertEquals("file", FetchedFiles.safe(" .. "))
+        assertEquals("file", FetchedFiles.safe("\u200D"))
+        assertEquals("file", FetchedFiles.safe("\u200C.\u200D"))
+        for (name in listOf("a.apk\u200D", "a\u200D.apk", "a.\u200Dapk", "a.a\u200Cpk", "a.apk\u200D.")) assertEquals("a.apk", FetchedFiles.safe(name))
+        val long = FetchedFiles.safe("あ".repeat(200) + ".pdf")
+        assertEquals(true, long.toByteArray().size <= 200 && long.startsWith("あ") && long.endsWith(".pdf"))
+        val mine = FetchedFiles(cache.root)
+        mine.add(ByteArray(3), "long", 0)
+        assertEquals(long, mine.whole("long", "あ".repeat(200) + ".pdf", 3).name)
+    }
+
     /** Only a file with every byte is whole; a piece never goes past the end of what is there. */
     @Test fun aFileIsWholeOnlyWithEveryByte() {
         val mine = FetchedFiles(cache.root)
@@ -311,7 +327,7 @@ class KeptFilesTest {
         assertEquals("Call with the harbour office · On Laptop · 5 KB", model.line(model.items.last()))
         assertEquals(listOf(false, false, true, false, false, false), model.items.map(model::away))
         assertEquals("1.24 GB kept on Studio. 2 files are still being copied there.", model.foot)
-        assertEquals("Trip_plan.pdf", model.open(model.items[0])?.name)
+        assertEquals("Trip plan.pdf", model.open(model.items[0])?.name)
         assertEquals("Alpha · On this phone · 1.2 MB", model.line(model.items[0]))
         model.delete(model.items[0])
         assertEquals(listOf(listOf(ids[0])), client.removed)

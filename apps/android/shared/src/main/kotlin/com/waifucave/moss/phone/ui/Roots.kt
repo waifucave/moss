@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.ui
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.KeyEvent
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -400,6 +401,22 @@ fun MossApp(
                     wasInFront = foreground.inFront
                 }
 
+                // An attached keyboard's shortcuts, the iPad's and the desktop's: only while a bot or the list is on the screen.
+                var placeAsked by remember { mutableStateOf<PhoneTab?>(null) }
+                if (top == MossDest.Home || top is MossDest.Conversation) {
+                    val order = (bots.pinned + bots.others).map { it.bot }
+                    val shownBotAt = order.indexOfFirst { it.id == shownBot }
+                    fun step(by: Int): (() -> Unit)? = if (order.size < 2 || shownBotAt < 0) null else ({ openBot(order[(shownBotAt + by + order.size) % order.size]) })
+                    fun place(tab: PhoneTab): (() -> Unit)? = if (shownBot == null) null else ({ placeAsked = tab })
+                    Shortcuts(phoneText("Bots"), listOf(
+                        PhoneKey(phoneText("New bot"), KeyEvent.KEYCODE_N) { showNewBot = true },
+                        PhoneKey(phoneText("Settings"), KeyEvent.KEYCODE_COMMA) { reopenSettings = true; stack.add(MossDest.Settings) },
+                        PhoneKey(phoneText("Search"), KeyEvent.KEYCODE_K) { stack.add(MossDest.Search) }, PhoneKey(phoneText("Find"), KeyEvent.KEYCODE_F) { stack.add(MossDest.Search) },
+                        PhoneKey(phoneText("Routines"), KeyEvent.KEYCODE_R, PhoneKeys.CTRL_SHIFT, place(PhoneTab.Routines)), PhoneKey(phoneText("Library"), KeyEvent.KEYCODE_L, PhoneKeys.CTRL_SHIFT, place(PhoneTab.Library)),
+                        PhoneKey(phoneText("Previous bot"), KeyEvent.KEYCODE_DPAD_UP, KeyEvent.META_ALT_ON, step(-1)), PhoneKey(phoneText("Next bot"), KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_ALT_ON, step(1))) +
+                        order.take(9).mapIndexed { i, bot -> PhoneKey(bot.name, KeyEvent.KEYCODE_1 + i) { openBot(bot) } })
+                }
+
                 CompositionLocalProvider(LocalLanding provides landing, LocalPrivateRequests provides privateRequests, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     BackStack(stack) { dest ->
                         when (dest) {
@@ -435,6 +452,7 @@ fun MossApp(
                                 LaunchedEffect(landing.aim, typing) { if (landing.waitsFor(dest.bot.id) || landing.standsIn(model) || typing == dest.bot.id) tab = PhoneTab.Chat }
                                 BackHandler(tab != PhoneTab.Chat) { if (tab == PhoneTab.More && place != null) place = null else tab = PhoneTab.Chat }
                                 LaunchedEffect(places.tabs) { if (tab !in places.tabs) tab = PhoneTab.More }
+                                LaunchedEffect(placeAsked) { placeAsked?.let { to -> if (to in places.tabs) tab = to else { tab = PhoneTab.More; place = to }; placeAsked = null } }
                                 val threadOpen = tab == PhoneTab.Chat && model.openThread != null
                                 PhoneTabs(places.tabs, tab, { if (it == tab) place = null; tab = it }, enabled = !threadOpen) {
                                     BotDrawer(bots, cards, dest.bot.id, enabled = !threadOpen, botLook = { stack.add(MossDest.Preferences(it, look = true)) }, botSettings = { stack.add(MossDest.Preferences(it)) },
@@ -735,7 +753,7 @@ fun MossCodeApp(
                     if (page == next) openedSessions.remove(next)
                     page = next
                     val saved = openedSessions[next]
-                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id && it.archived != true }?.let { selectOnBar(stack, it) }
+                    if (saved != null) sessions.known(saved.id)?.takeIf { it.archived != true }?.let { selectOnBar(stack, it) }
                 }
                 /** Another version of the chat on the screen, at the message that has versions. */
                 fun openVersion(to: BoxPanel.Version) {
@@ -758,7 +776,8 @@ fun MossCodeApp(
                             val id = awaitingRow ?: newSession.start() ?: run { awaitingRow = newSession.made; return@launch }
                             awaitingRow = id
                             sessions.load()
-                            val row = sessions.sessions.firstOrNull { it.id == id } ?: return@launch
+                            sessions.hold(client.code.controls.value, computerName)
+                            val row = sessions.known(id) ?: return@launch
                             if (unsent) newSession.letGo() else if (!newSession.applyLevel(id)) return@launch
                             awaitingRow = null
                             newSession.noted()
@@ -792,7 +811,7 @@ fun MossCodeApp(
                 }
                 // The session chosen last, for what another app shares.
                 val recent = remember { RecentConversation(context, "code", hostID, sample == null) }
-                LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.let { recent.id = it.session.id; newSession.opened(it.session) } }
+                LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.takeUnless { it.session.isPrivate }?.let { recent.id = it.session.id; newSession.opened(it.session) } }
                 LaunchedEffect(page, top) {
                     val session = stack.filterIsInstance<CodeDest.Session>().lastOrNull()?.session?.id
                     val panel = when (top) {
@@ -869,6 +888,29 @@ fun MossCodeApp(
                     }
                 }
 
+                // An attached keyboard's shortcuts, the iPad's: only while the sessions are on the screen, not under a page that covers them.
+                var searchAsked by remember { mutableIntStateOf(0) }
+                var closeList by remember { mutableIntStateOf(0) }
+                var libraryAsked by remember { mutableIntStateOf(0) }
+                if (top == CodeDest.Home || top is CodeDest.Session) {
+                    fun key(label: String, code: Int, with: Int = PhoneKeys.CTRL, act: (() -> Unit)?) = PhoneKey(phoneText(label), code, with, act?.let { { closeList++; it() } })
+                    fun travel(by: Int) = sessions.neighbour(by)?.let { { sessions.travel(by)?.let(::returnTo); Unit } }
+                    val on = shownSession?.takeIf(bar::isOnBar)
+                    Shortcuts(phoneText("Sessions"), listOf(
+                        key("New session", KeyEvent.KEYCODE_N) { goHome() }, key("Session tabs", KeyEvent.KEYCODE_T) { showEditor = true },
+                        key("Settings", KeyEvent.KEYCODE_COMMA) { reopenSettings = true; stack.add(CodeDest.Settings) },
+                        PhoneKey(phoneText("Search"), KeyEvent.KEYCODE_F) { searchAsked++ }, PhoneKey(phoneText("Search"), KeyEvent.KEYCODE_K) { searchAsked++ },
+                        key("Library", KeyEvent.KEYCODE_L, PhoneKeys.CTRL_SHIFT) { libraryAsked++ },
+                        key("Back", KeyEvent.KEYCODE_LEFT_BRACKET, act = travel(-1)), key("Forward", KeyEvent.KEYCODE_RIGHT_BRACKET, act = travel(1)),
+                        key("Previous tab", KeyEvent.KEYCODE_TAB, PhoneKeys.CTRL_SHIFT, bar.besideShown(-1)?.let { row -> { openRow(row) } }),
+                        key("Next tab", KeyEvent.KEYCODE_TAB, act = bar.besideShown(1)?.let { row -> { openRow(row) } }),
+                        key("Close tab", KeyEvent.KEYCODE_W, act = on?.let { id -> {
+                            val next = bar.besideShown(1)
+                            bar.remove(id)
+                            if (next != null && next.id != id) openRow(next) else goHome()
+                        } })) + bar.items.mapIndexed { i, item -> PhoneKey(item.row.title ?: phoneText(item.row.untitled), KeyEvent.KEYCODE_1 + i) { closeList++; openRow(item.row) } })
+                }
+
                 LaunchedEffect(settings) { settings.run() }
                 val shardText = settings.shardText
                 val design = remember(shardText) { readShard(shardText) }
@@ -886,6 +928,7 @@ fun MossCodeApp(
                                             onProject = ::startBeside, onNewProject = ::createProject, client = client,
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
+                                            searchAsked = searchAsked, closeAsked = closeList, libraryAsked = libraryAsked,
                                             selectedSession = shownSession, returnTo = ::returnTo,
                                             startOpen = dest == CodeDest.Home && launch.screen == AppLaunch.Screen.search,
                                             shortcuts = { close ->
@@ -907,7 +950,7 @@ fun MossCodeApp(
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
                                                 } else if (page == PhoneTab.Home) {
                                                     CodeHome(newSession, sessions, client, open, { startHomeSession() }, { startHomeSession(unsent = true) },
-                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject, noted = { newSession.noted(); awaitingRow = null })
+                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject, noted = { newSession.noted(); awaitingRow = null }) { selectOnBar(stack, it) }
                                                 } else CodeBrowser(page, browserState, sessions, client, open, ::startBeside) { selectOnBar(stack, it) }
                                             }
                                         }

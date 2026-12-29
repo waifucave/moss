@@ -201,7 +201,7 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                     } while (isActive)
                 }
                 when {
-                    page.overview -> WorkOverview(row, board, sessions, open)
+                    page.overview -> WorkOverview(row, board, sessions, ::close, open)
                     page.row != null -> WorkDetail(root, board, page.row, sessions, open)
                     else -> WorkList(root, board)
                 }

@@ -432,7 +432,7 @@ async function toldOfRevoke(token: string, env: Env, id: string): Promise<Respon
   if (!DEVICE_ID_RE.test(id)) return null;
   const identity = await verifyRevokeTokenFrom(token, env, env.HANDSHAKE_AUDIENCE, id);
   if (!identity) return null;
-  return reply(await stubFor(env, "account", identity.account).call({ scope: "account", id: identity.account, member: identity.device, op: "revokeDevice", args: { device: id } }));
+  return reply(await stubFor(env, "account", identity.account).removedByAccount(identity.account, id));
 }
 
 // ---- rendezvous: a short pairing code's slot ----

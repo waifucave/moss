@@ -471,10 +471,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
 
   const [refused, setRefused] = useState<string | undefined>();
   const settingsAt = (section: string) => props.navigate({ route: "settings", params: { section } });
-  // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list.
+  // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list, and is said.
   const openLink = useOpenLink();
   const windows = props.windows ?? [];
-  const ask = (method: string, params: unknown) => void (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params).catch(() => undefined);
+  const ask = (method: string, params: unknown) => {
+    setRefused(undefined);
+    void (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params).catch((e: unknown) => setRefused(e instanceof Error && e.message !== "" ? e.message : S.notDone));
+  };
   const sessionMenu: SidebarProps["sessionMenu"] = props.onOpenWindow === undefined && !core ? undefined : {
     ...(props.onOpenWindow !== undefined ? { onWindow: (id: string) => (windows.includes(id) ? go({ kind: "agent", agentId: id }) : props.onOpenWindow?.(id)) } : {}),
     onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
