@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { plainWords, SaidWords, snippetOf, type SaidSession } from "../said";
+import { plainWords, SaidWords, snippetOf, wordsOf, type SaidSession } from "../said";
 
 const dirs: string[] = [];
 const open: SaidWords[] = [];
@@ -138,6 +138,13 @@ describe("words said in sessions", () => {
     // Where the words stand together, not where the first of them does; and as a line reads, without its marks.
     expect(snippetOf(`${"The menu is still drawn the old way. ".repeat(6)}\n\n## Left\n- **Still open:** the \`cart\` page`, ["still", "open"])).toBe("drawn the old way. Left Still open: the cart page");
     expect(plainWords("ÉTÉ")).toBe("ete");
+  });
+
+  test("the row's text shows the found word in Korean and Japanese too", () => {
+    const korean = `${"오늘은 날씨가 좋아서 산책을 했습니다 ".repeat(20)}고양이를 보았습니다 ${"저녁을 먹었습니다 ".repeat(20)}`;
+    expect(snippetOf(korean, wordsOf("고양이")).slice(0, 80)).toContain("고양이");
+    const japanese = `${"天気がよかったので散歩しました。".repeat(20)}ねこがいました。${"ごはんを食べました。".repeat(20)}`;
+    expect(snippetOf(japanese, wordsOf("ねこ")).slice(0, 80)).toContain("ねこ");
   });
 
   test("1,000 sessions, long ones among them: the engine's own work goes on while they are read and searched", async () => {

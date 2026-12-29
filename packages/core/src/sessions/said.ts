@@ -51,14 +51,26 @@ export const wordsOf = (query: string): string[] => plainWords(query).split(/\s+
 /** A message as a line reads: a heading's, list's and quote's marks, the stars and the backticks off. */
 const unmarked = (text: string): string => text.replace(/^[ \t]*(?:#{1,6}|[-*+]|>|\d+[.)])[ \t]+/gm, "").replace(/\*\*|`+/g, "");
 
+/** Where in `line` what stands at `at` of its compared form begins: taking accents off makes a text shorter, and a Korean syllable is compared as its letters. */
+function placeIn(line: string, low: string, at: number): number {
+  if (at === 0 || low.length === line.length) return at;
+  let i = 0, seen = 0;
+  for (const char of line) {
+    const next = seen + plainWords(char).length;
+    if (next > at) break;
+    seen = next;
+    i += char.length;
+  }
+  return i;
+}
+
 /** The part of a message a row shows: from a little before the words where they stand together, else before the first found one, on one line. */
 export function snippetOf(text: string, words: readonly string[]): string {
   const line = unmarked(text).replace(/\s+/g, " ").trim();
   const low = plainWords(line);
-  // Accents taken off may shorten the text: then the place is near enough.
   const found = words.map((w) => low.indexOf(w)).filter((i) => i >= 0);
   const together = low.indexOf(words.join(" "));
-  const at = together >= 0 ? together : found.length === 0 ? 0 : Math.min(...found);
+  const at = placeIn(line, low, together >= 0 ? together : found.length === 0 ? 0 : Math.min(...found));
   let from = at <= LEAD ? 0 : line.lastIndexOf(" ", at - LEAD / 2) + 1;
   if (at - from > LEAD * 2) from = at;
   // Never half of a pair (an emoji).
