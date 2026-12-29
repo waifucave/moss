@@ -3,7 +3,7 @@
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { edgeStudy, watchPaint } from "./edge-cost";
 import { dismissContrast } from "../../scripts/dismiss-contrast";
-import { app, BrowserWindow, nativeTheme, type NativeImage } from "electron";
+import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
@@ -1693,9 +1693,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       };
       const release = "1.4.0", ways = ["download", "packages", "place", "room"] as const;
       const says = [...ways.map((way) => ({ name: way as string, ...releaseBanner({ kind: "cannot", needs: release, way }) })), { name: "engine", ...releaseBanner({ kind: "engine-down", incoming: release }) }, { name: "not-started", kind: "unavailable" as const, reason: windowText("moss.bots.connection.notStarted") }];
-      if (!(await opened())) scriptFailed = true;
+      scriptFailed ||= !(await opened());
       const pages = join(o.dir, "pages");
-      const other = new BrowserWindow({ show: false, width: 1280, height: 820, useContentSize: true, webPreferences: { offscreen: true, sandbox: true } });
+      // (The class from the window at hand: tests without Electron read this file.)
+      const Window = win.constructor as typeof BrowserWindow;
+      const other = new Window({ show: false, width: 1280, height: 820, useContentSize: true, webPreferences: { offscreen: true, sandbox: true } });
       for (const theme of ["light", "dark"] as const) {
         renderTheme.held = theme;
         nativeTheme.themeSource = theme;
