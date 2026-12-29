@@ -5,7 +5,8 @@ import { ContractError } from "../contracts/common";
 export const olderForPatch = (computer: string): string => `${computer} needs a newer MOSS to take a patch: update MOSS there, or change the files one by one`;
 export const patchMayBeDone = (computer: string): string => `the link to ${computer} was lost while the patch was on its way: it may have been done there, all of it or nothing. Send the same patch again to find out`;
 
-/** A patch no single call carries, refused in words before it is sent (and by the one it is sent to). */
+/** A patch no single call carries, refused in words before it is sent and before any card (and by the one it is sent to). A text takes its own bytes in a
+ *  link message, whatever is in it (`links/codec.ts`), so the texts' size is the limit. */
 export function patchFits(changes: readonly TreePatchChange[]): void {
   const files = changes.length;
   if (files === 0) throw new ContractError("invalid", "the patch changes nothing");

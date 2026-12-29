@@ -1,13 +1,17 @@
 // A patch on another environment (`tree.patch`): all of it is made there or none, once every file is what the caller read, is let through and the
 // whole was judged once. Two environments on the fake link, each with its own node.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TREE_PATCH_FILES_MAX, type TreePatchChange } from "@waifucave/moss-protocol";
+import { TREE_PATCH_BYTES_MAX, TREE_PATCH_FILES_MAX, type TreePatchChange } from "@waifucave/moss-protocol";
 import { personReadRules } from "../../src/fence/person-reads";
+import { encode } from "../../src/links/codec";
+import { MAX_FRAME } from "../../src/links/frames";
 import { LocalHolder } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
 import { applyTreePatch, LostPatches } from "../../src/tree/patch";
+import type { PatchJournalOptions } from "../../src/tree/patch-journal";
+import { patchFits } from "../../src/tree/patch-words";
 import { answersFor, makePhone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
 
@@ -43,6 +47,17 @@ async function two(files: Files, o: { level?: "automatic" | "ask" | "accept-edit
   const apply = (text: string[], oneByOne = false) => applyTreePatch(["*** Begin Patch", ...text, "*** End Patch"].join("\n"), alpha.node.tools.files({ session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "c1" }),
     { folder: "home/Beta/proj", resolve: (cwd, p) => (p.startsWith("home/") ? p : `${cwd}/${p}`) }, { lost, oneByOne });
   return { alpha, beta, phone, at, stands, kept, patch, apply };
+}
+
+/** Beta's holder as an engine that starts again makes it. */
+const holderOn = (w: Awaited<ReturnType<typeof two>>, patchJournal?: PatchJournalOptions) =>
+  new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Beta", home: w.beta.home, mossHome: w.beta.mossHome, os: hostOs(), ...(patchJournal === undefined ? {} : { patchJournal }) });
+/** The start of Beta's next engine: what it says of patches it finds. */
+async function nextEngine(w: Awaited<ReturnType<typeof two>>): Promise<string[]> {
+  const said: string[] = [], next = holderOn(w);
+  next.settlePatches((line) => said.push(line));
+  await next.settling;
+  return said;
 }
 
 const P = (name: string) => `home/Beta/proj/${name}`;
@@ -146,6 +161,89 @@ describe("a patch on another environment", () => {
     expect(await w.apply(text)).toEqual({ isError: false, text: "Success. Updated the following files:\nM a.txt\nM b.txt" });
   });
 
+  test("a record that couldn't be removed says itself that its patch went through: what is changed later stays, however the next engine finds it", async () => {
+    // (A scanner holds it, and past every wait; and a power cut that undid the removal.)
+    for (const how of ["held", "undone"] as const) {
+      let copy: [string, Buffer] | undefined;
+      let tries = 0;
+      const w = await two({ "a.txt": "a", "b.txt": "b", "c.txt": "c" }, { beta: { patchJournal: { waits: [1, 1], unlink: async (file) => {
+        tries++;
+        if (how === "held") throw Object.assign(new Error("held"), { code: "EBUSY" });
+        copy = [file, readFileSync(file)];
+        unlinkSync(file);
+      } } } });
+      expect(await w.patch([change("a.txt", "a", "A"), change("b.txt", "b", "B"), change("c.txt", "c", null)])).toBe("done");
+      expect(tries).toBe(how === "held" ? 3 : 1);
+      if (copy !== undefined) writeFileSync(...copy);
+      expect(w.kept()).toHaveLength(1);
+      writeFileSync(w.at("a.txt"), "A, and more later");
+      await nextEngine(w);
+      expect(w.stands()).toEqual({ "a.txt": "A, and more later", "b.txt": "B" });
+      expect(w.kept()).toEqual([]);
+      cluster?.close();
+    }
+  });
+
+  test("a file that is only held for a moment by another program is waited for: the record goes", async () => {
+    let tries = 0;
+    const w = await two({ "a.txt": "a" }, { beta: { patchJournal: { waits: [1, 1], unlink: async (file) => { if (++tries < 3) throw Object.assign(new Error("held"), { code: "EPERM" }); unlinkSync(file); } } } });
+    expect(await w.patch([change("a.txt", "a", "A")])).toBe("done");
+    expect([tries, w.kept()]).toEqual([3, []]);
+  });
+
+  test("a putting-back that fails for one file: that one alone is tried again at the next start, and not at all once the change was made again", async () => {
+    for (const again of [false, true]) {
+      let fails = true;
+      const w = await two({ "a.txt": "a", "b.txt": "b", "c.txt": "c" }, { beta: {
+        patchStep: (_p, done) => { if (fails && done === 2) throw new Error("the disk is full"); },
+        patchJournal: { beforePutBack: (real) => { if (real.endsWith("b.txt")) throw new Error("the disk is full"); } },
+      } });
+      const said = await w.patch([change("a.txt", "a", "A"), change("b.txt", "b", "B"), change("c.txt", "c", "C")]);
+      expect(said).toContain(`not ${P("b.txt")}: what was there couldn't be written back, and is when MOSS next starts there`);
+      expect(w.stands()).toEqual({ "a.txt": "a", "b.txt": "B", "c.txt": "c" });
+      expect(w.kept()).toHaveLength(1);
+      fails = false;
+      // The same change again, one file a little differently; the others as the first one had made them.
+      if (again) expect(await w.patch([change("a.txt", "a", "A"), change("c.txt", "c", "C, a little differently")])).toBe("done");
+      // (And by hand: the very text the patch had written there.)
+      else writeFileSync(w.at("a.txt"), "A");
+      await nextEngine(w);
+      expect(w.stands()).toEqual(again ? { "a.txt": "A", "b.txt": "B", "c.txt": "C, a little differently" } : { "a.txt": "A", "b.txt": "b", "c.txt": "c" });
+      expect(w.kept()).toEqual([]);
+      cluster?.close();
+    }
+  });
+
+  test("a file somebody wrote after the engine had stopped isn't written over, be it with the patch's own text", async () => {
+    let stopped = (): void => {};
+    const reached = new Promise<void>((r) => { stopped = r; });
+    const w = await two({ "a.txt": "a", "b.txt": "b", "c.txt": "c" }, { beta: { patchStep: (_p, done) => { if (done === 2) { stopped(); return new Promise<void>(() => {}); } } } });
+    void w.patch([change("a.txt", "a", "A"), change("b.txt", "b", "B"), change("c.txt", "c", "C")]);
+    await reached;
+    await Bun.sleep(20);
+    writeFileSync(w.at("a.txt"), "A");
+    // The one the patch hadn't come to, as it would have made it.
+    writeFileSync(w.at("c.txt"), "C");
+    await nextEngine(w);
+    expect(w.stands()).toEqual({ "a.txt": "A", "b.txt": "b", "c.txt": "C" });
+  });
+
+  test("a call that comes while a half-made patch is put back waits until all of it is", async () => {
+    const w = await two({ "a.txt": "a", "b.txt": "b" }, { beta: { patchStep: (_p, done) => (done === 1 ? new Promise<void>(() => {}) : undefined) } });
+    void w.patch([change("a.txt", "a", "A"), change("b.txt", "b", "B")]);
+    await until(() => w.stands()["a.txt"] === "A", 5000, "the first file");
+    let go = (): void => {};
+    const slow = new Promise<void>((r) => { go = r; });
+    const holder = w.beta.node.holder;
+    const next = holderOn(w, { beforePutBack: () => slow });
+    next.settlePatches(() => {});
+    holder.settling = next.settling;
+    const read = w.alpha.node.tree.read(P("a.txt"), { as: BOT });
+    expect(await Promise.race([read, Bun.sleep(60).then(() => "waits")])).toBe("waits");
+    go();
+    expect(await read).toEqual({ encoding: "utf8", text: "a" });
+  });
+
   test("an engine that stops in the middle: the next one puts back what was there, and leaves alone what changed since", async () => {
     const files = { "a.txt": "a long text of its own", "b.txt": "b", "c.txt": "c" };
     for (const theirs of [false, true]) {
@@ -157,13 +255,15 @@ describe("a patch on another environment", () => {
       await reached;
       expect(w.stands()).toEqual({ ...files, "a.txt": "A", "sub/new.txt": "n" });
       expect(w.kept()).toHaveLength(1);
-      // As a cut in the middle of a file's own write leaves it.
-      writeFileSync(w.at("b.txt"), "");
       if (theirs) writeFileSync(w.at("a.txt"), "theirs, from after it");
-      const next = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Beta", home: w.beta.home, mossHome: w.beta.mossHome, os: hostOs() });
-      const said: string[] = [];
-      next.settlePatches((line) => said.push(line));
-      await next.settling;
+      // As it stands when it stopped while it wrote the third file: said in the record, and the file cut off.
+      else {
+        const record = join(w.beta.mossHome, "run", "tree-patches", w.kept()[0]!), kept = readFileSync(record);
+        kept[kept.indexOf("moss-patch 1 o") + "moss-patch 1 o".length + 2 * 17] = "w".charCodeAt(0);
+        writeFileSync(record, kept);
+        writeFileSync(w.at("b.txt"), "");
+      }
+      const said = await nextEngine(w);
       expect(w.stands()).toEqual(theirs ? { ...files, "a.txt": "theirs, from after it" } : files);
       expect(existsSync(w.at("sub"))).toBe(false);
       expect(w.kept()).toEqual([]);
@@ -191,5 +291,9 @@ describe("a patch on another environment", () => {
     const large = await w.apply(["*** Add File: big.txt", `+${"x".repeat(16 * 1024 * 1024)}`]);
     expect(large.text).toContain("before and after they come to 16.0 MB, and one patch to another environment carries at most 15 MB");
     expect(w.stands()).toEqual({});
+    // What the limit lets through fits one link message whatever is in the texts, with a signed answer and its card beside it.
+    const texts = [change("q.txt", null, `"\\\n`.repeat(TREE_PATCH_BYTES_MAX / 3))];
+    patchFits(texts);
+    expect(encode({ changes: texts }).byteLength + 512 * 1024).toBeLessThan(MAX_FRAME);
   });
 });

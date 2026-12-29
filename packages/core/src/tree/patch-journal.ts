@@ -3,21 +3,36 @@
 // stay the files they were (their mode, their links, what a system keeps beside them). When a write fails, and when the engine stopped in the
 // middle and starts again, the record says what stood there and it is put back.
 //
-// Only what the patch left is ever changed back: a file that holds the new text, or a beginning of it or of the old one (a write that was cut),
-// is ours. One that somebody else has changed since stays as they left it.
-import { randomUUID } from "node:crypto";
+// Old text goes only over a file that is exactly as the patch left it. The record's first line has a place of its own for each file, written over
+// in place and flushed before the file is touched: not begun, being written, written (with what the disk says of the file then), being put back,
+// settled. A file the patch hadn't come to is never touched, one written since by anybody else is never written over, be it with the same text, and
+// of the one it stopped in only a beginning of the new text is taken for its own. A patch that went through says so in its record, flushed, before
+// the record goes: one that comes to light again later (it couldn't be removed, a power cut undid the removal) is only ever removed.
+import { createHash, randomUUID } from "node:crypto";
 import { constants as FS, promises as fsp } from "node:fs";
 import { dirname, join } from "node:path";
+import { isTransientRenameError, renameRetryDelays } from "../platform/rename-retry";
 
 /** One file of a patch, by its real path: its text before and after (null: no file), and its mode before. */
 export interface PatchedFile { real: string; was: string | null; now: string | null; mode?: number }
-interface PatchRecord { v: 1; files: PatchedFile[]; /** The folders it makes, the uppermost first. */ folders: string[] }
+interface PatchRecord { files: PatchedFile[]; /** The folders it makes, the uppermost first. */ folders: string[] }
+
+/** What the first line says of a file: not begun (`.`), being written (`w`), written (`W`), being put back (`b`), a putting-back that failed (`f`), settled
+ *  (`-`). After `W` and `f`: what the disk said of the file then (`stampOf`). */
+type Mark = { s: "." | "w" | "W" | "b" | "f" | "-"; stamp: string };
 
 const NAME = /^[0-9a-f-]{36}\.json$/;
+const HEAD = "moss-patch 1 ", NO_STAMP = "0".repeat(16), SLOT = 1 + NO_STAMP.length;
 /** (The texts of one patch, JSON's escapes included, are well under it.) */
 const RECORD_MAX = 256 * 1024 * 1024;
 const bytes = (text: string | null) => Buffer.from(text ?? "", "utf8");
 const gone = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
+
+/** A file as it lies there: which one, when it was last written, how large. (Not when its other properties changed: a scanner or a tag does that.) */
+async function stampOf(real: string): Promise<string> {
+  const st = await fsp.lstat(real, { bigint: true }).catch((e: unknown) => { if (gone(e)) return undefined; throw e; });
+  return createHash("sha256").update(st === undefined ? "none" : `${st.ino}/${st.mtimeNs}/${st.size}`).digest("hex").slice(0, NO_STAMP.length);
+}
 
 /** What stands at a file's place: null when nothing does, undefined when it is no file of a size the patch could have left. */
 async function contentOf(f: PatchedFile): Promise<Buffer | null | undefined> {
@@ -39,35 +54,28 @@ function begins(whole: Buffer, have: Buffer): boolean {
   return whole.subarray(0, end).equals(have.subarray(0, end));
 }
 
-/** One file as it was before the patch; false: somebody else has changed it since, and it stays as it is. */
-async function putBack(f: PatchedFile): Promise<boolean> {
-  const have = await contentOf(f);
-  if (have === undefined) return false;
-  if (have === null) {
-    if (f.was === null) return true;
-    if (f.now !== null) return false;
-    const fh = await fsp.open(f.real, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL, f.mode ?? 0o644);
-    try { await fh.writeFile(bytes(f.was)); if (f.mode !== undefined) await fh.chmod(f.mode).catch(() => {}); await fh.datasync(); } finally { await fh.close(); }
-    return true;
+/** Whether a file is as the patch, or a putting-back that didn't end, left it. */
+async function asLeft(f: PatchedFile, mark: Mark, have: Buffer | null): Promise<boolean> {
+  switch (mark.s) {
+    case ".": case "-": return false;
+    case "f": return mark.stamp === await stampOf(f.real);
+    case "W": return (f.now === null ? have === null : have?.equals(bytes(f.now)) === true) && mark.stamp === await stampOf(f.real);
+    case "w": return have === null ? f.now === null : f.now !== null && begins(bytes(f.now), have);
+    case "b": return have === null ? f.now === null : (f.now !== null && begins(bytes(f.now), have)) || (f.was !== null && begins(bytes(f.was), have));
   }
-  if (f.was !== null && have.equals(bytes(f.was))) return true;
-  if (!((f.now !== null && begins(bytes(f.now), have)) || (f.was !== null && begins(bytes(f.was), have)))) return false;
-  if (f.was === null) { await fsp.unlink(f.real); return true; }
-  const fh = await fsp.open(f.real, FS.O_WRONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW));
-  try { await fh.truncate(0); await fh.writeFile(bytes(f.was)); await fh.datasync(); } finally { await fh.close(); }
-  return true;
 }
 
-/** `files` as they were, the last changed first, then the folders made for them that are empty. The files that couldn't be (`failed`), and those
- *  somebody else has changed since (`theirs`). */
-async function putAllBack(files: readonly PatchedFile[], folders: readonly string[]): Promise<{ failed: string[]; theirs: string[] }> {
-  const failed: string[] = [], theirs: string[] = [];
-  // New files first: what they took of a full disk is free again for the texts that go back.
-  for (const f of [...files].reverse().sort((a, b) => Number(a.was !== null) - Number(b.was !== null))) {
-    try { if (!(await putBack(f))) theirs.push(f.real); } catch { failed.push(f.real); }
-  }
-  for (const d of [...folders].reverse()) await fsp.rmdir(d).catch(() => {});
-  return { failed, theirs };
+/** The old text (or no file) at a file's place, over what is there. */
+async function writeBack(f: PatchedFile, have: Buffer | null): Promise<void> {
+  if (f.was === null) { if (have !== null) await fsp.unlink(f.real); return; }
+  const nofollow = process.platform === "win32" ? 0 : FS.O_NOFOLLOW;
+  const fh = await fsp.open(f.real, have === null ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : FS.O_WRONLY | nofollow, f.mode ?? 0o644);
+  try {
+    if (have === null && f.mode !== undefined) await fh.chmod(f.mode).catch(() => {});
+    await fh.truncate(0);
+    await fh.writeFile(bytes(f.was));
+    await fh.datasync();
+  } finally { await fh.close(); }
 }
 
 async function syncFolder(dir: string): Promise<void> {
@@ -76,31 +84,146 @@ async function syncFolder(dir: string): Promise<void> {
   try { await fh?.sync(); } catch { /* a disk that can't */ } finally { await fh?.close(); }
 }
 
+export interface PatchLeft { /** Couldn't be written back. */ failed: string[]; /** Changed by somebody else since. */ theirs: string[] }
+
+/** One patch's record, open while the patch runs. */
+class OpenRecord {
+  constructor(readonly file: string, readonly record: PatchRecord, readonly marks: Mark[], private readonly fh: fsp.FileHandle, private readonly o: PatchJournalOptions) {}
+
+  async #say(at: number, text: string): Promise<void> {
+    const b = Buffer.from(text, "latin1");
+    if ((await this.fh.write(b, 0, b.length, at)).bytesWritten !== b.length) throw new Error("a patch's record couldn't be written");
+  }
+  async #mark(i: number, s: Mark["s"], stamp = NO_STAMP): Promise<void> {
+    await this.#say(HEAD.length + 1 + i * SLOT, `${s}${stamp}`);
+    this.marks[i] = { s, stamp };
+  }
+
+  /** File `i` is changed now: said on the disk before it is. */
+  async begins(i: number): Promise<void> {
+    await this.#mark(i, "w");
+    await this.fh.datasync();
+  }
+  /** It turned out to be somebody else's: the patch left nothing there. */
+  async leaves(i: number): Promise<void> { await this.#mark(i, "-"); }
+  /** File `i` is as the patch makes it. (Flushed with the next word.) */
+  async wrote(i: number): Promise<void> { await this.#mark(i, "W", await stampOf(this.record.files[i]!.real)); }
+
+  /** The files as they were before the patch, and none of the folders it made that are empty. What fails stays in the record, for the next start. */
+  async putBack(): Promise<PatchLeft> {
+    const { files, folders } = this.record, left: PatchLeft = { failed: [], theirs: [] };
+    // New files first: what they took of a full disk is free again for the texts that go back.
+    const order = files.map((_, i) => i).reverse().sort((a, b) => Number(files[a]!.was !== null) - Number(files[b]!.was !== null));
+    for (const i of order) {
+      const f = files[i]!, mark = this.marks[i]!;
+      if (mark.s === "." || mark.s === "-") continue;
+      try {
+        const have = await contentOf(f);
+        if (have === undefined || !(await asLeft(f, mark, have))) {
+          if (!(f.was === null ? have === null : have?.equals(bytes(f.was)) === true)) left.theirs.push(f.real);
+        } else {
+          await this.#mark(i, "b");
+          await this.fh.datasync();
+          await this.o.beforePutBack?.(f.real);
+          await writeBack(f, have);
+        }
+        await this.#mark(i, "-");
+      } catch {
+        left.failed.push(f.real);
+        // As it lies there now, and no other way, it is tried again.
+        await this.#mark(i, "f", await stampOf(f.real).catch(() => NO_STAMP)).catch(() => {});
+      }
+    }
+    for (const d of [...folders].reverse()) await fsp.rmdir(d).catch(() => {});
+    await this.fh.datasync().catch(() => {});
+    return left;
+  }
+
+  /** The record is over: it says so itself, on the disk, and then it goes. False: neither could be done. */
+  async end(): Promise<boolean> {
+    const said = await this.#say(HEAD.length, "d").then(() => this.fh.datasync()).then(() => true, () => false);
+    await this.close();
+    return (await removeRecord(this.file, this.o)) || said;
+  }
+  async close(): Promise<void> { await this.fh.close().catch(() => {}); }
+}
+
+/** Removes a record that is over, waiting for a program that holds it (a scanner reads a new file on Windows). */
+async function removeRecord(file: string, o: PatchJournalOptions): Promise<boolean> {
+  const delays = o.waits ?? renameRetryDelays();
+  for (let i = 0; ; i++) {
+    try {
+      await (o.unlink ?? fsp.unlink)(file);
+      break;
+    } catch (e) {
+      if (gone(e)) break;
+      if (!isTransientRenameError(e) || i >= delays.length) return false;
+      await Bun.sleep(delays[i]!);
+    }
+  }
+  await syncFolder(dirname(file));
+  return true;
+}
+
+export interface PatchJournalOptions {
+  /** Tests only: the removal of a record, the waits between its tries, and what comes before a file is written back. */
+  unlink?: (file: string) => Promise<void>;
+  waits?: readonly number[];
+  beforePutBack?: (real: string) => void | Promise<void>;
+}
+
 export class PatchJournal {
-  constructor(private readonly dir: string) {}
+  /** Records with files that couldn't be put back, until the next start or until somebody works on with those files. */
+  #left: OpenRecord[] = [];
+  /** Records that are over and couldn't say so or go: tried again with every patch. */
+  #owed: OpenRecord[] = [];
+
+  constructor(private readonly dir: string, private readonly o: PatchJournalOptions = {}) {}
 
   /** Keeps what stands there, on the disk before the first file is changed. */
-  async begin(files: readonly PatchedFile[], folders: readonly string[]): Promise<{ done(): Promise<void>; undo(touched: readonly PatchedFile[]): Promise<{ failed: string[]; theirs: string[] }> }> {
+  async begin(files: readonly PatchedFile[], folders: readonly string[]): Promise<{
+    begins(i: number): Promise<void>; leaves(i: number): Promise<void>; wrote(i: number): Promise<void>; done(): Promise<void>; undo(): Promise<PatchLeft>;
+  }> {
     await fsp.mkdir(this.dir, { recursive: true, mode: 0o700 });
-    const file = join(this.dir, `${randomUUID()}.json`), record: PatchRecord = { v: 1, files: [...files], folders: [...folders] };
+    for (const r of this.#owed.splice(0)) await this.#over(r);
+    const file = join(this.dir, `${randomUUID()}.json`), marks: Mark[] = files.map(() => ({ s: ".", stamp: NO_STAMP }));
+    const record: PatchRecord = { files: [...files], folders: [...folders] };
     const fh = await fsp.open(`${file}.new`, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL, 0o600);
-    try { await fh.writeFile(JSON.stringify(record)); await fh.sync(); } catch (e) { await fh.close(); await fsp.unlink(`${file}.new`).catch(() => {}); throw e; }
+    try { await fh.writeFile(`${HEAD}o${marks.map((m) => `${m.s}${m.stamp}`).join("")}\n${JSON.stringify(record)}`); await fh.sync(); } catch (e) { await fh.close(); await fsp.unlink(`${file}.new`).catch(() => {}); throw e; }
     await fh.close();
-    await fsp.rename(`${file}.new`, file);
+    const delays = renameRetryDelays();
+    for (let i = 0; ; i++) {
+      try { await fsp.rename(`${file}.new`, file); break; } catch (e) { if (!isTransientRenameError(e) || i >= delays.length) throw e; await Bun.sleep(delays[i]!); }
+    }
     await syncFolder(this.dir);
-    const done = async () => { await fsp.unlink(file).catch(() => {}); };
+    const open = new OpenRecord(file, record, marks, await fsp.open(file, "r+"), this.o);
     return {
-      done,
-      undo: async (touched) => {
-        const left = await putAllBack(touched, folders);
-        // What a full or read-only disk kept from going back is tried again when the engine starts.
-        if (left.failed.length === 0) await done();
-        return left;
+      begins: (i) => open.begins(i), leaves: (i) => open.leaves(i), wrote: (i) => open.wrote(i),
+      done: async () => {
+        await this.#over(open);
+        // Files an earlier patch couldn't put back, and that this one went on with, stay as they are now.
+        const now = new Set(files.map((f) => f.real));
+        for (const r of this.#left.splice(0)) if (r.record.files.some((f) => now.has(f.real))) await this.#over(r); else this.#left.push(r);
       },
+      undo: async () => this.#settle(open),
     };
   }
 
-  /** What an engine that stopped in the middle of a patch left: put back, or, where all of it was written, left as it is. */
+  async #settle(r: OpenRecord): Promise<PatchLeft> {
+    const left = await r.putBack();
+    // What a full or read-only disk kept from going back is tried again when the engine starts.
+    if (left.failed.length === 0) await this.#over(r); else this.#left.push(r);
+    return left;
+  }
+
+  async #over(r: OpenRecord): Promise<void> {
+    if (await r.end()) return;
+    // Neither its last word nor its removal reached the disk: its files are taken out of it in memory, and both are tried again.
+    const fh = await fsp.open(r.file, "r+").catch(() => undefined);
+    if (fh !== undefined) this.#owed.push(new OpenRecord(r.file, r.record, r.marks, fh, this.o));
+  }
+
+  /** What an engine that stopped left: a patch it was in the middle of is put back, one that was over is only cleared away. */
   async recover(log: (line: string) => void): Promise<void> {
     const names = await fsp.readdir(this.dir).catch(() => [] as string[]);
     for (const name of names) {
@@ -108,16 +231,17 @@ export class PatchJournal {
       // (Not kept whole yet: no file had been changed.)
       if (!NAME.test(name)) { if (name.endsWith(".new")) await fsp.unlink(file).catch(() => {}); continue; }
       try {
-        const st = await fsp.lstat(file);
-        const r = st.isFile() && st.size <= RECORD_MAX ? JSON.parse(await fsp.readFile(file, "utf8")) as PatchRecord : undefined;
-        if (r?.v !== 1) { log(`tree: a patch's record (${name}) can't be read by this MOSS; it stays`); continue; }
-        const stand = await Promise.all(r.files.map(async (f) => { const have = await contentOf(f); return f.now === null ? have === null : have?.equals(bytes(f.now)) === true; }));
-        if (!stand.every(Boolean)) {
-          const left = await putAllBack(r.files, r.folders);
-          log(`tree: a patch was cut in the middle; ${r.files.length - left.failed.length - left.theirs.length} of its ${r.files.length} files are as they were${left.theirs.length > 0 ? `, ${left.theirs.length} changed since and stay` : ""}${left.failed.length > 0 ? `, ${left.failed.length} couldn't be written and are tried again at the next start` : ""}`);
-          if (left.failed.length > 0) continue;
-        }
-        await fsp.unlink(file);
+        const st = await fsp.lstat(file), text = st.isFile() && st.size <= RECORD_MAX ? await fsp.readFile(file, "utf8") : "";
+        const cut = text.indexOf("\n"), head = text.slice(0, Math.max(0, cut));
+        if (!head.startsWith(HEAD)) { log(`tree: a patch's record (${name}) can't be read by this MOSS; it stays`); continue; }
+        if (head[HEAD.length] === "d") { await removeRecord(file, this.o); continue; }
+        const record = JSON.parse(text.slice(cut + 1)) as PatchRecord;
+        const marks = record.files.map((_, i): Mark => { const at = HEAD.length + 1 + i * SLOT; return { s: head[at] as Mark["s"], stamp: head.slice(at + 1, at + SLOT) }; });
+        const r = new OpenRecord(file, record, marks, await fsp.open(file, "r+"), this.o);
+        // All of it had been written, and only the last word was missing: it went through.
+        if (marks.every((m) => m.s === "W")) { await this.#over(r); continue; }
+        const left = await this.#settle(r);
+        log(`tree: a patch was cut in the middle; ${record.files.length - left.failed.length - left.theirs.length} of its ${record.files.length} files are as they were${left.theirs.length > 0 ? `, ${left.theirs.length} changed since and stay` : ""}${left.failed.length > 0 ? `, ${left.failed.length} couldn't be written and are tried again at the next start` : ""}`);
       } catch (e) {
         log(`tree: a patch's record (${name}) couldn't be settled (${(e as NodeJS.ErrnoException).code ?? "unreadable"}); it is tried again at the next start`);
       }

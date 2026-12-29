@@ -58,7 +58,7 @@ import { holdersOf, holdersText, type FileHolder } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
-import { PatchJournal, type PatchedFile } from "./patch-journal";
+import { PatchJournal, type PatchedFile, type PatchJournalOptions } from "./patch-journal";
 import { patchFits } from "./patch-words";
 import { judgePeer, reviewerFor, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
 import { judgeOpenPeer, peerOpenLevel } from "./peer-open";
@@ -252,6 +252,8 @@ export interface LocalHolderOptions {
   syncFile?: (file: fsp.FileHandle) => Promise<void>;
   /** Tests only: called before each file a patch changes, with its tree path and how many it has changed. */
   patchStep?: (path: string, done: number) => void | Promise<void>;
+  /** Tests only: the record a patch keeps (`patch-journal.ts`). */
+  patchJournal?: PatchJournalOptions;
   /** Tests only: how long a peer's read leaves its file open after its last use (ms); default `KEEP_OPEN_MS`. */
   keepOpenMs?: number;
 }
@@ -399,9 +401,6 @@ const READ_PASS_MS = 5 * 60_000;
 
 /** One file of a patch being made (`patch`): what it was asked as, where it is, and its text before and after. */
 interface PatchPart { path: string; r: Resolved; was: string | null; now: string | null; /** The file it is moved from, whose mode it keeps. */ movedFrom?: string }
-
-/** How long another environment's call waits at the most for a half-made patch to be put back. */
-const SETTLE_MAX_MS = 15_000;
 
 export class LocalHolder implements Holder {
   readonly os: Os;
@@ -845,17 +844,15 @@ export class LocalHolder implements Holder {
     this.changedAt(r.real);
   }
 
-  /** While a patch an engine that stopped left half done is put back (`patch-journal.ts`), from this engine's start; the service waits for it. */
+  /** While a patch an engine that stopped left half done is put back (`patch-journal.ts`), from this engine's start: the service lets no call in before. */
   settling: Promise<void> | undefined;
   settlePatches(log: (line: string) => void): void {
-    const settled = this.#patches().recover(log).catch(() => {}).then(() => { if (this.settling === now) this.settling = undefined; });
-    // A disk that doesn't answer keeps nobody waiting for good.
-    const now: Promise<void> = Promise.race([settled, new Promise<void>((r) => { (setTimeout(r, SETTLE_MAX_MS) as { unref?: () => void }).unref?.(); })]);
-    this.settling = now;
+    this.settling = this.#patches().recover(log).catch(() => {}).then(() => { this.settling = undefined; });
   }
 
+  #journal: PatchJournal | undefined;
   #patches(): PatchJournal {
-    return new PatchJournal(join(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), "run", "tree-patches"));
+    return this.#journal ??= new PatchJournal(join(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), "run", "tree-patches"), this.#o.patchJournal);
   }
 
   /** Several files changed together (tree 1.5): nothing is written until every one of them has passed what its own write or removal here would, is
@@ -960,41 +957,43 @@ export class LocalHolder implements Holder {
     }
     let journal: Awaited<ReturnType<PatchJournal["begin"]>>;
     try { journal = await this.#patches().begin(kept, folders); } catch (e) { throw diskError(e, "what the files hold now, kept until all of the patch is written,"); }
-    const touched: PatchedFile[] = [];
     try {
       for (const [i, f] of files.entries()) {
         await this.#o.patchStep?.(f.path, i);
         if (f.now === null) {
           if (!(await this.#patchText(f, call))?.equals(Buffer.from(f.was!, "utf8"))) throw changedSinceRead(f.path);
-          touched.push(kept[i]!);
+          await journal.begins(i);
           const at = this.#at();
           if (at) at.remove(f.r.root, this.#rel(f.r.root, f.r.real), { dir: false, recursive: false }, f.path);
           else await fsp.unlink(f.r.real).catch((e: unknown) => { throw diskError(e, f.path); });
+          await journal.wrote(i);
           continue;
         }
         await this.#mkdirs(f.r.root, dirname(f.r.real), f.path);
-        if (f.was === null) touched.push(kept[i]!);
-        const fh = await this.#openChecked(f.r, f.was === null ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : FS.O_RDWR, call, "write", f.path).catch((e: unknown) => {
+        if (f.was === null) await journal.begins(i);
+        const fh = await this.#openChecked(f.r, f.was === null ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : FS.O_RDWR, call, "write", f.path).catch(async (e: unknown) => {
           // A file that is there now is somebody else's, whatever it holds.
-          if (f.was === null && isContractError(e, "conflict")) { touched.pop(); throw changedSinceRead(f.path); }
+          if (f.was === null && isContractError(e, "conflict")) { await journal.leaves(i); throw changedSinceRead(f.path); }
           throw f.was !== null && isContractError(e, "not_found") ? changedSinceRead(f.path) : e;
         });
         try {
           if (f.was !== null) {
             if (!(await this.#patchText(f, call, fh))?.equals(Buffer.from(f.was, "utf8"))) throw changedSinceRead(f.path);
-            touched.push(kept[i]!);
+            await journal.begins(i);
             await fh.truncate(0);
           }
           await fh.writeFile(Buffer.from(f.now, "utf8"));
           const mode = f.was !== null || f.movedFrom === undefined ? undefined : kept[files.findIndex((o) => o.now === null && o.path === f.movedFrom)]?.mode;
           if (mode !== undefined && this.os !== "windows") await fh.chmod(mode);
-          await fh.datasync();
+          // (With its times: the record knows the file by them.)
+          await fh.sync();
         } finally {
           await fh.close();
         }
+        await journal.wrote(i);
       }
     } catch (e) {
-      const why = diskError(e, "a file of the patch"), left = await journal.undo(touched);
+      const why = diskError(e, "a file of the patch"), left = await journal.undo();
       const named = [...left.failed, ...left.theirs].map((real) => files.find((f) => f.r.real === real)?.path ?? real);
       if (named.length === 0) throw why;
       throw new ContractError(why.code, `${why.message}. The other files are as they were, but not ${named.join(", ")}: ${left.failed.length > 0 ? "what was there couldn't be written back, and is when MOSS next starts there" : "something else has changed it since"}`, { ...(why.detail as Record<string, unknown> | undefined), left: named });
