@@ -1040,6 +1040,17 @@ describe("MOSS's window", () => {
     const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
     expect(r.container.querySelectorAll("[data-dialog-cards=window] [data-card=card_plug]").length).toBe(1);
     expect([r.container.querySelectorAll("[data-card=card_plug]").length, r.container.querySelector(".conversation .strip")]).toEqual([1, null]);
+    // It can wait: a press beside it, or Escape, puts it behind the bell, and nothing lies over the window; its notification brings it back.
+    const over = () => r.container.querySelector<HTMLElement>("[data-dialog-cards=window]");
+    const waits = () => [over(), r.container.querySelector(".conversation .strip"), r.container.querySelector(".bell > button [data-new]") !== null];
+    await act(async () => { over()!.querySelector("[data-card]")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(over()).not.toBeNull();
+    await act(async () => { over()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(waits()).toEqual([null, null, true]);
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); });
+    expect(over()).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(waits()).toEqual([null, null, true]);
     // Settings and a bot's panel stay as they are and ask it themselves, once; another bot's card in the strip is not theirs.
     viewTo = [];
     r.unmount();

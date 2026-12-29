@@ -1481,12 +1481,11 @@ export async function run(ctx: Ctx): Promise<void> {
       return cardFor((c) => (installed.card !== undefined && c.id === installed.card) || c.pluginId === installed.id, 30_000);
     };
     const first = await add("line-count", "Line count");
-    await until("the window dimmed under the person's card", 30_000, () => docWith(cdp, "#moss-dim:not([hidden])"));
+    await until("the person's card over the window", 30_000, () => docWith(cdp, ".cl-settings__alone .cl-settings__cards iframe"));
     await sleep(2_500);
-    await shoot(cdp, "05", "plugin-ok-card");
-    await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", first.id);
+    await shoot(cdp, "05", "own-card-window", undefined, ...LOOK);
     await answerCard(rpc, cdp, first);
-    await until("the window clear again", 15_000, () => docWith(cdp, "#moss-dim[hidden]"));
+    await until("the window clear again", 15_000, async () => ((await docWith(cdp, ".cl-settings__alone")) === undefined ? true : undefined));
     await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 10_000);
     await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
     const card = await add("word-count", "Word count");

@@ -147,6 +147,8 @@ export function App() {
   }, [botPanel, settings]);
   /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
   const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
+  /** The person's own cards they put aside, by a press beside them or Escape: they wait behind the bell. */
+  const [putAside, setPutAside] = useState<ReadonlySet<string>>(new Set());
   /** The bot whose request the person went to from Settings or a bot's panel, which stands aside until it is answered. */
   const [looked, setLooked] = useState<string | undefined>(undefined);
   const openPage = (p: Page): void => {
@@ -184,7 +186,7 @@ export function App() {
   useEffect(() => {
     const show = (w: ShowWhat) => {
       // (One that waited before Settings were opened stands over them now: they came for it.)
-      if ("card" in w) { cardsAtOpen.current?.delete(w.card); setTick((n) => n + 1); return; }
+      if ("card" in w) { cardsAtOpen.current?.delete(w.card); setPutAside((was) => new Set([...was].filter((id) => id !== w.card))); setTick((n) => n + 1); return; }
       setBotPanel(undefined);
       if ("page" in w && w.page === "new-bot") { setSettings(undefined); setNewAsked((n) => n + 1); }
       else if ("page" in w) setSettings({ ...(w.section !== undefined ? { section: w.section } : {}), ...(w.item !== undefined ? { item: w.item } : {}) });
@@ -266,8 +268,10 @@ export function App() {
     (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
   // Every bot's waiting cards go behind the bell. Keep the person's own confirmations in reach, even without a chat.
   // What the person started stands over the window as it does over Settings: the card alone in the middle, the window dimmed under it.
-  const overWindow = dialogOpen || !stripShown ? [] : shownView.cards.filter((c) => (c.own === true || c.mine === true) && !inConversation.includes(c));
-  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !inDialog.includes(c) && !overWindow.includes(c) && !(dialogOpen && c.mine === true) && (c.own === true || c.bot === undefined || (MAC && bot === undefined)));
+  const overWindow = dialogOpen || !stripShown ? [] : shownView.cards.filter((c) => (c.own === true || (c.mine === true && !putAside.has(c.id))) && !inConversation.includes(c));
+  const laysAside = overWindow.some((c) => c.own !== true);
+  const layAside = () => setPutAside(new Set([...putAside, ...overWindow.map((c) => c.id)]));
+  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !inDialog.includes(c) && !overWindow.includes(c) && !(c.mine === true && c.own !== true) && (c.own === true || c.bot === undefined || (MAC && bot === undefined)));
   // The bell has what waits and stands nowhere on the page: not the card in the message box, which asks one at a time. What the person started is there as
   // well while it stands in the strip, so it is found however they come back.
   const boxed = inConversation.find((c) => c.own !== true);
@@ -285,7 +289,13 @@ export function App() {
   const waitsLine = waits.length === 0 ? undefined : <OverWaitsLine who={waits[0]!.name} more={waits.length - 1} go={() => { setPage({ bot: waits[0]!.id }); setLooked(waits[0]!.id); }} />;
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
   const dialogCards = inDialog.length === 0 ? undefined : <div className="dialog-cards" data-dialog-cards><Strip cards={inDialog} botName={(id) => names.get(id)} onOpen={(id) => { setSettings(undefined); setBotPanel(undefined); setPage({ bot: id }); }} /></div>;
-  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window"><Strip cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
+  useEffect(() => {
+    if (!laysAside) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); layAside(); } };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  });
+  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window" onPointerDown={(e) => { if (laysAside && e.target === e.currentTarget) layAside(); }}><Strip cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
   const banner = CONNECTION_WORDS[shownView.connection.kind];
   // Watch in Settings with no bot open (the Plugins page, or no bot yet): the screen has the panel for itself.
   const screenAlone = environment.open && environment.front && bot === undefined && panel;

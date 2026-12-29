@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CardNotices, clickPlace, Notifications, shouldShow, type NotifyRequest } from "../src/main/notify";
-import { appThere, bringWindowForward, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
+import { appThere, behindDialog, bringWindowForward, isOwnChangeCard, isPairingCard, dimsUnderOwnCard, needsYouSwitch, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/own-change";
 
 function setup() {
   const shown: { req: NotifyRequest; closed: boolean; click: () => void }[] = [];
@@ -314,6 +314,22 @@ describe("the person's own card in the window it is docked in", () => {
     expect(ownCardPlace({ x: 100, y: 50, width: 1240, height: 820 }, { width: 440, height: 420 })).toEqual({ x: 500, y: 250 });
     expect(ownCardPlace({ x: 100, y: 50, width: 1240, height: 820 }, { width: 440, height: 420 }, 1)).toEqual({ x: 500, y: 274 });
     expect(ownCardPlace({ x: 0, y: 0, width: 400, height: 300 }, { width: 440, height: 420 })).toEqual({ x: 0, y: 12 });
+  });
+
+  test("no host, both apps open, a plugin added in a terminal: the one window it is placed in draws it over itself, and no other", () => {
+    const plugin = { kind: "plugin-ok", origin: "user" };
+    const cards = (place: { kind: string; program?: string; window?: string } | undefined, card = plugin as { kind: string; origin?: string; change?: string }) => [{ id: "card_1", card, place }];
+    expect(ownCardsOf("main", cards({ kind: "strip", program: "code", window: "main" }))).toEqual(["card_1"]);
+    expect([ownCardsOf("session.1", cards({ kind: "strip", program: "code", window: "main" })), ownCardsOf("main", cards({ kind: "strip", program: "moss", window: "main" })), ownCardsOf("main", cards({ kind: "elsewhere" })), ownCardsOf("main", cards(undefined)), ownCardsOf(undefined, cards({ kind: "strip", program: "code", window: "main" }))]).toEqual([[], [], [], [], []]);
+    // Not a device's (Settings asks it), nor what a session or a bot asks for itself.
+    const here = { kind: "strip", program: "code", window: "main" };
+    for (const card of [{ kind: "change", origin: "user", change: "device-add" }, { kind: "tool", origin: "user" }, { ...plugin, wantedByOther: true as const }]) expect(ownCardsOf("main", cards(here, card))).toEqual([]);
+  });
+
+  test("a session's card behind Settings, or behind the person's own card, gets no window of its own; in a window with nothing over it the safety net stays", () => {
+    const here = { kind: "conversation", program: "code", window: "main" };
+    expect([behindDialog(here, ["main"]), behindDialog({ ...here, kind: "strip" }, ["main"])]).toEqual([true, true]);
+    expect([behindDialog(here, []), behindDialog(here, ["session.1"]), behindDialog({ kind: "island" }, ["main"]), behindDialog(undefined, ["main"])]).toEqual([false, false, false, false]);
   });
 
   test("the window is dimmed under it, but not while a session's card stands in a window too: its buttons stay in view", () => {

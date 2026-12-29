@@ -2182,11 +2182,11 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
       if (own !== undefined) return own;
       // A card can stand in two places at once (a hidden window's page that was drawn first, and the island's): the page that
       // says it is ready to answer is the one to press; a card whose pages all say no is pressed on the first, as before.
-      // Never the conversation's own frames (`.cl-conv-approval`, as pressOnIsland): a press there is a click in the window,
+      // Never the window's own frames (the conversation's `.cl-conv-approval`, as pressOnIsland; the person's own card over the window, which a hidden window shows nobody): a press there is a click in the window,
       // which a person's click would have focused, and the router (lane RT) takes it only for a card placed in the window.
       const conv = new Set<string>();
       for (const d of docs) {
-        const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
+        const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
         for (const u of JSON.parse(String(v)) as string[]) conv.add(decodeURIComponent(u));
       }
       let first: (typeof docs)[number] | undefined;
@@ -2204,7 +2204,7 @@ async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: (
         const docs = (await cdp.documents()).filter((d) => decodeURIComponent(d.url).startsWith(cardUrl));
         const conv = new Set<string>();
         for (const d of await cdp.documents()) {
-          const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
+          const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
           for (const u of JSON.parse(String(v)) as string[]) conv.add(decodeURIComponent(u));
         }
         const rows: string[] = [];
@@ -2337,7 +2337,7 @@ async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.
   const inConversation = async (): Promise<Set<string>> => {
     const out = new Set<string>();
     for (const d of await cdp.documents()) {
-      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
+      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
       for (const u of JSON.parse(String(v)) as string[]) out.add(decodeURIComponent(u));
     }
     return out;
@@ -2474,7 +2474,7 @@ async function pressInConversation(cdp: Cdp, card: Card, appLog = join(logs, "ap
   const mine = async (): Promise<string[]> => {
     const srcs: string[] = [];
     for (const d of await cdp.documents()) {
-      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
+      const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe, .cl-settings__cards iframe')].map((f) => f.src))`).catch(() => "[]");
       for (const u of JSON.parse(String(v)) as string[]) if (decodeURIComponent(u).startsWith(`${cardUrl}button:`)) srcs.push(decodeURIComponent(u));
     }
     return srcs;

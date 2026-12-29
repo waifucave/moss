@@ -61,6 +61,14 @@ describe("the cards Settings places", () => {
     expect([...view.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"))).toEqual(["card-new"]);
   });
 
+  test("with no Settings open the window asks for a card by its id, however long it waited, and for no one else's", async () => {
+    const approvals = fakeApprovals([card("card-old", { kind: "plugin-ok", issuedAt: Date.now() - 60_000 }), card("card-other", { kind: "plugin-ok", issuedAt: Date.now() + 5 }), card("card-bots", { kind: "plugin-ok", wantedByOther: true })]);
+    const runtime = runtimeWith({ spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}), approvals } as never);
+    const view = render(<TestLayer runtime={runtime}><SettingsCards only={["card-old", "card-bots"]} /></TestLayer>);
+    await act(() => settle(10));
+    expect([...view.container.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"))).toEqual(["card-old"]);
+  });
+
   test("a plugin's points stand once, in plain words; the technical words for them are a press away, and a card that has none has no press for them", async () => {
     const approvals = fakeApprovals();
     const words: Record<string, string> = { "field:title": "Add this plugin?", "field:source": "You added it in the app.", "field:what": "It runs code on your environments.", "field:detail": "word-count runs code on your environments." };

@@ -1354,6 +1354,10 @@ li:first-child > .cl-settings__group {
   background: var(--moss-plugin-moss-scrim);
 }
 
+/* The same cards with no Settings open: the window's own layer holds and dims them. */
+.cl-settings__alone { display: contents }
+[data-code-settings].cl-settings__alone > .cl-settings__cards { background: none }
+
 /* The permission card's shape and measures (the conversation's code-look.css): a quiet frame, a strip 48 high for the question. */
 [data-code-settings] > .cl-settings__cards .cl-settings__card {
   flex: none;

@@ -539,7 +539,7 @@ describe("a card about MOSS says when somebody else than the person wanted it, a
     for (let n = 0; n < 50 && b.cards().length < 1; n++) await new Promise((r) => setTimeout(r, 1));
     return b.cards().map((c) => ({ wantedByOther: c.wantedByOther, meta: cardMetaOf(c).wantedByOther, persons: personsCard(c), waits: c.expiresAt === null, parsed: Card.parse(c).wantedByOther }));
   };
-  const theirs = [{ wantedByOther: true, meta: true, persons: false, waits: true, parsed: true }], persons = [{ wantedByOther: undefined, meta: undefined, persons: true, waits: true, parsed: undefined }];
+  const theirs = [{ wantedByOther: true as const, meta: true as const, persons: false, waits: true, parsed: true as const }], persons = [{ wantedByOther: undefined, meta: undefined, persons: true, waits: true, parsed: undefined }];
   const connector = connectCard({ row: "connector:x", name: "X", does: "use X", before: "You sign in at X next.", more: "X" }, undefined);
 
   test("no internet, met by a routine's turn: that conversation's; met by the person's own message: theirs", async () => {

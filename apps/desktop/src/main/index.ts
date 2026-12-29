@@ -141,7 +141,7 @@ import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, listedSessions, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { notifierTells } from "@waifucave/moss-protocol/card-starter";
-import { appThere, bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
+import { appThere, behindDialog, bringWindowForward, isOwnChangeCard, isPairingCard, needsYouSwitch, dimsUnderOwnCard, ownCardPlace, ownCardsOf, ownChangeMayDock, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { hasRoom, hideScript, LOOK_AGAIN_MS, lookAgainScript, redraw } from "./sealed-redraw";
@@ -736,6 +736,8 @@ async function ready(): Promise<void> {
       // The shell's bell first, then the app's own away (or back): the window is never without one.
       tellNotices(id);
       placeBell(id);
+      // A card that waited behind it is in view again, or gets its own if it isn't.
+      if (!on) for (const card of sealed.pendingIds()) if (!isOwnChange(card) && cardArrived.has(card) && !fallbacks.isLive(card) && !buttonsInPlace(card) && fallbackHere(card)) void armFallback(card);
     },
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
@@ -1861,6 +1863,7 @@ function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "sna
   if (!fallbackHere(cardId)) { if (fallbacks.has(cardId)) { disarmFallback(cardId); heldOffFallbacks.add(cardId); } }
   else if (heldOffFallbacks.delete(cardId) && sealed.isPending(cardId)) void armFallback(cardId);
   if (cardPlaces.has(cardId)) placeCardNow(cardId);
+  if (isOwnChange(cardId)) tellNotices();
   if (program === "host" && place.kind === "elsewhere") notifyOwnChange(cardId);
   // A card's place changed: the buttons that showed it in the old place don't count in the new one.
   if (from === "event" && sealed.isPending(cardId) && !fallbacks.isLive(cardId) && !buttonsInPlace(cardId) && fallbackHere(cardId)) void armFallback(cardId);
@@ -2039,6 +2042,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   restack(); // lane HS (R12): every third-party on-screen part hides at once, before any of the card's buttons can show
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
+  if (isOwnChange(card.id)) tellNotices();
   placeArrivedCard(card.id);
   if (program === "code" && !hostOwnsScreen(hostStateNow) && enginePlaces.get(card.id)?.kind === "elsewhere") notifyOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
@@ -2130,12 +2134,23 @@ function scheduleSurfacesReport(): void {
 
 /** The app's own card page: the whole card, its fields and buttons, from the app's own scheme (its own single-use
  *  channel), shown without taking the focus (the user's own app in front stays). */
+/** The windows in which MOSS's own shell has something open over them, by their presence names. */
+const shellDimmedWindows = (): (string | undefined)[] => appWindows().filter((w) => dimmedWindows.has(w.id) && runtime.shellFrames(w.id).length > 0).map((w) => windowNameOf(w.id));
+/** Whether the window a docked card would stand in is drawn by MOSS's own shell. */
+function shellDrawsOwn(): boolean {
+  const w = frontAppWindow();
+  return w !== undefined && runtime.shellFrames(w.id).length > 0;
+}
 async function showFallbackCard(cardId: string, asStrip = false): Promise<void> {
   const card = sealed.get(cardId);
   if (card === undefined) return;
   // What the person started is only ever docked in the window, while that is in front: never a card by itself over other apps.
   const own = isOwnChange(cardId), strip = asStrip || own;
   // The person's answer is on its way to the core: no card window for a card they just answered (a refusal arms it again).
+  // MOSS's own shell draws it over its window (`ownCardsOf`), so it gets no window of its own, on this computer's screen or in the app's. (A hidden test
+  // window shows nobody anything: there it is drawn offscreen, to be pressed.)
+  if (own && !headless && shellDrawsOwn()) { fallbacks.delete(cardId); log(`card: ${cardId} is the window's own to draw`); return; }
+  if (!own && !headless && behindDialog(enginePlaces.get(cardId), shellDimmedWindows())) { fallbacks.delete(cardId); log(`card: ${cardId} waits behind what is open over its window`); return; }
   if (sealed.isAnswering(cardId)) { log(`card: the fallback card for ${cardId} was not drawn (its answer is on its way to the core)`); return; }
   // lane HS (B1): and only it draws one (the host never docks a strip: it has no window; a window never draws the island's).
   if (!fallbackHere(cardId)) { log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} is another program's to draw (${enginePlaces.get(cardId)?.kind ?? "no place"})`); return; }
@@ -2178,7 +2193,7 @@ async function showFallbackCard(cardId: string, asStrip = false): Promise<void> 
     ...(dock !== undefined ? { parent: dock } : {}),
     width: points(FALLBACK_WIDTH), height: points(sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280), useContentSize: true,
     minWidth: points(FALLBACK_WIDTH), maxWidth: points(FALLBACK_WIDTH), minHeight: points(fallbackFloor(cardId)), maxHeight: points(FALLBACK_MAX_HEIGHT),
-    title: identity.productName, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    title: identity.productName, show: false, resizable: false, ...(own ? { movable: false } : {}), minimizable: false, maximizable: false, fullscreenable: false,
     // The card alone: no title bar, no chrome, a transparent window with the page's own rounded card in it (the island's look).
     frame: false, transparent: true, hasShadow: true,
     skipTaskbar: true, backgroundColor: "#00000000",
@@ -3786,8 +3801,9 @@ let noticesUnseen = false;
 function tellNotices(only?: number): void {
   for (const w of appWindows()) if (only === undefined || w.id === only) {
     // While a card waits, or something dims the window, the app's own bell is away: MOSS's own shell draws it, at the same place.
+    const name = windowNameOf(w.id), ownIds = program !== "code" ? [] : ownCardsOf(name, sealed.pendingIds().map((id) => ({ id, card: sealed.get(id), place: enginePlaces.get(id) })));
     const own = (sealed.anyPending() || dimmedWindows.has(w.id)) && runtime.shellFrames(w.id).length > 0;
-    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: [...ownCardRows(), ...waiting.rows()] } : {}) });
+    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(noticesUnseen ? { unseen: true as const } : {}), ...(own ? { waiting: [...ownCardRows(), ...waiting.rows()] } : {}), ...(ownIds.length > 0 ? { own: ownIds } : {}) });
   }
 }
 

@@ -69,6 +69,26 @@ describe("where a change the person made is drawn", () => {
     expect(moves).toEqual(["moss", "code", "elsewhere"]);
   });
 
+  test("no background host, both apps open, a plugin added in a terminal (neither is in front): in the window that was in front last, never nowhere and never on the island, also as a host comes and goes", () => {
+    for (const last of ["moss", "code"] as const) {
+      const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: false });
+      const conns = { moss: { connId: 1, program: "moss" as const }, code: { connId: 2, program: "code" as const } };
+      router.report(conns.moss, open(false));
+      router.report(conns.code, open(false));
+      router.report(conns[last], open(true));
+      router.report(conns[last], open(false));
+      const there = { kind: "strip" as const, program: last, window: "main" };
+      expect(router.pending({ id: "card_plug", own: true })).toEqual(there);
+      const moves: unknown[] = [];
+      router.watch((m) => moves.push(m.place));
+      router.hostLive(true);
+      router.hostLive(false);
+      expect([router.placementOf("card_plug"), moves]).toEqual([there, []]);
+      // The other app's window can't answer it.
+      expect(router.mayPress("card_plug", { kind: "window", program: last === "moss" ? "code" : "moss", window: "main" })).toBe(false);
+    }
+  });
+
   test("in the conversation it belongs to when the window shows that, in front or not", () => {
     const router = new EngineCardRouter({ clock: new FakeClock() });
     router.report({ connId: 1, program: "moss" }, { windows: [{ window: "main", focused: false, visible: true, showing: { kind: "bot", id: "luna" } }] });

@@ -264,7 +264,8 @@ export type LayerMessage =
   /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
    *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
    *  draws the bell at that same place, with the sessions that wait for the person. */
-  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[] }
+  | { type: "notices"; any: boolean; /** One of them hasn't been seen. */ unseen?: true; waiting?: readonly WaitingSession[];
+      /** What the person started and has to confirm, placed in this very window: its shell draws them over itself (their cards' ids). */ own?: readonly string[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */

@@ -1,7 +1,7 @@
 // A session in a window of its own, as the shell draws it (the owner's word of 2026-12-15): a session window shows its one session
 // and goes nowhere else (the main window shows the rest); the main window has no tab for a session in a window of its own, going to
 // one brings its window forward, and the way out of each is an ask to the app (open, focus, back, main). One place at a time.
-import { type TestEntry as UiEntry, catalogSpot, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer, bridgeCalls } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { type TestEntry as UiEntry, card, catalogSpot, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer, bridgeCalls } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { EntryComponent } from "../client/local";
@@ -32,7 +32,7 @@ const SidebarStub: EntryComponent = ({ props }) => (
 );
 const stub = (label: string): EntryComponent => ({ props }) => <div data-stub={label}>{`${label} ${String((props as { session?: unknown }).session ?? "")}`}</div>;
 
-const COMPONENTS: Record<string, EntryComponent> = { Shell: Shell as EntryComponent, AgentTab: AgentTab as EntryComponent, Sidebar: SidebarStub, Conversation: stub("conversation"), Composer: stub("composer"), Settings: stub("main:settings") };
+const COMPONENTS: Record<string, EntryComponent> = { Shell: Shell as EntryComponent, AgentTab: AgentTab as EntryComponent, Sidebar: SidebarStub, Conversation: stub("conversation"), Composer: stub("composer"), Settings: (({ props }) => <div data-stub="main:settings" data-own={JSON.stringify((props as { ownCards?: unknown }).ownCards ?? null)} />) as EntryComponent };
 const entry = (pluginId: string, spot: string, component: string, extra: Partial<UiEntry> = {}): UiEntry => ({ pluginId, id: extra.id ?? `${spot}${extra.key ? `:${extra.key}` : ""}`, spot, component, source: "bundled", enabledAt: 0, ...extra });
 const ENTRIES: UiEntry[] = [
   entry("moss/shell", "app.root", "Shell"),
@@ -43,10 +43,10 @@ const ENTRIES: UiEntry[] = [
   entry("moss/settings", "main", "Settings", { key: "settings" }),
 ];
 
-async function mount(props: Record<string, unknown>, SESSIONS: SessionView[] = OWN, computers: unknown[] = []) {
+async function mount(props: Record<string, unknown>, SESSIONS: SessionView[] = OWN, computers: unknown[] = [], approvals = fakeApprovals()) {
   const asks: SessionWindowAsk[] = [];
   const api = fakeApi({ sessions: { list: async () => SESSIONS, get: async (id: string) => SESSIONS.find((x) => x.id === id)!, watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined } as never, ...(computers.length > 0 ? { computers: { list: async () => computers, watch: () => () => undefined } as never } : {}) });
-  const runtime = runtimeWith({ spot: catalogSpot, entries: ENTRIES, component: (_p, name) => COMPONENTS[name], api: () => api, core: () => fakeCore({}), approvals: fakeApprovals(), sessionKind: (id) => SESSIONS.find((x) => x.id === id)?.kind });
+  const runtime = runtimeWith({ spot: catalogSpot, entries: ENTRIES, component: (_p, name) => COMPONENTS[name], api: () => api, core: () => fakeCore({}), approvals, sessionKind: (id) => SESSIONS.find((x) => x.id === id)?.kind });
   const tree = (p: Record<string, unknown>) => (
     <TestLayer runtime={runtime}>
       <Spot name="app.root" props={{ ...p, onWindow: (a: SessionWindowAsk) => asks.push(a) }} />
@@ -148,6 +148,30 @@ describe("the window's first row", () => {
     await rerender({});
     expect(bell()).toBeNull();
   });
+});
+
+test("what the person started stands over the window itself, dimmed, with no Settings open; Settings asks it once they are open; Escape or a press beside it lets it wait, and nothing lies over the window", async () => {
+  const own = (id: string) => card(id, { kind: "plugin-ok", origin: "user" });
+  const approvals = fakeApprovals([own("card-plug"), card("card-bots", { kind: "plugin-ok", origin: "user", wantedByOther: true })]);
+  const { rerender } = await mount({ ownCards: ["card-plug", "card-bots", "card-gone"] }, OWN, [], approvals);
+  const layers = () => [...document.querySelectorAll<HTMLElement>(".cl-window__dialog:not([hidden])")];
+  const asked = () => layers().map((l) => l.querySelector("[data-stub='main:settings']")?.getAttribute("data-own"));
+  expect(asked()).toEqual([JSON.stringify(["card-plug"])]);
+  await press("go settings");
+  expect(asked()).toEqual(["null"]);
+  fireEvent.keyDown(layers()[0]!, { key: "Escape" });
+  await act(() => settle(20));
+  expect(asked()).toEqual([JSON.stringify(["card-plug"])]);
+  fireEvent.keyDown(layers()[0]!, { key: "Escape" });
+  await act(() => settle(20));
+  expect(layers()).toHaveLength(0);
+  // Another one comes: that one alone is asked; a press beside it lets it wait too.
+  act(() => approvals.set([own("card-plug"), own("card-next")]));
+  await rerender({ ownCards: ["card-plug", "card-next"] });
+  expect(asked()).toEqual([JSON.stringify(["card-next"])]);
+  fireEvent.pointerDown(layers()[0]!);
+  await act(() => settle(20));
+  expect(layers()).toHaveLength(0);
 });
 
 describe("the main window, one place at a time", () => {

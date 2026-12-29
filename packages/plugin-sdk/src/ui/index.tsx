@@ -1943,9 +1943,11 @@ export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "typ
  *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
  *  `small`: the window is small in a corner now;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
- *  the shell draws that bell itself, with what it lists; `noticesNew`: one of the notices hasn't been seen. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; noticesNew: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[] } {
+ *  the shell draws that bell itself, with what it lists; `noticesNew`: one of the notices hasn't been seen; `own`: the cards about what the person
+ *  started that stand in this window. */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; noticesNew: boolean; floating: FloatingNow; small: boolean; waiting?: readonly WaitingSession[]; own: readonly string[] } {
   const part = usePart();
+  const [own, setOwn] = useState<readonly string[]>([]);
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [noticesNew, setNoticesNew] = useState(false);
@@ -1955,11 +1957,11 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   useLayerMessage((m) => {
     if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
     if (m.type === "small") setSmall(m.on);
-    if (m.type === "notices") { setNotices(m.any); setNoticesNew(m.unseen === true); setWaiting(m.waiting); }
+    if (m.type === "notices") { setNotices(m.any); setNoticesNew(m.unseen === true); setWaiting(m.waiting); setOwn((was) => (was.join() === (m.own ?? []).join() ? was : m.own ?? [])); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, noticesNew, floating, small, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, noticesNew, floating, small, own, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** Batch ordinary typing. The app asks the shell to send the end of the batch before quitting. */

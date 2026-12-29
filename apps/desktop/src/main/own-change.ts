@@ -46,6 +46,18 @@ export function ownCardPlace(window: { x: number; y: number; width: number; heig
   };
 }
 
+/** The person's own cards that stand in one window of MOSS Code: its shell draws them over itself. A device's add card is Settings' alone; one in the
+ *  conversation of its own session is drawn there. */
+export function ownCardsOf(window: string | undefined, cards: readonly { id: string; card: { kind: string; origin?: string; change?: string } | undefined; place: { kind: string; program?: string; window?: string } | undefined }[]): string[] {
+  return cards.filter(({ card, place }) => isOwnChangeCard(card) && !isPairingCard(card) && window !== undefined && place?.kind === "strip" && place.program === "code" && place.window === window).map((c) => c.id);
+}
+
+/** Whether a session's card stands behind what MOSS's own shell has over the window it is in (Settings, the search, the person's own card): it is in its place, a
+ *  line over that says that it waits, and it is back when that closes. So it gets no window of its own meanwhile. */
+export function behindDialog(place: { kind: string; program?: string; window?: string } | undefined, dimmed: readonly (string | undefined)[]): boolean {
+  return (place?.kind === "conversation" || place?.kind === "strip") && place.program === "code" && place.window !== undefined && dimmed.includes(place.window);
+}
+
 /** Whether the window is dimmed under the person's own card. Not while a session's card stands in one of the windows too: its buttons would count as covered. */
 export function dimsUnderOwnCard(shown: boolean, others: readonly (string | undefined)[]): boolean {
   return shown && !others.some((place) => place === "conversation" || place === "window");

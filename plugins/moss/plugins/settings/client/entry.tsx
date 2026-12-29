@@ -49,6 +49,8 @@ export interface SettingsEntryProps {
   close?: () => void;
   /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
   onActions?: (actions: WindowAction[]) => void;
+  /** With no Settings open the shell asks for these cards alone (their ids), over its window: they look and answer as they do over Settings. */
+  ownCards?: readonly string[];
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -135,8 +137,9 @@ async function load(core: CoreClient): Promise<Loaded> {
   };
 }
 
-/** Settings' page; or, for the window's search, only its rows. */
+/** Settings' page; or, for the window's search, only its rows; or, with neither open, only the cards about what the person started. */
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
+  if (props.ownCards !== undefined) return <div className="cl-settings__alone" data-code-settings=""><SettingsCards only={props.ownCards} /></div>;
   return props.onActions !== undefined ? <SettingsRows navigate={props.navigate} onActions={props.onActions} /> : <SettingsPage props={props} />;
 }
 
