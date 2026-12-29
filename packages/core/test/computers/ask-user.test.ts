@@ -258,7 +258,7 @@ describe("through two computers: Studio's bot writes on Laptop1, which asks; the
     })["session.saveFile"]!({ id: "s_code", path: "notes.md", data: Buffer.from("Draft. Ready").toString("base64") }, { caller: { kind: "user", client: "android", device: w.phone.id } });
     for (let i = 0; i < 200 && w.shown.length === 0; i++) await Bun.sleep(10);
     expect(host.get("s_code")?.needsYou).toEqual({ cards: 1, questions: 0 });
-    expect(w.shown[0]).toMatchObject({ kind: "tool", computer: "Laptop1", session: "s_code", fields: { paths: { type: "list", items: ["home/Laptop1/work/notes.md"] } } });
+    expect(w.shown[0]).toMatchObject({ kind: "tool", computer: "Laptop1", session: "s_code", fields: { paths: { type: "list", items: ["home/Laptop1/work/notes.md"] }, command: { type: "code", code: "Draft. Ready" } } });
     await respond(w.broker, w.phone, w.clock, w.shown[0]!, "approve");
     expect(await save).toMatchObject({ saved: true, size: 12 });
     expect(readFileSync(join(laptop.home, "work", "notes.md"), "utf8")).toBe("Draft. Ready");

@@ -69,6 +69,12 @@ function codeOr(code: string, what: string): { command?: SealedValue; detail?: S
   return { detail: { type: "rows", rows: [{ label: what, value: `${code.length} characters, too long to show on this card` }] } };
 }
 
+/** The text a file's bytes are, every character of it (a mark before the first word too); undefined for a file that is no text. */
+function textOf(bytes: Uint8Array): string | undefined {
+  if (bytes.includes(0)) return undefined;
+  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return undefined; }
+}
+
 /** A name as a card shows it: plain; one longer than a line shows its beginning and its end, with its length. */
 function named(s: string | undefined, fallback: string): string {
   const p = s === undefined ? "" : plainOf(s);
@@ -91,10 +97,12 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
   const on = text(plainOf(computer));
   switch (method) {
     case "tree.write": {
-      const data = (typeof p.data === "object" && p.data !== null ? p.data : {}) as { encoding?: unknown; text?: unknown; base64?: unknown };
-      const body = data.encoding === "utf8" && typeof data.text === "string"
-        ? codeOr(data.text, "Content")
-        : { detail: { type: "rows" as const, rows: [{ label: "Content", value: `binary, ${typeof data.base64 === "string" ? Math.floor((data.base64.length * 3) / 4) : 0} bytes` }] } };
+      const data = (typeof p.data === "object" && p.data !== null ? p.data : {}) as { encoding?: unknown; text?: unknown; data?: unknown };
+      const bytes = data.encoding === "base64" && typeof data.data === "string" ? Buffer.from(data.data, "base64") : Buffer.alloc(0);
+      const written = data.encoding === "utf8" && typeof data.text === "string" ? data.text : data.encoding === "base64" ? textOf(bytes) : undefined;
+      const body = written !== undefined
+        ? codeOr(written, "Content")
+        : { detail: { type: "rows" as const, rows: [{ label: "Content", value: `binary, ${bytes.length} bytes` }] } };
       return { kind: "tool", fields: { title: text("Write a file from another environment"), what: text("Write this file?"), computer: on, paths: pathsField([str(p.path)]), ...body } };
     }
     case "tree.read": case "tree.list": case "tree.glob": case "tree.grep": {

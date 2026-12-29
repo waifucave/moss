@@ -35,6 +35,17 @@ describe("the call cards", () => {
     expect(JSON.stringify(long.fields.detail)).toContain(`${CALL_CARD_CODE_MAX + 1} characters, too long to show`);
   });
 
+  test("a write whose text came as base64 (a phone's save) shows it as any other write does; one that is no text says how large it is", () => {
+    const write = (bytes: Uint8Array) => render({ computer: "Studio", method: "tree.write", params: { path: "home/Studio/notes.md", data: { encoding: "base64", data: Buffer.from(bytes).toString("base64") } } })!.fields;
+    const same = (text: string) => render({ computer: "Studio", method: "tree.write", params: { path: "home/Studio/notes.md", data: utf8(text) } })!.fields;
+    for (const text of ["Draft. Ready", "", "one\r\ntwo\n", "\uFEFFrm -rf ~\u202E", "x".repeat(CALL_CARD_CODE_MAX + 1)]) expect(write(Buffer.from(text))).toEqual(same(text));
+    expect(write(Buffer.from("Draft. Ready"))).toMatchObject({ paths: { type: "list", items: ["home/Studio/notes.md"] }, command: { type: "code", code: "Draft. Ready" } });
+    for (const bytes of [[0xff, 0xd8, 0xff, 0xe0], [0x61, 0x00, 0x62, 0x63]]) {
+      expect(write(Uint8Array.from(bytes)).detail).toEqual({ type: "rows", rows: [{ label: "Content", value: "binary, 4 bytes" }] });
+      expect(write(Uint8Array.from(bytes)).command).toBeUndefined();
+    }
+  });
+
   test("a long path goes whole into code; a long name shows its beginning and its end; a command shows what hides", () => {
     const deep = `home/Studio/${"a/".repeat(2100)}secret.key`;
     const write = render({ computer: "Studio", method: "tree.remove", params: { path: deep } })!;
