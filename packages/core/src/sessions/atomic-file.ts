@@ -2,7 +2,7 @@
 // beside the target, flushed to the drive, then renamed over it, and the folder flushed, so a crash or a power cut
 // leaves either the old file or the new one, never half of one. Owner: lane D.
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fchmodSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { queuedText } from "../file-writes";
 import { syncDir, syncFile, writeAll } from "./durable-io";
@@ -49,7 +49,7 @@ function linkedTo(path: string): string {
   throw Object.assign(new Error(`${path} leads round in links, so nothing was saved.`), { code: "ELOOP" });
 }
 
-/** Removes what a `replaceJsonFile` save of `path` left beside it when the program stopped between its write and its rename. One that
+/** Removes what a `saveJsonFile` save of `path` left beside it when the program stopped between its write and its rename. One that
  *  another running program is writing now is left to it. */
 export function removeCutSaves(path: string): void {
   let folder: string, name: string, names: string[];
@@ -70,10 +70,36 @@ export function removeCutSaves(path: string): void {
   }
 }
 
-/** Replaces a file the person may edit (settings.json, the trust list) whole. At no moment is the text in a file wider than the one it
- *  replaces: the temporary file has that file's permissions before the first byte is in it. Where they linked the file elsewhere, the file
- *  the link leads to is replaced and the link stays. `mode`: the permissions of a file that isn't there yet. */
-export function replaceJsonFile(path: string, value: unknown, opts: { mode?: number } = {}): void {
+/** Writes `data` over the file itself, which stays the same file. Never cut first: the new text goes over the old one, and a write
+ *  that fails (a full disk) puts the old text back. */
+function writeOver(target: string, data: Buffer): void {
+  const before = readFileSync(target);
+  const fd = openSync(target, "r+");
+  const put = (bytes: Buffer): void => {
+    writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at, at));
+    ftruncateSync(fd, bytes.length);
+    syncFile(fd);
+  };
+  try {
+    put(data);
+  } catch (err) {
+    try { put(before); } catch { /* the first failure is the one to tell */ }
+    throw err;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Saves a file the person may edit (settings.json, the trust list, a project's local settings). At no moment is the text in a file
+ *  more accounts can read than the one it was in.
+ *
+ *  The file is replaced whole: written beside it, with the old one's permissions before the first byte is there, then renamed over it,
+ *  so a save that is cut leaves the old file as it was. Where the person linked it elsewhere, the file the link leads to is the one and
+ *  the link stays. A file they made read-only is left alone.
+ *
+ *  On Linux (and with `inPlace`, for a file inside a project) an existing file is written into itself instead, and stays the same file.
+ *  `mode`: the permissions of a file that isn't there yet. */
+export function saveJsonFile(path: string, value: unknown, opts: { mode?: number; inPlace?: boolean; platform?: NodeJS.Platform } = {}): void {
   const target = linkedTo(path);
   let kept: number | undefined;
   try {
@@ -81,25 +107,34 @@ export function replaceJsonFile(path: string, value: unknown, opts: { mode?: num
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
+  const data = Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
   if (kept === undefined) {
     if (target === path) mkdirSync(dirname(target), { recursive: true });
     // A link to a place that isn't there (a drive not mounted) is not replaced by a file of its own: the person's file is there when the drive is back.
     else if (!existsSync(dirname(target))) throw Object.assign(new Error(`${path} links to ${target}, which isn't there, so nothing was saved.`), { code: "ENOENT" });
+  } else {
+    try {
+      accessSync(target, constants.W_OK);
+    } catch (err) {
+      throw Object.assign(new Error(`${path} is read-only, so nothing was saved.`), { code: (err as NodeJS.ErrnoException).code ?? "EACCES" });
+    }
   }
-  const mode = kept ?? opts.mode;
   removeCutSaves(target);
+  if (kept !== undefined && (opts.inPlace === true || (opts.platform ?? process.platform) === "linux")) return writeOver(target, data);
+  const mode = kept ?? opts.mode;
   const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
-  const data = Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
   const fd = openSync(tmp, "wx", mode ?? 0o666);
+  let open = true;
   try {
     // (The umask narrows what a file is made with, never widens it: this gives the old file's own permissions, before the text.)
     if (mode !== undefined) fchmodSync(fd, mode);
     writeAll(data.length, (at) => writeSync(fd, data, at, data.length - at));
     syncFile(fd);
+    open = false;
     closeSync(fd);
     renameOverSync(tmp, target);
   } catch (err) {
-    try { closeSync(fd); } catch { /* closed already */ }
+    if (open) closeSync(fd);
     rmSync(tmp, { force: true });
     throw err;
   }

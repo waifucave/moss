@@ -245,8 +245,8 @@ export function watchViaParentDir(path: string, cb: () => void): { close(): void
   return { close: () => w.close() };
 }
 
-/** `settings.json`: a save replaces it (`replaceJsonFile`), after which a watch on the file itself is deaf on Linux and Windows, so its
- *  folder is watched; where the person linked it elsewhere, the folder of the file it leads to as well. */
+/** `settings.json`: a save replaces it on macOS and Windows (`saveJsonFile`), as the person's editor may anywhere, after which a watch on
+ *  the file itself can be deaf, so its folder is watched; where the person linked it elsewhere, the folder of the file it leads to as well. */
 export function watchSettingsFile(path: string, cb: () => void): { close(): void } {
   const watches = [watchViaParentDir(path, cb)];
   try {

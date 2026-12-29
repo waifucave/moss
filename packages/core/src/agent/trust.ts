@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { removeCutSaves, replaceJsonFile } from "../sessions/atomic-file";
+import { removeCutSaves, saveJsonFile } from "../sessions/atomic-file";
 import { sep } from "node:path";
 
 interface TrustFile { version: 1; trustedDirs: string[] }
@@ -36,7 +36,7 @@ export class TrustStore {
     if (!this.trusted.includes(c)) {
       this.trusted.push(c);
       this.epoch++;
-      replaceJsonFile(this.path, { version: 1, trustedDirs: this.trusted });
+      saveJsonFile(this.path, { version: 1, trustedDirs: this.trusted });
     }
   }
 
@@ -50,7 +50,7 @@ export class TrustStore {
     if (idx === -1) return false;
     this.trusted.splice(idx, 1);
     this.epoch++;
-    replaceJsonFile(this.path, { version: 1, trustedDirs: this.trusted });
+    saveJsonFile(this.path, { version: 1, trustedDirs: this.trusted });
     return true;
   }
 

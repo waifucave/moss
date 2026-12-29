@@ -13,7 +13,7 @@ import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk
 import { choicesOn } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
 import { consoleProfileCredentialFile } from "./runtime-sdk/anthropic-paths";
-import { replaceJsonFile } from "./sessions/atomic-file";
+import { saveJsonFile } from "./sessions/atomic-file";
 import { canonicalModelTag, facingNameToTag, isModelTag, splitTag, UNSTATED_TAG, MOSS_TEST_PREFIX, type ModelTag } from "./runtime-sdk/model-tag";
 // The ONE catalog-row-by-tag lookup (WS-20) — imported rather than re-written here so a role write
 // and a session's own model resolution agree on what "this model exists" means, by construction.
@@ -2065,7 +2065,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // like every other write this function makes.
     if (persistMigration) {
       backupPreWs20Once(path, raw);
-      replaceJsonFile(path, migrated, { mode: 0o600 });
+      saveJsonFile(path, migrated, { mode: 0o600 });
     }
     return parsed.data;
   }
@@ -2079,7 +2079,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.parse(migrated);
-  if (persistMigration) replaceJsonFile(path, migrated, { mode: 0o600 });
+  if (persistMigration) saveJsonFile(path, migrated, { mode: 0o600 });
   return result;
 }
 
@@ -2192,7 +2192,7 @@ export function writeStoredSettings(path: string, merged: Record<string, unknown
   // Validate again after merging, before any write.
   const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
-  replaceJsonFile(path, merged, { mode: 0o600 });
+  saveJsonFile(path, merged, { mode: 0o600 });
   advanceAuthorityRevision(path);
 }
 
@@ -3490,6 +3490,6 @@ export function addLocalDir(projectDir: string, dir: string): void {
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];
   if (!obj.permissions.additionalDirectories.includes(dir)) obj.permissions.additionalDirectories.push(dir);
-  replaceJsonFile(path, obj);
+  saveJsonFile(path, obj, { inPlace: true });
   ensureGlobalGitignore(MOSS_PERSONAL_IGNORES);
 }

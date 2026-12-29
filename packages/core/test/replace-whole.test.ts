@@ -1,13 +1,14 @@
-// A file the person may edit (settings.json, the trust list) is replaced whole: at no moment in a file more accounts can read
-// than the one it replaces, with nothing left behind by a save that was cut, and a save that landed is not called failed.
+// A save of a file the person may edit (settings.json, the trust list, a project's local settings): at no moment in a file more
+// accounts can read than the one it was in, with nothing left behind by a save that was cut, and a save that landed is not called failed.
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { TrustStore } from "../src/agent/trust";
 import { bootstrapMossDir } from "../src/moss-dir";
-import { loadSettings, saveSettings, setProviderModel } from "../src/settings";
+import { saveJsonFile } from "../src/sessions/atomic-file";
+import { addLocalDir, loadSettings, saveSettings, setProviderModel } from "../src/settings";
 
 const MODEL = "anthropic/claude-sonnet-5" as Parameters<typeof setProviderModel>[1];
 /** A process that isn't running: what a save cut short by a stopped engine carries in its name. */
@@ -27,9 +28,9 @@ test.skipIf(process.platform === "win32")("while a save is written, its file is 
   const { path } = settings();
   const real = fs.writeSync;
   const seen: number[] = [];
-  const spy = spyOn(fs, "writeSync").mockImplementation(((fd: number, data: Uint8Array, at?: number, length?: number) => {
-    seen.push(fs.fstatSync(fd).mode & 0o777);
-    return real(fd, data, at, length);
+  const spy = spyOn(fs, "writeSync").mockImplementation(((...args: [number, Uint8Array]) => {
+    seen.push(fs.fstatSync(args[0]).mode & 0o777);
+    return real(...args);
   }) as typeof fs.writeSync);
   try { change(path); } finally { spy.mockRestore(); }
   expect(seen).toEqual([0o600]);
@@ -97,4 +98,104 @@ test.skipIf(process.platform === "win32")("a link to a file that isn't made yet 
   new TrustStore(path).trust(at);
   expect(lstatSync(path).isSymbolicLink()).toBe(true);
   expect(JSON.parse(readFileSync(join(at, "dotfiles", "trust.json"), "utf8")).trustedDirs).toEqual([at]);
+});
+
+/** The modes of the files written to while `save` runs. */
+function modesWritten(save: () => void): number[] {
+  const real = fs.writeSync;
+  const seen: number[] = [];
+  const spy = spyOn(fs, "writeSync").mockImplementation(((...args: [number, Uint8Array]) => {
+    seen.push(fs.fstatSync(args[0]).mode & 0o777);
+    return real(...args);
+  }) as typeof fs.writeSync);
+  try { save(); } finally { spy.mockRestore(); }
+  return seen;
+}
+
+/** A disk with room for half of the first write and no more; what is written over its own old text afterwards fits. */
+function diskFills(save: () => void): void {
+  const real = fs.writeSync;
+  let calls = 0;
+  const spy = spyOn(fs, "writeSync").mockImplementation(((fd: number, data: Uint8Array, at: number, length: number, position?: number) => {
+    calls++;
+    if (calls === 1) return real(fd, data, at, Math.floor(length / 2), position);
+    if (calls === 2) throw Object.assign(new Error("no room"), { code: "ENOSPC" });
+    return real(fd, data, at, length, position);
+  }) as typeof fs.writeSync);
+  try { save(); } finally { spy.mockRestore(); }
+}
+
+function project(): { at: string; path: string; before: string } {
+  const at = dir();
+  mkdirSync(join(at, ".moss"));
+  const path = join(at, ".moss", "settings.local.json");
+  writeFileSync(path, `${JSON.stringify({ permissions: { additionalDirectories: ["/kept"] } }, null, 2)}\n`);
+  chmodSync(path, 0o600);
+  return { at, path, before: readFileSync(path, "utf8") };
+}
+
+test.skipIf(process.platform === "win32")("while the trust list or a project's settings are saved, their text is in a file read by the owner alone", () => {
+  const at = dir();
+  const list = join(at, "trust.json");
+  writeFileSync(list, JSON.stringify({ version: 1, trustedDirs: [] }));
+  chmodSync(list, 0o600);
+  expect(modesWritten(() => new TrustStore(list).trust(at))).toEqual([0o600]);
+  const p = project();
+  expect(modesWritten(() => addLocalDir(p.at, "/more"))).toEqual([0o600]);
+  expect([mode(list), mode(p.path)]).toEqual([0o600, 0o600]);
+});
+
+test("a project's settings are written into the file itself, with nothing made beside it", () => {
+  const p = project();
+  const file = statSync(p.path).ino;
+  addLocalDir(p.at, "/more");
+  expect(statSync(p.path).ino).toBe(file);
+  expect(JSON.parse(readFileSync(p.path, "utf8")).permissions.additionalDirectories).toEqual(["/kept", "/more"]);
+  expect(readdirSync(join(p.at, ".moss"))).toEqual(["settings.local.json"]);
+});
+
+test("on Linux a saved settings file stays the same file", () => {
+  const { path } = settings();
+  const file = statSync(path).ino;
+  saveJsonFile(path, { schemaVersion: 3, more: "x".repeat(200) }, { platform: "linux" });
+  expect(statSync(path).ino).toBe(file);
+  saveJsonFile(path, { schemaVersion: 3 }, { platform: "linux" });
+  expect([statSync(path).ino, JSON.parse(readFileSync(path, "utf8"))]).toEqual([file, { schemaVersion: 3 }]);
+});
+
+test("a disk that fills while a file is written into itself leaves the old text", () => {
+  const p = project();
+  expect(() => diskFills(() => addLocalDir(p.at, "/a-folder-with-a-long-enough-name"))).toThrow("no room");
+  expect(readFileSync(p.path, "utf8")).toBe(p.before);
+});
+
+test.skipIf(process.getuid?.() === 0)("a file the person made read-only is not saved over", () => {
+  const { path } = settings(0o400);
+  const before = readFileSync(path, "utf8");
+  expect(() => change(path)).toThrow();
+  expect([readFileSync(path, "utf8"), readdirSync(dirname(path))]).toEqual([before, ["settings.json"]]);
+  const p = project();
+  chmodSync(p.path, 0o400);
+  expect(() => addLocalDir(p.at, "/more")).toThrow();
+  expect(readFileSync(p.path, "utf8")).toBe(p.before);
+});
+
+test("where a file is replaced whole, a new file takes the name and the old one is left as it was", () => {
+  const { at, path } = settings();
+  const before = readFileSync(path, "utf8");
+  linkSync(path, join(at, "old.json"));
+  saveJsonFile(path, { schemaVersion: 3, more: true }, { platform: "darwin" });
+  expect(readFileSync(join(at, "old.json"), "utf8")).toBe(before);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ schemaVersion: 3, more: true });
+  expect(readdirSync(at).sort()).toEqual(["old.json", "settings.json"]);
+});
+
+test.skipIf(process.platform === "win32")("where a file is replaced whole, its new text is in a file of the old one's permissions, and a link to it stays", () => {
+  for (const kept of [0o600, 0o644]) {
+    const { at, path } = settings(kept);
+    const linked = join(at, "linked.json");
+    symlinkSync(path, linked);
+    expect(modesWritten(() => saveJsonFile(linked, { schemaVersion: 3, more: true }, { platform: "darwin" }))).toEqual([kept]);
+    expect([lstatSync(linked).isSymbolicLink(), mode(path), JSON.parse(readFileSync(path, "utf8")).more]).toEqual([true, kept, true]);
+  }
 });

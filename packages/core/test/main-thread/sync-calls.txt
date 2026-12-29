@@ -1856,17 +1856,21 @@ secrets/private-file.ts | rmSync | 5 | NOT YET JUDGED (LS)
 secrets/private-file.ts | statSync | 3 | NOT YET JUDGED (LS)
 secrets/private-file.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 secrets/secret-service-state.ts | existsSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | chmodSync | 1 | kept sync: the mode of settings.json or the trust list put back after a save
-sessions/atomic-file.ts | closeSync | 2 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | existsSync | 2 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | openSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | accessSync | 1 | kept sync: whether settings.json or the trust list was made read-only, once per save
+sessions/atomic-file.ts | closeSync | 5 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | existsSync | 3 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | fchmodSync | 1 | kept sync: the old file's permissions on its new text before the first byte, once per save
+sessions/atomic-file.ts | ftruncateSync | 1 | kept sync: a file written into itself is cut to its new length, once per save
+sessions/atomic-file.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | openSync | 3 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | readFileSync | 2 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | readdirSync | 1 | kept sync: what a cut save left beside settings.json or the trust list, once per save and start
+sessions/atomic-file.ts | readlinkSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
 sessions/atomic-file.ts | realpathSync | 1 | kept sync: where the person linked settings.json or the trust list, once per save
-sessions/atomic-file.ts | rmSync | 2 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | statSync | 1 | kept sync: the mode of settings.json or the trust list, once per save
+sessions/atomic-file.ts | rmSync | 4 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | statSync | 2 | kept sync: the mode of settings.json or the trust list, once per save
 sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
-sessions/atomic-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
+sessions/atomic-file.ts | writeSync | 3 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)
 sessions/cleaner-log.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/context-kept.ts | mkdirSync | 1 | kept sync: the session's own folder under MOSS's home, once as a turn ends; never a live folder
