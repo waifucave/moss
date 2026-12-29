@@ -256,11 +256,18 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertThrowsError(try FetchedFiles.add(Data(count: 100), to: "none", at: 100))
     }
 
-    /// A long name from another computer is cut by the bytes a folder takes, and keeps its ending.
+    /// A name from another computer is kept whole where the phone's file system takes it, is cut at the end of its stem where it doesn't,
+    /// and is never empty.
     func testAVeryLongNameIsStillKept() throws {
+        // 251 letters of three bytes each and ".pdf": 255 UTF-16 units, the most a name takes.
+        let longest = String(repeating: "あ", count: 251) + ".pdf"
+        XCTAssertEqual(FetchedFiles.safe(longest), longest)
         try FetchedFiles.add(Data(count: 3), to: "long", at: 0)
-        let url = try FetchedFiles.whole("long", name: String(repeating: "あ", count: 120) + ".pdf", size: 3)
-        XCTAssertTrue(url.lastPathComponent.hasPrefix("あ") && url.pathExtension == "pdf" && url.lastPathComponent.utf8.count <= 200)
+        XCTAssertEqual(try FetchedFiles.whole("long", name: "あ" + longest, size: 3).lastPathComponent.utf16.count, 255)
+        let faces = FetchedFiles.safe(String(repeating: "😀", count: 200) + ".pdf")
+        XCTAssertEqual(faces, String(repeating: "😀", count: 125) + ".pdf")
+        let marked = "a" + String(repeating: "\u{301}", count: 300)
+        XCTAssertEqual([FetchedFiles.safe(marked), FetchedFiles.safe(".." + marked)], ["file", "file"])
         XCTAssertEqual(FetchedFiles.safe("見積書 2.pdf"), "見積書 2.pdf")
     }
 

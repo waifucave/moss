@@ -20,12 +20,16 @@ public enum FetchedFiles {
     static func safe(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" || $0 == ":" || $0 == "\0" }).last.map(String.init) ?? ""
         if last.isEmpty || last.allSatisfy({ $0 == "." }) { return "file" }
-        // A folder here takes 255 bytes of a name, and one letter can be three: the end of the stem goes, never the ending.
+        // The phone's file system (APFS) takes 255 UTF-16 units of a name, whatever they weigh in bytes: a Japanese letter is one, most
+        // emoji are two. The end of a longer one's stem goes, never the ending.
         let kind = (last as NSString).pathExtension
-        let ending = kind.isEmpty || kind.utf8.count > 20 ? "" : "." + kind
+        let ending = kind.isEmpty || kind.utf16.count > 20 ? "" : "." + kind
         var stem = String(last.dropLast(ending.count))
-        while !stem.isEmpty, stem.utf8.count + ending.utf8.count > 200 { stem.removeLast() }
-        return stem + ending
+        var units = stem.utf16.count
+        while !stem.isEmpty, units + ending.utf16.count > 255 { units -= stem.removeLast().utf16.count }
+        // (One letter with hundreds of marks on it goes whole, and may leave nothing, or dots alone.)
+        let cut = stem + ending
+        return cut.allSatisfy({ $0 == "." }) ? "file" : cut
     }
     private static func place(_ id: String) -> URL { folder.appendingPathComponent(safe(id), isDirectory: true) }
     private static let part = "part"
