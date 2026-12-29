@@ -44,7 +44,7 @@ export interface SettingsEntryProps {
    *  in it to bring into view and mark (lane E's `useOpen`: a device's id on Devices, a plugin's id on Plugins, a
    *  computer's name on Levels, a bot's id on Bots). `key` is one plugin's key (`item`: its id, and the time of the press, so that
    *  a second press is another place): its row on the keys' page, where a press of its own opens the app's key dialog. */
-  params?: { section?: string; item?: string };
+  params?: { section?: string; item?: string; /** A card whose row behind the bell was pressed. */ card?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
   /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
