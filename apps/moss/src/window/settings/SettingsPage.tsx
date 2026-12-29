@@ -186,7 +186,6 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     if (seen.current === props.settingsRev) return;
     seen.current = props.settingsRev;
     void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined);
-    void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined);
   }, [props.settingsRev]);
   const pickTheme = (next: Theme): void => {
     const was = theme;
@@ -204,11 +203,26 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
-  useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
   const pendingNotices = useRef(new Set<NotificationKey>());
+  const changedSinceRead = useRef(new Set<NotificationKey>());
+  useEffect(() => {
+    let live = true;
+    const changed = changedSinceRead.current = new Set(pendingNotices.current);
+    void bridge().notifications?.().then(saved => {
+      if (!live || "waiting" in saved) return;
+      setNotices(current => {
+        if (!current || !changed.size) return saved;
+        const next = { ...saved };
+        for (const key of changed) next[key] = current[key];
+        return next;
+      });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [props.settingsRev]);
   const flip = (key: NotificationKey, on: boolean): void => {
     if (notices === undefined || pendingNotices.current.has(key)) return;
     pendingNotices.current.add(key);
+    changedSinceRead.current.add(key);
     const put = (value: boolean) => setNotices(current => current && { ...current, [key]: value });
     const failed = (why: string) => { put(notices[key]); setFailure(why); };
     put(on);
